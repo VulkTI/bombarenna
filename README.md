@@ -76,31 +76,30 @@ npm test
 
 ## ☁️ Deploy no Render (plano grátis)
 
-O projeto já inclui o `render.yaml` (Blueprint) pronto. Você só precisa de uma conta no [Render](https://render.com) e de um repositório no GitHub com esta pasta.
+O projeto já inclui o `render.yaml` (Blueprint) pronto. Você só precisa de uma conta no [Render](https://render.com) e do repositório no GitHub.
 
-### 1. Suba o código para o GitHub
+### 1. Código no GitHub
+
+O código já está publicado em **https://github.com/VulkTI/bombarenna** (branch `main`) e o remoto `origin` desta pasta aponta para ele. Depois de qualquer alteração local:
 
 ```bash
 cd bomberman
-git init
 git add .
-git commit -m "Bombarena: Bomberman multiplayer"
-git branch -M main
-git remote add origin https://github.com/SEU-USUARIO/bombarena.git
-git push -u origin main
+git commit -m "Descrição da alteração"
+git push
 ```
-
-> Crie antes um repositório vazio chamado `bombarena` no GitHub (sem README) e troque `SEU-USUARIO` pelo seu usuário.
 
 ### 2. Deploy no Render — opção A: Blueprint (recomendado)
 
 1. No painel do Render, clique em **New → Blueprint**.
-2. Selecione o repositório `bombarena`. O Render lê o `render.yaml` e mostra o serviço `bombarena` no plano **Free**.
+2. Selecione o repositório **VulkTI/bombarenna**. O Render lê o `render.yaml` e mostra o serviço `bombarena` no plano **Free**.
 3. Clique em **Apply / Deploy**. Em alguns minutos o serviço fica disponível em algo como `https://bombarena.onrender.com` (o nome pode variar se já estiver em uso; o Render sugere um sufixo).
+
+> Se o Render não listar o repositório, clique em **Configure account** / **GitHub** e autorize o Render a acessar o repositório `bombarenna` (ou todos os repositórios).
 
 ### 3. Deploy no Render — opção B: manual
 
-1. **New → Web Service** e conecte o repositório.
+1. **New → Web Service** e conecte o repositório **VulkTI/bombarenna**.
 2. Preencha:
    - **Runtime:** Node
    - **Region:** a mais próxima (ex.: Ohio ou Virginia)
