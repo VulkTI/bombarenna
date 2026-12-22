@@ -139,7 +139,14 @@ const server = http.createServer((req, res) => {
     let players = 0;
     for (const r of rooms.values()) players += r.players.size;
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, players }));
+    res.end(JSON.stringify({
+      ok: true,
+      rooms: rooms.size,
+      players,
+      // Ajuda a confirmar qual commit está publicado no Render (env automática RENDER_GIT_COMMIT).
+      commit: process.env.RENDER_GIT_COMMIT || null,
+      clientMove: true,
+    }));
     return;
   }
 
