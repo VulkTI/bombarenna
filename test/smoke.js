@@ -96,6 +96,13 @@ class TestClient {
     this.ws.send(JSON.stringify(obj));
   }
 
+  // Relato de movimento client-side (como o game.js envia): seq incremental.
+  move(state) {
+    this.moveSeq = (this.moveSeq || 0) + 1;
+    this.send({ t: 'move', seq: this.moveSeq, ...state });
+    return this.moveSeq;
+  }
+
   drain() {
     this.queue.length = 0;
   }
@@ -188,44 +195,85 @@ async function testRoomWithBots() {
   assert(bia.cx === 13 && bia.cy === 11, 'Bia nasce em (13,11)');
   assert(s0.map[1 * 15 + 2] === '0' && s0.map[2 * 15 + 1] === '0', 'saídas do spawn estão livres');
 
-  // Movimento: Bia sobe e depois solta a direção
-  b.send({ t: 'input', d: 1 });
+  // Movimento client-side: Bia sobe um passo (início -> progresso -> chegada/parada)
   b.drain();
+  b.move({ cx: 13, cy: 11, nx: 13, ny: 10, prog: 0, dir: 1 });
   const sMove = await b.waitState((m) => {
     const p = m.players.find((q) => q.id === 'bia123456');
-    return p && p.cy === 10;
-  }, 2000, 'Bia em (13,10)');
-  b.send({ t: 'input', d: 0 });
-  b.drain();
+    return p && p.cx === 13 && p.cy === 11 && p.nx === 13 && p.ny === 10;
+  }, 2000, 'Bia iniciou o passo para (13,10)');
+  assert(
+    sMove.players.find((p) => p.id === 'bia123456').ny === 10,
+    'servidor aceita o passo enviado pelo cliente'
+  );
+  b.move({ cx: 13, cy: 11, nx: 13, ny: 10, prog: 60, dir: 1 });
+  const sProg = await b.waitState((m) => {
+    const p = m.players.find((q) => q.id === 'bia123456');
+    return p && p.nx === 13 && p.ny === 10 && p.prog === 60;
+  }, 2000, 'progresso do passo de Bia');
+  assert(sProg.players.find((q) => q.id === 'bia123456').prog === 60, 'servidor aceita o progresso do passo');
+  b.move({ cx: 13, cy: 10, nx: 13, ny: 10, prog: 0, dir: 1 });
   const sStop = await b.waitState((m) => {
     const p = m.players.find((q) => q.id === 'bia123456');
-    return p && p.cx === p.nx && p.cy === p.ny;
-  }, 1500, 'Bia parada');
+    return p && p.cx === 13 && p.cy === 10 && p.nx === 13 && p.ny === 10;
+  }, 1500, 'Bia parada em (13,10)');
   const stopPos = sStop.players.find((p) => p.id === 'bia123456');
-  assert(sMove.players.find((p) => p.id === 'bia123456').cy === 10, 'Bia andou para cima');
-  assert(stopPos.cx === 13 && stopPos.cy < 11, 'Bia parou na coluna 13 acima do spawn');
+  assert(stopPos.cx === 13 && stopPos.cy === 10, 'Bia chegou e parou na coluna 13 acima do spawn');
   await sleep(350);
   const laterPos = b.lastState.players.find((p) => p.id === 'bia123456');
-  assert(laterPos.cx === stopPos.cx && laterPos.cy === stopPos.cy, 'Bia permanece parada após soltar a direção');
+  assert(
+    laterPos.cx === 13 && laterPos.cy === 10 && laterPos.nx === 13 && laterPos.ny === 10,
+    'Bia permanece parada sem novos relatos de movimento'
+  );
 
-  // Toque rápido (keydown + keyup imediatos): Ana desce exatamente uma casa e volta
+  // Validação no servidor: parede e teleporte são recusados sem mudar a posição
+  const seqWall = b.move({ cx: 13, cy: 10, nx: 14, ny: 10, prog: 0, dir: 4 });
+  const sWall = await b.waitState((m) => {
+    const p = m.players.find((q) => q.id === 'bia123456');
+    return p && p.seq === seqWall;
+  }, 1500, 'processamento do passo contra a parede');
+  const wallPos = sWall.players.find((q) => q.id === 'bia123456');
+  assert(wallPos.cx === 13 && wallPos.cy === 10 && wallPos.nx === 13 && wallPos.ny === 10, 'servidor recusa passo contra a parede');
+  const seqTp = b.move({ cx: 7, cy: 7, nx: 7, ny: 7, prog: 0, dir: 1 });
+  const sTp = await b.waitState((m) => {
+    const p = m.players.find((q) => q.id === 'bia123456');
+    return p && p.seq === seqTp;
+  }, 1500, 'processamento do teleporte');
+  const tpPos = sTp.players.find((q) => q.id === 'bia123456');
+  assert(tpPos.cx === 13 && tpPos.cy === 10 && tpPos.nx === 13 && tpPos.ny === 10, 'servidor recusa teleporte');
+  b.move({ cx: 13, cy: 10, nx: 13, ny: 11, prog: 0, dir: 2 });
+  b.move({ cx: 13, cy: 11, nx: 13, ny: 11, prog: 0, dir: 2 });
+  await b.waitState((m) => {
+    const p = m.players.find((q) => q.id === 'bia123456');
+    return p && p.cx === 13 && p.cy === 11 && p.nx === 13 && p.ny === 11;
+  }, 1500, 'Bia voltou ao spawn');
+  assert(true, 'Bia volta a andar normalmente após relatos recusados');
+
+  // Passo único: Ana desce exatamente uma casa (cliente simula o toque rápido) e volta
   a.drain();
-  a.send({ t: 'input', d: 2 });
-  a.send({ t: 'input', d: 0 });
+  a.move({ cx: 1, cy: 1, nx: 1, ny: 2, prog: 0, dir: 2 });
+  await a.waitState((m) => {
+    const p = m.players.find((q) => q.id === 'ana123456');
+    return p && p.cx === 1 && p.cy === 1 && p.nx === 1 && p.ny === 2;
+  }, 1500, 'Ana iniciou o passo para (1,2)');
+  await sleep(160);
+  a.move({ cx: 1, cy: 2, nx: 1, ny: 2, prog: 0, dir: 2 });
   await a.waitState((m) => {
     const p = m.players.find((q) => q.id === 'ana123456');
     return p && p.cx === 1 && p.cy === 2 && p.cx === p.nx && p.cy === p.ny;
-  }, 1500, 'Ana desceu uma casa com toque rápido');
-  assert(true, 'toque rápido desce exatamente uma casa');
+  }, 1500, 'Ana desceu uma casa');
+  assert(true, 'passo único desce exatamente uma casa');
   await sleep(300);
   const tapLater = a.lastState.players.find((q) => q.id === 'ana123456');
-  assert(tapLater.cx === 1 && tapLater.cy === 2 && tapLater.nx === 1 && tapLater.ny === 2, 'Ana para após o passo do toque rápido');
-  a.send({ t: 'input', d: 1 });
-  a.send({ t: 'input', d: 0 });
+  assert(tapLater.cx === 1 && tapLater.cy === 2 && tapLater.nx === 1 && tapLater.ny === 2, 'Ana para após o passo único');
+  a.move({ cx: 1, cy: 2, nx: 1, ny: 1, prog: 0, dir: 1 });
+  await sleep(60);
+  a.move({ cx: 1, cy: 1, nx: 1, ny: 1, prog: 0, dir: 1 });
   await a.waitState((m) => {
     const p = m.players.find((q) => q.id === 'ana123456');
     return p && p.cx === 1 && p.cy === 1 && p.cx === p.nx && p.cy === p.ny;
-  }, 1500, 'Ana voltou ao spawn com toque rápido');
+  }, 1500, 'Ana voltou ao spawn');
+  assert(true, 'segundo passo único volta ao spawn');
 
   // Bomba da Ana no próprio spawn -> Ana morre
   a.send({ t: 'bomb' });

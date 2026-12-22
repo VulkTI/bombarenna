@@ -2,7 +2,7 @@
 
 Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria uma sala, manda o link para os amigos (ou adiciona bots) e joga de 2 a 4 jogadores, sem instalar nada e sem criar conta. Feito para partidas rápidas entre amigos — hospedagem gratuita no **Render**.
 
-- **Servidor autoritativo** em Node.js + WebSocket (`ws`) — sem build step, sem banco de dados.
+- **Servidor autoritativo nas regras** (bombas, chamas, power-ups, placar) em Node.js + WebSocket (`ws`) — sem build step, sem banco de dados. A **movimentação dos jogadores humanos é feita no cliente** (simulada a 60 fps) e validada pelo servidor; os bots são simulados no servidor.
 - **Cliente** em HTML/CSS/Canvas 2D puro, visual e sons procedurais (nenhum asset externo).
 - **Salas por código/link** (código de 4 caracteres, até 4 jogadores por sala).
 - **Bots** com IA própria (desviam de bombas e chamas, buscam power-ups, quebram tijolos e cercam inimigos).
@@ -132,7 +132,7 @@ Não é preciso configurar nada para WebSocket: o servidor HTTP e o WebSocket us
 
 ```
 bomberman/
-├── server.js          # servidor autoritativo (HTTP + WebSocket + loop de jogo 20 Hz + IA dos bots)
+├── server.js          # servidor (HTTP + WebSocket + regras/validação + loop 20 Hz + IA dos bots)
 ├── public/
 │   ├── index.html     # telas de menu, lobby, jogo, ajuda e overlay
 │   ├── style.css      # tema visual responsivo + controles de toque
@@ -145,18 +145,20 @@ bomberman/
 ```
 
 - **Constantes do jogo** ficam em `server.js`: mapa 15×13 casas, `FUSE_MS = 2200`, `FLAME_MS = 480`, `MATCH_TARGET = 3`, intervalo de 5,2 s entre rodadas e carência de reconexão de 25 s. O cliente recebe o necessário nos snapshots (inclusive o alvo de vitórias e o `nextIn`).
-- **Loop do servidor:** tick de 50 ms (20 Hz) por sala: aplica bombas, movimento por casas (`prog` em ms), explosões/chamas, mortes, power-ups, fim de rodada e contagem para a próxima.
-- **Snapshot:** `{ t:'state', phase, round, map, players, bombs, flames, powerups, winnerId, championId, nextIn, fx }`. Eventos pontuais (bomba plantada, explosão, tijolo, morte, power-up etc.) viajam em `fx` e são consumidos uma única vez pelo cliente para animações e sons.
+- **Movimento client-side (humanos):** cada cliente simula o próprio jogador a 60 fps — avança `prog` em ms, decide os passos a partir do teclado/D-pad (segurando anda continuamente; toque rápido tem buffer de 160 ms) e colide com paredes, tijolos e bombas usando o último snapshot. O cliente envia `move {seq, cx, cy, nx, ny, prog, dir}` sempre que muda de casa/alvo (início de passo, chegada, parada) e a cada ~50 ms durante o passo, e desenha o próprio jogador direto da simulação local (sem esperar o servidor).
+- **Validação no servidor:** em `move`, o servidor confere `seq` crescente, continuidade (a origem precisa ser a casa atual do servidor ou o alvo do passo anterior), casa livre, vizinhança de 1 casa, direção coerente e ausência de bomba no alvo; aplica a chegada (coleta power-up) e mantém a posição autoritativa. Relatos inválidos são recusados sem mudar a posição, mas o `seq` é ecoado no snapshot para o cliente reconciliar: snapshots com `seq` anterior ao último relato enviado são ignorados para posição e, quando o servidor recusa um passo, o cliente volta à posição dele. Os demais clientes interpolam o movimento a partir dos snapshots.
+- **Loop do servidor:** tick de 50 ms (20 Hz) por sala: aplica bombas, move os bots, explosões/chamas, mortes, power-ups, fim de rodada e contagem para a próxima. Os humanos não são movidos pelo loop.
+- **Snapshot:** `{ t:'state', phase, round, map, players, bombs, flames, powerups, winnerId, championId, nextIn, fx }`; cada jogador traz `{ id, name, color, bot, conn, score, alive, inRound, cx, cy, nx, ny, prog, step, dir, seq, bombs, active, range, speed }`. Eventos pontuais (bomba plantada, explosão, tijolo, morte, power-up etc.) viajam em `fx` e são consumidos uma única vez pelo cliente para animações e sons.
 - **Fases da sala:** `lobby` → `playing` → `roundEnd` (5,2 s) → … → `matchEnd`; o anfitrião inicia (`start`), pede revanche (`rematch`) ou volta ao lobby (`toLobby`).
 - **IA dos bots:** mapa de perigo por casa (bombas + chamas ativas), busca em largura para achar rota de fuga antes de plantar bomba, navegação até power-ups, tijolos adjacentes e inimigos.
 
 ### Mensagens WebSocket (resumo)
 
-Cliente → servidor: `create`, `join` (também usado para reconectar com o mesmo `pid`), `leave`, `addBot`, `removeBot`, `start`, `rematch`, `toLobby`, `input {d: 0..4}`, `bomb`, `ping`.
+Cliente → servidor: `create`, `join` (também usado para reconectar com o mesmo `pid`), `leave`, `addBot`, `removeBot`, `start`, `rematch`, `toLobby`, `move {seq, cx, cy, nx, ny, prog, dir}`, `bomb`, `ping`.
 
 Servidor → cliente: `joined`, `room`, `state`, `error {msg, code?}`.
 
-Direções: `1` cima, `2` baixo, `3` esquerda, `4` direita, `0` parar. Códigos de erro fatais para o cliente: `NO_ROOM` (sala não encontrada) e `FULL` (sala cheia).
+Direções: `1` cima, `2` baixo, `3` esquerda, `4` direita. Códigos de erro fatais para o cliente: `NO_ROOM` (sala não encontrada) e `FULL` (sala cheia). Ao reconectar (`join` com `pid` existente) ou iniciar uma rodada, o servidor zera o `seq` do jogador (`p.moveSeq = 0`) para o cliente recomeçar a numeração.
 
 ---
 
@@ -165,7 +167,7 @@ Direções: `1` cima, `2` baixo, `3` esquerda, `4` direita, `0` parar. Códigos 
 `npm test` executa `test/smoke.js`, que cobre:
 
 - HTTP (`/`, `/healthz`), criação de sala, entrada por código, apelido, anfitrião e slots;
-- movimento por casas (segurando e no toque rápido), bomba, explosão, alcance, morte e eventos `fx`;
+- movimento client-side via `move` (início do passo, progresso, chegada/parada), recusa de parede e teleporte sem alterar a posição, retomada após recusa, passo único de uma casa, bomba, explosão, alcance, morte e eventos `fx`;
 - bots se movimentando sozinhos e estado consistente;
 - reconexão com o mesmo `pid` mantendo placar e fase;
 - partida completa até 3 vitórias, bloqueio de `rematch` para não-anfitrião, revanche zerando placar;

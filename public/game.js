@@ -15,6 +15,10 @@
   const TARGET = 3;
   const T_WALL = 1;
   const T_BRICK = 2;
+  const STEP_BASE = 145; // ms por casa no nível de velocidade 0 (o servidor manda o valor real)
+  const TAP_GRACE_MS = 160; // janela para um toque rápido virar um passo
+  const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de progresso do passo
+  const DIR_DELTA = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -31,7 +35,24 @@
     snap: null,
     snapAt: 0,
     lastRound: -1,
-    lastDirSent: null,
+    // Simulação local do jogador controlado neste cliente (movimento client-side).
+    // seq é monotônico por sessão da página; o servidor devolve o último seq
+    // processado em cada jogador do snapshot para reconciliação.
+    local: {
+      active: false,
+      id: null,
+      round: -1,
+      cx: 0, cy: 0, nx: 0, ny: 0,
+      prog: 0,
+      stepMs: STEP_BASE,
+      dir: 0,
+      seq: 0,
+      lastSendAt: 0,
+      sentValid: false,
+      sentCx: 0, sentCy: 0, sentNx: 0, sentNy: 0,
+      tapDir: 0,
+      tapUntil: 0,
+    },
     keys: [],
     touchPointers: new Map(),
     soundOn: true,
@@ -360,7 +381,7 @@
   function resetRoomView() {
     S.snap = null;
     S.lastRound = -1;
-    S.lastDirSent = null;
+    deactivateLocal();
     S.overlaySig = '';
     S.overlayKind = '';
     S.overlayDeadline = 0;
@@ -569,6 +590,7 @@
 
   function handleJoined(msg) {
     const prevCode = S.room && S.room.code;
+    deactivateLocal();
     S.you = { id: msg.you.id, host: !!msg.you.host };
     S.room = {
       code: msg.code,
@@ -638,7 +660,6 @@
   }
 
   function handleState(snap) {
-    const prev = S.snap;
     const now = performance.now();
     S.snap = snap;
     S.snapAt = now;
@@ -647,19 +668,16 @@
 
     if (S.lastRound !== snap.round) {
       S.lastRound = snap.round;
-      S.lastDirSent = null;
       S.particles.length = 0;
       S.rings.length = 0;
       S.floaters.length = 0;
       S.shake = 0;
-    } else if (prev && prev.phase !== 'playing' && snap.phase === 'playing') {
-      S.lastDirSent = null;
     }
 
+    syncLocal(snap);
     processFx(snap, now);
     renderHud(snap);
     renderOverlay(snap);
-    if (snap.phase === 'playing') sendCurrentDir(false);
   }
 
   function onMessage(msg) {
@@ -970,7 +988,7 @@
   };
   const BOMB_KEYS = new Set(['Space', 'Enter', 'NumpadEnter', 'KeyE']);
 
-  function computeDir() {
+  function heldDir() {
     let td = 0;
     for (const d of S.touchPointers.values()) td = d;
     if (td) return td;
@@ -981,26 +999,209 @@
     return 0;
   }
 
-  function sendCurrentDir(force) {
-    if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
-    const d = computeDir();
-    if (force || d !== S.lastDirSent) {
-      S.lastDirSent = d;
-      sendMsg({ t: 'input', d });
-    }
+  // Toque curto (tecla/botão pressionado e solto entre dois quadros): garante um passo.
+  function rememberTap(d) {
+    if (!d) return;
+    S.local.tapDir = d;
+    S.local.tapUntil = performance.now() + TAP_GRACE_MS;
   }
 
   function sendBomb() {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
+    sendLocalMove(true); // o servidor decide a casa da bomba com o progresso mais recente
     sendMsg({ t: 'bomb' });
   }
 
   function releaseAllInputs() {
-    const had = S.keys.length > 0 || S.touchPointers.size > 0;
     S.keys.length = 0;
     S.touchPointers.clear();
+    S.local.tapDir = 0;
+    S.local.tapUntil = 0;
     document.querySelectorAll('.dpad-btn.pressed, .bomb-btn.pressed').forEach((b) => b.classList.remove('pressed'));
-    if (had) sendCurrentDir(false);
+  }
+
+  // =========================================================================
+  // Movimento client-side do jogador local
+  // O cliente simula os passos a 60 fps (timing, colisão com mapa/bombas) e
+  // envia o estado ao servidor, que valida e distribui aos demais jogadores.
+  // =========================================================================
+  function deactivateLocal() {
+    const L = S.local;
+    L.active = false;
+    L.id = null;
+    L.round = -1;
+    L.prog = 0;
+    L.sentValid = false;
+    L.tapDir = 0;
+    L.tapUntil = 0;
+  }
+
+  function adoptLocal(me, round) {
+    const L = S.local;
+    L.active = true;
+    L.id = me.id;
+    L.round = round;
+    L.cx = me.cx;
+    L.cy = me.cy;
+    L.nx = me.nx;
+    L.ny = me.ny;
+    L.prog = me.prog || 0;
+    L.stepMs = me.step || STEP_BASE;
+    L.dir = me.dir || 0;
+    L.sentValid = true;
+    L.sentCx = L.cx;
+    L.sentCy = L.cy;
+    L.sentNx = L.nx;
+    L.sentNy = L.ny;
+    L.tapDir = 0;
+    L.tapUntil = 0;
+  }
+
+  // Reconcilia a simulação local com o snapshot do servidor.
+  function syncLocal(snap) {
+    const L = S.local;
+    const me = S.you ? snap.players.find((p) => p.id === S.you.id) : null;
+    if (!me || snap.phase !== 'playing' || !me.inRound || !me.alive) {
+      if (L.active) deactivateLocal();
+      return;
+    }
+    if (!L.active || L.id !== me.id || L.round !== snap.round) {
+      adoptLocal(me, snap.round);
+      return;
+    }
+    // Ganho de velocidade vindo do servidor: mantém a fração do passo atual.
+    if (me.step && me.step !== L.stepMs) {
+      const ratio = me.step / (L.stepMs || me.step);
+      L.prog = Math.max(0, Math.min(me.step - 1, L.prog * ratio));
+      L.stepMs = me.step;
+    }
+    // Só reconcilia posição quando o servidor já processou tudo que enviamos.
+    if ((me.seq || 0) >= L.seq) {
+      const same =
+        L.sentValid && L.sentCx === me.cx && L.sentCy === me.cy && L.sentNx === me.nx && L.sentNy === me.ny;
+      if (!same) {
+        // O servidor recusou/corrigiu (parede, tijolo, bomba...): volta à posição dele.
+        L.cx = me.cx;
+        L.cy = me.cy;
+        L.nx = me.nx;
+        L.ny = me.ny;
+        L.prog = me.prog || 0;
+        if (me.dir) L.dir = me.dir;
+        L.sentValid = true;
+        L.sentCx = L.cx;
+        L.sentCy = L.cy;
+        L.sentNx = L.nx;
+        L.sentNy = L.ny;
+      }
+    }
+  }
+
+  // Tenta iniciar um passo para a direção d a partir da casa atual local.
+  function localStep(snap, L, d) {
+    const delta = DIR_DELTA[d];
+    if (!delta) return false;
+    const tx = L.cx + delta[0];
+    const ty = L.cy + delta[1];
+    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return false;
+    if (snap.map.charCodeAt(ty * COLS + tx) !== 48) return false; // '0' = casa livre
+    for (let i = 0; i < snap.bombs.length; i++) {
+      const b = snap.bombs[i];
+      if (b.x === tx && b.y === ty) return false;
+    }
+    L.nx = tx;
+    L.ny = ty;
+    L.prog = 0;
+    L.dir = d;
+    return true;
+  }
+
+  // Avança a simulação local um quadro (dtMs em milissegundos).
+  function updateLocalMovement(dtMs, snap, now) {
+    const L = S.local;
+    if (!L.active || S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
+    const moving = L.nx !== L.cx || L.ny !== L.cy;
+    let held = heldDir();
+    if (held) {
+      // Segurando: movimento contínuo; o buffer de toque não é necessário.
+      L.tapDir = 0;
+      L.tapUntil = 0;
+    }
+    if (moving) {
+      L.prog += dtMs;
+      if (L.prog < L.stepMs) return;
+      const overflow = L.prog - L.stepMs;
+      L.cx = L.nx;
+      L.cy = L.ny; // chegou ao alvo
+      L.prog = 0;
+      held = heldDir();
+      if (held) {
+        L.tapDir = 0;
+        L.tapUntil = 0;
+      }
+      const d = held || (L.tapDir && now <= L.tapUntil ? L.tapDir : 0);
+      if (!d) {
+        L.tapDir = 0;
+        L.tapUntil = 0;
+        return;
+      }
+      if (localStep(snap, L, d)) {
+        L.prog = Math.max(0, Math.min(overflow, L.stepMs - 1));
+        if (!held) {
+          L.tapDir = 0;
+          L.tapUntil = 0;
+        }
+      } else if (!held) {
+        L.tapDir = 0;
+        L.tapUntil = 0;
+      }
+      return;
+    }
+    if (!held && !(L.tapDir && now <= L.tapUntil)) {
+      L.tapDir = 0;
+      L.tapUntil = 0;
+      return;
+    }
+    const d = held || L.tapDir;
+    if (localStep(snap, L, d)) {
+      if (!held) {
+        L.tapDir = 0;
+        L.tapUntil = 0;
+      }
+    } else if (!held) {
+      // Toque rápido bloqueado (parede/bomba): consome para não repetir.
+      L.tapDir = 0;
+      L.tapUntil = 0;
+    }
+  }
+
+  // Envia o estado local ao servidor: imediato quando muda de casa/alvo e a
+  // cada ~50 ms durante o passo (para os outros clientes interpolarem).
+  function sendLocalMove(force) {
+    const L = S.local;
+    if (!L.active) return;
+    if (!Net.ws || Net.ws.readyState !== 1) return;
+    const now = performance.now();
+    const moving = L.nx !== L.cx || L.ny !== L.cy;
+    const cellsChanged =
+      !L.sentValid || L.cx !== L.sentCx || L.cy !== L.sentCy || L.nx !== L.sentNx || L.ny !== L.sentNy;
+    if (!force && !cellsChanged && (!moving || now - L.lastSendAt < MOVE_SEND_MS)) return;
+    L.seq += 1;
+    L.sentValid = true;
+    L.sentCx = L.cx;
+    L.sentCy = L.cy;
+    L.sentNx = L.nx;
+    L.sentNy = L.ny;
+    L.lastSendAt = now;
+    sendMsg({
+      t: 'move',
+      seq: L.seq,
+      cx: L.cx,
+      cy: L.cy,
+      nx: L.nx,
+      ny: L.ny,
+      prog: Math.round(L.prog),
+      dir: L.dir,
+    });
   }
 
   // =========================================================================
@@ -1454,21 +1655,32 @@
   // -------------------------------------------------------------------------
   function drawPlayers(snap, now) {
     const elapsed = now - S.snapAt;
+    const L = S.local;
     for (const p of snap.players) {
       if (!p.inRound || !p.alive) continue;
+      // Jogador controlado aqui: desenha direto da simulação local (sem esperar o servidor).
+      if (L.active && S.you && p.id === S.you.id) {
+        const movingLocal = L.nx !== L.cx || L.ny !== L.cy;
+        const t = movingLocal ? Math.min(1, Math.max(0, L.prog / L.stepMs)) : 0;
+        const lx = (L.cx + (L.nx - L.cx) * t + 0.5) * TILE;
+        const ly = (L.cy + (L.ny - L.cy) * t + 0.5) * TILE;
+        drawPlayer(p, lx, ly, movingLocal, movingLocal ? t : 0, now, L.dir || p.dir);
+        continue;
+      }
+      // Demais jogadores (outros humanos e bots): interpolação a partir do snapshot.
       const moving = p.nx !== p.cx || p.ny !== p.cy;
       let t = 0;
       if (moving) t = Math.min(1, Math.max(0, (p.prog + elapsed) / p.step));
       const x = (p.cx + (p.nx - p.cx) * t + 0.5) * TILE;
       const y = (p.cy + (p.ny - p.cy) * t + 0.5) * TILE;
-      const frac = moving ? Math.min(1, Math.max(0, (p.prog + elapsed) / p.step)) : 0;
-      drawPlayer(p, x, y, moving, frac, now);
+      drawPlayer(p, x, y, moving, moving ? t : 0, now);
     }
   }
 
-  function drawPlayer(p, x, y, moving, frac, now) {
+  function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
+    const facing = dirOverride != null ? dirOverride : p.dir;
 
     // anel do jogador local
     if (isMe) {
@@ -1517,11 +1729,11 @@
     // viseira (olha na direção do movimento)
     let dx = 0;
     let dy = 1;
-    if (p.dir === 1) {
+    if (facing === 1) {
       dx = 0; dy = -1;
-    } else if (p.dir === 3) {
+    } else if (facing === 3) {
       dx = -1; dy = 0;
-    } else if (p.dir === 4) {
+    } else if (facing === 4) {
       dx = 1; dy = 0;
     }
     const vx = x + dx * 4.5;
@@ -1742,7 +1954,13 @@
     lastFrame = now;
     updateFx(dt);
     updateOverlayCountdown();
-    if (S.screen === 'game' && S.snap && S.snap.map) draw(now);
+    if (S.screen === 'game' && S.snap && S.snap.map) {
+      if (S.snap.phase === 'playing') {
+        updateLocalMovement(dt * 1000, S.snap, now);
+        sendLocalMove(false);
+      }
+      draw(now);
+    }
     window.requestAnimationFrame(frame);
   }
 
@@ -1761,8 +1979,10 @@
 
     if (KEY_DIR[e.code]) {
       e.preventDefault();
-      if (!S.keys.includes(e.code)) S.keys.push(e.code);
-      sendCurrentDir(false);
+      if (!S.keys.includes(e.code)) {
+        S.keys.push(e.code);
+        rememberTap(KEY_DIR[e.code]);
+      }
       return;
     }
     if (BOMB_KEYS.has(e.code)) {
@@ -1777,10 +1997,7 @@
     if (KEY_DIR[e.code]) {
       const i = S.keys.indexOf(e.code);
       if (i !== -1) S.keys.splice(i, 1);
-      if (S.screen === 'game') {
-        e.preventDefault();
-        sendCurrentDir(false);
-      }
+      if (S.screen === 'game') e.preventDefault();
     }
   }
 
@@ -1892,14 +2109,13 @@
         S.touchPointers.delete(e.pointerId);
         S.touchPointers.set(e.pointerId, dir);
         btn.classList.add('pressed');
-        sendCurrentDir(false);
+        rememberTap(dir);
       });
       const release = (e) => {
         if (S.touchPointers.has(e.pointerId)) S.touchPointers.delete(e.pointerId);
         let stillHeld = false;
         for (const d of S.touchPointers.values()) if (d === dir) stillHeld = true;
         if (!stillHeld) btn.classList.remove('pressed');
-        sendCurrentDir(false);
       };
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);

@@ -30,7 +30,6 @@ const MAX_PLAYERS = 4;
 
 const STEP_BASE = 145;           // ms por casa no nível de velocidade 0
 const STEP_FACTOR = 0.86;        // redução por nível de velocidade
-const TAP_GRACE_MS = 160;        // janela para um toque rápido virar ao menos um passo
 const MAX_SPEED = 4;
 const MAX_RANGE = 6;
 const MAX_BOMBS = 6;
@@ -230,7 +229,8 @@ function makePlayer(room, { id, name, slot, isBot, ws }) {
     prog: 0,
     stepMs: STEP_BASE,
     dir: 0,
-    inputDir: 0,
+    inputDir: 0, // usado pelos bots (IA)
+    moveSeq: 0,  // último seq de 'move' processado (movimento do cliente)
     tapDir: 0,
     tapUntil: 0,
     bombPressed: false,
@@ -355,6 +355,7 @@ function startRound(room, now) {
     p.stepMs = STEP_BASE;
     p.dir = 0;
     p.inputDir = 0;
+    p.moveSeq = 0;
     p.tapDir = 0;
     p.tapUntil = 0;
     p.bombPressed = false;
@@ -387,6 +388,7 @@ function abortToLobby(room) {
     p.alive = false;
     p.activeBombs = 0;
     p.inputDir = 0;
+    p.moveSeq = 0;
     p.tapDir = 0;
     p.tapUntil = 0;
     p.bombPressed = false;
@@ -435,6 +437,61 @@ function onArrive(room, p, now) {
     p.stepMs = stepMsFor(p.speed);
   }
   room.fx.push({ k: 'pickup', x: p.cx, y: p.cy, kind: u.k, id: p.id });
+}
+
+// Movimento autoritativo do cliente: o jogador local simula os passos (60 fps)
+// e envia o estado (casa atual, casa alvo, progresso e direção). O servidor
+// confere continuidade e regras (paredes, tijolos, bombas) antes de aplicar.
+function applyClientMove(room, p, msg, now) {
+  const seq = Number(msg.seq);
+  if (!Number.isInteger(seq) || seq <= 0 || seq <= p.moveSeq) return false;
+  p.moveSeq = seq;
+
+  const cx = msg.cx, cy = msg.cy, nx = msg.nx, ny = msg.ny;
+  if (![cx, cy, nx, ny].every(Number.isInteger)) return false;
+  if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
+  if (room.map[cy][cx] !== T_EMPTY) return false;
+
+  // Continuidade: precisa estar na casa atual do servidor ou ter chegado ao alvo anterior.
+  const atCurrent = cx === p.cx && cy === p.cy;
+  const atTarget = cx === p.nx && cy === p.ny;
+  if (!atCurrent && !atTarget) return false;
+
+  const dir = Number(msg.dir) | 0;
+  const stationary = nx === cx && ny === cy;
+  if (!stationary) {
+    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) return false;
+    if (Math.abs(nx - cx) + Math.abs(ny - cy) !== 1) return false;
+    if (dir < 1 || dir > 4) return false;
+    const [dx, dy] = dirDelta(dir);
+    if (cx + dx !== nx || cy + dy !== ny) return false;
+    if (room.map[ny][nx] !== T_EMPTY) return false;
+    if (bombAt(room, nx, ny)) return false;
+  }
+
+  // Chegou a uma nova casa: coleta power-up e assume a posição informada.
+  if (cx !== p.cx || cy !== p.cy) {
+    p.cx = cx;
+    p.cy = cy;
+    p.nx = cx;
+    p.ny = cy;
+    p.prog = 0;
+    onArrive(room, p, now);
+  }
+
+  p.stepMs = stepMsFor(p.speed);
+  if (dir >= 1 && dir <= 4) p.dir = dir;
+  if (stationary) {
+    p.nx = cx;
+    p.ny = cy;
+    p.prog = 0;
+  } else {
+    p.nx = nx;
+    p.ny = ny;
+    const raw = Number(msg.prog);
+    p.prog = Math.max(0, Math.min(p.stepMs - 1, Number.isFinite(raw) ? raw : 0));
+  }
+  return true;
 }
 
 // Direção efetiva do jogador: a tecla segurada ou, se foi um toque rápido que
@@ -633,6 +690,7 @@ function snapshot(room, now) {
       prog: p.prog,
       step: p.stepMs,
       dir: p.dir,
+      seq: p.moveSeq,
       bombs: p.bombsMax,
       active: p.activeBombs,
       range: p.range,
@@ -691,9 +749,9 @@ function tickRoom(room, now) {
       }
     }
 
-    // 2) movimento (humanos e bots)
+    // 2) movimento: humanos são simulados no próprio cliente (mensagem 'move'); bots aqui
     for (const p of room.players.values()) {
-      if (p.inRound && p.alive) updateMovement(room, p, now, dt);
+      if (p.isBot && p.inRound && p.alive) updateMovement(room, p, now, dt);
     }
 
     // 3) chamas expiradas + explosões
@@ -1034,6 +1092,7 @@ function handleMessage(ws, msg, now) {
         p.ws = ws;
         p.connected = true;
         p.dcAt = 0;
+        p.moveSeq = 0; // o cliente recomeça a numeração ao reconectar
         attachWs(ws, room, p);
         send(ws, joinedPayload(room, p));
         broadcastRoom(room);
@@ -1127,22 +1186,9 @@ function handleMessage(ws, msg, now) {
       return;
     }
 
-    case 'input': {
+    case 'move': {
       if (room.phase !== 'playing' || !p.inRound || !p.alive) return;
-      const d = Number(msg.d) | 0;
-      if (d >= 1 && d <= 4) {
-        p.inputDir = d;
-        p.tapDir = 0;
-        p.tapUntil = 0;
-      } else if (d === 0) {
-        // Toque rápido (keydown + keyup antes do próximo tick): guarda a direção
-        // por uma janela curta para garantir que o passo seja iniciado.
-        if (p.inputDir && !isMoving(p)) {
-          p.tapDir = p.inputDir;
-          p.tapUntil = Date.now() + TAP_GRACE_MS;
-        }
-        p.inputDir = 0;
-      }
+      applyClientMove(room, p, msg, now);
       return;
     }
 
