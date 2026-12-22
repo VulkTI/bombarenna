@@ -1,13 +1,14 @@
 {
   "name": "bombarena",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Bomberman multiplayer 2-4 jogadores (Node + WebSocket + Canvas)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js",
+    "bump": "node scripts/bump-version.js"
   },
   "engines": {
     "node": ">=18"

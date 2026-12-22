@@ -83,8 +83,8 @@ class TestClient {
     }
   }
 
-  static async connect() {
-    const ws = new WebSocket(WS_URL);
+  static async connect(url = WS_URL) {
+    const ws = new WebSocket(url);
     await new Promise((resolve, reject) => {
       ws.once('open', resolve);
       ws.once('error', reject);
@@ -144,11 +144,11 @@ class TestClient {
   }
 }
 
-async function waitHealth(timeoutMs = 10000) {
+async function waitHealth(base = BASE, timeoutMs = 10000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const res = await fetch(BASE + '/healthz');
+      const res = await fetch(base + '/healthz');
       if (res.ok) return await res.json();
     } catch (_) {
       /* ainda subindo */
@@ -194,6 +194,8 @@ async function testRoomWithBots() {
   assert(ana.cx === 1 && ana.cy === 1, 'Ana nasce em (1,1)');
   assert(bia.cx === 13 && bia.cy === 11, 'Bia nasce em (13,11)');
   assert(s0.map[1 * 15 + 2] === '0' && s0.map[2 * 15 + 1] === '0', 'saídas do spawn estão livres');
+  assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
+  assert(typeof s0.event.wallIn === 'number' && typeof s0.event.shrinkIn === 'number', 'snapshot traz contagem dos eventos');
 
   // Movimento client-side: Bia sobe um passo (início -> progresso -> chegada/parada)
   b.drain();
@@ -313,6 +315,8 @@ async function testRoomWithBots() {
 
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
+  assert(typeof health.version === 'string' && /^\d+\.\d+\.\d+$/.test(health.version), 'healthz informa a versão do jogo');
+  assert(health.clientMove === true, 'healthz indica movimento validado no cliente');
   a.close();
   b.close();
   await sleep(200);
@@ -438,6 +442,180 @@ async function testRoomFullAndLeave() {
   await sleep(200);
 }
 
+async function testLobbyDisconnectFreesSlot() {
+  console.log('\n[4] Lobby: desconectar libera a vaga na hora');
+  const a = await TestClient.connect();
+  const ja = await hostAndJoin(null).create(a, 'Ana', 'lobbyhost1');
+  const code = ja.code;
+  const b = await TestClient.connect();
+  await hostAndJoin(code).create(b, 'Bia', 'lobbyguest1');
+  a.send({ t: 'addBot' });
+  await a.waitFor((m) => m.t === 'room' && m.players.length === 3, 2000, 'sala com 3');
+  a.send({ t: 'addBot' });
+  await a.waitFor((m) => m.t === 'room' && m.players.length === 4, 2000, 'sala com 4');
+
+  // Bia fecha a aba no lobby: a vaga tem de vagar na hora, sem carência.
+  const t0 = Date.now();
+  b.close();
+  const room3 = await a.waitFor(
+    (m) => m.t === 'room' && m.players.length === 3 && m.players.every((p) => p.id !== 'lobbyguest1'),
+    1500,
+    'vaga liberada na hora'
+  );
+  assert(Date.now() - t0 < 1200, 'desconexão no lobby libera a vaga imediatamente');
+  assert(!room3.players.some((p) => p.id === 'lobbyguest1'), 'quem desconectou no lobby saiu da sala de espera');
+
+  // Outra pessoa entra já na vaga que era dela.
+  const d = await TestClient.connect();
+  const jd = await hostAndJoin(code).create(d, 'Duda', 'lobbyguest2');
+  assert(jd.players.length === 4, 'sala volta a ficar cheia com a nova pessoa');
+  assert(jd.players.some((p) => p.id === 'lobbyguest2' && p.slot === 1), 'nova pessoa ocupa na hora a vaga liberada');
+
+  // Se a anfitriã desconecta no lobby, a vaga dela também é liberada e Duda vira anfitriã.
+  a.close();
+  const hostRoom = await d.waitFor(
+    (m) => m.t === 'room' && m.hostId === 'lobbyguest2' && m.players.length === 3,
+    1500,
+    'host passa para Duda'
+  );
+  assert(hostRoom.players.every((p) => p.id !== 'lobbyhost1'), 'anfitriã desconectada também perde a vaga na hora');
+  d.send({ t: 'start' });
+  const started = await d.waitState((m) => m.phase === 'playing' && m.round === 1, 2500, 'partida iniciada por Duda');
+  assert(
+    started.players.length === 3 &&
+      started.players.some((p) => p.id === 'lobbyguest2') &&
+      started.players.filter((p) => p.bot).length === 2,
+    'nova anfitriã inicia a partida com a vaga recém-liberada'
+  );
+  d.close();
+  await sleep(250);
+}
+
+async function testArenaEvents() {
+  console.log('\n[5] Eventos da arena: paredes somem, área fecha até 5x5 e esmaga quem fica');
+  const PORT2 = 3998;
+  const BASE2 = `http://127.0.0.1:${PORT2}`;
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    cwd: path.join(__dirname, '..'),
+    env: {
+      ...process.env,
+      PORT: String(PORT2),
+      ARENA_BRICK_CHANCE: '0',
+      ARENA_WALL_START_MS: '150',
+      ARENA_WALL_EVERY_MS: '90',
+      ARENA_SHRINK_START_MS: '900',
+      ARENA_SHRINK_STEP_MS: '70',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stdout.on('data', (d) => (logs += d.toString()));
+  child.stderr.on('data', (d) => (logs += d.toString()));
+  const url = `ws://127.0.0.1:${PORT2}`;
+  try {
+    await waitHealth(BASE2, 8000);
+    const a = await TestClient.connect(url);
+    a.send({ t: 'create', name: 'Ana', pid: 'evtana12345' });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana');
+    const code = ja.code;
+    const b = await TestClient.connect(url);
+    b.send({ t: 'join', room: code, name: 'Bia', pid: 'evtbia12345' });
+    await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia');
+    const c = await TestClient.connect(url);
+    c.send({ t: 'join', room: code, name: 'Caio', pid: 'evtcaio1234' });
+    await c.waitFor((m) => m.t === 'joined', 3000, 'joined Caio');
+
+    a.send({ t: 'start' });
+    const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início da rodada');
+    const fixed0 = s0.map.split('').filter((ch) => ch === '1').length;
+
+    const dirOf = (cx, cy, nx, ny) => (nx === cx ? (ny < cy ? 1 : 2) : (nx < cx ? 3 : 4));
+    const walk = (client, start, cells) => {
+      let cur = start;
+      for (const next of cells) {
+        client.move({ cx: cur[0], cy: cur[1], nx: next[0], ny: next[1], prog: 0, dir: dirOf(cur[0], cur[1], next[0], next[1]) });
+        cur = next;
+      }
+      client.move({ cx: cur[0], cy: cur[1], nx: cur[0], ny: cur[1], prog: 0, dir: 1 });
+    };
+    // Sem tijolos no mapa de teste: Ana e Bia correm para o centro (casas que
+    // sobrevivem ao fechamento) e Caio fica parado no canto, onde será esmagado.
+    walk(a, [1, 1], [[1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [7, 7]]);
+    walk(b, [13, 11], [[13, 10], [13, 9], [13, 8], [13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7], [7, 7], [6, 7]]);
+    const placed = await a.waitState((m) => {
+      const pa = m.players.find((p) => p.id === 'evtana12345');
+      const pb = m.players.find((p) => p.id === 'evtbia12345');
+      return pa && pb && pa.cx === 7 && pa.cy === 7 && pb.cx === 6 && pb.cy === 7;
+    }, 1500, 'Ana e Bia no centro');
+    assert(placed.phase === 'playing', 'jogadores chegam ao centro antes do fechamento');
+
+    let firstUnwall = null;
+    let firstShrink = null;
+    let crushed = null;
+    let done = null;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 5000) {
+      const s = await a.waitState(() => true, 1500, 'estado dos eventos');
+      const fx = s.fx || [];
+      const unwall = fx.find((f) => f.k === 'unwall');
+      if (unwall && !firstUnwall) {
+        firstUnwall = {
+          x: unwall.x,
+          y: unwall.y,
+          tile: s.map[unwall.y * 15 + unwall.x],
+          opened: s.event ? s.event.opened : 0,
+          fixed: s.map.split('').filter((ch) => ch === '1').length,
+        };
+      }
+      const shrink = fx.find((f) => f.k === 'shrink');
+      if (shrink && !firstShrink) {
+        firstShrink = {
+          allWalls: shrink.cells.every(([x, y]) => s.map[y * 15 + x] === '1'),
+          count: shrink.cells.length,
+          shrinking: !!(s.event && s.event.shrinking),
+        };
+      }
+      const caio = s.players.find((p) => p.id === 'evtcaio1234');
+      if (!crushed && caio && caio.alive === false) {
+        crushed = {
+          phase: s.phase,
+          tile: s.map[1 * 15 + 13],
+          dieWall: fx.some((f) => f.k === 'die' && f.id === 'evtcaio1234' && f.cause === 'wall'),
+        };
+      }
+      if (s.event && s.event.done) {
+        done = s;
+        break;
+      }
+    }
+    assert(firstUnwall && firstUnwall.tile === '0', 'evento removeu uma parede fixa (casa virou livre)');
+    assert(firstUnwall && firstUnwall.fixed < fixed0 && firstUnwall.opened >= 1, 'contagem de paredes fixas diminuiu');
+    assert(firstShrink && firstShrink.shrinking && firstShrink.allWalls && firstShrink.count > 0, 'faixa do fechamento virou parede no mapa');
+    assert(crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall, 'quem ficou na casa fechada foi esmagado pela parede');
+    assert(done, 'fechamento termina durante a rodada');
+    assert(done.phase === 'playing', 'rodada continua com os sobreviventes no centro');
+    assert(done.event.w === 5 && done.event.h === 5, 'área final do jogo tem 5x5');
+    assert(done.event.shrinkIn === null && done.event.wallIn === null, 'eventos encerrados após chegar a 5x5');
+    let outsideAllWalls = true;
+    for (let y = 0; y < 13; y++) {
+      for (let x = 0; x < 15; x++) {
+        const inside = x >= 5 && x <= 9 && y >= 4 && y <= 8;
+        if (!inside && done.map[y * 15 + x] !== '1') outsideAllWalls = false;
+      }
+    }
+    assert(outsideAllWalls, 'tudo fora do quadrado central 5x5 virou parede');
+    const survivors = done.players.filter((p) => p.alive).map((p) => p.id).sort();
+    assert(survivors.length === 2 && survivors.includes('evtana12345') && survivors.includes('evtbia12345'), 'sobrevivem apenas quem estava no centro');
+    a.close();
+    b.close();
+    c.close();
+    await sleep(200);
+  } finally {
+    try { child.kill(); } catch (_) { /* ignora */ }
+    if (process.exitCode) console.error(logs);
+  }
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -459,6 +637,8 @@ async function main() {
     await testRoomWithBots();
     await testTwoHumansFullMatch();
     await testRoomFullAndLeave();
+    await testLobbyDisconnectFreesSlot();
+    await testArenaEvents();
 
     assert(!exited, 'servidor não caiu durante os testes');
     console.log(`\nTodos os ${passed} testes passaram.`);

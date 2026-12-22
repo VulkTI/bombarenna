@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -32,9 +32,13 @@
           <circle cx="29" cy="38" r="21" fill="url(#logoGrad)"/>
           <ellipse cx="21" cy="29" rx="7" ry="4" fill="#ffffff" fill-opacity=".22" transform="rotate(-35 21 29)"/>
         </svg>
-        <span class="brand-text">BOMB<em>ARENA</em></span>
+        <div class="brand-stack">
+          <span class="brand-text">BOMB<em>ARENA</em></span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.1.0</span>
+        </div>
       </div>
       <div class="top-actions">
+        <button class="leave-game-btn" id="btnLeaveGame" type="button" title="Sair da partida" aria-label="Sair da partida">🚪 Sair</button>
         <button class="icon-btn" id="btnSound" type="button" title="Ligar/desligar sons" aria-label="Som">🔊</button>
         <button class="icon-btn" id="btnHelp" type="button" title="Como jogar" aria-label="Ajuda">?</button>
       </div>
@@ -43,10 +47,21 @@
     <main>
       <!-- ============================ MENU ============================ -->
       <section id="screen-menu" class="screen active" aria-label="Menu principal">
+        <nav class="invite-nav" id="inviteNav" aria-label="Navegação do convite">
+          <button class="btn ghost small" id="btnInviteHome" type="button">← Voltar ao início</button>
+          <button class="btn small" id="btnInviteCreate" type="button">➕ Criar minha sala</button>
+        </nav>
+
         <div class="hero">
           <div class="hero-pill">🎮 Multiplayer online · 2 a 4 jogadores</div>
           <h1>Bomberman <span>multiplayer</span></h1>
           <p class="hero-sub">Crie uma sala, mande o link para os amigos e exploda todo mundo. Direto no navegador, sem instalar nada.</p>
+        </div>
+
+        <div class="invite-head" id="inviteHead">
+          <span class="eyebrow">CONVITE RECEBIDO</span>
+          <h1>Sala <span id="inviteCodeBig">ABCD</span></h1>
+          <p>Um amigo chamou você para jogar Bomberman. Confirme seu apelido e entre — sem instalar nada.</p>
         </div>
 
         <div class="menu-grid">
@@ -62,14 +77,14 @@
           </form>
 
           <form class="card" id="formJoin" autocomplete="off" novalidate>
-            <div class="card-badge alt">ENTRAR</div>
-            <h2>Entrar em uma sala</h2>
-            <p class="muted">Recebeu um link ou código? Digite seu apelido e entre.</p>
+            <div class="card-badge alt" id="joinBadge">ENTRAR</div>
+            <h2 id="joinTitle">Entrar em uma sala</h2>
+            <p class="muted" id="joinSub">Recebeu um link ou código? Digite seu apelido e entre.</p>
             <label class="field">
               <span>Seu apelido</span>
               <input id="inputNameJoin" type="text" maxlength="14" placeholder="Ex.: Bia" required>
             </label>
-            <label class="field">
+            <label class="field" id="fieldCode">
               <span>Código da sala</span>
               <input id="inputCode" type="text" maxlength="4" placeholder="ABCD" class="code-input" autocapitalize="characters" autocomplete="off" spellcheck="false" required>
             </label>
@@ -114,7 +129,12 @@
       <section id="screen-game" class="screen" aria-label="Jogo">
         <div class="game-top">
           <div class="score-strip" id="scoreStrip"></div>
-          <div class="round-badge" id="roundLabel">Rodada 1</div>
+          <div class="game-meta">
+            <div class="event-badge hidden" id="eventBadge" title="Eventos da arena">
+              <span id="eventText"></span>
+            </div>
+            <div class="round-badge" id="roundLabel">Rodada 1</div>
+          </div>
         </div>
 
         <div class="arena-shell">
@@ -163,7 +183,8 @@
         <div class="help-item"><b>💣 Bombas</b><span>A bomba explode após ~2 segundos e solta chamas em cruz. O fogo para em paredes de pedra, mas destrói tijolos e é bloqueado por eles. Você pode ficar parado em cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba.</span></div>
         <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> (pode plantar mais de uma), <b>+alcance</b> (chamas mais longas) e <b>+velocidade</b> (anda mais rápido). Chamas posteriores queimam power-ups não coletados.</span></div>
         <div class="help-item"><b>⛓️ Reação em cadeia</b><span>Uma explosão que atinge outra bomba detona ela na hora — ótimo para armar pegadinhas.</span></div>
-        <div class="help-item"><b>🔌 Conexão</b><span>Se cair, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
+        <div class="help-item"><b>🧱 Eventos da arena</b><span>Depois de 30 s, paredes fixas começam a sumir sozinhas a cada 2,5 s. A partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5 — quem for pego pela parede é esmagado.</span></div>
+        <div class="help-item"><b>🔌 Conexão</b><span>Se cair durante a partida, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Na sala de espera, sair ou desconectar libera a vaga na hora. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
       </div>
     </div>
   </div>
@@ -171,6 +192,6 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="game.js?v=2"></script>
+  <script src="game.js?v=3"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
+const APP_VERSION = require('./package.json').version;
 
 // ---------------------------------------------------------------------------
 // Constantes do jogo
@@ -34,7 +35,30 @@ const MAX_SPEED = 4;
 const MAX_RANGE = 6;
 const MAX_BOMBS = 6;
 const POWERUP_CHANCE = 0.36;
-const BRICK_CHANCE = 0.72;
+
+function envNumber(name, def) {
+  const raw = process.env[name];
+  if (raw == null || raw === '') return def;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 ? v : def;
+}
+
+const BRICK_CHANCE = Math.min(1, envNumber('ARENA_BRICK_CHANCE', 0.72));
+
+// Eventos da arena por rodada: paredes fixas começam a sumir e, se a rodada
+// demorar, a área jogável fecha em anéis até sobrar um quadrado central 5x5.
+const WALL_OPEN_START_MS = envNumber('ARENA_WALL_START_MS', 30000);
+const WALL_OPEN_EVERY_MS = envNumber('ARENA_WALL_EVERY_MS', 2500);
+const SHRINK_START_MS = envNumber('ARENA_SHRINK_START_MS', 60000);
+const SHRINK_STEP_MS = envNumber('ARENA_SHRINK_STEP_MS', 1600);
+const SHRINK_W = 5;
+const SHRINK_H = 5;
+const SHRINK_BOUNDS = {
+  l: Math.floor((COLS - SHRINK_W) / 2),
+  r: Math.floor((COLS - SHRINK_W) / 2) + SHRINK_W - 1,
+  t: Math.floor((ROWS - SHRINK_H) / 2),
+  b: Math.floor((ROWS - SHRINK_H) / 2) + SHRINK_H - 1,
+};
 
 // Ordem dos slots: 0=sup. esquerdo, 1=inf. direito (diagonal com 2 jogadores),
 // 2=sup. direito, 3=inf. esquerdo.
@@ -143,6 +167,7 @@ const server = http.createServer((req, res) => {
       ok: true,
       rooms: rooms.size,
       players,
+      version: APP_VERSION,
       // Ajuda a confirmar qual commit está publicado no Render (env automática RENDER_GIT_COMMIT).
       commit: process.env.RENDER_GIT_COMMIT || null,
       clientMove: true,
@@ -200,6 +225,7 @@ function createRoom(code) {
     championId: null,
     nextRoundAt: null,
     lastTick: 0,
+    events: null,
     createdAt: Date.now(),
   };
   rooms.set(code, room);
@@ -348,6 +374,15 @@ function startRound(room, now) {
   room.nextRoundAt = null;
   room.lastTick = now;
   room._lastEndBroadcast = 0;
+  room.events = {
+    nextWallAt: now + WALL_OPEN_START_MS,
+    nextShrinkAt: now + SHRINK_START_MS,
+    shrinking: false,
+    shrinkDone: false,
+    wallsOpened: 0,
+    side: 0,
+    bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
+  };
 
   for (const p of room.players.values()) {
     const sp = SPAWNS[p.slot];
@@ -389,6 +424,7 @@ function abortToLobby(room) {
   room.winnerId = null;
   room.championId = null;
   room.nextRoundAt = null;
+  room.events = null;
   for (const p of room.players.values()) {
     p.inRound = false;
     p.waiting = false;
@@ -602,6 +638,138 @@ function destroyBrick(room, x, y, now) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Eventos da arena: abertura de paredes fixas e fechamento gradual até 5x5
+// ---------------------------------------------------------------------------
+// Paredes fixas internas (pilares) ainda de pé dentro da área jogável atual.
+function interiorFixedWalls(room) {
+  const b = room.events && room.events.bounds;
+  const out = [];
+  if (!b) return out;
+  for (let y = b.t; y <= b.b; y++) {
+    for (let x = b.l; x <= b.r; x++) {
+      if ((x & 1) === 0 && (y & 1) === 0 && room.map[y][x] === T_WALL) out.push([x, y]);
+    }
+  }
+  return out;
+}
+
+function openFixedWall(room) {
+  const ev = room.events;
+  const walls = interiorFixedWalls(room);
+  if (!walls.length) return false;
+  const [x, y] = walls[Math.floor(Math.random() * walls.length)];
+  room.map[y][x] = T_EMPTY;
+  ev.wallsOpened += 1;
+  room.fx.push({ k: 'unwall', x, y });
+  return true;
+}
+
+// Fecha uma faixa de casas virando paredes; o que estiver nelas é esmagado/limpo.
+function sealCells(room, cells) {
+  const sealed = new Set(cells.map(([x, y]) => key(x, y)));
+  room.bombs = room.bombs.filter((b) => {
+    if (!sealed.has(key(b.x, b.y))) return true;
+    if (b.owner) b.owner.activeBombs = Math.max(0, b.owner.activeBombs - 1);
+    return false;
+  });
+  room.powerups = room.powerups.filter((u) => !sealed.has(key(u.x, u.y)));
+  room.flames = room.flames.filter((f) => !sealed.has(key(f.x, f.y)));
+  for (const [x, y] of cells) room.map[y][x] = T_WALL;
+
+  for (const p of room.players.values()) {
+    if (!p.inRound || !p.alive) continue;
+    const here = sealed.has(key(p.cx, p.cy));
+    const target = (p.nx !== p.cx || p.ny !== p.cy) && sealed.has(key(p.nx, p.ny));
+    if (!here && !target) continue;
+    p.alive = false;
+    p.inputDir = 0;
+    stopPlayer(p);
+    room.fx.push({ k: 'die', x: p.cx, y: p.cy, color: p.color, id: p.id, cause: 'wall' });
+  }
+}
+
+function nextShrinkStep(room) {
+  const ev = room.events;
+  const b = ev.bounds;
+  const target = SHRINK_BOUNDS;
+  const sides = ['l', 'r', 't', 'b'];
+  let pick = null;
+  for (let i = 0; i < 4; i++) {
+    const s = sides[ev.side % 4];
+    ev.side = (ev.side + 1) % 4;
+    if (s === 'l' && b.l < target.l) { pick = 'l'; break; }
+    if (s === 'r' && b.r > target.r) { pick = 'r'; break; }
+    if (s === 't' && b.t < target.t) { pick = 't'; break; }
+    if (s === 'b' && b.b > target.b) { pick = 'b'; break; }
+  }
+  if (!pick) {
+    ev.shrinkDone = true;
+    ev.nextShrinkAt = null;
+    return false;
+  }
+
+  const cells = [];
+  if (pick === 'l') {
+    for (let y = b.t; y <= b.b; y++) cells.push([b.l, y]);
+    b.l += 1;
+  } else if (pick === 'r') {
+    for (let y = b.t; y <= b.b; y++) cells.push([b.r, y]);
+    b.r -= 1;
+  } else if (pick === 't') {
+    for (let x = b.l; x <= b.r; x++) cells.push([x, b.t]);
+    b.t += 1;
+  } else {
+    for (let x = b.l; x <= b.r; x++) cells.push([x, b.b]);
+    b.b -= 1;
+  }
+  sealCells(room, cells);
+  room.fx.push({ k: 'shrink', cells, side: pick, w: b.r - b.l + 1, h: b.b - b.t + 1 });
+
+  if (b.l >= target.l && b.r <= target.r && b.t >= target.t && b.b <= target.b) {
+    ev.shrinkDone = true;
+    ev.nextShrinkAt = null;
+  }
+  return true;
+}
+
+function updateArenaEvents(room, now) {
+  const ev = room.events;
+  if (!ev) return;
+  if (!ev.shrinking) {
+    if (now >= ev.nextWallAt) {
+      openFixedWall(room);
+      ev.nextWallAt = now + WALL_OPEN_EVERY_MS;
+    }
+    if (now >= ev.nextShrinkAt) {
+      ev.shrinking = true;
+      ev.nextWallAt = null;
+    }
+  }
+  if (ev.shrinking && !ev.shrinkDone && now >= ev.nextShrinkAt) {
+    const changed = nextShrinkStep(room);
+    if (changed && !ev.shrinkDone) ev.nextShrinkAt = now + SHRINK_STEP_MS;
+  }
+}
+
+function arenaEventInfo(room, now) {
+  const ev = room.events;
+  if (!ev) return null;
+  const b = ev.bounds;
+  const wallsLeft = !ev.shrinking && !ev.shrinkDone ? interiorFixedWalls(room).length : 0;
+  return {
+    shrinking: ev.shrinking,
+    done: ev.shrinkDone,
+    wallIn: !ev.shrinking && !ev.shrinkDone && wallsLeft > 0 ? Math.max(0, ev.nextWallAt - now) : null,
+    shrinkIn: !ev.shrinkDone && ev.nextShrinkAt != null ? Math.max(0, ev.nextShrinkAt - now) : null,
+    opened: ev.wallsOpened,
+    w: Math.max(0, b.r - b.l + 1),
+    h: Math.max(0, b.b - b.t + 1),
+    targetW: SHRINK_W,
+    targetH: SHRINK_H,
+  };
+}
+
 function processExplosions(room, now) {
   const queue = room.bombs.filter((b) => b.explodeAt <= now);
   while (queue.length) {
@@ -715,6 +883,7 @@ function snapshot(room, now) {
     winnerId: room.winnerId,
     championId: room.championId,
     nextIn: room.nextRoundAt != null ? Math.max(0, room.nextRoundAt - now) : null,
+    event: room.phase === 'playing' ? arenaEventInfo(room, now) : null,
     fx: room.fx.length ? room.fx : undefined,
   };
 }
@@ -767,6 +936,9 @@ function tickRoom(room, now) {
 
     // 4) mortes e powerups queimados
     killCheck(room, now);
+
+    // 4.5) eventos da arena: paredes fixas somem e a área fecha até 5x5
+    updateArenaEvents(room, now);
 
     // 5) fim de rodada?
     const alive = [];
@@ -1227,6 +1399,13 @@ function handleClose(ws) {
   p.tapDir = 0;
   p.tapUntil = 0;
   p.bombPressed = false;
+  if (room.phase === 'lobby') {
+    // Na sala de espera não há carência: desconectou, liberou a vaga na hora.
+    ws.roomCode = null;
+    ws.pid = null;
+    removePlayer(room, p);
+    return;
+  }
   broadcastRoom(room);
 }
 

@@ -35,6 +35,8 @@
     snap: null,
     snapAt: 0,
     lastRound: -1,
+    inviteCode: '', // código do convite (?sala=XXXX) quando o menu está no modo convite
+    eventSig: '',
     // Simulação local do jogador controlado neste cliente (movimento client-side).
     // seq é monotônico por sessão da página; o servidor devolve o último seq
     // processado em cada jogador do snapshot para reconciliação.
@@ -221,6 +223,14 @@
     tick() {
       this.tone(740, 0.055, 'square', 0.055);
     },
+    crack() {
+      this.noise(0.16, 0.16, 1500, 240, 0.7);
+      this.tone(210, 0.16, 'triangle', 0.12, 92);
+    },
+    seal() {
+      this.noise(0.34, 0.3, 760, 70, 0.9);
+      this.tone(108, 0.32, 'sine', 0.26, 42);
+    },
   };
 
   let soundUnlocked = false;
@@ -245,6 +255,31 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
+  // Ajusta a arena ao espaço que sobra de verdade na tela: mede a topbar e o
+  // HUD (que podem quebrar em duas linhas conforme o nº de jogadores/tela) e
+  // injeta o "--arena-chrome" usado no cálculo da largura/altura da arena.
+  let arenaChrome = '';
+  function fitArena() {
+    if (S.screen !== 'game') return;
+    const shell = document.querySelector('.arena-shell');
+    const topbar = document.querySelector('.topbar');
+    const gameTop = document.querySelector('.game-top');
+    const screenEl = $('screen-game');
+    if (!shell || !topbar || !gameTop || !screenEl) return;
+    const gs = getComputedStyle(gameTop);
+    const ss = getComputedStyle(screenEl);
+    const used =
+      topbar.offsetHeight +
+      gameTop.offsetHeight +
+      (parseFloat(gs.marginBottom) || 0) +
+      (parseFloat(ss.paddingBottom) || 0) +
+      4;
+    const val = Math.max(60, Math.ceil(used)) + 'px';
+    if (val === arenaChrome) return;
+    arenaChrome = val;
+    shell.style.setProperty('--arena-chrome', val);
+  }
+
   function showScreen(name) {
     if (S.screen === name) return;
     S.screen = name;
@@ -255,6 +290,7 @@
     if (name === 'game') {
       const ae = document.activeElement;
       if (ae && typeof ae.blur === 'function') ae.blur();
+      fitArena();
     }
     window.scrollTo(0, 0);
   }
@@ -289,6 +325,31 @@
     } catch (_) {
       /* ignora */
     }
+  }
+
+  // Modo convite do menu: aberto por ?sala=XXXX. Esconde o card de criar sala
+  // e o campo de código (o código já veio no link), deixando só apelido + entrar.
+  function enterInviteMode(code) {
+    S.inviteCode = code;
+    const menu = $('screen-menu');
+    if (menu) menu.classList.add('invite-mode');
+    if ($('inviteCodeBig')) $('inviteCodeBig').textContent = code;
+    if ($('inputCode')) $('inputCode').value = code;
+    if ($('joinBadge')) $('joinBadge').textContent = 'CONVITE RECEBIDO';
+    if ($('joinTitle')) $('joinTitle').textContent = 'Entrar pelo convite';
+    if ($('joinSub')) $('joinSub').textContent = 'Confirme seu apelido para entrar na sala do seu amigo.';
+  }
+
+  function exitInviteMode(opts) {
+    const keepUrl = !!(opts && opts.keepUrl);
+    S.inviteCode = '';
+    const menu = $('screen-menu');
+    if (menu) menu.classList.remove('invite-mode');
+    if ($('inputCode')) $('inputCode').value = '';
+    if ($('joinBadge')) $('joinBadge').textContent = 'ENTRAR';
+    if ($('joinTitle')) $('joinTitle').textContent = 'Entrar em uma sala';
+    if ($('joinSub')) $('joinSub').textContent = 'Recebeu um link ou código? Digite seu apelido e entre.';
+    if (!keepUrl) clearRoomUrl();
   }
 
   function updateSoundBtn() {
@@ -388,6 +449,7 @@
     S.lastCountSec = -1;
     S.lobbySig = '';
     S.hudSig = '';
+    S.eventSig = '';
     S.particles.length = 0;
     S.rings.length = 0;
     S.floaters.length = 0;
@@ -419,7 +481,7 @@
   function submitJoin() {
     soundUnlock();
     const name = validName($('inputNameJoin').value);
-    const code = $('inputCode').value.trim().toUpperCase();
+    const code = S.inviteCode || $('inputCode').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(code)) {
       setMenuMsg('Digite o código de 4 caracteres da sala.');
       $('inputCode').focus();
@@ -583,6 +645,7 @@
     resetRoomView();
     setConnBanner(false);
     setMenuBusy(false);
+    exitInviteMode({ keepUrl: true });
     clearRoomUrl();
     showScreen('menu');
     setMenuMsg(text);
@@ -677,7 +740,9 @@
     syncLocal(snap);
     processFx(snap, now);
     renderHud(snap);
+    fitArena();
     renderOverlay(snap);
+    updateEventBadge(now);
   }
 
   function onMessage(msg) {
@@ -718,6 +783,7 @@
     resetLobbyView();
     setConnBanner(false);
     setMenuBusy(false);
+    exitInviteMode({ keepUrl: true });
     setMenuMsg('');
     clearRoomUrl();
     showScreen('menu');
@@ -963,6 +1029,48 @@
     }
     ov.classList.remove('hidden');
     updateOverlayCountdown();
+  }
+
+  // Aviso dos eventos da arena: contagem para as paredes sumirem e para a
+  // arena começar a fechar até 5x5 (usa o relógio local para descer suave).
+  function updateEventBadge(now) {
+    const badge = $('eventBadge');
+    if (!badge) return;
+    const snap = S.snap;
+    const ev = snap && snap.phase === 'playing' && S.screen === 'game' ? snap.event : null;
+    if (!ev) {
+      if (S.eventSig !== '') {
+        S.eventSig = '';
+        badge.classList.add('hidden');
+      }
+      return;
+    }
+    const elapsed = Math.max(0, now - S.snapAt);
+    const wallMs = ev.wallIn != null ? Math.max(0, ev.wallIn - elapsed) : null;
+    const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
+    const sec = (ms) => Math.ceil(ms / 1000);
+    let text;
+    let warn = false;
+    if (ev.done) {
+      text = `Arena fechada ${ev.w}×${ev.h}`;
+    } else if (ev.shrinking) {
+      text = `Arena ${ev.w}×${ev.h} · fecha em ${sec(shrinkMs || 0)}s`;
+      warn = (shrinkMs || 0) <= 3000;
+    } else {
+      const wallTxt = wallMs == null ? 'Paredes abertas' : `Parede em ${sec(wallMs)}s`;
+      const shrinkTxt = shrinkMs == null ? '' : ` · Arena em ${sec(shrinkMs)}s`;
+      text = `🧱 ${wallTxt}${shrinkTxt}`;
+      warn = (shrinkMs || 0) <= 5000;
+    }
+    const sig = text + (warn ? '|w' : '');
+    if (sig === S.eventSig) return;
+    S.eventSig = sig;
+    badge.classList.remove('hidden');
+    badge.classList.toggle('warn', warn);
+    $('eventText').textContent = text;
+    badge.title =
+      'Eventos da arena: após um tempo as paredes fixas somem e depois a arena fecha até 5×5. ' +
+      'Quem for pego pela parede é esmagado.';
   }
 
   function updateOverlayCountdown() {
@@ -1278,11 +1386,32 @@
       } else if (f.k === 'die') {
         Sound.die();
         const rgb = hexToRgb(f.color || '#ffffff').join(', ');
-        addParticles(24, cx, cy, [`rgb(${rgb})`, `rgba(${rgb}, 0.8)`, '#ffffff'], {
+        const dieCols =
+          f.cause === 'wall'
+            ? ['#9bb4d8', '#6f86aa', '#d6e2f5', `rgb(${rgb})`]
+            : [`rgb(${rgb})`, `rgba(${rgb}, 0.8)`, '#ffffff'];
+        addParticles(24, cx, cy, dieCols, {
           speedMin: 50, speedMax: 240, up: 90, gravity: 520, lifeMin: 0.45, lifeMax: 0.9, sizeMin: 3, sizeMax: 6, jitter: 12,
         });
         S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.45, color: rgb, width: 5 });
         S.shake = Math.max(S.shake, 4.5);
+      } else if (f.k === 'unwall') {
+        Sound.crack();
+        S.rings.push({ x: cx, y: cy, r: 8, maxR: TILE * 1.05, life: 0, maxLife: 0.42, color: '170, 200, 255', width: 3 });
+        addParticles(12, cx, cy, ['#9bb4d8', '#6f86aa', '#d6e2f5'], {
+          speedMin: 40, speedMax: 160, up: 90, gravity: 620, lifeMin: 0.4, lifeMax: 0.75, sizeMin: 3, sizeMax: 6, jitter: 26,
+        });
+      } else if (f.k === 'shrink') {
+        Sound.seal();
+        S.shake = Math.max(S.shake, 3);
+        const cells = f.cells || [];
+        for (let i = 0; i < cells.length; i++) {
+          const sx = (cells[i][0] + 0.5) * TILE;
+          const sy = (cells[i][1] + 0.5) * TILE;
+          addParticles(4, sx, sy, ['#8ea6cc', '#5f7396', '#d7e2f5'], {
+            speedMin: 25, speedMax: 120, up: 60, gravity: 700, lifeMin: 0.35, lifeMax: 0.65, sizeMin: 3, sizeMax: 6, jitter: 30,
+          });
+        }
       } else if (f.k === 'burn') {
         Sound.burn();
         addParticles(6, cx, cy, ['rgba(130, 140, 160, 0.8)', 'rgba(85, 95, 115, 0.7)'], {
@@ -1772,8 +1901,16 @@
     ctx.lineCap = 'butt';
 
     // seta indicando o jogador local
+    // O nome é desenhado no canvas (720 px de largura interna), que em telas
+    // pequenas aparece reduzido: aumenta a fonte interna para o texto continuar
+    // legível (≈11 px na tela) mesmo com a arena em ~350 px.
+    const dispW = canvas.clientWidth || W;
+    const fit = Math.round(Math.max(14, Math.min(27, 11 / Math.max(0.3, dispW / W))));
+    const pillH = Math.max(20, Math.round(fit * 1.42));
+    const extra = pillH - 20;
+
     if (isMe) {
-      const ay = by - 43 + Math.sin(now * 0.006) * 2;
+      const ay = by - 43 - extra + Math.sin(now * 0.006) * 2;
       ctx.fillStyle = '#ffcf5c';
       ctx.strokeStyle = 'rgba(40, 22, 0, 0.7)';
       ctx.lineWidth = 1.5;
@@ -1788,13 +1925,13 @@
 
     // nome
     const label = p.name + (p.conn === false ? ' ⚠' : '');
-    ctx.font = '800 11px Nunito, system-ui, sans-serif';
+    ctx.font = `800 ${fit}px Nunito, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const tw = ctx.measureText(label).width;
-    const ly = by - 23;
-    ctx.fillStyle = isMe ? 'rgba(52, 33, 4, 0.84)' : 'rgba(7, 10, 22, 0.7)';
-    rr(x - tw / 2 - 6, ly - 8, tw + 12, 16, 8);
+    const ly = by - 14 - pillH / 2;
+    ctx.fillStyle = isMe ? 'rgba(52, 33, 4, 0.88)' : 'rgba(7, 10, 22, 0.76)';
+    rr(x - tw / 2 - 8, ly - pillH / 2, tw + 16, pillH, pillH / 2);
     ctx.fill();
     if (isMe) {
       ctx.strokeStyle = 'rgba(255, 190, 70, 0.55)';
@@ -1959,6 +2096,7 @@
         updateLocalMovement(dt * 1000, S.snap, now);
         sendLocalMove(false);
       }
+      updateEventBadge(now);
       draw(now);
     }
     window.requestAnimationFrame(frame);
@@ -2019,7 +2157,7 @@
     const params = new URLSearchParams(window.location.search);
     const code = (params.get('sala') || '').trim().toUpperCase();
     if (/^[A-Z0-9]{4}$/.test(code)) {
-      $('inputCode').value = code;
+      enterInviteMode(code);
       if (!savedName) setTimeout(() => $('inputNameJoin').focus(), 80);
     }
 
@@ -2055,6 +2193,23 @@
       const el = $('inputCode');
       el.value = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     });
+    // navegação do modo convite: voltar ao menu inicial (com criar sala/código)
+    $('btnInviteHome').addEventListener('click', () => {
+      exitInviteMode();
+      setMenuMsg('');
+      window.scrollTo(0, 0);
+    });
+    $('btnInviteCreate').addEventListener('click', () => {
+      const name = $('inputNameJoin').value;
+      exitInviteMode();
+      setMenuMsg('');
+      if (name && !$('inputNameCreate').value) $('inputNameCreate').value = name;
+      window.scrollTo(0, 0);
+      $('inputNameCreate').focus();
+    });
+
+    // sair durante a partida
+    $('btnLeaveGame').addEventListener('click', leaveRoom);
 
     // lobby
     $('btnCopyLink').addEventListener('click', copyInvite);
@@ -2140,9 +2295,26 @@
     window.addEventListener('resize', () => {
       const nd = Math.min(window.devicePixelRatio || 1, 2.5);
       if (nd !== dpr) setupCanvas();
+      if (S.screen === 'game') {
+        arenaChrome = '';
+        fitArena();
+      }
     });
 
     window.requestAnimationFrame(frame);
+
+    // versão no canto da marca: vX.Y.Z + commit publicado (quando o Render informa)
+    fetch('/healthz', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((h) => {
+        if (!h || !h.version) return;
+        const tag = $('versionTag');
+        if (!tag) return;
+        const commit = h.commit ? ' · ' + String(h.commit).slice(0, 7) : '';
+        tag.textContent = 'v' + h.version + commit;
+        tag.title = 'Versão do jogo' + (h.commit ? ' (commit ' + String(h.commit).slice(0, 7) + ')' : '');
+      })
+      .catch(() => {});
 
     // se a URL tem sala e já temos um id salvo, tenta voltar direto para a partida
     tryAutoJoin();
