@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1c">
+  <title>Bombarena — Bomberman multiplayer para 2 a 4 jogadores</title>
+  <meta name="description" content="Bomberman multiplayer grátis no navegador. Crie uma sala, mande o link para os amigos e exploda todo mundo. 2 a 4 jogadores, sem instalar nada.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%A3%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="menu">
+  <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <div id="app">
+    <header class="topbar">
+      <div class="brand" aria-label="Bombarena">
+        <svg class="bomb-logo" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <radialGradient id="logoGrad" cx="35%" cy="30%" r="78%">
+              <stop offset="0" stop-color="#66738f"/>
+              <stop offset=".55" stop-color="#1b2030"/>
+              <stop offset="1" stop-color="#06070c"/>
+            </radialGradient>
+          </defs>
+          <path d="M40 19c2-8 8-11 14-10" fill="none" stroke="#ffcf5c" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="55" cy="9" r="5.5" fill="#ff8a2a"/>
+          <circle cx="55" cy="9" r="2.4" fill="#fff3c4"/>
+          <circle cx="29" cy="38" r="21" fill="url(#logoGrad)"/>
+          <ellipse cx="21" cy="29" rx="7" ry="4" fill="#ffffff" fill-opacity=".22" transform="rotate(-35 21 29)"/>
+        </svg>
+        <span class="brand-text">BOMB<em>ARENA</em></span>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="btnSound" type="button" title="Ligar/desligar sons" aria-label="Som">🔊</button>
+        <button class="icon-btn" id="btnHelp" type="button" title="Como jogar" aria-label="Ajuda">?</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- ============================ MENU ============================ -->
+      <section id="screen-menu" class="screen active" aria-label="Menu principal">
+        <div class="hero">
+          <div class="hero-pill">🎮 Multiplayer online · 2 a 4 jogadores</div>
+          <h1>Bomberman <span>multiplayer</span></h1>
+          <p class="hero-sub">Crie uma sala, mande o link para os amigos e exploda todo mundo. Direto no navegador, sem instalar nada.</p>
+        </div>
+
+        <div class="menu-grid">
+          <form class="card" id="formCreate" autocomplete="off" novalidate>
+            <div class="card-badge">SALA NOVA</div>
+            <h2>Criar sala</h2>
+            <p class="muted">Você vira o anfitrião, recebe um código e um link de convite.</p>
+            <label class="field">
+              <span>Seu apelido</span>
+              <input id="inputNameCreate" type="text" maxlength="14" placeholder="Ex.: Ana" required>
+            </label>
+            <button class="btn primary big" id="btnCreate" type="submit">Criar sala</button>
+          </form>
+
+          <form class="card" id="formJoin" autocomplete="off" novalidate>
+            <div class="card-badge alt">ENTRAR</div>
+            <h2>Entrar em uma sala</h2>
+            <p class="muted">Recebeu um link ou código? Digite seu apelido e entre.</p>
+            <label class="field">
+              <span>Seu apelido</span>
+              <input id="inputNameJoin" type="text" maxlength="14" placeholder="Ex.: Bia" required>
+            </label>
+            <label class="field">
+              <span>Código da sala</span>
+              <input id="inputCode" type="text" maxlength="4" placeholder="ABCD" class="code-input" autocapitalize="characters" autocomplete="off" spellcheck="false" required>
+            </label>
+            <button class="btn big" id="btnJoin" type="submit">Entrar na sala</button>
+          </form>
+        </div>
+
+        <p class="form-msg" id="menuMsg" role="alert"></p>
+
+        <div class="how">
+          <div class="how-item"><span class="how-ico">🕹️</span><b>Mova e solte bombas</b><span>Setas ou WASD para andar; Espaço para plantar uma bomba.</span></div>
+          <div class="how-item"><span class="how-ico">🔥</span><b>Cuidado com o raio</b><span>As chamas atravessam corredores e destroem tijolos. Não fique no caminho!</span></div>
+          <div class="how-item"><span class="how-ico">⚡</span><b>Colete power-ups</b><span>+bomba, +alcance e +velocidade escondidos nos tijolos.</span></div>
+          <div class="how-item"><span class="how-ico">🏆</span><b>Primeiro a 3 vitórias</b><span>Último de pé vence a rodada. Quem chegar a 3 leva a partida.</span></div>
+        </div>
+      </section>
+
+      <!-- ============================ LOBBY ============================ -->
+      <section id="screen-lobby" class="screen" aria-label="Sala de espera">
+        <div class="lobby-box">
+          <div class="lobby-top">
+            <div>
+              <span class="eyebrow">CÓDIGO DA SALA</span>
+              <div class="code-display" id="lobbyCode">----</div>
+            </div>
+            <button class="btn primary" id="btnCopyLink" type="button">🔗 Copiar link do convite</button>
+          </div>
+          <p class="muted lobby-hint">Mande o link para os amigos. Quem chegar com a partida em andamento entra na próxima rodada.</p>
+
+          <div class="slots" id="lobbySlots"></div>
+
+          <div class="lobby-actions">
+            <button class="btn" id="btnAddBot" type="button">🤖 Adicionar bot</button>
+            <button class="btn primary big" id="btnStart" type="button">▶ Iniciar partida</button>
+            <button class="btn ghost" id="btnLeave" type="button">Sair da sala</button>
+          </div>
+          <p class="form-msg" id="lobbyMsg" role="status"></p>
+        </div>
+      </section>
+
+      <!-- ============================ JOGO ============================ -->
+      <section id="screen-game" class="screen" aria-label="Jogo">
+        <div class="game-top">
+          <div class="score-strip" id="scoreStrip"></div>
+          <div class="round-badge" id="roundLabel">Rodada 1</div>
+        </div>
+
+        <div class="arena-shell">
+          <canvas id="arena" width="720" height="624" aria-label="Arena do Bomberman"></canvas>
+
+          <div class="overlay hidden" id="overlay">
+            <div class="overlay-card">
+              <div class="overlay-emoji" id="ovEmoji">💥</div>
+              <h2 id="ovTitle">Fim da rodada</h2>
+              <p id="ovSub">Próxima rodada em 5…</p>
+              <div class="ov-scores" id="ovScores"></div>
+              <div class="ov-actions">
+                <button class="btn primary hidden" id="btnRematch" type="button">Jogar de novo</button>
+                <button class="btn ghost hidden" id="btnBackLobby" type="button">Voltar ao lobby</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="dead-banner hidden" id="deadBanner">💥 Você explodiu! Aguardando o fim da rodada…</div>
+          <div class="wait-banner hidden" id="waitBanner">👀 Você entra na próxima rodada — assista enquanto isso</div>
+        </div>
+
+        <p class="hint keys-hint">Setas / WASD mover · Espaço plantar bomba</p>
+
+        <div class="touch-controls" id="touchControls" aria-label="Controles de toque">
+          <div class="dpad">
+            <button class="dpad-btn up" data-dir="1" type="button" aria-label="Cima">▲</button>
+            <button class="dpad-btn left" data-dir="3" type="button" aria-label="Esquerda">◀</button>
+            <button class="dpad-btn right" data-dir="4" type="button" aria-label="Direita">▶</button>
+            <button class="dpad-btn down" data-dir="2" type="button" aria-label="Baixo">▼</button>
+          </div>
+          <button class="bomb-btn" id="touchBomb" type="button" aria-label="Plantar bomba">💣</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============================ AJUDA ============================ -->
+  <div class="modal hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-card">
+      <button class="modal-close" id="btnHelpClose" type="button" aria-label="Fechar ajuda">✕</button>
+      <h2 id="helpTitle">Como jogar</h2>
+      <div class="help-grid">
+        <div class="help-item"><b>🎯 Objetivo</b><span>Seja o último de pé em cada rodada. Cada vitória vale 1 ponto; quem chegar a 3 pontos primeiro vence a partida.</span></div>
+        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar. <kbd>Espaço</kbd> ou <kbd>Enter</kbd> para plantar uma bomba. No celular, use o direcional na tela.</span></div>
+        <div class="help-item"><b>💣 Bombas</b><span>A bomba explode após ~2 segundos e solta chamas em cruz. O fogo para em paredes de pedra, mas destrói tijolos e é bloqueado por eles. Você pode ficar parado em cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba.</span></div>
+        <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> (pode plantar mais de uma), <b>+alcance</b> (chamas mais longas) e <b>+velocidade</b> (anda mais rápido). Chamas posteriores queimam power-ups não coletados.</span></div>
+        <div class="help-item"><b>⛓️ Reação em cadeia</b><span>Uma explosão que atinge outra bomba detona ela na hora — ótimo para armar pegadinhas.</span></div>
+        <div class="help-item"><b>🔌 Conexão</b><span>Se cair, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <script src="game.js"></script>
+</body>
+</html>
