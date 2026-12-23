@@ -30,6 +30,8 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `tijolo_quebrar` | `Sound.brick()` | `fx.k === 'brick'` (tijolo destruído; até 5 por quadro) | estilhaço + mini explosão + impacto | 0,42 s | mono |
 | `parede_sumir` | `Sound.unwall()` | `fx.k === 'unwall'` (pilar de pedra some após 30 s) | estilhaço cristalino + mini explosão + impacto | 0,41 s | mono |
 | `arena_fechar` | `Sound.seal()` | `fx.k === 'shrink'` (arena fecha pelas bordas após 60 s) | impacto grave + portão pesado fechando | 1,00 s | mono |
+| `escudo_quebrar` | `Sound.shieldBreak()` | `fx.k === 'shieldBreak'` (Campo de Força do Robô absorve 1 explosão e se estilhaça) | estilhaço de vidro em duas camadas (`glass_break` base 3100 e 1900) + baque grave (`impact` low 135) | 0,51 s | mono |
+| `escudo_expirar` | `Sound.shieldEnd()` | `fx.k === 'shieldEnd'` (Campo de Força do Robô expira naturalmente, sem ser atingido) | sino descendente F#5→D5→A4 (triangle + sine grave A3) + chirp `teleport` discreto (`--pitch -10`); pico −4 dBFS | 0,84 s | mono |
 | `jogador_morrer` | `Sound.die()` | `fx.k === 'die'` (jogador explodiu ou foi esmagado) | receita `death` (frase 8-bit descendente) | 0,99 s | mono |
 | `tick` | `Sound.tick()` | contagem 3‑2‑1 da rodada e pedido de entrada na sala | receita `beep` em B5 (987,8 Hz), pico −8 dBFS | 0,10 s | estéreo |
 | `rodada_vitoria` | `Sound.roundWin()` | **Vitória da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você venceu | receita `level_up` (base D5, fanfarra + sinos) | 1,26 s | estéreo |
@@ -38,12 +40,13 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `jogo_derrota` | `Sound.loseGame()` | **Derrota do jogo (melhor de 3)**: `phase === 'matchEnd'` e outro jogador é o campeão | tema melancólico em Ré menor (D‑C‑Bb‑A‑G‑F‑E‑D) com pad, sino grave e baixo descendentes | 5,00 s | estéreo |
 | `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 ao **ligar** o som | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
 | `som_desligar` | `Sound.ui('soundOff')` | botão 🔇 ao **desligar** o som | espelho descendente D6‑A5‑F#5‑D5, abafado | 0,60 s | estéreo |
+| `selecao_personagem` | `Sound.charSelect()` | clique em um personagem no seletor do lobby (também ao ver outro jogador mudar de vaga) | duas notas suaves E5→B5 com halo E6 (triangle + sine, reverb curto); pico −9 dBFS | 0,52 s | estéreo |
 | `bombarena_partida` | `Sound.startMusic()` (loop) | música da partida: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema em Ré menor, 144 BPM | ~120 s (loop) | estéreo |
 
 Cobertura: todos os métodos do objeto `Sound` (`drop`, `boom`, `brick`, `pickup`, `burn`,
 `die`, `roundWin`, `roundLose`, `startVictory`/`stopVictory`, `loseGame`, `tick`, `unwall`,
-`seal`, `ui`) + a música da partida (`startMusic`/`stopMusic`). `pickup` tem três sons distintos
-(um por power-up).
+`seal`, `ui`, `charSelect`, `shieldBreak`, `shieldEnd`) + a música da partida
+(`startMusic`/`stopMusic`). `pickup` tem três sons distintos (um por power-up).
 
 ### Fim de rodada x fim de jogo
 
@@ -90,9 +93,11 @@ O `jogo_vitoria` pode ficar repetindo (`loop = true`) sem costura audível:
 
 ## Níveis
 
-Todos estão normalizados com pico em −1 dBFS (exceto `tick`, deixado em −8 dBFS por ser um bipe
-curto e repetitivo). Se for tocar tudo com o mesmo volume, estes ganhos relativos reproduzem
-mais ou menos o balanço do WebAudio antigo:
+Todos estão normalizados com pico em −1 dBFS, exceto três casos propositais: `tick` fica em
+−8 dBFS por ser um bipe curto e repetitivo; `selecao_personagem` em −9 dBFS por ser um clique
+de UI bem suave; e `escudo_expirar` em −4 dBFS para soar mais discreto que o estilhaço do
+escudo. Se for tocar tudo com o mesmo volume, estes ganhos relativos reproduzem mais ou menos
+o balanço do WebAudio antigo:
 
 | Som | Ganho sugerido | Som | Ganho sugerido |
 | --- | --- | --- | --- |
@@ -103,17 +108,29 @@ mais ou menos o balanço do WebAudio antigo:
 | `parede_sumir` | 0,6 | `tick` | 1,0 (já está mais baixo) |
 | `tijolo_quebrar` | 0,5 | `som_ligar` / `som_desligar` | 0,65 |
 | `powerup_*` | 0,55 | `powerup_queimar` | 0,5 |
-| `bombarena_partida` (música) | **0,15** | | |
+| `selecao_personagem` | 0,38 | `escudo_quebrar` | 0,8 |
+| `escudo_expirar` | 0,62 | `bombarena_partida` (música) | **0,25** |
 
-A música da partida usa ganho **0,15** em `SOUND_GAIN` (bem abaixo dos efeitos), porque é
+A música da partida usa ganho **0,25** em `SOUND_GAIN` (bem abaixo dos efeitos), porque é
 contínua e com pico cheio: assim explosões, bombas, power-ups e avisos ficam audíveis por cima
-dela. Os demais ganhos da tabela são relativos entre si.
+dela. Os demais ganhos da tabela são relativos entre si. Na prática, `selecao_personagem`
+(pico −9 dBFS + ganho 0,38) é de longe o som mais discreto do jogo, e `escudo_expirar`
+(pico −4 dBFS + ganho 0,62) soa mais suave e abafado que `escudo_quebrar` (pico ~−1 dBFS +
+ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
 
 ## Como foi gerado / como regerar
 
 - Receitas procedurais + camadas (mixagem em numpy): definidas em `fontes/gerar_sons.py`.
-- Jingles/UI (`som_ligar`, `som_desligar`, `rodada_derrota`, `jogo_derrota`): scores `.song`
-  em `fontes/` (o antigo `campeao` de 3,00 s foi substituído pelo `jogo_vitoria`).
+- Jingles/UI (`som_ligar`, `som_desligar`, `rodada_derrota`, `jogo_derrota`,
+  `selecao_personagem`): scores `.song` em `fontes/` (o antigo `campeao` de 3,00 s foi
+  substituído pelo `jogo_vitoria`). `selecao_personagem.song` é só o par de notas suaves
+  E5→B5 (estéreo, pico −9 dBFS) e vai direto para o OGG via `keep`.
+- `escudo_expirar`: score `fontes/escudo_expirar.song` (sino descendente F#5→D5→A4 + sine
+  grave A3, renderizado em estéreo) somado em mono ao chirp procedural `teleport`
+  (`base=640, dur=0.46, --pitch -10`) bem abaixo na mixagem (`layer`, pico −4 dBFS).
+- `escudo_quebrar`: três receitas procedurais em camadas mono (`layer`): dois `glass_break`
+  em oitavas diferentes (`base=3100` e `base=1900`, seeds 12 e 5) + `impact`
+  (`low=135, bright=0.38`) como baque do golpe que estilhaçou o escudo.
 - `jogo_vitoria`: score `fontes/jogo_vitoria.song` (loop + cauda, sem fades) + `layer_loop`
   no `gerar_sons.py` (dobra a cauda e corta em 264 600 amostras).
 - Para regerar o áudio (`gerar_sons.py` ainda exporta outros formatos, mas só os OGG ficam no
@@ -131,8 +148,9 @@ dela. Os demais ganhos da tabela são relativos entre si.
 
 ## Integração (feita)
 
-Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 17 efeitos/jingles +
-`bombarena_partida.ogg`; o score da música fica em `sons/fontes/bombarena_partida.song`).
+Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 20 efeitos/jingles/UI +
+`bombarena_partida.ogg` = 21 OGGs; o score da música fica em `sons/fontes/bombarena_partida.song`,
+e há também os scores `selecao_personagem.song` e `escudo_expirar.song`).
 O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
 `Content-Type: audio/ogg` e cache de 1 dia. No cliente (`public/game.js`), o objeto `Sound`:
 
@@ -140,7 +158,7 @@ O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
   com `fetch` + `decodeAudioData`, retomando o contexto no primeiro gesto (`pointerdown`, teclas
   e botões);
 - toca efeitos e jingles com `AudioBufferSourceNode` e os ganhos relativos da tabela de níveis
-  (`SOUND_GAIN`; a música da partida fica em `music: 0.15` para não abafar os efeitos), com um
+  (`SOUND_GAIN`; a música da partida fica em `music: 0.25` para não abafar os efeitos), com um
   compressor no caminho principal; o botão 🔊/🔇 controla o ganho master
   (`MASTER_GAIN`) e os sons de UI tocam num barramento próprio, então `som_ligar`/`som_desligar`
   soam mesmo com o som desligado;

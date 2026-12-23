@@ -1,0 +1,22 @@
+# BombArena - selecao de personagem (UI, v1.4.1): toque curto, doce e bem suave
+# Duas notas suaves (E5 -> B5) com um halo quase imperceptivel; pico baixo (-9 dBFS)
+# para soar discreto mesmo com o som do jogo no maximo.
+# MIDI: E5=76, B5=83, E6=88
+title: BombArena - Selecao de personagem
+bpm: 132
+sample_rate: 44100
+time_signature: 4/4
+fade_in: 0.003
+fade_out: 0.08
+normalize: true
+peak_db: -9.0
+duration_beats: 1.15
+
+instrument soft preset=triangle attack=0.008 decay=0.13 sustain=0.22 release=0.18 cutoff=3000
+instrument halo preset=sine attack=0.012 decay=0.18 sustain=0.12 release=0.24 cutoff=2400
+
+track soft instrument=soft gain_db=-4 pan=0 reverb=0.18 reverb_decay=1.1 lowpass=2400
+notes: 76:0.22 83:0.5
+
+track halo instrument=halo gain_db=-14 pan=0.12 reverb=0.22 reverb_decay=1.1
+notes: r:0.2 88:0.5

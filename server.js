@@ -98,6 +98,17 @@ const CHARS = {
 function cleanChar(v) {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(CHARS, v) ? v : 'robo';
 }
+const CHAR_IDS = Object.keys(CHARS);
+function randomChar() {
+  return CHAR_IDS[Math.floor(Math.random() * CHAR_IDS.length)];
+}
+function randomOtherChar(cur) {
+  const others = CHAR_IDS.filter((id) => id !== cur);
+  if (!others.length) return cur;
+  return others[Math.floor(Math.random() * others.length)];
+}
+// v1.4.1: bots entram com personagem aleatório e podem trocar ao fim da partida.
+const BOT_CHAR_SWAP_CHANCE = Math.min(1, envNumber('ARENA_BOT_SWAP_CHANCE', 0.5));
 
 // Eventos da arena por rodada: paredes fixas começam a sumir e, se a rodada
 // demorar, a área jogável fecha em anéis até sobrar um quadrado central 5x5.
@@ -300,6 +311,8 @@ const server = http.createServer((req, res) => {
       speedBuffMs: SPEED_BUFF_MS,
       freezeMs: CHARS.neve.freezeMs,
       pushMs: CHARS.neve.pushMs,
+      shieldExplosions: 1,
+      botSwapChance: BOT_CHAR_SWAP_CHANCE,
       fuseMs: FUSE_MS,
     }));
     return;
@@ -454,7 +467,7 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     name,
     isBot,
     botLevel: level,
-    char: isBot ? 'robo' : cleanChar(char),
+    char: isBot ? randomChar() : cleanChar(char),
     ws: ws || null,
     connected: true,
     dcAt: 0,
@@ -495,6 +508,11 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     speedUntil: 0,
     // Habilidades ativas / efeitos temporários
     shieldUntil: 0,
+    shieldUsed: false,        // v1.4.1: o Campo de Força absorve só 1 explosão
+    shieldGraceBoom: 0,       // id da explosão absorvida (chamas dela não ferem mais)
+    shieldGraceUntil: 0,
+    frozenBombId: 0,          // bomba congelada pelo Boneco de Neve (trava a recarga)
+    teleportSeq: 0,           // v1.4.1: epoch de teleporte (reconciliação do cliente)
     abilityReadyAt: 0,
     pushReadyAt: 0,
     ai: isBot ? { level, bombCooldown: 0 } : null,
@@ -713,6 +731,11 @@ function startRound(room, now) {
     p.speedUntil = 0;
     p.stepMs = stepMsForPlayer(p);
     p.shieldUntil = 0;
+    p.shieldUsed = false;
+    p.shieldGraceBoom = 0;
+    p.shieldGraceUntil = 0;
+    p.frozenBombId = 0;
+    p.teleportSeq = 0;
     p.abilityReadyAt = 0;
     p.pushReadyAt = 0;
     if (p.ai) p.ai.bombCooldown = now + 350 + Math.random() * 500;
@@ -749,6 +772,11 @@ function abortToLobby(room) {
     p.speedUntil = 0;
     p.stepMs = stepMsForPlayer(p);
     p.shieldUntil = 0;
+    p.shieldUsed = false;
+    p.shieldGraceBoom = 0;
+    p.shieldGraceUntil = 0;
+    p.frozenBombId = 0;
+    p.teleportSeq = 0;
     p.abilityReadyAt = 0;
     p.pushReadyAt = 0;
     p.inputDir = 0;
@@ -766,24 +794,35 @@ function abortToLobby(room) {
 // - Vaga com outro jogador humano: o dono da vaga recebe um pedido e aceita
 //   ou recusa; só então as vagas (e as cores/spawns) são trocadas.
 // ---------------------------------------------------------------------------
+function placePlayerInSlot(p, slot) {
+  p.slot = slot;
+  const sp = SPAWNS[slot];
+  p.color = sp.color;
+  p.cx = sp.x;
+  p.cy = sp.y;
+  p.nx = sp.x;
+  p.ny = sp.y;
+  p.prog = 0;
+  p.x = (sp.x + 0.5) * TILE;
+  p.y = (sp.y + 0.5) * TILE;
+}
+
 function swapSlots(room, a, b) {
   const sa = a.slot;
   const sb = b.slot;
-  a.slot = sb;
-  b.slot = sa;
-  const spa = SPAWNS[a.slot];
-  const spb = SPAWNS[b.slot];
-  a.color = spa.color;
-  b.color = spb.color;
-  for (const [p, sp] of [[a, spa], [b, spb]]) {
-    p.cx = sp.x;
-    p.cy = sp.y;
-    p.nx = sp.x;
-    p.ny = sp.y;
-    p.prog = 0;
-    p.x = (sp.x + 0.5) * TILE;
-    p.y = (sp.y + 0.5) * TILE;
-  }
+  placePlayerInSlot(a, sb);
+  placePlayerInSlot(b, sa);
+}
+
+// v1.4.1: o anfitrião arrasta um card (dele, de outro jogador ou de um bot)
+// para uma vaga livre do lobby; leva cor e ponto de nascimento da nova vaga.
+function movePlayerToSlot(room, p, slot) {
+  if (!p || !Number.isInteger(slot) || slot < 0 || slot >= MAX_PLAYERS) return false;
+  if ([...room.players.values()].some((q) => q.slot === slot && q.id !== p.id)) return false;
+  if (p.slot === slot) return false;
+  clearSwapRequestsFor(room, p.id);
+  placePlayerInSlot(p, slot);
+  return true;
 }
 
 function clearSwapRequestsFor(room, pid) {
@@ -1245,6 +1284,10 @@ function sealCells(room, cells) {
       b.owner.activeBombs = Math.max(0, b.owner.activeBombs - 1);
       if (b.kind === 'default') b.owner.activeDefault = Math.max(0, (b.owner.activeDefault || 0) - 1);
     }
+    if (b.frozenBy) {
+      const fo = room.players.get(b.frozenBy);
+      if (fo && fo.frozenBombId === b.id) fo.frozenBombId = 0;
+    }
     return false;
   });
   room.powerups = room.powerups.filter((u) => !sealed.has(key(u.x, u.y)));
@@ -1413,6 +1456,14 @@ function processExplosions(room, now) {
       bomb.owner.activeBombs = Math.max(0, bomb.owner.activeBombs - 1);
       if (bomb.kind === 'default') bomb.owner.activeDefault = Math.max(0, (bomb.owner.activeDefault || 0) - 1);
     }
+    // v1.4.1: a recarga do Toque Congelante só começa quando a bomba congelada explode.
+    if (bomb.frozenBy) {
+      const fowner = room.players.get(bomb.frozenBy);
+      if (fowner && fowner.frozenBombId === bomb.id) {
+        fowner.frozenBombId = 0;
+        fowner.abilityReadyAt = now + CHARS.neve.cooldownMs;
+      }
+    }
     const bchar = bomb.char || (bomb.owner && bomb.owner.char) || 'robo';
 
     const cells = [[bomb.x, bomb.y]];
@@ -1445,7 +1496,7 @@ function processExplosions(room, now) {
 
     room.fx.push({ k: 'boom', x: bomb.x, y: bomb.y, range: bomb.range, char: bchar, owner: bomb.ownerId, kind: bomb.kind });
     for (const [x, y] of cells) {
-      room.flames.push({ x, y, until: now + FLAME_MS, created: now, char: bchar, owner: bomb.ownerId });
+      room.flames.push({ x, y, until: now + FLAME_MS, created: now, char: bchar, owner: bomb.ownerId, boom: bomb.id });
     }
   }
 }
@@ -1453,19 +1504,46 @@ function processExplosions(room, now) {
 function killCheck(room, now) {
   const active = room.flames.filter((f) => f.until > now);
   if (active.length) {
-    const flameSet = new Set(active.map((f) => key(f.x, f.y)));
+    const byCell = new Map();
+    for (const f of active) {
+      const k = key(f.x, f.y);
+      let list = byCell.get(k);
+      if (!list) { list = []; byCell.set(k, list); }
+      list.push(f);
+    }
     for (const p of room.players.values()) {
       if (!p.inRound || !p.alive) continue;
-      // Robô com o escudo de energia ativo não é atingido pelas explosões.
-      if (p.shieldUntil && now < p.shieldUntil) continue;
-      if (boxHitsSet(room, p, flameSet)) {
-        p.alive = false;
-        p.inputDir = 0;
-        const pos = playerPos(p);
-        const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
-        stopPlayer(p);
-        room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id });
+      const pos = playerPos(p);
+      const c = boxCells(pos.x, pos.y);
+      const hits = [];
+      for (let cy = c.t; cy <= c.b; cy++) {
+        for (let cx = c.l; cx <= c.r; cx++) {
+          const list = byCell.get(key(cx, cy));
+          if (list) for (const f of list) hits.push(f);
+        }
       }
+      if (!hits.length) continue;
+      // v1.4.1: as chamas da explosão já absorvida pelo Campo de Força não
+      // ferem o Robô; qualquer outra explosão (nova) é letal.
+      const grace = p.shieldGraceUntil && now <= p.shieldGraceUntil ? p.shieldGraceBoom : 0;
+      const effective = grace ? hits.filter((f) => f.boom !== grace) : hits;
+      if (!effective.length) continue;
+      if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed) {
+        // O Campo de Força absorve UMA explosão e se estilhaça; as demais
+        // explosões (inclusive no mesmo instante) atingem o Robô.
+        const boomId = effective[0].boom != null ? effective[0].boom : -1;
+        p.shieldUntil = 0;
+        p.shieldUsed = true;
+        p.shieldGraceBoom = boomId;
+        p.shieldGraceUntil = now + FLAME_MS + 150;
+        room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
+        if (!effective.some((f) => (f.boom != null ? f.boom : -1) !== boomId)) continue;
+      }
+      p.alive = false;
+      p.inputDir = 0;
+      const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
+      stopPlayer(p);
+      room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id });
     }
     room.powerups = room.powerups.filter((u) => {
       const burned = active.some((f) => f.x === u.x && f.y === u.y && f.created > u.created);
@@ -1585,6 +1663,17 @@ function pushFrozenBomb(room, p, msg, now, dir) {
   return { ok: true, changed: true };
 }
 
+// v1.4.1: o Boneco de Neve empurra sozinho a bomba congelada que estiver ao
+// alcance, 1 bloco a cada pushMs (0,25 s), na direção do olhar (p.dir).
+function updateFrozenPushes(room, now) {
+  for (const p of room.players.values()) {
+    if (!p.inRound || !p.alive) continue;
+    if (cleanChar(p.char) !== 'neve') continue;
+    const dir = p.dir >= 1 && p.dir <= 4 ? p.dir : 2;
+    pushFrozenBomb(room, p, null, now, dir);
+  }
+}
+
 function useAbility(room, p, msg, now) {
   if (!p.alive || !p.inRound) return { ok: false, quiet: true };
   updateTemporaryBuffs(room, p, now);
@@ -1597,6 +1686,13 @@ function useAbility(room, p, msg, now) {
     // a recarga do congelamento). Sem ela, congela a bomba mais próxima.
     const pushed = pushFrozenBomb(room, p, msg, now, dir);
     if (pushed) return pushed;
+    // Enquanto a bomba congelada ainda não explodiu, não dá para congelar outra:
+    // a recarga de 5 s só começa no instante em que ela explode.
+    if (p.frozenBombId) {
+      const cur = room.bombs.find((b) => b.id === p.frozenBombId && !b.exploding);
+      if (cur) return { ok: false, code: 'COOLDOWN', msg: 'Aguarde a bomba congelada explodir.' };
+      p.frozenBombId = 0;
+    }
     if (now < (p.abilityReadyAt || 0)) {
       return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
     }
@@ -1606,7 +1702,7 @@ function useAbility(room, p, msg, now) {
     target.explodeAt = now + cfg.freezeMs; // após o prazo congelada, explode na hora
     target.frozenBy = p.id;
     target.nextPushAt = now + cfg.pushMs;
-    p.abilityReadyAt = now + cfg.cooldownMs;
+    p.frozenBombId = target.id;
     p.dir = dir;
     room.fx.push({ k: 'freeze', x: target.x, y: target.y, id: target.id, owner: p.id, char: 'neve', ms: cfg.freezeMs });
     return { ok: true, changed: true };
@@ -1618,9 +1714,12 @@ function useAbility(room, p, msg, now) {
 
   if (char === 'robo') {
     p.shieldUntil = now + cfg.shieldMs;
+    p.shieldUsed = false;
+    p.shieldGraceBoom = 0;
+    p.shieldGraceUntil = 0;
     p.abilityReadyAt = now + cfg.cooldownMs;
     p.dir = dir;
-    room.fx.push({ k: 'ability', ability: 'shield', kind: 'shield', x: p.cx, y: p.cy, id: p.id, char: 'robo', ms: cfg.shieldMs });
+    room.fx.push({ k: 'ability', ability: 'shield', kind: 'shield', x: p.cx, y: p.cy, px: p.x, py: p.y, id: p.id, char: 'robo', ms: cfg.shieldMs });
     return { ok: true, changed: true };
   }
 
@@ -1657,8 +1756,9 @@ function useAbility(room, p, msg, now) {
   p.lastMoveAt = now;
   p.moveTokens = speedPxPerMs(p.speed) * MOVE_ALLOW_MS + 2;
   p.moveTokenAt = now;
+  p.teleportSeq = (p.teleportSeq || 0) + 1;
   p.abilityReadyAt = now + cfg.cooldownMs;
-  room.fx.push({ k: 'blink', fx: fromX, fy: fromY, x: p.x, y: p.y, tx, ty, id: p.id, char: 'maga' });
+  room.fx.push({ k: 'blink', fx: fromX, fy: fromY, x: p.x, y: p.y, tx, ty, dir, id: p.id, char: 'maga', tp: p.teleportSeq });
   collectPowerup(room, p, now);
   return { ok: true, changed: true };
 }
@@ -1713,6 +1813,10 @@ function snapshot(room, now) {
         // Habilidade ativa
         abilityCd: Math.max(0, (p.abilityReadyAt || 0) - now),
         shieldLeft: p.shieldUntil ? Math.max(0, p.shieldUntil - now) : 0,
+        freezing: !!p.frozenBombId,
+        // v1.4.1: epoch de teleporte — quando muda, o cliente adota a posição do
+        // servidor na hora (corrige o Salto Arcano que ficava preso no lugar antigo).
+        tp: p.teleportSeq || 0,
       };
     }),
     bombs: room.bombs.map((b) => {
@@ -1779,12 +1883,26 @@ function tickRoom(room, now) {
       if (p.isBot && p.inRound && p.alive) updateMovement(room, p, now, dt);
     }
 
+    // 1.5) Boneco de Neve empurra a bomba congelada 1 bloco a cada 0,25 s
+    updateFrozenPushes(room, now);
+
     // 2) chamas expiradas + explosões
     room.flames = room.flames.filter((f) => f.until > now);
     processExplosions(room, now);
 
     // 3) mortes e powerups queimados
     killCheck(room, now);
+
+    // 3.2) Campo de Força que esgotou o tempo limite (sem ser estilhaçado)
+    for (const p of room.players.values()) {
+      if (p.shieldUntil && now >= p.shieldUntil) {
+        p.shieldUntil = 0;
+        if (p.inRound && p.alive) {
+          const pos = playerPos(p);
+          room.fx.push({ k: 'shieldEnd', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
+        }
+      }
+    }
 
     // 3.5) eventos da arena: paredes fixas somem e a área fecha até 5x5
     updateArenaEvents(room, now);
@@ -1807,6 +1925,11 @@ function tickRoom(room, now) {
         room.phase = 'matchEnd';
         room.championId = winner.id;
         room.nextRoundAt = null;
+        // v1.4.1: ao fim da partida cada bot tem chance de trocar de personagem.
+        for (const p of room.players.values()) {
+          if (!p.isBot) continue;
+          if (Math.random() < BOT_CHAR_SWAP_CHANCE) p.char = randomOtherChar(p.char);
+        }
       } else {
         room.phase = 'roundEnd';
         room.nextRoundAt = now + ROUND_DELAY_MS;
@@ -2381,6 +2504,31 @@ function handleMessage(ws, msg, now) {
 
     case 'swapDecision': {
       answerSlotSwap(room, p, msg);
+      return;
+    }
+
+    case 'moveSlot': {
+      // v1.4.1: o anfitrião arrasta um card para uma vaga livre do lobby.
+      if (room.hostId !== p.id) {
+        send(ws, { t: 'error', code: 'MOVE_HOST', msg: 'Só o anfitrião pode mover os cards.' });
+        return;
+      }
+      if (room.phase !== 'lobby') {
+        send(ws, { t: 'error', code: 'MOVE_LOBBY', msg: 'Só dá para mover os cards na sala de espera.' });
+        return;
+      }
+      const target = room.players.get(String(msg.id));
+      const slot = Number(msg.slot);
+      if (!target || !Number.isInteger(slot) || slot < 0 || slot >= MAX_PLAYERS) return;
+      if (target.slot === slot) return;
+      if ([...room.players.values()].some((q) => q.slot === slot)) {
+        send(ws, { t: 'error', code: 'MOVE_OCCUPIED', msg: 'Essa vaga já está ocupada.' });
+        return;
+      }
+      if (movePlayerToSlot(room, target, slot)) {
+        broadcastRoom(room);
+        send(ws, { t: 'slotMoved', id: target.id, name: target.name, slot, color: target.color });
+      }
       return;
     }
 

@@ -1098,6 +1098,72 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
 }
 .slot-swap-ico + .slot-remove { margin-left: 0; }
 
+/* Arrastar cards no lobby (v1.4.1): só o anfitrião; solta em uma vaga livre */
+.slot.draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.slot.draggable:active { cursor: grabbing; }
+.slot.draggable img { -webkit-user-drag: none; pointer-events: none; }
+.slot.draggable.drag-source {
+  opacity: 0.32;
+  border-style: dashed;
+  border-color: rgba(255, 176, 32, 0.55);
+}
+.slot-drag-ico {
+  flex: none;
+  margin-left: auto;
+  width: 24px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: #8f9bc4;
+  font-size: 1.05rem;
+  line-height: 1;
+  pointer-events: none;
+}
+.slot.draggable:hover .slot-drag-ico { color: #ffcf70; }
+.slot-drag-ico + .slot-swap-ico,
+.slot-drag-ico + .slot-remove { margin-left: 0; }
+
+/* Vaga livre durante o arraste: todas acendem; a que está sob o card fica forte */
+.slot.empty.drop-ready {
+  border-color: rgba(255, 176, 32, 0.55);
+  background: rgba(255, 176, 32, 0.07);
+  color: #ffe2ad;
+  transform: scale(1.015);
+}
+.slot.empty.drop-hover {
+  border-color: #ffd257;
+  border-style: solid;
+  background: rgba(255, 176, 32, 0.2);
+  box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.22), 0 16px 32px -20px rgba(255, 176, 32, 0.8);
+  transform: scale(1.035);
+}
+.slot.empty.drop-hover .plus {
+  border-color: #ffd257;
+  color: #fff0c2;
+  background: rgba(255, 176, 32, 0.26);
+}
+.slot.empty.drop-hover .slot-empty-txt small { color: #ffe2ad; }
+.slot-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.94;
+  transform: rotate(-2deg) scale(1.03);
+  background: rgba(12, 16, 36, 0.96);
+  box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.85), 0 0 0 2px rgba(255, 176, 32, 0.6);
+}
+body.slot-dragging {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .lobby-actions {
   display: flex;
   flex-wrap: wrap;

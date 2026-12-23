@@ -38,15 +38,15 @@
     robo: {
       id: 'robo', name: 'Robô', icon: '🤖', art: 'chars/robo.svg',
       ability: 'shield', abilityName: 'Campo de Força', abilityIcon: '🛡',
-      abilityShort: 'Fica imune a explosões por 2,5 s.',
-      abilityDesc: 'Ativa um campo de força que ignora explosões por 2,5 s. Recarga: 9 s.',
+      abilityShort: 'Absorve 1 explosão (ou dura 2,5 s).',
+      abilityDesc: 'Ativa um campo de força que absorve 1 explosão e se estilhaça (ou expira em 2,5 s). Recarga: 9 s.',
       cooldownMs: 9000, activeMs: 2500,
     },
     neve: {
       id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg',
       ability: 'freeze', abilityName: 'Toque Congelante', abilityIcon: '❄',
       abilityShort: 'Congela uma bomba por 3 s e a empurra.',
-      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Toque de novo para empurrar a bomba congelada 1 casa a cada 0,25 s.',
+      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo) e empurra a bomba congelada 1 casa a cada 0,25 s. A recarga de 5 s só começa quando ela explode.',
       cooldownMs: 5000, activeMs: 3000, pushMs: 250,
     },
     maga: {
@@ -107,6 +107,7 @@
       lastMoveKind: 0, // 1 reto, 2 deslizando na parede
       lastVecX: 0,
       lastVecY: 0,
+      tp: 0, // epoch de teleporte (Salto Arcano): quando muda, adota a posição do servidor
       // Bombas previstas localmente (render, som e cooldown imediatos; o servidor
       // confirma ou recusa): [{ req, x, y, range, placedAt, explodeAt, state }]
       bombs: [],
@@ -135,6 +136,7 @@
     rings: [],
     floaters: [],
     wallGhosts: [],
+    blinkGhosts: [], // vultos da Maga que ficam para trás no Salto Arcano
     shake: 0,
   };
 
@@ -194,6 +196,9 @@
     loseGame: 'sons/jogo_derrota.ogg',
     soundOn: 'sons/som_ligar.ogg',
     soundOff: 'sons/som_desligar.ogg',
+    charSelect: 'sons/selecao_personagem.ogg',
+    shieldBreak: 'sons/escudo_quebrar.ogg',
+    shieldEnd: 'sons/escudo_expirar.ogg',
     music: 'sons/bombarena_partida.ogg',
   };
   // Ganhos relativos sugeridos em sons/LEIA-ME.md
@@ -204,7 +209,10 @@
     roundWin: 0.65, roundLose: 0.5, champion: 0.8, loseGame: 0.7,
     // A música da partida é contínua e com pico cheio; fica bem abaixo dos
     // efeitos para não abafar explosões, bombas e avisos.
-    soundOn: 0.65, soundOff: 0.65, music: 0.25,
+    soundOn: 0.65, soundOff: 0.65,
+    // v1.4.1: seleção de personagem bem suave; escudo estilhaçando / expirando
+    charSelect: 0.38, shieldBreak: 0.8, shieldEnd: 0.62,
+    music: 0.25,
   };
   const MASTER_GAIN = 0.85;
 
@@ -468,6 +476,9 @@
     roundWin() { this.play('roundWin'); },
     roundLose() { this.play('roundLose'); },
     loseGame() { this.play('loseGame'); },
+    charSelect() { this.play('charSelect'); },
+    shieldBreak() { this.play('shieldBreak'); },
+    shieldEnd() { this.play('shieldEnd'); },
   };
 
   function soundUnlock() {
@@ -750,6 +761,102 @@
     closeBotModal();
     if (slot == null) return;
     sendMsg({ t: 'addBot', slot, difficulty: lv });
+  }
+
+  // =========================================================================
+  // Arrastar cards no lobby (v1.4.1) — só o anfitrião
+  // Arrasta o próprio card, o de outro jogador ou o de um bot para uma vaga
+  // livre (data-empty-slot). Funciona com mouse e toque via Pointer Events;
+  // um clique sem arrastar continua usando a troca de vaga da v1.4.0.
+  // =========================================================================
+  const SlotDrag = { pending: null, active: null, ghost: null, hover: null, justDraggedAt: -9999 };
+
+  function slotDragCleanup() {
+    if (SlotDrag.ghost) {
+      try { SlotDrag.ghost.remove(); } catch (_) { /* ignora */ }
+      SlotDrag.ghost = null;
+    }
+    if (SlotDrag.active && SlotDrag.active.card) SlotDrag.active.card.classList.remove('drag-source');
+    document.body.classList.remove('slot-dragging');
+    document.querySelectorAll('#lobbySlots .drop-ready, #lobbySlots .drop-hover').forEach((el) => {
+      el.classList.remove('drop-ready', 'drop-hover');
+    });
+    SlotDrag.hover = null;
+    SlotDrag.pending = null;
+    SlotDrag.active = null;
+  }
+
+  function cancelSlotDrag() {
+    if (SlotDrag.pending || SlotDrag.active || SlotDrag.ghost) slotDragCleanup();
+  }
+
+  function slotDropAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const slotEl = el && el.closest ? el.closest('[data-empty-slot]') : null;
+    if (!slotEl || !$('lobbySlots') || !$('lobbySlots').contains(slotEl)) return null;
+    const n = Number(slotEl.getAttribute('data-empty-slot'));
+    return Number.isInteger(n) ? n : null;
+  }
+
+  function startSlotDrag(e) {
+    const p = SlotDrag.pending;
+    if (!p || !p.card) return;
+    const rect = p.card.getBoundingClientRect();
+    const ghost = p.card.cloneNode(true);
+    ghost.classList.add('slot-drag-ghost');
+    ghost.classList.remove('drag-source', 'swap-target', 'draggable', 'self');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.top = rect.top + 'px';
+    document.body.appendChild(ghost);
+    p.card.classList.add('drag-source');
+    document.body.classList.add('slot-dragging');
+    document.querySelectorAll('#lobbySlots [data-empty-slot]').forEach((el) => el.classList.add('drop-ready'));
+    SlotDrag.active = { ...p, offsetX: p.x - rect.left, offsetY: p.y - rect.top, ghost };
+    SlotDrag.ghost = ghost;
+    SlotDrag.pending = null;
+  }
+
+  function onSlotDragMove(e) {
+    const a = SlotDrag.active;
+    if (!a) {
+      const p = SlotDrag.pending;
+      if (!p || e.pointerId !== p.pointerId) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 7) return;
+      startSlotDrag(e);
+      if (!SlotDrag.active) return;
+      e.preventDefault();
+    }
+    const active = SlotDrag.active;
+    if (!active || e.pointerId !== active.pointerId) return;
+    e.preventDefault();
+    SlotDrag.ghost.style.left = (e.clientX - active.offsetX) + 'px';
+    SlotDrag.ghost.style.top = (e.clientY - active.offsetY) + 'px';
+    const target = slotDropAt(e.clientX, e.clientY);
+    const targetEl = target != null ? document.querySelector(`#lobbySlots [data-empty-slot="${target}"]`) : null;
+    if (SlotDrag.hover !== targetEl) {
+      if (SlotDrag.hover) SlotDrag.hover.classList.remove('drop-hover');
+      SlotDrag.hover = targetEl;
+      if (targetEl) targetEl.classList.add('drop-hover');
+    }
+  }
+
+  function onSlotDragEnd(e) {
+    const a = SlotDrag.active;
+    if (a) {
+      if (e.pointerId != null && e.pointerId !== a.pointerId) return;
+      const target = e.type === 'pointercancel' ? null : slotDropAt(e.clientX, e.clientY);
+      const data = { id: a.id, slot: a.slot };
+      slotDragCleanup();
+      SlotDrag.justDraggedAt = performance.now();
+      if (target != null && target !== data.slot) {
+        sendMsg({ t: 'moveSlot', id: data.id, slot: target });
+      }
+      return;
+    }
+    const p = SlotDrag.pending;
+    if (p && (e.pointerId == null || e.pointerId === p.pointerId)) SlotDrag.pending = null;
   }
 
   // =========================================================================
@@ -1215,7 +1322,9 @@
     S.rings.length = 0;
     S.floaters.length = 0;
     S.wallGhosts.length = 0;
+    S.blinkGhosts.length = 0;
     S.shake = 0;
+    cancelSlotDrag();
     S.touchPointers.clear();
     joyReset();
     bombCancelAll();
@@ -1747,6 +1856,7 @@
       S.rings.length = 0;
       S.floaters.length = 0;
       S.wallGhosts.length = 0;
+      S.blinkGhosts.length = 0;
       S.shake = 0;
       S.remote.clear();
     }
@@ -1796,6 +1906,9 @@
       if (S.swapSentId === msg.id) S.swapSentId = null;
       if (S.swapReq && S.swapReq.id === msg.id) closeSwapModal(null);
       toast(msg.toName ? `${msg.toName} saiu — pedido de troca cancelado.` : 'Pedido de troca cancelado.', 2600);
+    } else if (msg.t === 'slotMoved') {
+      Sound.charSelect();
+      toast(`${msg.name} foi para a vaga ${(msg.slot || 0) + 1}.`, 2000);
     } else if (msg.t === 'error') handleServerError(msg);
   }
 
@@ -1973,6 +2086,7 @@
     if (!s.allowJoin) hint += ' Entrada de novos jogadores bloqueada.';
     else if (s.visibility !== 'private') hint += ' Quem chegar com a partida em andamento entra na próxima rodada.';
     hint += ' Toque em outra vaga para trocar de lugar (bots trocam na hora; com outro jogador, ele precisa aceitar).';
+    if (isHost) hint += ' Arraste um card para uma vaga livre para mover você, um jogador ou um bot.';
     if ($('lobbyHint')) $('lobbyHint').textContent = hint;
     if ($('btnCopyLink')) $('btnCopyLink').textContent = s.visibility === 'code' ? '🔗 Copiar link do convite' : '🔗 Copiar link da sala';
 
@@ -1987,14 +2101,18 @@
           `<span class="plus" aria-hidden="true">+</span>` +
           `<span class="slot-empty-txt">Vaga livre${clickable ? '<small>toque para colocar um bot</small>' : ''}</span>`;
         html += clickable
-          ? `<button class="slot empty slot-add-bot" type="button" data-bot-slot="${slot}" aria-label="Vaga ${slot + 1} livre — adicionar bot">${inner}</button>`
+          ? `<button class="slot empty slot-add-bot" type="button" data-bot-slot="${slot}" data-empty-slot="${slot}" aria-label="Vaga ${slot + 1} livre — adicionar bot ou soltar um card aqui">${inner}</button>`
           : `<div class="slot empty">${inner}</div>`;
         continue;
       }
       const isSelf = p.id === you.id;
       const canSwap = !isSelf && room.phase === 'lobby';
+      const canDrag = isHost && room.phase === 'lobby';
       const swapAttr = canSwap
         ? ` data-swap-slot="${p.slot}" role="button" tabindex="0" aria-label="Trocar de lugar com ${esc(p.name)}" title="Trocar de lugar com ${esc(p.name)}"`
+        : '';
+      const dragAttr = canDrag
+        ? ` data-drag-id="${esc(p.id)}" data-drag-slot="${p.slot}" title="Arraste para uma vaga livre"`
         : '';
       const tags = [];
       if (p.id === room.hostId) tags.push('<span class="tag host">👑 Anfitrião</span>');
@@ -2002,22 +2120,22 @@
       if (p.isBot) {
         const bl = botLevelInfo(p.botLevel);
         tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">🤖 ${esc(bl.label)}</span>`);
-      } else {
-        const ci = charInfo(p.char);
-        tags.push(`<span class="tag char c-${esc(ci.id)}">${ci.icon} ${esc(ci.name)}</span>`);
       }
+      const ci = charInfo(p.char);
+      tags.push(`<span class="tag char c-${esc(ci.id)}">${ci.icon} ${esc(ci.name)}</span>`);
       if (!p.connected) tags.push('<span class="tag off">Desconectado</span>');
-      const art = p.isBot ? botArtUrl(p.botLevel) : charArtUrl(p.char);
-      const avatar = `<img src="${esc(art)}" alt="" width="46" height="46">`;
+      const art = p.isBot && ci.id === 'robo' ? botArtUrl(p.botLevel) : charArtUrl(p.char);
+      const avatar = `<img src="${esc(art)}" alt="" width="46" height="46" draggable="false">`;
       const removeBtn =
         isHost && p.isBot
           ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" title="Remover bot" aria-label="Remover ${esc(p.name)}">✕</button>`
           : '';
       const swapIco = canSwap ? '<span class="slot-swap-ico" aria-hidden="true">⇄</span>' : '';
-      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canSwap ? 'swap-target' : 'self'}" style="--c:${esc(p.color)}"${swapAttr}>
+      const dragIco = canDrag ? '<span class="slot-drag-ico" aria-hidden="true">⠿</span>' : '';
+      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canSwap ? 'swap-target' : 'self'} ${canDrag ? 'draggable' : ''}" style="--c:${esc(p.color)}"${swapAttr}${dragAttr}>
         <div class="avatar has-art" aria-hidden="true">${avatar}</div>
         <div class="slot-info"><div class="slot-name">${esc(p.name)}</div><div class="slot-tags">${tags.join('')}</div></div>
-        ${swapIco}${removeBtn}
+        ${dragIco}${swapIco}${removeBtn}
       </div>`;
     }
     $('lobbySlots').innerHTML = html;
@@ -2127,10 +2245,10 @@
         ${shieldTxt}
       </span>`;
     }
-    const letter = p.bot
+    const letter = p.bot && ci.id === 'robo'
       ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="40" height="40">`
       : `<img src="${esc(charArtUrl(p.char))}" alt="" width="40" height="40">`;
-    const who = p.bot ? ` (bot ${botLevelInfo(p.botLevel).label})` : ` (${ci.name})`;
+    const who = p.bot ? ` (bot ${botLevelInfo(p.botLevel).label} · ${ci.name})` : ` (${ci.name})`;
     const title = `${p.name}${who}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
     return `<div class="${cls.join(' ')}" style="--c:${esc(p.color)}" title="${esc(title)}">
       <span class="chip-avatar has-art" aria-hidden="true">${letter}</span>
@@ -2608,7 +2726,29 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.tp = 0;
     L.bombs.length = 0;
+  }
+
+  // Adota na hora uma posição autoritativa do servidor (teleporte da Maga):
+  // descarta o histórico antigo para o próximo 'move' partir da casa nova.
+  function snapLocalTo(x, y, dir) {
+    const L = S.local;
+    if (!L.active) return;
+    if (Number.isFinite(x)) L.x = x;
+    if (Number.isFinite(y)) L.y = y;
+    L.sentValid = false;
+    L.sentX = L.x;
+    L.sentY = L.y;
+    L.history.length = 0;
+    L.tapX = 0;
+    L.tapY = 0;
+    L.tapUntil = 0;
+    L.lastMoveKind = 0;
+    L.lastVecX = 0;
+    L.lastVecY = 0;
+    L.moving = false;
+    if (dir >= 1 && dir <= 4) L.dir = dir;
   }
 
   function adoptLocal(me, round) {
@@ -2632,6 +2772,7 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.tp = me.tp || 0;
     L.bombs.length = 0;
   }
 
@@ -2650,6 +2791,12 @@
       return;
     }
     if (me.step && me.step !== L.stepMs) L.stepMs = me.step;
+    // v1.4.1: Salto Arcano — quando o epoch de teleporte muda, a simulação local
+    // larga a posição antiga e passa a desenhar/andar da casa nova na hora.
+    if (me.tp !== undefined && me.tp !== (L.tp || 0)) {
+      L.tp = me.tp;
+      snapLocalTo(me.x, me.y, me.dir);
+    }
     const ack = me.seq || 0;
     if (ack > 0 && ack <= L.seq) {
       const h = L.history.find((e) => e.seq === ack);
@@ -3115,11 +3262,39 @@
         });
       } else if (f.k === 'ability') {
         Sound.synth(f.ability || 'shield');
-        S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.42, color: '120, 226, 255', width: 4 });
-        S.rings.push({ x: cx, y: cy, r: 6, maxR: TILE * 0.8, life: 0, maxLife: 0.32, color: '255, 255, 255', width: 2 });
-        S.floaters.push({ x: cx, y: cy - 18, text: 'ESCUDO!', color: 'rgb(140, 235, 255)', life: 0, maxLife: 0.8 });
-        addParticles(12, cx, cy, ['#d9fbff', '#7fe0ff', '#3fa9ff'], {
+        const ax = Number.isFinite(f.px) ? f.px : cx;
+        const ay = Number.isFinite(f.py) ? f.py : cy;
+        S.rings.push({ x: ax, y: ay, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.42, color: '120, 226, 255', width: 4 });
+        S.rings.push({ x: ax, y: ay, r: 6, maxR: TILE * 0.8, life: 0, maxLife: 0.32, color: '255, 255, 255', width: 2 });
+        S.floaters.push({ x: ax, y: ay - 22, text: 'ESCUDO!', color: 'rgb(140, 235, 255)', life: 0, maxLife: 0.8 });
+        addParticles(12, ax, ay, ['#d9fbff', '#7fe0ff', '#3fa9ff'], {
           shape: 'circle', speedMin: 30, speedMax: 120, up: 50, gravity: -90, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 2.5, sizeMax: 5,
+        });
+      } else if (f.k === 'shieldBreak') {
+        // v1.4.1: VFX de escudo estilhaçando + som de janela quebrando.
+        Sound.shieldBreak();
+        const bx = Number.isFinite(f.px) ? f.px : cx;
+        const by = Number.isFinite(f.py) ? f.py : cy;
+        S.shake = Math.max(S.shake, 4.2);
+        S.rings.push({ x: bx, y: by, r: 8, maxR: TILE * 1.3, life: 0, maxLife: 0.34, color: '190, 246, 255', width: 5 });
+        S.rings.push({ x: bx, y: by, r: 4, maxR: TILE * 0.9, life: 0, maxLife: 0.26, color: '255, 255, 255', width: 2.5 });
+        S.floaters.push({ x: bx, y: by - 26, text: 'ESCUDO ESTILHAÇOU!', color: 'rgb(178, 240, 255)', life: 0, maxLife: 0.95 });
+        // Estilhaços de vidro/energia voando para todos os lados (com gravidade).
+        addParticles(26, bx, by, ['#f4fdff', '#bdefff', '#7fd8ff', '#4aa8ff', '#d7c4ff'], {
+          shape: 'shard', speedMin: 130, speedMax: 380, up: 70, gravity: 560, lifeMin: 0.5, lifeMax: 0.95, sizeMin: 5, sizeMax: 11, jitter: 16, spread: Math.PI * 2,
+        });
+        addParticles(14, bx, by, ['#ffffff', '#d9fbff', '#8ee4ff'], {
+          shape: 'spark', speedMin: 90, speedMax: 300, gravity: 160, lifeMin: 0.22, lifeMax: 0.5, sizeMin: 2.5, sizeMax: 4.5,
+        });
+      } else if (f.k === 'shieldEnd') {
+        // v1.4.1: o Campo de Força esgotou o tempo limite (sumiu sem estilhaçar).
+        Sound.shieldEnd();
+        const ex = Number.isFinite(f.px) ? f.px : cx;
+        const ey = Number.isFinite(f.py) ? f.py : cy;
+        S.rings.push({ x: ex, y: ey, r: 26, maxR: 8, life: 0, maxLife: 0.42, color: '140, 226, 255', width: 3.2 });
+        S.floaters.push({ x: ex, y: ey - 26, text: 'ESCUDO ACABOU', color: 'rgb(150, 214, 240)', life: 0, maxLife: 0.85 });
+        addParticles(10, ex, ey, ['#d9fbff', '#7fe0ff', '#5fb8ee'], {
+          shape: 'circle', speedMin: 12, speedMax: 60, up: 34, gravity: -30, lifeMin: 0.35, lifeMax: 0.7, sizeMin: 2, sizeMax: 4, jitter: 22,
         });
       } else if (f.k === 'blink') {
         Sound.synth('blink');
@@ -3127,14 +3302,35 @@
         const fy0 = f.fy != null ? f.fy : cy;
         const bx = Number.isFinite(f.x) ? f.x : cx;
         const by = Number.isFinite(f.y) ? f.y : cy;
+        const bdir = f.dir >= 1 && f.dir <= 4 ? f.dir : 2;
+        // v1.4.1: VFX do vulto da Maga — silhuetas espectrais ficam para trás
+        // no ponto de partida (e pelo caminho) enquanto ela some na chegada.
+        for (let gi = 0; gi < 3; gi++) {
+          const gt = gi / 3;
+          S.blinkGhosts.push({
+            x: fx0 + (bx - fx0) * gt, y: fy0 + (by - fy0) * gt, dir: bdir,
+            life: 0, maxLife: 0.52 - gi * 0.06, delay: gi * 0.045,
+          });
+        }
         S.rings.push({ x: fx0, y: fy0, r: 10, maxR: 32, life: 0, maxLife: 0.34, color: '205, 130, 255', width: 4 });
         S.rings.push({ x: bx, y: by, r: 8, maxR: 34, life: 0, maxLife: 0.38, color: '235, 180, 255', width: 4 });
-        addParticles(12, fx0, fy0, ['#e9c8ff', '#bd7dff', '#7a45e0'], {
-          shape: 'circle', speedMin: 20, speedMax: 130, up: 30, gravity: -40, lifeMin: 0.3, lifeMax: 0.6, sizeMin: 2.5, sizeMax: 5,
+        addParticles(14, fx0, fy0, ['#e9c8ff', '#bd7dff', '#7a45e0'], {
+          shape: 'circle', speedMin: 20, speedMax: 130, up: 40, gravity: -60, lifeMin: 0.3, lifeMax: 0.6, sizeMin: 2.5, sizeMax: 5,
         });
-        addParticles(12, bx, by, ['#ffffff', '#e9c8ff', '#a76bff'], {
+        addParticles(14, bx, by, ['#ffffff', '#e9c8ff', '#a76bff'], {
           shape: 'spark', speedMin: 50, speedMax: 190, up: 20, gravity: 60, lifeMin: 0.25, lifeMax: 0.5, sizeMin: 2.5, sizeMax: 4.5,
         });
+        // Salto Arcano: posição autoritativa do servidor vale na hora.
+        if (f.id && S.you && f.id === S.you.id) {
+          if (S.local.active) {
+            S.local.tp = f.tp != null ? f.tp : S.local.tp;
+            snapLocalTo(bx, by, bdir);
+          }
+        } else if (f.id && S.remote.has(f.id)) {
+          const rr = S.remote.get(f.id);
+          rr.x = bx;
+          rr.y = by;
+        }
       } else if (f.k === 'brick') {
         if (bricks++ < 5) Sound.brick();
         addParticles(10, cx, cy, ['#d67a48', '#b65a2f', '#8f3f1d', '#f0a36b'], {
@@ -3232,6 +3428,12 @@
     for (let i = S.wallGhosts.length - 1; i >= 0; i--) {
       S.wallGhosts[i].life += dt;
       if (S.wallGhosts[i].life >= S.wallGhosts[i].maxLife) S.wallGhosts.splice(i, 1);
+    }
+    for (let i = S.blinkGhosts.length - 1; i >= 0; i--) {
+      const g = S.blinkGhosts[i];
+      if (g.delay > 0) { g.delay -= dt; continue; }
+      g.life += dt;
+      if (g.life >= g.maxLife) S.blinkGhosts.splice(i, 1);
     }
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 28);
   }
@@ -4124,6 +4326,58 @@
     ctx.ellipse(x, by + 12, 8.5, 3.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // cartola (v1.4.1): copa preta com fita vermelha e fivela dourada
+    const hatY = by - 19.6;
+    ctx.fillStyle = '#0d111c';
+    ctx.beginPath();
+    ctx.ellipse(x, hatY, 11.6, 3.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    const hatG = ctx.createLinearGradient(x - 6, hatY - 10, x + 6, hatY);
+    hatG.addColorStop(0, '#3a4358');
+    hatG.addColorStop(0.45, '#1b2231');
+    hatG.addColorStop(1, '#090c15');
+    ctx.fillStyle = hatG;
+    ctx.beginPath();
+    ctx.moveTo(x - 5.6, hatY);
+    ctx.lineTo(x - 6.6, hatY - 9.6);
+    ctx.quadraticCurveTo(x, hatY - 11.1, x + 6.6, hatY - 9.6);
+    ctx.lineTo(x + 5.6, hatY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(4, 6, 12, 0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // brilho lateral da copa
+    ctx.strokeStyle = 'rgba(190, 214, 245, 0.38)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x - 4.2, hatY - 8.4);
+    ctx.lineTo(x - 3.6, hatY - 2.2);
+    ctx.stroke();
+    // fita vermelha + fivela
+    ctx.fillStyle = '#d83a3a';
+    ctx.beginPath();
+    ctx.moveTo(x - 5.84, hatY - 4.6);
+    ctx.lineTo(x - 5.68, hatY - 1.5);
+    ctx.lineTo(x + 5.68, hatY - 1.5);
+    ctx.lineTo(x + 5.84, hatY - 4.6);
+    ctx.quadraticCurveTo(x, hatY - 3.6, x - 5.84, hatY - 4.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffd257';
+    rr(x - 2.1, hatY - 4.9, 4.2, 3.3, 0.8);
+    ctx.fill();
+    ctx.fillStyle = '#7a4a00';
+    rr(x - 0.9, hatY - 3.9, 1.8, 1.3, 0.3);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(x, hatY - 10.2, 5.8, 1.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     // cachecol
     ctx.fillStyle = '#e24848';
     rr(x - 9.2, by - 8.3, 18.4, 4.8, 2.4);
@@ -4367,6 +4621,29 @@
     ctx.stroke();
   }
 
+  // Vulto da Maga (v1.4.1): silhueta espectral roxa que permanece no ponto de
+  // partida (e no caminho) por alguns instantes, subindo e se dissolvendo.
+  function drawBlinkGhosts(now) {
+    for (const g of S.blinkGhosts) {
+      if (g.delay > 0) continue;
+      const t = Math.min(1, g.life / g.maxLife);
+      const fade = Math.pow(1 - t, 1.5);
+      const rise = t * 11;
+      ctx.save();
+      ctx.globalAlpha = 0.62 * fade;
+      ctx.shadowColor = 'rgba(196, 120, 255, 0.95)';
+      ctx.shadowBlur = 16;
+      // anel arcano no chão
+      ctx.strokeStyle = `rgba(222, 158, 255, ${0.8 * fade})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(g.x, g.y + 15.5, 16 + t * 6, 5.6 + t * 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      drawMageArt({}, g.x, g.y - rise, g.dir, 0, [206, 140, 255], now);
+      ctx.restore();
+    }
+  }
+
   function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
@@ -4392,8 +4669,11 @@
 
     // Bots: arte própria de cada dificuldade (Fácil/Médio/Difícil) sobre o halo
     // na cor da vaga. Se a imagem ainda não carregou, cai no desenho normal.
+    // v1.4.1: bots com personagem aleatório (Neve/Maga) usam a arte do personagem;
+    // a arte de dificuldade fica para os bots Robô.
     let artDrawn = false;
-    if (p.bot) {
+    const pchar = charInfo(p.char).id;
+    if (p.bot && pchar === 'robo') {
       const art = botArtImage(p.botLevel);
       if (art && art.complete && art.naturalWidth > 0) {
         ctx.save();
@@ -4409,7 +4689,6 @@
       }
     }
 
-    const pchar = p.bot ? 'robo' : charInfo(p.char).id;
     if (!artDrawn && pchar === 'neve') {
       drawSnowmanArt(p, x, by, facing, swing, now);
       artDrawn = true;
@@ -4713,6 +4992,21 @@
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - (p.vx / sp) * len, p.y - (p.vy / sp) * len);
         ctx.stroke();
+      } else if (p.shape === 'shard') {
+        // Estilhaço de vidro/energia (usado no escudo estilhaçando).
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size * 0.72);
+        ctx.lineTo(p.size * 0.56, p.size * 0.5);
+        ctx.lineTo(-p.size * 0.5, p.size * 0.42);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size / 2, 0, Math.PI * 2);
@@ -4785,6 +5079,7 @@
 
     drawPowerups(snap, now);
     drawBombs(snap, now);
+    drawBlinkGhosts(now);
     drawPlayers(snap, now, dtMs);
     drawFlames(snap, now);
     drawParticles();
@@ -4914,10 +5209,12 @@
       }
     }
     const cooling = canPlay && cdLeft > 0 && !pushable;
+    // v1.4.1: bomba congelada ainda no mapa (a recarga só começa quando ela explode).
+    const freezing = canPlay && ci.id === 'neve' && !!me.freezing && !pushable && !cooling;
     const cdTotal = Math.max(1, ci.cooldownMs || 1);
     const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
     const cdSec = cdLeft > 0 ? Math.ceil(cdLeft / 1000) : 0;
-    const sig = [canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, p.toFixed(3), shieldLeft > 0 ? 1 : 0, cdSec].join('|');
+    const sig = [canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, freezing ? 1 : 0, p.toFixed(3), shieldLeft > 0 ? 1 : 0, cdSec].join('|');
     if (sig === abilityUi.lastSig) return;
     abilityUi.lastSig = sig;
     for (const b of abilityUi.btns) {
@@ -4931,14 +5228,17 @@
       if (!canPlay) status = 'Habilidade';
       else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
       else if (cooling) status = `${cdSec}s`;
+      else if (freezing) status = 'Bomba congelada';
       else status = pushable ? 'Empurrar ❄' : 'Pronta';
       if (b.name) b.name.textContent = ci.abilityName;
       if (b.cd) {
-        b.cd.textContent = !canPlay ? 'E' : cooling ? `${cdSec}s` : shieldLeft > 0 ? `🛡 ${Math.ceil(shieldLeft / 1000)}s` : 'E';
+        b.cd.textContent = !canPlay ? 'E' : cooling ? `${cdSec}s` : shieldLeft > 0 ? `🛡 ${Math.ceil(shieldLeft / 1000)}s` : freezing ? '❄' : 'E';
       }
       const title = cooling
         ? `${ci.abilityName} recarregando (${cdSec} s)`
-        : `${ci.abilityName} — ${ci.abilityDesc} (E)`;
+        : freezing
+          ? `${ci.abilityName} — aguarde a bomba congelada explodir`
+          : `${ci.abilityName} — ${ci.abilityDesc} (E)`;
       b.el.title = title;
       b.el.setAttribute(
         'aria-label',
@@ -5264,7 +5564,7 @@
       const opt = e.target.closest && e.target.closest('[data-char]');
       if (!opt) return;
       soundUnlock();
-      Sound.ui('soundOn');
+      Sound.charSelect();
       selectChar(opt.getAttribute('data-char'));
     });
     // troca de vaga: aceitar/recusar o pedido recebido de outro jogador
@@ -5295,6 +5595,10 @@
       if (Number.isInteger(slot)) requestSwapSlot(slot);
     };
     $('lobbySlots').addEventListener('click', (e) => {
+      if (performance.now() - SlotDrag.justDraggedAt < 350) {
+        e.preventDefault();
+        return;
+      }
       const remove = e.target.closest && e.target.closest('[data-remove]');
       if (remove) {
         sendMsg({ t: 'removeBot', id: remove.getAttribute('data-remove') });
@@ -5317,6 +5621,26 @@
       soundUnlock();
       activateSwapSlot(swapEl);
     });
+    // v1.4.1: arrastar cards (mouse/toque) — só o anfitrião, na sala de espera.
+    $('lobbySlots').addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const room = S.room;
+      if (!room || room.phase !== 'lobby' || !S.you || S.spectator || room.hostId !== S.you.id) return;
+      if (e.target.closest && e.target.closest('[data-remove]')) return;
+      const card = e.target.closest && e.target.closest('[data-drag-id]');
+      if (!card) return;
+      SlotDrag.pending = {
+        id: card.getAttribute('data-drag-id'),
+        slot: Number(card.getAttribute('data-drag-slot')),
+        card,
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+      };
+    });
+    window.addEventListener('pointermove', onSlotDragMove, { passive: false });
+    window.addEventListener('pointerup', onSlotDragEnd);
+    window.addEventListener('pointercancel', onSlotDragEnd);
     $('lobbySettings').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-open-settings]');
       if (!btn) return;

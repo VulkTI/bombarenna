@@ -1260,7 +1260,7 @@ async function testLobbySwapAndChars() {
   a.send({ t: 'addBot', slot: 2, difficulty: 'hard' });
   const rBot = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.isBot && p.slot === 2), 3000, 'bot no slot 2');
   const bot = rBot.players.find((p) => p.isBot);
-  assert(bot && bot.botLevel === 'hard' && bot.char === 'robo', 'bot entra na vaga escolhida com dificuldade e personagem padrão');
+  assert(bot && bot.botLevel === 'hard' && ['robo', 'neve', 'maga'].includes(bot.char), 'bot entra na vaga escolhida com dificuldade e personagem aleatório (v1.4.1)');
 
   // Troca com bot é instantânea
   const botColorBefore = bot.color;
@@ -1313,9 +1313,48 @@ async function testLobbySwapAndChars() {
     'troca entre humanos aplica vaga e cor/spawn de cada uma'
   );
 
-  // Pedido pendente é cancelado quando a partida começa
+  // v1.4.1: o anfitrião arrasta cards (dele, de outro jogador ou de um bot) para vagas livres
   b.drain();
-  a.send({ t: 'swapSlot', slot: 2 });
+  b.send({ t: 'moveSlot', id: AID, slot: 3 });
+  const moveDenied = await b.waitFor((m) => m.t === 'error', 2000, 'moveSlot negado para não-anfitrião');
+  assert(moveDenied.code === 'MOVE_HOST', 'só o anfitrião move cards (MOVE_HOST)');
+  await sleep(60);
+  assert(a.lastRoom.players.find((p) => p.id === AID).slot === 1, 'não-anfitrião não move o card do anfitrião');
+
+  a.drain();
+  a.send({ t: 'moveSlot', id: bot.id, slot: 3 });
+  const movedBot = await a.waitFor((m) => m.t === 'slotMoved' && m.id === bot.id, 3000, 'slotMoved bot');
+  assert(movedBot.slot === 3 && movedBot.color === '#4ee07a', 'anfitrião move o card do bot para uma vaga livre (leva a cor da vaga)');
+  await sleep(80);
+  let rNow = a.lastRoom.players;
+  assert(rNow.find((p) => p.id === bot.id).slot === 3 && rNow.find((p) => p.id === bot.id).color === '#4ee07a', 'bot aparece na vaga nova para todos');
+
+  a.drain();
+  b.drain();
+  a.send({ t: 'moveSlot', id: BID, slot: 0 });
+  const movedBia = await a.waitFor((m) => m.t === 'slotMoved' && m.id === BID, 3000, 'slotMoved Bia');
+  assert(movedBia.slot === 0 && movedBia.color === '#ff5d6c', 'anfitrião move o card de outro jogador para uma vaga livre');
+  const biaMovedRoom = await b.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === BID && p.slot === 0 && p.color === '#ff5d6c'), 2000, 'Bia vê o card dela na vaga nova');
+  assert(biaMovedRoom.players.find((p) => p.id === BID).slot === 0, 'jogador movido recebe a sala atualizada');
+
+  a.drain();
+  a.send({ t: 'moveSlot', id: AID, slot: 2 });
+  const movedSelf = await a.waitFor((m) => m.t === 'slotMoved' && m.id === AID, 3000, 'slotMoved próprio card');
+  assert(movedSelf.slot === 2 && movedSelf.color === '#ffd23f', 'anfitrião move o próprio card para uma vaga livre');
+  await sleep(80);
+  assert(a.lastRoom.players.find((p) => p.id === AID).slot === 2, 'anfitrião confirma a própria vaga nova');
+
+  a.drain();
+  a.send({ t: 'moveSlot', id: bot.id, slot: 0 });
+  const moveOccupied = await a.waitFor((m) => m.t === 'error', 2000, 'moveSlot em vaga ocupada');
+  assert(moveOccupied.code === 'MOVE_OCCUPIED', 'não dá para mover um card para uma vaga ocupada (MOVE_OCCUPIED)');
+  await sleep(60);
+  assert(a.lastRoom.players.find((p) => p.id === bot.id).slot === 3, 'vaga ocupada não muda o card de lugar');
+
+  // Pedido pendente é cancelado quando a partida começa (Ana na vaga 2 pede a vaga 0 de Bia)
+  b.drain();
+  a.drain();
+  a.send({ t: 'swapSlot', slot: 0 });
   await b.waitFor((m) => m.t === 'swapRequest', 3000, 'swapRequest 3');
   a.send({ t: 'start' });
   const canc = await b.waitFor((m) => m.t === 'swapCancelled', 3000, 'swapCancelled no início');
@@ -1325,6 +1364,12 @@ async function testLobbySwapAndChars() {
     st.players.find((p) => p.id === AID).char === 'maga' && st.players.find((p) => p.id === BID).char === 'neve',
     'partida começa com os personagens escolhidos'
   );
+
+  // Fora do lobby, arrastar cards é recusado
+  a.drain();
+  a.send({ t: 'moveSlot', id: bot.id, slot: 1 });
+  const moveLobbyOnly = await a.waitFor((m) => m.t === 'error', 2000, 'moveSlot durante a partida');
+  assert(moveLobbyOnly.code === 'MOVE_LOBBY', 'cards só podem ser movidos no lobby (MOVE_LOBBY)');
 
   a.send({ t: 'leave' });
   b.send({ t: 'leave' });
@@ -1340,7 +1385,7 @@ async function testCharactersAndAbilities() {
   await withTestServer(3997, {
     ARENA_BRICK_CHANCE: '0',
     ARENA_FUSE_MS: '450',
-    ARENA_SHIELD_MS: '1200',
+    ARENA_SHIELD_MS: '2000',
     ARENA_ROBO_CD_MS: '700',
     ARENA_FREEZE_MS: '900',
     ARENA_PUSH_MS: '140',
@@ -1354,6 +1399,7 @@ async function testCharactersAndAbilities() {
       'healthz lista os 3 personagens (robo, neve, maga)'
     );
     assert(health.freezeMs === 900 && health.pushMs === 140, 'healthz informa tempos de congelar/empurrar do Boneco de Neve');
+    assert(health.shieldExplosions === 1, 'healthz informa que o Campo de Força absorve 1 explosão');
 
     const A = await TestClient.connect(url);
     A.send({ t: 'create', name: 'Robo', pid: 'robo1234567', char: 'robo' });
@@ -1364,6 +1410,9 @@ async function testCharactersAndAbilities() {
     const C = await TestClient.connect(url);
     C.send({ t: 'join', room: ja.code, name: 'Maga', pid: 'maga1234567', char: 'maga' });
     await C.waitFor((m) => m.t === 'joined', 3000, 'joined Maga');
+    const D = await TestClient.connect(url);
+    D.send({ t: 'join', room: ja.code, name: 'Robo2', pid: 'robo2234567', char: 'robo' });
+    await D.waitFor((m) => m.t === 'joined', 3000, 'joined Robo2');
     A.send({ t: 'char', char: 'invalido' });
     await sleep(80);
     const roomNow = A.lastRoom.players.find((p) => p.id === 'robo1234567');
@@ -1386,7 +1435,7 @@ async function testCharactersAndAbilities() {
       return p && p.shieldLeft > 0 && p.abilityCd > 0;
     }, 2000, 'escudo do Robô');
     const pShield = P(sShield, ROBO);
-    assert(pShield.shieldLeft > 0 && pShield.shieldLeft <= 1200 && pShield.abilityCd > 0, 'Robô ativa o Campo de Força temporário e entra em recarga');
+    assert(pShield.shieldLeft > 0 && pShield.shieldLeft <= 2000 && pShield.abilityCd > 0, 'Robô ativa o Campo de Força temporário e entra em recarga');
     assert(
       Array.isArray(sShield.fx) && sShield.fx.some((f) => f.k === 'ability' && f.ability === 'shield' && f.char === 'robo'),
       'Campo de Força tem efeito visual próprio'
@@ -1397,6 +1446,10 @@ async function testCharactersAndAbilities() {
     assert(cdRobo.code === 'COOLDOWN' && /recarregando/i.test(cdRobo.msg), 'habilidade em recarga avisa e não reativa');
     const sBoomA = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.char === 'robo'), 2500, 'explosão do Robô');
     assert(P(sBoomA, ROBO).alive === true, 'escudo do Robô absorve a própria explosão');
+    assert(
+      P(sBoomA, ROBO).shieldLeft === 0 && sBoomA.fx.some((f) => f.k === 'shieldBreak' && f.id === ROBO && f.char === 'robo'),
+      'Campo de Força se estilhaça ao absorver 1 explosão (fx shieldBreak)'
+    );
     // Depois do escudo expirar, uma nova bomba sem escudo mata o Robô
     const sNoShield = await A.waitState((m) => {
       const p = P(m, ROBO);
@@ -1421,22 +1474,29 @@ async function testCharactersAndAbilities() {
     const sFrozen = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'freeze' && f.char === 'neve'), 2000, 'congelar bomba');
     const frozenB = sFrozen.bombs.find((b) => b.id === bombB.id);
     assert(frozenB && frozenB.frozen === true && frozenB.frozenLeft > 0 && frozenB.frozenLeft <= 900, 'Toque Congelante congela a bomba por 3 s (900 ms no teste)');
-    assert(P(sFrozen, NEVE).abilityCd > 0, 'congelar inicia a recarga do Boneco de Neve');
-    // Empurrão 1: bomba sai de (13,11) para (12,11) (respeita a cadência desde o congelamento)
-    await sleep(170);
-    B.send({ t: 'ability', dir: 3 });
-    const sPush1 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 12), 1500, 'primeiro empurrão');
+    const nf1 = P(sFrozen, NEVE);
+    assert(nf1.freezing === true, 'snapshot marca freezing enquanto a bomba congelada está no mapa');
+    assert(nf1.abilityCd === 0, 'congelar não inicia a recarga na hora: ela só começa quando a bomba congelada explode (v1.4.1)');
+    // Empurrão automático (v1.4.1): sem reenviar a habilidade, a bomba sai de (13,11) para (12,11)
+    const sPush1 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 12), 1500, 'primeiro empurrão automático');
     const pushed1 = sPush1.bombs.find((b) => b.id === bombB.id);
-    assert(pushed1 && pushed1.x === 12 && pushed1.y === 11 && pushed1.frozen === true, 'empurrão move a bomba congelada 1 bloco');
-    // Cadência: empurrar de novo antes de 140 ms não move
-    B.send({ t: 'ability', dir: 3 });
-    await sleep(50);
-    assert(B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 12 && b.y === 11), 'empurrões respeitam a cadência (1 bloco a cada 0,25 s)');
-    await sleep(130);
-    B.send({ t: 'ability', dir: 3 });
-    const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 11), 1500, 'segundo empurrão');
+    assert(pushed1 && pushed1.x === 12 && pushed1.y === 11 && pushed1.frozen === true, 'Boneco de Neve empurra sozinho a bomba congelada 1 bloco (v1.4.1)');
+    // Cadência: o próximo empurrão só acontece depois de pushMs (140 ms no teste)
+    const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 11), 1500, 'segundo empurrão automático');
     const pushed2 = sPush2.bombs.find((b) => b.id === bombB.id);
     assert(pushed2 && pushed2.x === 11 && pushed2.y === 11, 'bomba congelada é empurrada outra vez (1 bloco)');
+    assert(sPush2.now - sPush1.now >= 140, 'empurrões automáticos respeitam a cadência (1 bloco a cada 0,25 s no jogo)');
+    // A bomba saiu do alcance de 1 casa do Boneco de Neve (agora em (11,11)): para de ser empurrada sozinha
+    await sleep(240);
+    assert(
+      B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 11 && b.y === 11 && b.frozen === true),
+      'bomba congelada só é empurrada enquanto está ao alcance (1 casa) do Boneco de Neve'
+    );
+    // Com a bomba congelada ainda no mapa (fora de alcance), não dá para congelar outra
+    B.drain();
+    B.send({ t: 'ability', dir: 1 });
+    const waitFrozen = await B.waitFor((m) => m.t === 'abilityDenied', 1200, 'abilityDenied aguardando bomba congelada');
+    assert(waitFrozen.code === 'COOLDOWN' && /congelada/i.test(waitFrozen.msg), 'enquanto a bomba congelada não explodir, o Toque Congelante não congela outra');
     // Aos ~560 ms do congelamento (pavio normal era 450 ms), a bomba congelada ainda existe
     const waitMs = 560 - (Date.now() - tFreeze);
     if (waitMs > 0) await sleep(waitMs);
@@ -1445,11 +1505,18 @@ async function testCharactersAndAbilities() {
       'bomba congelada não explode no fim do pavio normal (450 ms)'
     );
     const sBoomB = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.char === 'neve'), 2500, 'explosão da bola de neve');
+    const nf2 = P(sBoomB, NEVE);
     assert(
-      !sBoomB.bombs.some((b) => b.id === bombB.id) && P(sBoomB, NEVE).alive === true,
+      !sBoomB.bombs.some((b) => b.id === bombB.id) && nf2.alive === true,
       'bomba congelada explode ao fim do prazo e o Boneco de Neve está a salvo'
     );
-    // Sem bomba por perto (e depois da recarga), o Toque Congelante avisa
+    assert(nf2.freezing === false && nf2.abilityCd > 0, 'a recarga do Toque Congelante só começa quando a bomba congelada explode (v1.4.1)');
+    // Recém-explodida a bomba, a recarga está de fato contando (avisa em vez de congelar)
+    B.drain();
+    B.send({ t: 'ability', dir: 1 });
+    const cdNeve = await B.waitFor((m) => m.t === 'abilityDenied', 1200, 'abilityDenied recarga Neve pós-explosão');
+    assert(cdNeve.code === 'COOLDOWN' && /recarregando/i.test(cdNeve.msg), 'depois da explosão, o Toque Congelante entra em recarga');
+    // Depois da recarga (1000 ms no teste) sem bomba por perto, avisa NO_BOMB
     await sleep(1050);
     B.drain();
     B.send({ t: 'ability', dir: 1 });
@@ -1464,6 +1531,11 @@ async function testCharactersAndAbilities() {
     const cBlink = P(sBlink, MAGA);
     assert(cBlink.cx === 10 && cBlink.cy === 1 && cBlink.x === 504 && cBlink.y === 72, 'Salto Arcano teleporta até 3 casas na direção do olhar');
     assert(cBlink.abilityCd > 0, 'teleporte inicia a recarga da Maga');
+    const blinkFx = sBlink.fx.find((f) => f.k === 'blink' && f.char === 'maga');
+    assert(
+      cBlink.tp === 1 && blinkFx && blinkFx.tp === 1 && blinkFx.x === 504 && blinkFx.y === 72 && blinkFx.dir === 3,
+      'Salto Arcano avisa o cliente na hora (epoch tp no snapshot e no fx blink com destino)'
+    );
     C.drain();
     C.send({ t: 'ability', dir: 3 });
     const cdMaga = await C.waitFor((m) => m.t === 'abilityDenied', 1500, 'abilityDenied recarga Maga');
@@ -1486,12 +1558,122 @@ async function testCharactersAndAbilities() {
       pBlink2.cx === 12 && pBlink2.cy === 3 && pBlink2.x === 600 && pBlink2.y === 168,
       'Salto Arcano atravessa a parede fixa (12,2) e para na casa livre (12,3)'
     );
+    assert(pBlink2.tp === 2, 'novo Salto Arcano incrementa o epoch de teleporte (tp)');
 
-    for (const cl of [A, B, C]) {
+    // ----- Robô 2 (D, slot 3 em 1,11): escudo de 1 explosão e expiração natural -----
+    const ROBO2 = 'robo2234567';
+    D.drain();
+    D.send({ t: 'ability', dir: 4 });
+    const sShieldD = await D.waitState((m) => {
+      const p = P(m, ROBO2);
+      return p && p.shieldLeft > 0;
+    }, 2000, 'escudo do Robô 2');
+    assert(P(sShieldD, ROBO2).shieldLeft <= 2000 && P(sShieldD, ROBO2).abilityCd > 0, 'Robô 2 ativa o Campo de Força');
+    // Sem nenhuma explosão, o escudo expira sozinho (2000 ms no teste) com fx shieldEnd
+    const sShieldEnd = await D.waitState((m) => m.fx && m.fx.some((f) => f.k === 'shieldEnd' && f.id === ROBO2), 3500, 'expiração natural do escudo');
+    const pdEnd = P(sShieldEnd, ROBO2);
+    assert(
+      pdEnd.alive === true && pdEnd.shieldLeft === 0 && sShieldEnd.fx.some((f) => f.k === 'shieldEnd' && f.char === 'robo'),
+      'escudo sem uso expira com fx shieldEnd e o Robô continua vivo'
+    );
+    assert(pdEnd.abilityCd === 0, 'a recarga do Robô 2 já terminou quando o escudo expira');
+    // Novo escudo: absorve a 1ª explosão e se estilhaça; a 2ª explosão (dentro dos 2 s) derruba o Robô
+    D.drain();
+    D.send({ t: 'ability', dir: 4 });
+    await D.waitState((m) => {
+      const p = P(m, ROBO2);
+      return p && p.shieldLeft > 0;
+    }, 2000, 'segundo escudo do Robô 2');
+    const tShield2 = Date.now();
+    D.send({ t: 'bomb', req: 401 });
+    const sBoomD1 = await D.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.owner === ROBO2), 2500, 'primeira explosão do Robô 2');
+    const pd1 = P(sBoomD1, ROBO2);
+    assert(
+      pd1.alive === true && pd1.shieldLeft === 0 && sBoomD1.fx.some((f) => f.k === 'shieldBreak' && f.id === ROBO2),
+      'Campo de Força absorve 1 explosão e se estilhaça'
+    );
+    D.send({ t: 'bomb', req: 402 });
+    const sBoomD2 = await D.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.owner === ROBO2), 2500, 'segunda explosão do Robô 2');
+    assert(P(sBoomD2, ROBO2).alive === false, 'a 2ª explosão derruba o Robô mesmo dentro da janela de 2 s do escudo (absorve só 1)');
+    assert(Date.now() - tShield2 < 2000, 'a segunda explosão aconteceu antes de o escudo de 2 s expirar');
+
+    for (const cl of [A, B, C, D]) {
       try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
     }
     await sleep(150);
-    for (const cl of [A, B, C]) cl.close();
+    for (const cl of [A, B, C, D]) cl.close();
+    await sleep(200);
+  });
+}
+
+// [10b] v1.4.1: bots com personagem aleatório e troca ao fim da partida
+async function testBotRandomCharAndSwap() {
+  console.log('\n[10b] Bots v1.4.1: personagem aleatório e troca ao fim da partida');
+  await withTestServer(3995, {
+    ARENA_BRICK_CHANCE: '0',
+    ARENA_FUSE_MS: '150',
+    ARENA_BOT_SWAP_CHANCE: '1',
+    ARENA_WALL_START_MS: '60000',
+    ARENA_SHRINK_START_MS: '120000',
+  }, async ({ url, health }) => {
+    assert(health.botSwapChance === 1 && health.shieldExplosions === 1, 'healthz informa botSwapChance e shieldExplosions');
+    const a = await TestClient.connect(url);
+    a.send({ t: 'create', name: 'Host', pid: 'bothost12345' });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined host bots');
+    const CHARS = ['robo', 'neve', 'maga'];
+
+    // Vários bots seguidos no lobby: o personagem é sorteado a cada um (não é sempre robô)
+    const seen = [];
+    let prevBotId = null;
+    for (let i = 0; i < 12; i++) {
+      a.send({ t: 'addBot', slot: 1, difficulty: 'medium' });
+      const room = await a.waitFor(
+        (m) => m.t === 'room' && m.players.length === 2 && m.players.some((p) => p.isBot && p.slot === 1 && p.id !== prevBotId),
+        3000,
+        'bot aleatório ' + (i + 1)
+      );
+      const b = room.players.find((p) => p.isBot);
+      seen.push(b.char);
+      prevBotId = b.id;
+      a.send({ t: 'removeBot', id: b.id });
+      await a.waitFor((m) => m.t === 'room' && m.players.length === 1, 3000, 'removeBot ' + (i + 1));
+    }
+    assert(seen.every((c) => CHARS.includes(c)), 'todo bot recebe um personagem válido (robo, neve ou maga)');
+    assert(new Set(seen).size >= 2, 'bots entram com personagem aleatório (não sempre o mesmo)');
+
+    // Bot final entra e joga a partida até o fim (o anfitrião se explode em cada rodada)
+    a.send({ t: 'addBot', slot: 1, difficulty: 'medium' });
+    const roomBot = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.isBot), 3000, 'bot final');
+    const bot = roomBot.players.find((p) => p.isBot);
+    const charBefore = bot.char;
+    a.send({ t: 'start' });
+    await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'round 1 bots');
+    for (let r = 1; r <= 3; r++) {
+      if (r > 1) await a.waitState((m) => m.phase === 'playing' && m.round === r, 8000, 'round ' + r + ' bots');
+      a.send({ t: 'bomb' });
+      if (r < 3) {
+        const end = await a.waitState((m) => m.phase === 'roundEnd', 4000, 'roundEnd ' + r + ' bots');
+        const bNow = end.players.find((p) => p.id === bot.id);
+        assert(end.winnerId === bot.id && bNow.score === r && bNow.alive === true, 'bot vence a rodada ' + r + ' e o placar sobe');
+      } else {
+        const matchEnd = await a.waitState((m) => m.phase === 'matchEnd', 4000, 'matchEnd bots');
+        const bAfter = matchEnd.players.find((p) => p.id === bot.id);
+        assert(matchEnd.championId === bot.id && bAfter.score === 3, 'bot é o campeão da partida');
+        assert(CHARS.includes(bAfter.char) && bAfter.char !== charBefore, 'ao fim da partida o bot troca de personagem (chance 1 no teste)');
+        assert(
+          a.lastRoom && a.lastRoom.phase === 'matchEnd' && a.lastRoom.players.find((p) => p.id === bot.id).char === bAfter.char,
+          'a sala também mostra o personagem novo do bot no fim da partida'
+        );
+        // Revanche mantém o personagem sorteado
+        a.drain();
+        a.send({ t: 'rematch' });
+        const st2 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'revanche bots');
+        assert(st2.players.find((p) => p.id === bot.id).char === bAfter.char, 'revanche mantém o personagem novo do bot');
+      }
+    }
+    a.send({ t: 'leave' });
+    await sleep(150);
+    a.close();
     await sleep(200);
   });
 }
@@ -1670,7 +1852,7 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=13/.test(htmlText) && /game\.js\?v=13/.test(htmlText), 'assets do HTML usam cache-busting ?v=13');
+    assert(/style\.css\?v=14/.test(htmlText) && /game\.js\?v=14/.test(htmlText), 'assets do HTML usam cache-busting ?v=14');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
@@ -1678,6 +1860,8 @@ async function main() {
     assert(/id="leaveModal"/.test(htmlText) && /id="btnLeaveConfirm"/.test(htmlText), 'HTML tem o modal de confirmação de saída');
     assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
     assert(/Toque Congelante/.test(htmlText) && /Salto Arcano/.test(htmlText) && /Campo de Força/.test(htmlText), 'ajuda documenta as habilidades dos 3 personagens');
+    assert(/absorve <b>1 explosão<\/b>/.test(htmlText) && /a recarga de 5 s só começa quando a bomba congelada explode/.test(htmlText), 'ajuda da v1.4.1 explica o escudo de 1 explosão e a recarga do congelamento');
+    assert(/personagem aleatório/.test(htmlText) && /arrastar/.test(htmlText) && /cartola/.test(htmlText), 'ajuda da v1.4.1 cita personagem aleatório dos bots, arrastar cards e a cartola do Boneco de Neve');
     assert(/id="btnFullscreen"/.test(htmlText), 'topbar tem o botão de tela cheia');
     const ogRes = await fetch(BASE + '/og/bombarena-og.jpg');
     const ogBody = await ogRes.arrayBuffer();
@@ -1698,6 +1882,7 @@ async function main() {
       const artRes = await fetch(BASE + `/chars/${ch}.svg`);
       const body = await artRes.text();
       assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') && /<svg[\s\S]*<\/svg>/.test(body), `arte do personagem ${ch} é servida como SVG`);
+      if (ch === 'neve') assert(/id="hat"/.test(body) && /url\(#hat\)/.test(body), 'arte do Boneco de Neve ganha cartola (v1.4.1)');
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
@@ -1709,9 +1894,23 @@ async function main() {
     assert(/drawSnowmanArt/.test(gameJsText) && /drawMageArt/.test(gameJsText) && /drawFrozenOverlay/.test(gameJsText) && /FLAME_PALETTES/.test(gameJsText), 'cliente desenha personagens, bomba congelada e explosões com visuais próprios');
     assert(/swapRequest/.test(gameJsText) && /swapDecision/.test(gameJsText) && /swapSlot/.test(gameJsText) && /data-swap-slot/.test(gameJsText), 'cliente tem troca de vaga (bots na hora, humanos com pedido)');
     assert(/bombarena_char/.test(gameJsText) && /t: 'char'/.test(gameJsText), 'cliente salva e envia o personagem escolhido');
+    assert(
+      /selecao_personagem\.ogg/.test(gameJsText) && /escudo_quebrar\.ogg/.test(gameJsText) && /escudo_expirar\.ogg/.test(gameJsText),
+      'cliente mapeia os 3 sons novos (seleção de personagem, escudo quebrando e escudo expirando)'
+    );
+    assert(
+      /drawBlinkGhosts/.test(gameJsText) && /blinkGhosts/.test(gameJsText) && /snapLocalTo/.test(gameJsText) && /'shard'/.test(gameJsText) && /shieldBreak/.test(gameJsText) && /shieldEnd/.test(gameJsText),
+      'cliente tem VFX/teleporte da Maga, estilhaços do escudo e sincronização do Salto Arcano'
+    );
+    assert(/cartola/.test(gameJsText) && /drawSnowmanArt/.test(gameJsText), 'desenho do Boneco de Neve no canvas inclui a cartola');
+    assert(
+      /t: 'moveSlot'/.test(gameJsText) && /data-drag-id/.test(gameJsText) && /slot-drag-ghost/.test(gameJsText) && /slotMoved/.test(gameJsText),
+      'cliente arrasta cards do lobby (moveSlot) e trata slotMoved'
+    );
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
     assert(/\.char-options\s*\{/.test(cssTextMain) && /\.slot\.swap-target\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) && /\.swap-card\s*\{/.test(cssTextMain), 'CSS estiliza seletor de personagem, troca de vaga, habilidade e modal de troca');
+    assert(/\.slot\.draggable\s*\{/.test(cssTextMain) && /\.slot-drag-ghost\s*\{/.test(cssTextMain) && /\.slot\.empty\.drop-hover\s*\{/.test(cssTextMain), 'CSS estiliza o arraste de cards (draggable, fantasma, vaga em destaque)');
     const manRes = await fetch(BASE + '/manifest.webmanifest');
     assert(manRes.ok && /manifest\+json/.test(manRes.headers.get('content-type') || ''), 'manifest é servido como application/manifest+json');
     const man = await manRes.json();
@@ -1732,13 +1931,13 @@ async function main() {
     );
     const sonsDir = path.join(__dirname, '..', 'sons', 'ogg');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
-    let sonsOk = sonFiles.length === 18;
+    let sonsOk = sonFiles.length === 21;
     for (const f of sonFiles) {
       const r = await fetch(BASE + '/sons/' + encodeURIComponent(f));
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 18 OGG de sons/ogg ficam disponíveis em /sons/*.ogg');
+    assert(sonsOk, 'os 21 OGG de sons/ogg ficam disponíveis em /sons/*.ogg');
     const traversal = await fetch(BASE + '/sons/%2e%2e/%2e%2e/server.js');
     assert(traversal.status === 403 || traversal.status === 404, 'rota /sons não escapa de sons/ogg');
     const cssText = await (await fetch(BASE + '/style.css')).text();
@@ -1760,6 +1959,7 @@ async function main() {
     await testRoomsApi();
     await testLobbySwapAndChars();
     await testCharactersAndAbilities();
+    await testBotRandomCharAndSwap();
     await testTemporaryPowerups();
 
     assert(!exited, 'servidor não caiu durante os testes');

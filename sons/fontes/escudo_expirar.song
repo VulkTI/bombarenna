@@ -1,0 +1,21 @@
+# BombArena - escudo expirando (v1.4.1): sino descendente e abafado, como a energia
+# do Campo de Forca se apagando sozinha (sem quebrar). Camada mono em gerar_sons.py.
+# MIDI: F#5=78, D5=74, A4=69, A3=57
+title: BombArena - Escudo expirando
+bpm: 150
+sample_rate: 44100
+time_signature: 4/4
+fade_in: 0.003
+fade_out: 0.08
+normalize: true
+peak_db: -1.0
+duration_beats: 1.5
+
+instrument chime preset=triangle attack=0.004 decay=0.12 sustain=0.28 release=0.2 cutoff=2800
+instrument air preset=sine attack=0.02 decay=0.2 sustain=0.2 release=0.3 cutoff=1800
+
+track chime instrument=chime gain_db=-3 pan=0 reverb=0.2 reverb_decay=1.2 lowpass=2200
+notes: 78:0.15 74:0.15 69:0.62
+
+track air instrument=air gain_db=-12 pan=0 reverb=0.2 reverb_decay=1.1
+notes: 57:1.0

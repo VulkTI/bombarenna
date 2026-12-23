@@ -148,11 +148,22 @@ sfx("jogador_morrer", "death", "--set", "base=440,dur=0.95", "--pitch", "-2")
 sfx("rodada_vitoria", "level_up", "--set", "base=587.33", "--stereo")
 sfx("tick", "beep", "--set", "hz=987.77,dur=0.07", "--stereo", "--peak-db", "-8")  # bipe curto e discreto
 
+# --- v1.4.1: escudo (estilhacando / expirando) e selecao de personagem ---
+# Escudo estilhacando: janela quebrando (dois estilhacar em oitavas diferentes) + baque.
+sfx("escudo_quebrar_glass_hi", "glass_break", "--set", "base=3100,dur=0.58", "--seed", "12")
+sfx("escudo_quebrar_glass_lo", "glass_break", "--set", "base=1900,dur=0.66", "--seed", "5")
+sfx("escudo_quebrar_punch", "impact", "--set", "low=135,bright=0.38,dur=0.34", "--seed", "3")
+# Escudo expirando: chirp ressonante descendente/abafado por baixo do sino que se apaga
+# (pitch -10 para ficar mais grave e longo, bem discreto na mixagem).
+sfx("escudo_expirar_chirp", "teleport", "--set", "base=640,dur=0.46", "--pitch", "-10", "--seed", "4")
+
 # =============================================================================
 # 2) SCORES (fontes/*.song) -> stereo
 # =============================================================================
 render("som_ligar", "som_ligar.song")
 render("som_desligar", "som_desligar.song")
+render("selecao_personagem", "selecao_personagem.song")
+render("escudo_expirar_chime", "escudo_expirar.song")
 render("rodada_derrota", "rodada_derrota.song")
 render("jogo_derrota", "jogo_derrota.song")   # derrota no jogo (melhor de 3) ~5 s
 # jogo_vitoria e um loop perfeito: o score tem 35 beats = 14 do loop (6.0 s a 140 BPM)
@@ -173,6 +184,12 @@ layer("parede_sumir", [(RAW / "parede_sumir_glass.wav", 0.0), (RAW / "parede_sum
                        (RAW / "parede_sumir_hit.wav", -5.0)])
 layer("arena_fechar", [(RAW / "arena_fechar_impact.wav", 0.0), (RAW / "arena_fechar_portao.wav", -4.5, 0.02)],
       fade_out=0.08)
+# v1.4.1: escudo estilhacando (vidro em duas camadas + baque) e expirando (sino + chirp)
+layer("escudo_quebrar", [(RAW / "escudo_quebrar_glass_hi.wav", 0.0),
+                         (RAW / "escudo_quebrar_glass_lo.wav", -2.0, 0.025),
+                         (RAW / "escudo_quebrar_punch.wav", -7.5)], fade_out=0.06)
+layer("escudo_expirar", [(RAW / "escudo_expirar_chime.wav", 0.0),
+                         (RAW / "escudo_expirar_chirp.wav", -12.0, 0.02)], fade_out=0.07, peak_db=-4.0)
 
 # jogo_vitoria: loop perfeito de 14 beats a 140 BPM = 6.0 s = 264600 amostras (sem fades)
 layer_loop("jogo_vitoria", loop_seconds=14 * 60.0 / 140.0, peak_db=-1.0)
@@ -180,7 +197,7 @@ layer_loop("jogo_vitoria", loop_seconds=14 * 60.0 / 140.0, peak_db=-1.0)
 # saidas que ja saem prontas da skill
 for n in ("powerup_velocidade", "bomba_explodir", "jogador_morrer",
           "rodada_vitoria", "tick", "som_ligar", "som_desligar", "rodada_derrota",
-          "jogo_derrota"):
+          "jogo_derrota", "selecao_personagem"):
     keep(n)
 
 # =============================================================================
@@ -194,6 +211,7 @@ ORDER = [
     "tick", "rodada_vitoria", "rodada_derrota",
     "jogo_vitoria", "jogo_derrota",
     "som_ligar", "som_desligar",
+    "selecao_personagem", "escudo_quebrar", "escudo_expirar",
 ]
 assert sorted(ORDER) == sorted(p.stem for p in FINAL.glob("*.wav")), "lista ORDER desatualizada"
 
