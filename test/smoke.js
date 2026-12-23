@@ -1046,6 +1046,21 @@ async function main() {
     await waitHealth();
     const html = await fetch(BASE + '/');
     assert(html.ok, 'GET / responde 200');
+    const htmlText = await html.text();
+    assert(/rel="manifest" href="manifest\.webmanifest"/.test(htmlText), 'HTML aponta para o manifest (tela cheia ao adicionar à tela de início)');
+    assert(/id="btnFullscreen"/.test(htmlText), 'topbar tem o botão de tela cheia');
+    const manRes = await fetch(BASE + '/manifest.webmanifest');
+    assert(manRes.ok && /manifest\+json/.test(manRes.headers.get('content-type') || ''), 'manifest é servido como application/manifest+json');
+    const man = await manRes.json();
+    assert(man.display === 'fullscreen' && man.short_name === 'Bombarena', 'manifest abre em tela cheia');
+    const iconsOk = [];
+    for (const ic of man.icons) {
+      const r = await fetch(BASE + '/' + ic.src);
+      iconsOk.push(r.ok && (r.headers.get('content-type') || '') === 'image/png');
+    }
+    assert(iconsOk.length >= 2 && iconsOk.every(Boolean), 'ícones PNG do manifest são servidos');
+    const touchIcon = await fetch(BASE + '/apple-touch-icon.png');
+    assert(touchIcon.ok, 'apple-touch-icon é servido (Adicionar à Tela de Início no iPhone)');
 
     await testRoomWithBots();
     await testTwoHumansFullMatch();

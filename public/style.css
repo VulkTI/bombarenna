@@ -94,7 +94,15 @@ button { -webkit-tap-highlight-color: transparent; }
   z-index: 1;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   min-height: 100vh;
+  min-height: 100dvh;
+  /* Em tela cheia / app instalado: respeita notch/status bar e o indicador
+     home (env() é 0 no navegador normal, então nada muda por lá). */
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .topbar {
@@ -167,6 +175,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .icon-btn:hover { background: rgba(40, 50, 98, 0.9); border-color: rgba(255, 255, 255, 0.22); transform: translateY(-1px); }
 .icon-btn:active { transform: translateY(1px); }
 .icon-btn.muted { opacity: 0.55; }
+.icon-btn.is-fullscreen { background: rgba(255, 176, 32, 0.22); border-color: rgba(255, 176, 32, 0.6); color: #ffe2ad; }
 
 /* Nome do jogador na topbar: clique para reabrir o modal e trocar */
 .name-chip {

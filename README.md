@@ -15,6 +15,7 @@ Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria um
 - **Convite por link** (`/?sala=XXXX`): a tela já vem com o código e só pede o apelido, com botões para voltar ao início ou criar a própria sala.
 - **Sair da partida** a qualquer momento pelo botão **🚪 Sair** na barra superior.
 - **Botão de bomba também no computador**: o mesmo círculo grande do celular fica ao lado da arena (ou tecla `Espaço`), com um **anel que se desfaz em sentido anti-horário** até a bomba ficar pronta de novo e um **número no canto inferior direito** com quantas bombas estão prontas (0 quando nenhuma).
+- **Tela cheia**: botão **⛶** na barra superior; no celular o jogo abre em tela cheia sozinho ao criar/entrar numa sala (Android e navegadores de desktop com Fullscreen API). No iPhone, o `manifest.webmanifest` + “Adicionar à Tela de Início” abrem sem a barra do Safari.
 - **Computador**: os cards dos jogadores ficam numa coluna à esquerda, altos e com avatar, nome, vitórias, status e poderes; no celular o HUD fica compacto no topo e o direcional e o botão de bomba ficam embaixo (ou nas laterais, em paisagem).
 - **Versão visível**: a marca no topo mostra `vX.Y.Z · commit` (lido de `/healthz`), atualizada a cada commit.
 
@@ -68,6 +69,13 @@ O botão de bomba mostra um **anel laranja**: com bomba pronta o anel fica cheio
   - **👁 Podem assistir as partidas** — liga/desliga os espectadores; ao desligar, quem estiver assistindo é avisado e sai na hora;
   - **🚪 Permitir entrada de novos jogadores** — quando desligado, ninguém novo entra (quem já está na sala continua; reconectar com o mesmo navegador ainda funciona). A sala aparece como **bloqueada** na lista.
   - Quem não é anfitrião vê essas configurações como etiquetas somente leitura.
+
+### Tela cheia no celular
+
+- No **Android** (Chrome, Firefox, Edge, Samsung Internet) e em navegadores de computador, o jogo usa a **Fullscreen API**: ao tocar em **Criar Sala**, **Entrar** ou **Assistir** no celular, ele tenta abrir em **tela cheia** sozinho (some a barra de endereço e a de navegação) — uma vez por carregamento; se você sair, ele não insiste. O botão **⛶** na barra superior entra e sai da tela cheia quando quiser (no computador também funciona).
+- No **iPhone/iPad**, o Safari não libera tela cheia para sites (o botão ⛶ não aparece). O jeito é tocar em **Compartilhar → Adicionar à Tela de Início** e abrir o jogo pelo ícone: o `manifest.webmanifest` está configurado com `display: "fullscreen"`, então ele abre sem a barra do navegador. O mesmo vale para instalar como app no Android.
+- Não é possível forçar tela cheia sem um toque do usuário: navegadores só permitem a partir de um gesto (por isso a entrada automática acontece no toque que cria/entra na sala, e não ao carregar a página).
+- Com a tela cheia, o layout usa a área útil inteira; o app respeita notch/barra de status e o indicador de gestos (`viewport-fit=cover` + `env(safe-area-inset-*)`) e a arena é re-dimensionada sozinha quando a área muda.
 
 ### Jogando com um amigo
 
@@ -179,7 +187,9 @@ bomberman/
 ├── public/
 │   ├── index.html     # topbar, modal de nome, menu (criar/entrar em sala), lobby com configurações, jogo, ajuda e overlay
 │   ├── style.css      # tema visual responsivo + HUD lateral no computador + controles de toque
-│   └── game.js        # rede/reconexão, menu e lista de salas, movimento por pixel, render Canvas 2D, sons WebAudio, entrada
+│   ├── game.js        # rede/reconexão, menu e lista de salas, movimento por pixel, render Canvas 2D, sons WebAudio, entrada, tela cheia
+│   ├── manifest.webmanifest  # PWA: display fullscreen + ícones (Adicionar à Tela de Início)
+│   └── icon-192.png, icon-512.png, apple-touch-icon.png
 ├── scripts/
 │   └── bump-version.js # incrementa a versão a cada commit (npm run bump)
 ├── test/
@@ -216,7 +226,7 @@ Endpoints HTTP: `GET /` (cliente), `GET /healthz` (`{ok, rooms, players, spectat
 
 `npm test` executa `test/smoke.js`, que cobre:
 
-- HTTP (`/`, `/api/rooms`, `/healthz` com `ok`, `version`, `clientMove`, `pixelMove` e `spectators`), criação de sala, entrada por código, apelido, anfitrião e slots;
+- HTTP (`/`, `/api/rooms`, `/healthz` com `ok`, `version`, `clientMove`, `pixelMove` e `spectators`), manifest PWA (`application/manifest+json`, `display: "fullscreen"`, ícones PNG e `apple-touch-icon`), criação de sala, entrada por código, apelido, anfitrião e slots;
 - **movimento por pixel** via `move {seq, x, y, dir}`: meia casa e parada entre casas, chegada ao centro, recusa de parede e de teleporte/salto acima da velocidade sem alterar a posição, retomada após recusa, toque curto, bomba no spawn, explosão, alcance, morte e eventos `fx`;
 - bots se movimentando sozinhos e estado consistente;
 - reconexão com o mesmo `pid` mantendo placar e fase;

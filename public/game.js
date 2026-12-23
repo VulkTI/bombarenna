@@ -297,6 +297,12 @@
       (parseFloat(ms.paddingBottom) || 0) +
       (parseFloat(ss.paddingBottom) || 0) +
       8;
+    // margens de segurança de tela cheia/app instalado (notch e indicador de gestos)
+    const appEl = $('app');
+    if (appEl) {
+      const as = getComputedStyle(appEl);
+      used += (parseFloat(as.paddingTop) || 0) + (parseFloat(as.paddingBottom) || 0);
+    }
     if (!isDesktopLayout()) {
       const sideStyle = getComputedStyle(side);
       used += side.offsetHeight + (parseFloat(sideStyle.marginBottom) || 0) + 8;
@@ -706,6 +712,7 @@
     soundUnlock();
     const name = ensureName(true);
     if (!name) return;
+    fsAutoEnter();
     hardCloseSocket();
     S.session = null;
     S.spectator = false;
@@ -726,6 +733,7 @@
       $('inputCode').focus();
       return;
     }
+    fsAutoEnter();
     hardCloseSocket();
     S.session = null;
     S.spectator = false;
@@ -743,6 +751,7 @@
     if (!name) return;
     code = String(code || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(code)) return;
+    fsAutoEnter();
     hardCloseSocket();
     S.session = null;
     S.spectator = false;
@@ -2827,6 +2836,107 @@
   }
 
   // =========================================================================
+  // Tela cheia (celular e computador)
+  // - Botão ⛶ na topbar (aparece quando o navegador suporta Fullscreen API).
+  // - No celular, ao criar/entrar numa sala (gesto do usuário) o jogo tenta
+  //   abrir em tela cheia uma vez por carregamento; se a pessoa sair, respeita.
+  // - iPhone/iPad Safari não tem Fullscreen API para sites: lá o caminho é
+  //   "Adicionar à Tela de Início" (o manifest abre em display: fullscreen).
+  // =========================================================================
+  const FS = { autoTried: false };
+
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null;
+  }
+  function fsApi() {
+    const el = document.documentElement;
+    return el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen || null;
+  }
+  function fsSupported() {
+    return !!fsApi();
+  }
+  function fsUpdateBtn() {
+    const btn = $('btnFullscreen');
+    if (!btn) return;
+    const active = !!fsElement();
+    btn.classList.toggle('is-fullscreen', active);
+    btn.textContent = active ? '🗗' : '⛶';
+    btn.title = active ? 'Sair da tela cheia' : 'Tela cheia';
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  function fsEnter() {
+    if (fsElement()) return Promise.resolve(true);
+    const fn = fsApi();
+    if (!fn) return Promise.resolve(false);
+    const el = document.documentElement;
+    const done = () => { fsUpdateBtn(); return true; };
+    // Se o navegador recusar as opções, tenta de novo sem elas.
+    const fallback = () => {
+      try {
+        const r = fn.call(el);
+        if (r && typeof r.then === 'function') return r.then(done, () => false);
+        return Promise.resolve(done());
+      } catch (_) {
+        return Promise.resolve(false);
+      }
+    };
+    // No Android o navigationUI:'hide' esconde a barra de navegação. A chamada
+    // é síncrona para aproveitar o gesto do usuário (ativação transitória).
+    try {
+      const r = fn.call(el, { navigationUI: 'hide' });
+      if (r && typeof r.then === 'function') return r.then(done, fallback);
+      return Promise.resolve(done());
+    } catch (_) {
+      return fallback();
+    }
+  }
+  function fsExit() {
+    const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+    if (!fn) return;
+    try {
+      const r = fn.call(document);
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (_) { /* ignora */ }
+  }
+  function fsToggle() {
+    if (fsElement()) fsExit();
+    else fsEnter();
+  }
+  // Chamado dentro do clique/toque que entra numa sala: aproveita o gesto do
+  // usuário (a Fullscreen API exige ativação do usuário) e só age no toque.
+  function fsAutoEnter() {
+    if (FS.autoTried) return;
+    if (!document.body.classList.contains('touch')) return;
+    FS.autoTried = true;
+    if (!fsSupported() || fsElement()) return;
+    fsEnter();
+  }
+  function fsSetup() {
+    const btn = $('btnFullscreen');
+    if (!btn) return;
+    if (!fsSupported()) {
+      btn.classList.add('hidden');
+      return;
+    }
+    btn.classList.remove('hidden');
+    btn.addEventListener('click', () => {
+      soundUnlock();
+      fsToggle();
+    });
+    const onChange = () => {
+      fsUpdateBtn();
+      if (S.screen === 'game') {
+        arenaChrome = '';
+        fitArena();
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('webkitfullscreenchange', onChange);
+    fsUpdateBtn();
+  }
+
+  // =========================================================================
   // Inicialização
   // =========================================================================
   function init() {
@@ -2836,6 +2946,7 @@
     updateSoundBtn();
     updateNameChip();
     initBombUi();
+    fsSetup();
 
     // dispositivos de toque
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');

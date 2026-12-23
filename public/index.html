@@ -4,13 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0e1c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Bombarena">
   <title>Bombarena — Bomberman multiplayer para 2 a 4 jogadores</title>
   <meta name="description" content="Bomberman multiplayer grátis no navegador. Crie uma sala, mande o link para os amigos e exploda todo mundo. 2 a 4 jogadores, sem instalar nada.">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%A3%3C/text%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -34,7 +40,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.2.0</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.2.1</span>
         </div>
       </div>
       <div class="top-actions">
@@ -44,6 +50,7 @@
           <span class="name-chip-edit" aria-hidden="true">✎</span>
         </button>
         <button class="leave-game-btn" id="btnLeaveGame" type="button" title="Sair da partida" aria-label="Sair da partida">🚪 Sair</button>
+        <button class="icon-btn hidden" id="btnFullscreen" type="button" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false">⛶</button>
         <button class="icon-btn" id="btnSound" type="button" title="Ligar/desligar sons" aria-label="Som">🔊</button>
         <button class="icon-btn" id="btnHelp" type="button" title="Como jogar" aria-label="Ajuda">?</button>
       </div>
@@ -283,6 +290,7 @@
         <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> (pode plantar mais de uma), <b>+alcance</b> (chamas mais longas) e <b>+velocidade</b> (anda mais rápido). Chamas posteriores queimam power-ups não coletados.</span></div>
         <div class="help-item"><b>🧱 Eventos da arena</b><span>Depois de 30 s, paredes fixas começam a sumir sozinhas a cada 2,5 s. A partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5 — quem for pego pela parede é esmagado.</span></div>
         <div class="help-item"><b>🏠 Salas e espectadores</b><span>O anfitrião escolhe se a sala é <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
+        <div class="help-item"><b>📱 Tela cheia no celular</b><span>No celular, ao criar ou entrar numa sala o jogo abre em <b>tela cheia</b> (some a barra do navegador) quando o aparelho permite. O botão <b>⛶</b> na barra superior entra ou sai da tela cheia quando você quiser; no computador ele também funciona (equivale ao F11). No iPhone, o Safari não libera tela cheia para sites: toque em <b>Compartilhar → Adicionar à Tela de Início</b> e abra o jogo pelo ícone para ficar sem a barra do navegador.</span></div>
         <div class="help-item"><b>🔌 Conexão</b><span>Se cair durante a partida, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Na sala de espera, sair ou desconectar libera a vaga na hora. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
       </div>
     </div>
@@ -291,6 +299,6 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="game.js?v=5"></script>
+  <script src="game.js?v=6"></script>
 </body>
 </html>
