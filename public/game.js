@@ -26,6 +26,11 @@
   const WALL_WARN_MS = 1000; // aviso (tremor) antes da parede fixa sumir
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
   const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
+  // v1.4.2.5: ordem visual dos cards do lobby no grid 2×2, espelhando os cantos
+  // do mapa (SPAWNS no servidor): 0 = sup. esquerdo (1,1), 1 = inf. direito
+  // (13,11), 2 = sup. direito (13,1), 3 = inf. esquerdo (1,11). Sem isso a
+  // vaga 2 aparecia em cima e a vaga 3 embaixo trocadas em relação ao spawn.
+  const LOBBY_SLOT_ORDER = [0, 2, 3, 1];
   // Dificuldades dos bots: rótulo e arte personalizada de cada nível (public/bots).
   const BOT_LEVELS = {
     easy: { label: 'Fácil', art: 'bots/bot-facil.svg' },
@@ -2126,7 +2131,7 @@
 
     const bySlot = new Map(players.map((p) => [p.slot, p]));
     let html = '';
-    for (let slot = 0; slot < 4; slot++) {
+    for (const slot of LOBBY_SLOT_ORDER) {
       const p = bySlot.get(slot);
       if (!p) {
         // No lobby, o anfitrião clica na vaga livre para escolher e colocar um bot.

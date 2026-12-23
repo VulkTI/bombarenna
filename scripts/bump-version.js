@@ -20,9 +20,14 @@ if (level === 'major') {
   parts[0] += 1;
   parts[1] = 0;
   parts[2] = 0;
+  if (parts.length > 3) parts[3] = 0;
 } else if (level === 'minor') {
   parts[1] += 1;
   parts[2] = 0;
+  if (parts.length > 3) parts[3] = 0;
+} else if (parts.length > 3) {
+  // Hotfix de 4 partes (ex.: 1.4.2.5 → 1.4.2.6)
+  parts[parts.length - 1] += 1;
 } else {
   parts[2] += 1;
 }

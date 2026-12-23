@@ -398,7 +398,10 @@ async function testRoomWithBots() {
 
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
-  assert(typeof health.version === 'string' && /^\d+\.\d+\.\d+$/.test(health.version), 'healthz informa a versão do jogo');
+  assert(
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.4.2.5',
+    'healthz informa a versão do jogo (hotfix v1.4.2.5)'
+  );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
   assert(
@@ -1990,7 +1993,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=15/.test(htmlText) && /game\.js\?v=15/.test(htmlText), 'assets do HTML usam cache-busting ?v=15');
+    assert(/style\.css\?v=16/.test(htmlText) && /game\.js\?v=16/.test(htmlText), 'assets do HTML usam cache-busting ?v=16 (hotfix v1.4.2.5)');
+    assert(/id="versionTag"[^>]*>v1\.4\.2\.5<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.4.2.5');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
@@ -2069,6 +2073,17 @@ async function main() {
       /removeBtn\}\$\{dragIco\}/.test(gameJsText) && /class="slot-drag-ico"/.test(gameJsText) &&
         /data-drag-id/.test(gameJsText) && /slot-drag-ghost/.test(gameJsText) && /slotMoved/.test(gameJsText),
       'v1.4.2: o ícone de arrastar (⠿) é renderizado por último à direita do card (depois do remover bot)'
+    );
+    assert(
+      /const LOBBY_SLOT_ORDER = \[0, 2, 3, 1\]/.test(gameJsText) && /for \(const slot of LOBBY_SLOT_ORDER\)/.test(gameJsText) &&
+        !/for \(let slot = 0; slot < 4; slot\+\+\)/.test(gameJsText),
+      'v1.4.2.5: cards do lobby seguem os cantos do mapa (0=sup. esq., 2=sup. dir., 3=inf. esq., 1=inf. dir.) em vez da ordem 0,1,2,3'
+    );
+    assert(
+      /const SPAWNS = \[[\s\S]*?\{ x: 1, y: 1,[\s\S]*?\{ x: 13, y: 11,[\s\S]*?\{ x: 13, y: 1,[\s\S]*?\{ x: 1, y: 11,/.test(
+        fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')
+      ),
+      'v1.4.2.5: SPAWNS do servidor confirmam 0=sup. esq., 1=inf. dir., 2=sup. dir., 3=inf. esq. (base da ordem visual do lobby)'
     );
     assert(
       /frozenBombBlocking/.test(gameJsText) && /BUMP_SEND_MS/.test(gameJsText) && /msg\.bump = 1/.test(gameJsText) &&
