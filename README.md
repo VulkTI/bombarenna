@@ -146,7 +146,7 @@ git commit -m "Descrição da alteração"
 git push
 ```
 
-**Versão a cada commit:** a marca no topo mostra a versão (`v1.2.3`) e o commit publicado. Antes de commitar uma alteração, rode `npm run bump` para incrementar o patch em `package.json`/`package-lock.json` e no fallback do HTML; o servidor lê a versão do `package.json` e a expõe em `/healthz` (`version`, `commit` do Render, `clientMove`, `pixelMove`, `rooms`, `players`, `spectators`), e o cliente usa o mesmo endpoint para preencher a versão e testar o servidor.
+**Versão a cada commit:** a marca no topo mostra a versão (`v1.2.4`) e o commit publicado. Antes de commitar uma alteração, rode `npm run bump` para incrementar o patch em `package.json`/`package-lock.json` e no fallback do HTML; o servidor lê a versão do `package.json` e a expõe em `/healthz` (`version`, `commit` do Render, `clientMove`, `pixelMove`, `rooms`, `players`, `spectators`), e o cliente usa o mesmo endpoint para preencher a versão e testar o servidor.
 
 ### 2. Deploy no Render — opção A: Blueprint (recomendado)
 

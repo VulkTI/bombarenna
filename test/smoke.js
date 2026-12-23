@@ -1107,6 +1107,12 @@ async function main() {
     assert(sonsOk, 'os 18 OGG de sons/ogg ficam disponíveis em /sons/*.ogg');
     const traversal = await fetch(BASE + '/sons/%2e%2e/%2e%2e/server.js');
     assert(traversal.status === 403 || traversal.status === 404, 'rota /sons não escapa de sons/ogg');
+    const cssText = await (await fetch(BASE + '/style.css')).text();
+    const visStates = ['public', 'code', 'private'].map((v) => ({
+      html: new RegExp(`data-cfg-vis="${v}"`).test(htmlText),
+      css: new RegExp(`\\.vis-opt\\.active\\[data-cfg-vis="${v}"\\]`).test(cssText),
+    }));
+    assert(visStates.every((s) => s.html && s.css), 'opções Pública/Código/Privada têm estado ativo estilizado (data-cfg-vis)');
 
     await testRoomWithBots();
     await testTwoHumansFullMatch();

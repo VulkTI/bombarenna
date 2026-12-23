@@ -977,17 +977,17 @@ main {
 .vis-opt b { font-size: 0.94rem; font-weight: 800; color: var(--text); }
 .vis-opt small { font-size: 0.74rem; line-height: 1.3; color: #8e98c0; font-weight: 600; }
 .vis-ico { font-size: 1.15rem; line-height: 1.1; }
-.vis-opt.active[data-vis="public"] {
+.vis-opt.active[data-cfg-vis="public"] {
   border-color: rgba(78, 224, 122, 0.65);
   background: rgba(78, 224, 122, 0.1);
   box-shadow: 0 0 0 3px rgba(78, 224, 122, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.vis-opt.active[data-vis="code"] {
+.vis-opt.active[data-cfg-vis="code"] {
   border-color: rgba(255, 176, 32, 0.7);
   background: rgba(255, 176, 32, 0.12);
   box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.vis-opt.active[data-vis="private"] {
+.vis-opt.active[data-cfg-vis="private"] {
   border-color: rgba(255, 93, 108, 0.65);
   background: rgba(255, 93, 108, 0.1);
   box-shadow: 0 0 0 3px rgba(255, 93, 108, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
