@@ -736,6 +736,13 @@ main {
   color: #c8d0ef;
 }
 .btn.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.btn.danger {
+  background: linear-gradient(180deg, #ff7480 0%, #e8414f 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #2a0409;
+  box-shadow: 0 12px 28px -12px rgba(232, 65, 79, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.btn.danger:hover:not(:disabled) { background: linear-gradient(180deg, #ff8792 0%, #f04d5a 100%); }
 .btn.big { padding: 15px 24px; font-size: 1.06rem; border-radius: 16px; }
 .card .btn.big { width: 100%; margin-top: 6px; }
 .btn.small { padding: 8px 14px; font-size: 0.85rem; border-radius: 11px; }
@@ -851,6 +858,26 @@ main {
   font-weight: 700;
   font-size: 0.9rem;
   gap: 8px;
+  font-family: inherit;
+  width: 100%;
+  cursor: default;
+}
+/* Vaga livre clicável do anfitrião: abre o seletor de bot (Fácil/Médio/Difícil). */
+button.slot.empty {
+  cursor: pointer;
+  color: #b9c4ea;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+button.slot.empty:hover {
+  border-color: rgba(255, 176, 32, 0.6);
+  background: rgba(255, 176, 32, 0.07);
+  color: #ffe2ad;
+  transform: translateY(-1px);
+}
+button.slot.empty:hover .plus {
+  border-color: rgba(255, 176, 32, 0.7);
+  color: #ffcf70;
+  background: rgba(255, 176, 32, 0.12);
 }
 .slot.empty .plus {
   width: 30px; height: 30px;
@@ -861,6 +888,19 @@ main {
   font-size: 1.05rem;
   color: #9aa4c9;
 }
+.slot.empty .slot-empty-txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+.slot.empty .slot-empty-txt small { font-size: 0.68rem; font-weight: 800; color: #8f9bc4; letter-spacing: 0.01em; }
+button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
+.avatar.has-art {
+  padding: 0;
+  overflow: hidden;
+  background: #0c1024;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.avatar.has-art img { width: 100%; height: 100%; display: block; }
+.tag.bot.lv-easy { background: rgba(78, 224, 200, 0.17); color: #8df3dc; }
+.tag.bot.lv-medium { background: rgba(255, 176, 32, 0.17); color: #ffcf70; }
+.tag.bot.lv-hard { background: rgba(255, 93, 108, 0.2); color: #ff9aa4; }
 .avatar {
   position: relative;
   flex: none;
@@ -1160,6 +1200,8 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   max-width: 100%;
 }
 .chip-avatar { display: none; }
+.chip-avatar.has-art { padding: 0; overflow: hidden; background: #0c1024; }
+.chip-avatar.has-art img { width: 100%; height: 100%; display: block; }
 .chip-main { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 2px; min-width: 0; flex: 1; }
 .chip-line { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .chip .dot {
@@ -1553,7 +1595,13 @@ body.spectating .arena-shell { padding-top: 46px; }
   font-weight: 700;
   color: #9aa4c9;
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -webkit-touch-callout: none;
+  pointer-events: none;
 }
+.bomb-dock, .bomb-hint * { user-select: none; -webkit-user-select: none; -moz-user-select: none; }
 body.touch .bomb-dock { display: none !important; }
 
 .keys-hint {
@@ -1699,6 +1747,13 @@ body.touch .arena-shell { width: min(100%, 800px); }
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  transition: transform 0.09s cubic-bezier(0.3, 1.35, 0.5, 1), filter 0.09s ease;
+}
+/* Ao pressionar (dedo, clique, Espaço ou Enter) o botão inteiro afunda; a
+   bomba só é plantada quando o botão é solto. */
+.bomb-btn.pressed {
+  transform: translateY(7px) scale(0.93);
+  filter: brightness(0.9) saturate(1.12);
 }
 .bomb-btn .bomb-shade {
   position: absolute;
@@ -1733,15 +1788,19 @@ body.touch .arena-shell { width: min(100%, 800px); }
   pointer-events: none;
 }
 .bomb-btn.pressed .bomb-ico {
-  transform: translateY(5px);
-  box-shadow: 0 2px 0 #7c2f0c, 0 8px 16px -8px rgba(255, 120, 30, 0.6), inset 0 2px 0 rgba(255, 255, 255, 0.4);
+  transform: translateY(2px) scale(0.97);
+  border-color: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 1px 0 #5a2006, 0 2px 6px -2px rgba(0, 0, 0, 0.7), inset 0 5px 14px rgba(92, 32, 0, 0.55);
+  animation: none;
 }
+.bomb-btn.pressed .bomb-count { transform: translateY(2px) scale(0.95); }
 .bomb-btn.cooling .bomb-shade { opacity: 1; }
 .bomb-btn.cooling .bomb-ico { filter: saturate(0.86) brightness(0.94); }
 .bomb-btn.has-ready .bomb-ico {
   animation: bombBreathe 1.5s ease-in-out infinite alternate;
   box-shadow: 0 7px 0 #7c2f0c, 0 15px 30px -8px rgba(255, 150, 40, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.5);
 }
+.bomb-btn.has-ready.pressed .bomb-ico { animation: none; }
 @keyframes bombBreathe {
   from { box-shadow: 0 7px 0 #7c2f0c, 0 15px 26px -8px rgba(255, 120, 30, 0.6), inset 0 2px 0 rgba(255, 255, 255, 0.5); }
   to { box-shadow: 0 7px 0 #7c2f0c, 0 15px 36px -6px rgba(255, 170, 40, 0.95), inset 0 2px 0 rgba(255, 255, 255, 0.6); }
@@ -1766,6 +1825,7 @@ body.touch .arena-shell { width: min(100%, 800px); }
   line-height: 1;
   box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.8);
   pointer-events: none;
+  transition: transform 0.09s ease;
 }
 .bomb-btn:not(.has-ready) .bomb-count { background: #2c1418; border-color: rgba(255, 93, 108, 0.7); color: #ffb3ba; }
 
@@ -1779,11 +1839,27 @@ body.touch .arena-shell { width: min(100%, 800px); }
   display: grid;
   place-items: center;
   padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(4, 6, 16, 0.74);
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
   animation: fadeIn 0.18s ease both;
 }
+/* Com o teclado virtual aberto (celular): o modal passa a ocupar só a área
+   visível acima do teclado, medido via visualViewport no JS. */
+.modal.kb-open {
+  align-items: start;
+  padding: 10px 12px;
+  background: rgba(4, 6, 16, 0.86);
+}
+.modal.kb-open .modal-card {
+  max-height: none;
+  margin-top: 4px;
+  animation: none;
+}
+.modal.kb-open .modal-card h2 { font-size: 1.35rem; margin-bottom: 8px; }
+.modal.kb-open .modal-card > .muted { display: none; }
 .modal-card {
   position: relative;
   width: min(100%, 640px);
@@ -1819,6 +1895,108 @@ body.touch .arena-shell { width: min(100%, 800px); }
 .modal-close:hover { background: rgba(255, 255, 255, 0.12); }
 .name-card { width: min(100%, 470px); }
 .room-cfg-card { width: min(100%, 640px); }
+
+/* Seletor de bot por dificuldade (aberto ao tocar numa vaga livre) */
+.bot-card { width: min(100%, 760px); }
+.bot-card .eyebrow { color: #ffcf70; margin-bottom: 6px; }
+.bot-card h2 { padding-right: 40px; }
+.bot-picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.bot-pick {
+  --bot-c: #4ee0c8;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px 13px;
+  border-radius: 20px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(170deg, rgba(38, 48, 94, 0.72), rgba(12, 16, 38, 0.92));
+  color: var(--text);
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.bot-pick.medium { --bot-c: #ffb020; }
+.bot-pick.hard { --bot-c: #ff5d6c; }
+.bot-pick-art {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  display: block;
+  box-shadow: 0 10px 26px -10px var(--bot-c), 0 0 0 3px rgba(255, 255, 255, 0.08);
+  transition: transform 0.16s cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+.bot-pick-name {
+  font-family: var(--font-title);
+  font-weight: 800;
+  font-size: 1.28rem;
+  line-height: 1.1;
+  color: var(--bot-c);
+}
+.bot-pick-txt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.bot-pick-desc {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #b3bddf;
+  font-weight: 700;
+  flex: 1;
+}
+.bot-pick-cta {
+  margin-top: 4px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--bot-c);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bot-pick:hover, .bot-pick:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--bot-c);
+  background: linear-gradient(170deg, rgba(48, 60, 116, 0.82), rgba(14, 19, 44, 0.96));
+  box-shadow: 0 18px 40px -18px var(--bot-c);
+  outline: none;
+}
+.bot-pick:hover .bot-pick-art, .bot-pick:focus-visible .bot-pick-art { transform: scale(1.07) rotate(-3deg); }
+.bot-pick:active { transform: translateY(0) scale(0.98); }
+
+/* Aviso de saída (botão Sair, voltar do celular / voltar do navegador) */
+.leave-card { width: min(100%, 440px); text-align: center; }
+.leave-ico {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 10px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 1.7rem;
+  background: rgba(255, 93, 108, 0.14);
+  border: 1px solid rgba(255, 93, 108, 0.35);
+  box-shadow: 0 14px 34px -16px rgba(255, 93, 108, 0.7);
+}
+.leave-card h2 { padding: 0 10px; }
+.leave-card .muted { font-size: 0.92rem; line-height: 1.5; margin: 0; }
+.leave-actions { justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+.leave-actions .btn { flex: 1 1 140px; }
+.leave-actions .btn.ghost { flex: 1 1 110px; }
 .room-cfg-card .eyebrow { color: #ffcf70; margin-bottom: 6px; }
 .room-cfg-card h2 { margin-bottom: 8px; padding-right: 40px; }
 .cfg-section { margin-top: 16px; display: flex; flex-direction: column; gap: 9px; }
@@ -2003,6 +2181,22 @@ kbd {
   .chip-score { display: inline-flex; }
 }
 
+/* Seletor de bot no celular (retrato): cartões em linha (arte à esquerda,
+   nome e descrição à direita) — cabem os três na tela sem apertar o texto. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .bot-card { padding: 20px 14px 14px; }
+  .bot-card > .muted { font-size: 0.86rem; line-height: 1.45; }
+  .bot-picks { grid-template-columns: 1fr; gap: 9px; margin-top: 12px; }
+  .bot-pick { flex-direction: row; align-items: center; text-align: left; padding: 10px 12px; gap: 12px; border-radius: 16px; }
+  .bot-pick-art { width: 62px; height: 62px; flex: none; }
+  .bot-pick-txt { align-items: flex-start; gap: 2px; }
+  .bot-pick-name { font-size: 1.08rem; margin-top: 1px; }
+  .bot-pick-desc { font-size: 0.72rem; line-height: 1.35; flex: none; }
+  .bot-pick-cta { display: none; }
+  .bot-pick:hover { transform: translateY(-2px); }
+  .bot-pick:hover .bot-pick-art, .bot-pick:focus-visible .bot-pick-art { transform: scale(1.05); }
+}
+
 /* Telas estreitas: durante o jogo a topbar fica só com o logo, nome, Sair, som e
    ajuda (esconde o nome da marca para nada estourar a largura). */
 @media (max-width: 460px) {
@@ -2097,6 +2291,17 @@ kbd {
   .touch-controls { gap: 10px; }
   .overlay-card { padding: 12px 12px; }
   .overlay-emoji { font-size: 1.6rem; }
+  /* Seletor de bot em paisagem baixa: os 3 cartões cabem inteiros na tela */
+  .bot-card { padding: 12px 16px 12px; width: min(100%, 700px); }
+  .bot-card .eyebrow { margin-bottom: 2px; font-size: 0.64rem; }
+  .bot-card h2 { font-size: 1.3rem; margin-bottom: 4px; }
+  .bot-card > .muted { display: none; }
+  .bot-picks { margin-top: 10px; gap: 9px; }
+  .bot-pick { padding: 10px 8px 9px; gap: 3px; border-radius: 16px; }
+  .bot-pick-art { width: 60px; height: 60px; }
+  .bot-pick-name { font-size: 1.04rem; }
+  .bot-pick-desc { font-size: 0.68rem; line-height: 1.3; }
+  .bot-pick-cta { margin-top: 2px; padding: 5px 9px; font-size: 0.64rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

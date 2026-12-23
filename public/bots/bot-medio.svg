@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bot Médio">
+  <defs>
+    <radialGradient id="bg" cx="32%" cy="24%" r="86%">
+      <stop offset="0" stop-color="#ffe08a"/>
+      <stop offset="0.48" stop-color="#ff9a2c"/>
+      <stop offset="1" stop-color="#7a2c06"/>
+    </radialGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfd8f5"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22335f"/>
+      <stop offset="1" stop-color="#0e1836"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="42%" cy="36%" r="70%">
+      <stop offset="0" stop-color="#fff6c7"/>
+      <stop offset="0.5" stop-color="#ffc23d"/>
+      <stop offset="1" stop-color="#ff7a1a"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="2.5"/>
+  <!-- antena -->
+  <path d="M64 38 L64 21" stroke="#5a2c00" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="64" cy="15" r="6.5" fill="#fff3c4" stroke="#8a4a00" stroke-width="2.6"/>
+  <circle cx="62.2" cy="13" r="2" fill="#ffffff"/>
+  <!-- orelhas com engrenagem -->
+  <rect x="13" y="60" width="14" height="24" rx="6" fill="#ffb648" stroke="#5a2c00" stroke-width="4"/>
+  <rect x="101" y="60" width="14" height="24" rx="6" fill="#ffb648" stroke="#5a2c00" stroke-width="4"/>
+  <circle cx="20" cy="72" r="3" fill="#5a2c00" opacity="0.65"/>
+  <circle cx="108" cy="72" r="3" fill="#5a2c00" opacity="0.65"/>
+  <!-- cabeça -->
+  <rect x="22" y="36" width="84" height="68" rx="22" fill="url(#head)" stroke="#5a2c00" stroke-width="4.5"/>
+  <path d="M38 45 C46 40 58 39 68 39" fill="none" stroke="rgba(255,255,255,0.95)" stroke-width="4" stroke-linecap="round"/>
+  <!-- placa de nível -->
+  <rect x="52" y="30" width="24" height="10" rx="5" fill="#ff8a1f" stroke="#5a2c00" stroke-width="3"/>
+  <!-- visor -->
+  <rect x="32" y="48" width="64" height="38" rx="14" fill="url(#visor)" stroke="#5a2c00" stroke-width="3"/>
+  <!-- olhos focados -->
+  <ellipse cx="51" cy="66" rx="7" ry="9" fill="url(#eye)"/>
+  <ellipse cx="77" cy="66" rx="7" ry="9" fill="url(#eye)"/>
+  <circle cx="48.6" cy="62.4" r="2.2" fill="#ffffff"/>
+  <circle cx="74.6" cy="62.4" r="2.2" fill="#ffffff"/>
+  <path d="M42 53 L58 56" stroke="#ffb648" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M86 53 L70 56" stroke="#ffb648" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- boca determinada -->
+  <path d="M56 79 L72 79" stroke="#ffd76a" stroke-width="3.4" stroke-linecap="round"/>
+  <!-- rebites -->
+  <circle cx="31" cy="95" r="2.6" fill="#5a2c00" opacity="0.55"/>
+  <circle cx="97" cy="95" r="2.6" fill="#5a2c00" opacity="0.55"/>
+  <!-- raio -->
+  <path d="M92 28 L86 40 L93 40 L88 51" fill="none" stroke="#fff3c4" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

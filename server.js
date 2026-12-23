@@ -85,6 +85,18 @@ const SPAWNS = [
 ];
 
 const BOT_NAMES = ['Bit', 'Byte', 'Bug', 'Buzz'];
+// Níveis de dificuldade dos bots. A arte de cada nível fica em public/bots/.
+// easy: reage devagar, erra a fuga às vezes e demora para soltar bombas;
+// medium: comportamento equilibrado (abre caminho, pega power-ups e foge);
+// hard: decide rápido, anda um pouco mais rápido e caça jogadores.
+const BOT_LEVELS = {
+  easy: { key: 'easy', label: 'Fácil', bombChance: 0.36, cdMin: 2400, cdMax: 4200, escapeSlip: 0.24, chase: 0, jitter: 0.7, stepFactor: 1.06 },
+  medium: { key: 'medium', label: 'Médio', bombChance: 0.86, cdMin: 1100, cdMax: 1800, escapeSlip: 0.05, chase: 1.0, jitter: 0.25, stepFactor: 1.0 },
+  hard: { key: 'hard', label: 'Difícil', bombChance: 1, cdMin: 450, cdMax: 850, escapeSlip: 0, chase: 0.75, jitter: 0.04, stepFactor: 0.9 },
+};
+function cleanBotLevel(v) {
+  return v === 'easy' || v === 'hard' ? v : 'medium';
+}
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const NAME_MAX = 14;
 
@@ -98,6 +110,17 @@ let reqSeq = 0;
 
 function stepMsFor(speed) {
   return Math.round(STEP_BASE * Math.pow(STEP_FACTOR, speed));
+}
+
+// Tempo de passo do jogador: humanos usam a velocidade normal; cada nível de
+// bot aplica seu fator (o Difícil é um pouco mais rápido, o Fácil mais lento).
+function stepMsForPlayer(p) {
+  const base = stepMsFor(p.speed);
+  if (p && p.isBot) {
+    const lv = BOT_LEVELS[p.botLevel];
+    if (lv && lv.stepFactor !== 1) return Math.max(90, Math.round(base * lv.stepFactor));
+  }
+  return base;
 }
 
 function speedPxPerMs(speed) {
@@ -192,6 +215,8 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.ogg': 'audio/ogg',
 };
@@ -368,12 +393,14 @@ function freeSlot(room) {
   return -1;
 }
 
-function makePlayer(room, { id, name, slot, isBot, ws }) {
+function makePlayer(room, { id, name, slot, isBot, ws, botLevel }) {
   const sp = SPAWNS[slot];
+  const level = isBot ? cleanBotLevel(botLevel) : null;
   return {
     id,
     name,
     isBot,
+    botLevel: level,
     ws: ws || null,
     connected: true,
     dcAt: 0,
@@ -406,7 +433,7 @@ function makePlayer(room, { id, name, slot, isBot, ws }) {
     activeBombs: 0,
     range: 1,
     speed: 0,
-    ai: isBot ? { bombCooldown: 0 } : null,
+    ai: isBot ? { level, bombCooldown: 0 } : null,
   };
 }
 
@@ -419,8 +446,10 @@ function addHuman(room, pid, name, ws) {
   return p;
 }
 
-function addBot(room) {
-  const slot = freeSlot(room);
+function addBot(room, opts) {
+  const o = opts || {};
+  let slot = Number.isInteger(o.slot) && o.slot >= 0 && o.slot < MAX_PLAYERS ? o.slot : freeSlot(room);
+  if (slot !== -1 && [...room.players.values()].some((p) => p.slot === slot)) slot = freeSlot(room);
   if (slot === -1) return null;
   let base = BOT_NAMES[0];
   for (const n of BOT_NAMES) {
@@ -429,8 +458,9 @@ function addBot(room) {
       break;
     }
   }
+  const level = cleanBotLevel(o.level || o.difficulty);
   const id = 'bot-' + (++botSeq);
-  const p = makePlayer(room, { id, name: 'Bot ' + base, slot, isBot: true, ws: null });
+  const p = makePlayer(room, { id, name: 'Bot ' + base, slot, isBot: true, ws: null, botLevel: level });
   p.connected = true;
   room.players.set(id, p);
   return p;
@@ -458,6 +488,7 @@ function roomInfo(room, opts) {
       color: p.color,
       slot: p.slot,
       isBot: p.isBot,
+      botLevel: p.isBot ? p.botLevel : undefined,
       connected: p.connected,
       score: p.score,
     })),
@@ -670,7 +701,7 @@ function tryStartMove(room, p, d) {
   p.nx = tx;
   p.ny = ty;
   p.prog = 0;
-  p.stepMs = stepMsFor(p.speed);
+  p.stepMs = stepMsForPlayer(p);
   return true;
 }
 
@@ -683,7 +714,7 @@ function collectPowerup(room, p, now) {
   else if (u.k === 'f') p.range = Math.min(MAX_RANGE, p.range + 1);
   else if (u.k === 's') {
     p.speed = Math.min(MAX_SPEED, p.speed + 1);
-    p.stepMs = stepMsFor(p.speed);
+    p.stepMs = stepMsForPlayer(p);
   }
   room.fx.push({ k: 'pickup', x: p.cx, y: p.cy, kind: u.k, id: p.id });
 }
@@ -1185,6 +1216,7 @@ function snapshot(room, now) {
         name: p.name,
         color: p.color,
         bot: p.isBot,
+        botLevel: p.isBot ? p.botLevel : undefined,
         conn: p.connected,
         score: p.score,
         alive: p.alive,
@@ -1366,7 +1398,7 @@ function dangerMap(room, extraBomb, now) {
 function canBombSafely(room, p, now) {
   const ghost = { x: p.cx, y: p.cy, range: p.range, explodeAt: now + FUSE_MS };
   const danger = dangerMap(room, ghost, now);
-  const stepMs = stepMsFor(p.speed);
+  const stepMs = stepMsForPlayer(p);
   const deadline = now + FUSE_MS + 550;
   const queue = [{ x: p.cx, y: p.cy, d: 0 }];
   const seen = new Set([key(p.cx, p.cy)]);
@@ -1393,7 +1425,7 @@ function canBombSafely(room, p, now) {
 }
 
 function botEscapeDir(room, p, now, danger) {
-  const stepMs = stepMsFor(p.speed);
+  const stepMs = stepMsForPlayer(p);
   const deadline = now + FUSE_MS + 550;
   const queue = [{ x: p.cx, y: p.cy, d: 0, first: 0 }];
   const seen = new Set([key(p.cx, p.cy)]);
@@ -1466,18 +1498,21 @@ function adjacentBrick(room, x, y) {
   return false;
 }
 
-function botNavigate(room, p, danger) {
+function botNavigate(room, p, danger, lv) {
+  const cfg = lv || BOT_LEVELS.medium;
   // casas adjacentes a inimigos também são alvos (para chegar perto e cercar)
   const enemyAdj = new Set();
-  for (const q of room.players.values()) {
-    if (q === p || !q.inRound || !q.alive) continue;
-    for (const [ex, ey] of [[q.cx, q.cy], [q.nx, q.ny]]) {
-      for (let dir = 1; dir <= 4; dir++) {
-        const [dx, dy] = dirDelta(dir);
-        const nx = ex + dx;
-        const ny = ey + dy;
-        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_EMPTY) {
-          enemyAdj.add(key(nx, ny));
+  if (cfg.chase > 0) {
+    for (const q of room.players.values()) {
+      if (q === p || !q.inRound || !q.alive) continue;
+      for (const [ex, ey] of [[q.cx, q.cy], [q.nx, q.ny]]) {
+        for (let dir = 1; dir <= 4; dir++) {
+          const [dx, dy] = dirDelta(dir);
+          const nx = ex + dx;
+          const ny = ey + dy;
+          if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_EMPTY) {
+            enemyAdj.add(key(nx, ny));
+          }
         }
       }
     }
@@ -1494,9 +1529,9 @@ function botNavigate(room, p, danger) {
       let score = Infinity;
       if (powerups.has(key(cur.x, cur.y))) score = cur.d;
       if (adjacentBrick(room, cur.x, cur.y)) score = Math.min(score, cur.d * 1.3 + 2);
-      if (enemyAdj.has(key(cur.x, cur.y))) score = Math.min(score, cur.d * 1.1 + 1);
+      if (enemyAdj.has(key(cur.x, cur.y))) score = Math.min(score, cur.d * (0.55 + cfg.chase * 0.6) + 1);
       if (score < Infinity) {
-        const s = score + Math.random() * 0.25;
+        const s = score + Math.random() * cfg.jitter;
         if (!best || s < best.score) best = { score: s, dir: cur.first };
       }
     }
@@ -1521,9 +1556,22 @@ function botNavigate(room, p, danger) {
 }
 
 function botChoose(room, p, now) {
+  const lv = BOT_LEVELS[p.ai.level] || BOT_LEVELS.medium;
   const danger = dangerMap(room, null, now);
   const here = danger[p.cy][p.cx];
   if (here !== Infinity) {
+    // Fácil às vezes entra em pânico e corre para uma saída errada.
+    if (lv.escapeSlip && Math.random() < lv.escapeSlip) {
+      const opts = [];
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = p.cx + dx;
+        const ny = p.cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_EMPTY && !bombAt(room, nx, ny)) opts.push(dir);
+      }
+      p.inputDir = opts.length ? opts[Math.floor(Math.random() * opts.length)] : botEscapeDir(room, p, now, danger);
+      return;
+    }
     p.inputDir = botEscapeDir(room, p, now, danger);
     return;
   }
@@ -1531,16 +1579,17 @@ function botChoose(room, p, now) {
     now >= p.ai.bombCooldown &&
     p.activeBombs < p.bombsMax &&
     botWantsBomb(room, p) &&
+    Math.random() < lv.bombChance &&
     canBombSafely(room, p, now)
   ) {
     if (placeBomb(room, p, now)) {
-      p.ai.bombCooldown = now + 1100 + Math.random() * 700;
+      p.ai.bombCooldown = now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
       const after = dangerMap(room, null, now);
       p.inputDir = botEscapeDir(room, p, now, after);
       return;
     }
   }
-  p.inputDir = botNavigate(room, p, danger);
+  p.inputDir = botNavigate(room, p, danger, lv);
 }
 
 // ---------------------------------------------------------------------------
@@ -1788,7 +1837,16 @@ function handleMessage(ws, msg, now) {
         send(ws, { t: 'error', msg: 'A sala já está cheia.' });
         return;
       }
-      addBot(room);
+      const wantSlot = Number.isInteger(msg.slot) ? msg.slot : undefined;
+      if (wantSlot !== undefined && [...room.players.values()].some((q) => q.slot === wantSlot)) {
+        send(ws, { t: 'error', msg: 'Essa vaga já está ocupada.' });
+        return;
+      }
+      const added = addBot(room, { slot: wantSlot, level: msg.difficulty || msg.level });
+      if (!added) {
+        send(ws, { t: 'error', msg: 'Não há vaga livre para o bot.' });
+        return;
+      }
       broadcastRoom(room);
       return;
     }

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bot Fácil">
+  <defs>
+    <radialGradient id="bg" cx="32%" cy="24%" r="86%">
+      <stop offset="0" stop-color="#8df7dc"/>
+      <stop offset="0.48" stop-color="#22b6ad"/>
+      <stop offset="1" stop-color="#0a4a63"/>
+    </radialGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4fff9"/>
+      <stop offset="1" stop-color="#bfeee2"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="38%" cy="34%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#8effd9"/>
+      <stop offset="1" stop-color="#17b99a"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2.5"/>
+  <!-- broto no topo -->
+  <path d="M64 36 C64 27 64 22 64 16" fill="none" stroke="#0b5a4c" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M64 23 C54 21 48 15 48 9 C57 9 63 14 64 21 Z" fill="#7cf08a" stroke="#0b5a4c" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M64 23 C71 17 78 15 83 16 C81 23 74 27 66 26 Z" fill="#b8ffb0" stroke="#0b5a4c" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="64" cy="15" r="5" fill="#ffe073" stroke="#8a5a00" stroke-width="2"/>
+  <!-- orelhas -->
+  <circle cx="21" cy="72" r="9" fill="#8ff3df" stroke="#0b4d57" stroke-width="4"/>
+  <circle cx="107" cy="72" r="9" fill="#8ff3df" stroke="#0b4d57" stroke-width="4"/>
+  <circle cx="21" cy="72" r="3" fill="#1aa89a"/>
+  <circle cx="107" cy="72" r="3" fill="#1aa89a"/>
+  <!-- cabeça -->
+  <rect x="22" y="38" width="84" height="66" rx="27" fill="url(#head)" stroke="#0b4d57" stroke-width="4.5"/>
+  <path d="M38 46 C46 41 58 40 68 40" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="4" stroke-linecap="round"/>
+  <!-- visor -->
+  <rect x="33" y="50" width="62" height="38" rx="17" fill="#0d3946" stroke="#0b4d57" stroke-width="3"/>
+  <!-- olhos sonolentos e felizes -->
+  <path d="M44 68 Q52 60 60 68" fill="none" stroke="url(#eye)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M68 68 Q76 60 84 68" fill="none" stroke="url(#eye)" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="52" cy="76" r="3" fill="rgba(255,150,170,0.55)"/>
+  <circle cx="76" cy="76" r="3" fill="rgba(255,150,170,0.55)"/>
+  <!-- boquinha -->
+  <path d="M58 80 Q64 86 70 80" fill="none" stroke="#ffd76a" stroke-width="3.4" stroke-linecap="round"/>
+  <!-- parafusos -->
+  <circle cx="31" cy="95" r="2.6" fill="#0b4d57" opacity="0.6"/>
+  <circle cx="97" cy="95" r="2.6" fill="#0b4d57" opacity="0.6"/>
+</svg>

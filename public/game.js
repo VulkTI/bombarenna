@@ -23,6 +23,14 @@
   const WALL_WARN_MS = 1000; // aviso (tremor) antes da parede fixa sumir
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
   const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
+  // Dificuldades dos bots: rótulo e arte personalizada de cada nível (public/bots).
+  const BOT_LEVELS = {
+    easy: { label: 'Fácil', art: 'bots/bot-facil.svg' },
+    medium: { label: 'Médio', art: 'bots/bot-medio.svg' },
+    hard: { label: 'Difícil', art: 'bots/bot-dificil.svg' },
+  };
+  const botLevelInfo = (lv) => BOT_LEVELS[lv] || BOT_LEVELS.medium;
+  const botArtUrl = (lv) => botLevelInfo(lv).art;
   const DEFAULT_SETTINGS = { visibility: 'public', allowSpectators: true, allowJoin: true };
 
   const $ = (id) => document.getElementById(id);
@@ -161,7 +169,7 @@
     roundWin: 0.65, roundLose: 0.5, champion: 0.8, loseGame: 0.7,
     // A música da partida é contínua e com pico cheio; fica bem abaixo dos
     // efeitos para não abafar explosões, bombas e avisos.
-    soundOn: 0.65, soundOff: 0.65, music: 0.15,
+    soundOn: 0.65, soundOff: 0.65, music: 0.25,
   };
   const MASTER_GAIN = 0.85;
 
@@ -582,6 +590,7 @@
     $('btnNameCancel').classList.toggle('hidden', !!force);
     $('btnNameSave').textContent = force ? 'Salvar e continuar' : 'Salvar nome';
     modal.classList.remove('hidden');
+    fitModalToViewport(modal);
     setTimeout(() => {
       try {
         input.focus();
@@ -589,11 +598,13 @@
       } catch (_) {
         /* ignora */
       }
+      fitModalToViewport(modal);
     }, 40);
   }
 
   function closeNameModal() {
     if (S.nameForced) return;
+    resetModalViewport($('nameModal'));
     $('nameModal').classList.add('hidden');
   }
 
@@ -608,6 +619,7 @@
     S.profile.name = name;
     S.nameForced = false;
     storeSet('bombarena_name', name);
+    resetModalViewport($('nameModal'));
     $('nameModal').classList.add('hidden');
     updateNameChip();
     if (S.session) {
@@ -630,6 +642,194 @@
   }
   function closeHelp() {
     $('helpModal').classList.add('hidden');
+  }
+
+  // =========================================================================
+  // Bots: escolher a vaga livre e a dificuldade (Fácil / Médio / Difícil)
+  // =========================================================================
+  const BotPick = { slot: null };
+
+  function firstFreeSlot(room) {
+    if (!room) return -1;
+    const used = new Set((room.players || []).map((p) => p.slot));
+    for (let s = 0; s < 4; s++) if (!used.has(s)) return s;
+    return -1;
+  }
+
+  function openBotModal(slot) {
+    const room = S.room;
+    if (!room || room.phase !== 'lobby' || !S.you || room.hostId !== S.you.id) return;
+    const wanted = Number.isInteger(slot) ? slot : firstFreeSlot(room);
+    if (wanted < 0 || wanted > 3) return;
+    if ((room.players || []).some((p) => p.slot === wanted)) return;
+    BotPick.slot = wanted;
+    if ($('botEyebrow')) $('botEyebrow').textContent = `VAGA ${wanted + 1} DE 4 · VAGA LIVRE`;
+    const modal = $('botModal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeBotModal() {
+    BotPick.slot = null;
+    if ($('botModal')) $('botModal').classList.add('hidden');
+  }
+
+  function pickBotLevel(level) {
+    const lv = BOT_LEVELS[level] ? level : 'medium';
+    const slot = BotPick.slot;
+    closeBotModal();
+    if (slot == null) return;
+    sendMsg({ t: 'addBot', slot, difficulty: lv });
+  }
+
+  // =========================================================================
+  // Aviso de saída (botão Sair, voltar do celular, voltar do navegador)
+  // =========================================================================
+  const Leave = { open: false, fromPop: false };
+  const Hist = { guard: false, restoring: false, restoreTimer: 0 };
+
+  // Cada sala aberta ganha uma entrada extra no histórico: o "voltar" do
+  // celular/navegador cai nela e abre o aviso em vez de derrubar a conexão.
+  function histPushGuard(code) {
+    if (Hist.guard) return;
+    try {
+      window.history.replaceState({ bombarena: 'room', code }, '', window.location.pathname + '?sala=' + code);
+      window.history.pushState({ bombarena: 'guard', code }, '', window.location.pathname + '?sala=' + code);
+      Hist.guard = true;
+    } catch (_) {
+      /* ignora */
+    }
+  }
+
+  // Depois de cancelar o aviso aberto pelo "voltar", volta para a entrada de
+  // proteção que ficou à frente no histórico (ou recoloca uma, se não houver).
+  function histRestoreGuard(code) {
+    clearTimeout(Hist.restoreTimer);
+    Hist.restoring = true;
+    try {
+      window.history.forward();
+    } catch (_) {
+      Hist.restoring = false;
+    }
+    Hist.restoreTimer = setTimeout(() => {
+      if (!Hist.restoring) return;
+      Hist.restoring = false;
+      histPushGuard(code);
+    }, 90);
+  }
+
+  // Ao sair de fato: o endereço volta a ser o do menu; as entradas antigas da
+  // sala que sobrarem no histórico são limpas pelo popstate (sem sair do site).
+  function histAfterLeave() {
+    Hist.guard = false;
+    clearTimeout(Hist.restoreTimer);
+    Hist.restoring = false;
+    clearRoomUrl();
+  }
+
+  function askLeave(fromPop) {
+    if (!S.room) return;
+    Leave.open = true;
+    Leave.fromPop = !!fromPop;
+    const code = S.room.code;
+    const spect = !!S.spectator;
+    const inGame = S.screen === 'game' && !spect;
+    const isHost = !!(S.you && S.room.hostId === S.you.id);
+    const ico = $('leaveIco');
+    const title = $('leaveTitle');
+    const msg = $('leaveMsg');
+    const ok = $('btnLeaveConfirm');
+    if (spect) {
+      if (ico) ico.textContent = '👁';
+      if (title) title.textContent = 'Sair da transmissão?';
+      if (msg) msg.textContent = `Você está assistindo à sala ${code}. Se sair agora, a transmissão é encerrada.`;
+      if (ok) ok.textContent = 'Sair da transmissão';
+    } else if (inGame) {
+      if (ico) ico.textContent = '💥';
+      if (title) title.textContent = 'Sair da partida?';
+      if (msg) msg.textContent = `Você está no meio da partida da sala ${code}. Se sair agora, perde seus pontos e sua vaga — não dá para voltar para esta partida.`;
+      if (ok) ok.textContent = 'Sair da partida';
+    } else {
+      if (ico) ico.textContent = '🚪';
+      if (title) title.textContent = 'Sair da sala?';
+      if (msg) {
+        msg.textContent =
+          `Você está no lobby da sala ${code}. Se sair agora, sua vaga é liberada na hora.` +
+          (isHost ? ' Como anfitrião, a sala passa para outro jogador (ou você pode criar outra depois).' : '');
+      }
+      if (ok) ok.textContent = 'Sair da sala';
+    }
+    $('leaveModal').classList.remove('hidden');
+  }
+
+  function closeLeaveModal() {
+    if (!Leave.open) return;
+    Leave.open = false;
+    $('leaveModal').classList.add('hidden');
+    // Cancelou depois de um "voltar": recoloca a proteção de histórico.
+    const fromPop = Leave.fromPop;
+    Leave.fromPop = false;
+    if (fromPop && S.room) {
+      Hist.guard = false;
+      histRestoreGuard(S.room.code);
+    }
+  }
+
+  function confirmLeaveModal() {
+    if (!Leave.open) return;
+    Leave.open = false;
+    Leave.fromPop = false;
+    $('leaveModal').classList.add('hidden');
+    leaveRoom();
+  }
+
+  // =========================================================================
+  // Teclado virtual do celular x modal de nome
+  // No Android/iOS o teclado aberto encolhe só a área visível (visualViewport),
+  // então o modal é preso a ela e o campo é trazido para dentro da tela.
+  // =========================================================================
+  function fitModalToViewport(modal) {
+    if (!modal) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const kb = window.innerHeight - vv.height;
+    const open = kb > 90;
+    modal.classList.toggle('kb-open', open);
+    if (!open) {
+      modal.style.top = '';
+      modal.style.height = '';
+      modal.style.bottom = '';
+      return;
+    }
+    modal.style.top = Math.max(0, vv.offsetTop || 0) + 'px';
+    modal.style.height = Math.max(200, vv.height) + 'px';
+    modal.style.bottom = 'auto';
+    const input = modal.querySelector('input');
+    if (input && document.activeElement === input) {
+      try {
+        input.scrollIntoView({ block: 'center', inline: 'nearest' });
+      } catch (_) {
+        /* ignora */
+      }
+    }
+  }
+
+  let modalVvRaf = 0;
+  function onViewportChange() {
+    if (modalVvRaf) return;
+    const raf = window.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
+    modalVvRaf = raf(() => {
+      modalVvRaf = 0;
+      const nm = $('nameModal');
+      if (nm && !nm.classList.contains('hidden')) fitModalToViewport(nm);
+    });
+  }
+
+  function resetModalViewport(modal) {
+    if (!modal) return;
+    modal.classList.remove('kb-open');
+    modal.style.top = '';
+    modal.style.height = '';
+    modal.style.bottom = '';
   }
 
   async function copyInvite() {
@@ -883,6 +1083,7 @@
     S.shake = 0;
     S.touchPointers.clear();
     joyReset();
+    bombCancelAll();
     S.keys.length = 0;
     hideOverlay();
     Sound.stopAllLoops(0.12);
@@ -1229,6 +1430,7 @@
     S.you = null;
     S.spectator = false;
     document.body.classList.remove('spectating');
+    histAfterLeave();
     resetRoomView();
     resetLobbyView();
     renderRequestPanel();
@@ -1296,11 +1498,7 @@
     storeSet('bombarena_name', name);
     S.profile.name = name;
     updateNameChip();
-    try {
-      window.history.replaceState(null, '', window.location.pathname + '?sala=' + msg.code);
-    } catch (_) {
-      /* ignora */
-    }
+    histPushGuard(msg.code);
     if (prevCode !== msg.code) {
       resetRoomView();
       S.hudSig = '';
@@ -1339,6 +1537,7 @@
     S.room.requests = [];
     document.body.classList.add('spectating');
     renderRequestPanel();
+    histPushGuard(msg.code);
     showScreen('game');
     updateSpecBanner();
     renderRoomHud();
@@ -1441,6 +1640,7 @@
   }
 
   function leaveRoom() {
+    if (Leave.open) closeLeaveModal();
     if (S.session && !S.session.spectator) storeDel('bombarena_pid_' + S.session.code);
     if (Net.ws && Net.ws.readyState === 1) {
       try {
@@ -1479,7 +1679,7 @@
     closeJoinPanel();
     exitInviteMode({ keepUrl: true });
     setMenuMsg('');
-    clearRoomUrl();
+    histAfterLeave();
     showScreen('menu');
   }
 
@@ -1548,7 +1748,7 @@
       room.phase,
       room.hostId,
       you.id,
-      players.map((p) => [p.id, p.name, p.slot, p.isBot, p.connected]),
+      players.map((p) => [p.id, p.name, p.slot, p.isBot, p.botLevel || '', p.connected]),
       s,
       room.spectators || 0,
     ]);
@@ -1580,21 +1780,34 @@
     for (let slot = 0; slot < 4; slot++) {
       const p = bySlot.get(slot);
       if (!p) {
-        html += '<div class="slot empty"><span class="plus">+</span> Vaga livre</div>';
+        // No lobby, o anfitrião clica na vaga livre para escolher e colocar um bot.
+        const clickable = isHost && room.phase === 'lobby';
+        const inner =
+          `<span class="plus" aria-hidden="true">+</span>` +
+          `<span class="slot-empty-txt">Vaga livre${clickable ? '<small>toque para colocar um bot</small>' : ''}</span>`;
+        html += clickable
+          ? `<button class="slot empty slot-add-bot" type="button" data-bot-slot="${slot}" aria-label="Vaga ${slot + 1} livre — adicionar bot">${inner}</button>`
+          : `<div class="slot empty">${inner}</div>`;
         continue;
       }
       const tags = [];
       if (p.id === room.hostId) tags.push('<span class="tag host">👑 Anfitrião</span>');
       if (p.id === you.id) tags.push('<span class="tag you">Você</span>');
-      if (p.isBot) tags.push('<span class="tag bot">🤖 Bot</span>');
+      if (p.isBot) {
+        const bl = botLevelInfo(p.botLevel);
+        tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">🤖 ${esc(bl.label)}</span>`);
+      }
       if (!p.connected) tags.push('<span class="tag off">Desconectado</span>');
       const initial = p.isBot ? '🤖' : esc((p.name || '?').trim().charAt(0).toUpperCase() || '?');
+      const avatar = p.isBot
+        ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="46" height="46">`
+        : initial;
       const removeBtn =
         isHost && p.isBot
           ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" title="Remover bot" aria-label="Remover ${esc(p.name)}">✕</button>`
           : '';
-      html += `<div class="slot filled ${p.connected ? '' : 'offline'}" style="--c:${esc(p.color)}">
-        <div class="avatar" aria-hidden="true">${initial}</div>
+      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'}" style="--c:${esc(p.color)}">
+        <div class="avatar${p.isBot ? ' has-art' : ''}" aria-hidden="true">${avatar}</div>
         <div class="slot-info"><div class="slot-name">${esc(p.name)}</div><div class="slot-tags">${tags.join('')}</div></div>
         ${removeBtn}
       </div>`;
@@ -1608,7 +1821,7 @@
     if (isHost) {
       addBotBtn.classList.remove('hidden');
       addBotBtn.disabled = n >= 4;
-      addBotBtn.textContent = n >= 4 ? '🤖 Sala cheia (4/4)' : `🤖 Adicionar bot (${n}/4)`;
+      addBotBtn.textContent = n >= 4 ? '🤖 Sala cheia (4/4)' : '🤖 Adicionar bot';
       startBtn.classList.remove('hidden');
       startBtn.disabled = n < 2;
       startBtn.textContent = n < 2 ? '⏳ Aguardando mais um jogador…' : '▶ Iniciar partida';
@@ -1682,6 +1895,7 @@
     if (opts.out) cls.push('out');
     if (!p.conn && p.conn !== undefined) cls.push('off');
     if (p.bot) cls.push('bot');
+    if (p.bot && p.botLevel) cls.push('bot-' + p.botLevel);
     const target = opts.target || TARGET;
     const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
     const tags = [];
@@ -1702,10 +1916,12 @@
         <span title="Velocidade">⚡ ${p.speed != null ? p.speed : 0}</span>
       </span>`;
     }
-    const letter = p.bot ? '🤖' : esc((p.name || '?').trim().charAt(0).toUpperCase() || '?');
-    const title = `${p.name}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
+    const letter = p.bot
+      ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="40" height="40">`
+      : esc((p.name || '?').trim().charAt(0).toUpperCase() || '?');
+    const title = `${p.name}${p.bot ? ` (bot ${botLevelInfo(p.botLevel).label})` : ''}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
     return `<div class="${cls.join(' ')}" style="--c:${esc(p.color)}" title="${esc(title)}">
-      <span class="chip-avatar" aria-hidden="true">${letter}</span>
+      <span class="chip-avatar${p.bot ? ' has-art' : ''}" aria-hidden="true">${letter}</span>
       <span class="chip-main">
         <span class="chip-line">
           <span class="dot"></span>
@@ -1731,7 +1947,7 @@
     if (!S.room) return;
     const players = [...S.room.players].sort((a, b) => a.slot - b.slot);
     $('scoreStrip').innerHTML = players
-      .map((p) => chipHtml({ ...p, bot: p.isBot, conn: p.connected }, { hostId: S.room.hostId, target: S.room.target }))
+      .map((p) => chipHtml({ ...p, bot: p.isBot, botLevel: p.botLevel, conn: p.connected }, { hostId: S.room.hostId, target: S.room.target }))
       .join('');
     $('roundLabel').textContent = 'Preparando…';
     updateSpecBanner();
@@ -1744,7 +1960,7 @@
     const vis = S.room ? readSettings(S.room.settings).visibility : 'public';
     const sig =
       snap.players
-        .map((p) => [p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.color, p.bombs, p.range, p.speed].join(':'))
+        .map((p) => [p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.botLevel, p.color, p.bombs, p.range, p.speed].join(':'))
         .join('|') +
       '|' +
       [snap.phase, snap.round, snap.target, hostId, S.you && S.you.id, S.spectator ? 1 : 0, vis].join(':');
@@ -1928,7 +2144,7 @@
     ArrowLeft: [-1, 0], KeyA: [-1, 0],
     ArrowRight: [1, 0], KeyD: [1, 0],
   };
-  const BOMB_KEYS = new Set(['Space', 'Enter', 'NumpadEnter', 'KeyE']);
+  const BOMB_KEYS = new Set(['Space', 'Enter', 'NumpadEnter']); // a tecla E não planta bomba
 
   // Vetor de movimento normalizado: combina teclas (diagonal = soma dos eixos,
   // com o mesmo comprimento) ou o joystick analógico (até 8 direções).
@@ -1961,6 +2177,41 @@
     S.local.tapUntil = performance.now() + TAP_GRACE_MS;
   }
 
+  // Botão de bomba (teclado, mouse e toque): afunda ao pressionar e SÓ planta
+  // a bomba ao soltar. Segurar não planta, e um pointercancel/blur cancela sem
+  // plantar. O mapa guarda cada fonte pressionada (tecla ou ponteiro).
+  const BombInput = { held: new Set() };
+  function bombBtnEls() {
+    const out = [];
+    for (const id of ['bombBtn', 'touchBomb']) {
+      const el = $(id);
+      if (el) out.push(el);
+    }
+    return out;
+  }
+  function syncBombPressedVisual() {
+    const on = BombInput.held.size > 0;
+    for (const el of bombBtnEls()) el.classList.toggle('pressed', on);
+  }
+  function bombPress(source) {
+    if (S.screen !== 'game') return false;
+    if (BombInput.held.has(source)) return false;
+    BombInput.held.add(source);
+    syncBombPressedVisual();
+    return true;
+  }
+  function bombRelease(source, plant) {
+    if (!BombInput.held.has(source)) return;
+    BombInput.held.delete(source);
+    syncBombPressedVisual();
+    if (plant) sendBomb();
+  }
+  function bombCancelAll() {
+    if (!BombInput.held.size) return;
+    BombInput.held.clear();
+    syncBombPressedVisual();
+  }
+
   function sendBomb() {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
     if (S.spectator || !S.you || !S.local.active) return;
@@ -1990,7 +2241,7 @@
     S.local.tapX = 0;
     S.local.tapY = 0;
     S.local.tapUntil = 0;
-    document.querySelectorAll('.bomb-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+    bombCancelAll();
   }
 
   // Joystick analógico: a bolinha segue o dedo (limitada ao raio útil) e a
@@ -2692,9 +2943,22 @@
     const windowMs = previewMs;
     const progress = Math.max(0, Math.min(1, 1 - remaining / Math.max(1, windowMs)));
     const pulse = 0.5 + 0.5 * Math.sin(now * (0.004 + 0.014 * progress));
-    const fillA = 0.10 + 0.32 * progress + 0.05 * pulse * progress;
-    const stripeA = 0.16 + 0.46 * progress;
-    const edgeA = 0.46 + 0.5 * progress;
+    // Últimos 3 s: a área pisca suave e o pisca acelera até o fechamento.
+    // A frequência sobe de ~1,4 Hz a ~7 Hz e o brilho acompanha a urgência.
+    const BLINK_MS = 3000;
+    let blink = 0;
+    let urgency = 0;
+    if (remaining <= BLINK_MS + 40) {
+      urgency = Math.max(0, Math.min(1, 1 - remaining / BLINK_MS));
+      const secs = (BLINK_MS / 1000) * urgency;
+      const cycles = 1.4 * secs + ((7.0 - 1.4) * secs * secs) / (2 * (BLINK_MS / 1000));
+      const raw = 0.5 - 0.5 * Math.cos(2 * Math.PI * cycles);
+      blink = raw * raw * (3 - 2 * raw); // suaviza as subidas e descidas
+      if (remaining < 180) blink = Math.max(blink, 0.55 + 0.45 * (1 - remaining / 180));
+    }
+    const fillA = Math.min(0.72, 0.10 + 0.32 * progress + 0.05 * pulse * progress + blink * (0.10 + 0.12 * urgency));
+    const stripeA = Math.min(0.82, 0.16 + 0.46 * progress + blink * 0.1);
+    const edgeA = Math.min(1, 0.46 + 0.5 * progress + blink * (0.16 + 0.14 * urgency));
     const g = Math.round(86 - 56 * progress);
     const bcol = Math.round(92 - 64 * progress);
     let minX = Infinity;
@@ -2711,6 +2975,11 @@
       if (py > maxY) maxY = py;
       ctx.fillStyle = `rgba(255, ${g}, ${bcol}, ${fillA.toFixed(3)})`;
       ctx.fillRect(px, py, TILE, TILE);
+      if (blink > 0.01) {
+        // Clarão quente da piscada, mais forte conforme o fechamento chega.
+        ctx.fillStyle = `rgba(255, 214, 186, ${(blink * (0.08 + 0.13 * urgency)).toFixed(3)})`;
+        ctx.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
+      }
       // Faixas diagonais de "zona de perigo" correndo devagar.
       ctx.save();
       ctx.beginPath();
@@ -2733,10 +3002,10 @@
     // Contorno externo da faixa inteira, com brilho vermelho crescente.
     const bw = maxX + TILE - minX;
     const bh = maxY + TILE - minY;
-    ctx.shadowColor = `rgba(255, 40, 50, ${(0.45 + 0.55 * progress).toFixed(3)})`;
-    ctx.shadowBlur = 8 + 14 * progress + 4 * pulse * progress;
+    ctx.shadowColor = `rgba(255, 40, 50, ${Math.min(1, 0.45 + 0.55 * progress + blink * 0.25 * urgency).toFixed(3)})`;
+    ctx.shadowBlur = 8 + 14 * progress + 4 * pulse * progress + blink * (10 + 14 * urgency);
     ctx.strokeStyle = `rgba(255, 54, 62, ${edgeA.toFixed(3)})`;
-    ctx.lineWidth = 2.5 + 2.2 * progress;
+    ctx.lineWidth = 2.5 + 2.2 * progress + blink * 1.6 * urgency;
     ctx.strokeRect(minX + 2, minY + 2, bw - 4, bh - 4);
     ctx.restore();
   }
@@ -3015,6 +3284,22 @@
     }
   }
 
+  // Arte personalizada dos bots (carregada sob demanda e desenhada no canvas).
+  const botArtCache = new Map();
+  function botArtImage(level) {
+    const url = botArtUrl(level);
+    let img = botArtCache.get(url);
+    if (!img) {
+      img = new Image();
+      img.src = url;
+      botArtCache.set(url, img);
+    }
+    return img;
+  }
+  function preloadBotArt() {
+    for (const lv of Object.keys(BOT_LEVELS)) botArtImage(lv);
+  }
+
   function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
@@ -3038,6 +3323,26 @@
     const by = y + bob;
     const swing = moving ? Math.sin(frac * Math.PI * 2) * 2.4 : 0;
 
+    // Bots: arte própria de cada dificuldade (Fácil/Médio/Difícil) sobre o halo
+    // na cor da vaga. Se a imagem ainda não carregou, cai no desenho normal.
+    let artDrawn = false;
+    if (p.bot) {
+      const art = botArtImage(p.botLevel);
+      if (art && art.complete && art.naturalWidth > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.3)`;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 15.5, 18, 6.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowColor = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.85)`;
+        ctx.shadowBlur = 9;
+        ctx.drawImage(art, x - 20, by - 24, 40, 40);
+        ctx.restore();
+        artDrawn = true;
+      }
+    }
+
+    if (!artDrawn) {
     // pés
     ctx.fillStyle = '#121828';
     ctx.beginPath();
@@ -3108,6 +3413,7 @@
     ctx.arc(x, by - 3, 11.5, Math.PI * 1.12, Math.PI * 1.5);
     ctx.stroke();
     ctx.lineCap = 'butt';
+    }
 
     // seta indicando o jogador local
     // O nome é desenhado no canvas (720 px de largura interna), que em telas
@@ -3386,6 +3692,8 @@
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       if (!$('helpModal').classList.contains('hidden')) closeHelp();
+      if ($('botModal') && !$('botModal').classList.contains('hidden')) closeBotModal();
+      if ($('leaveModal') && !$('leaveModal').classList.contains('hidden')) closeLeaveModal();
       if ($('roomCfgModal') && !$('roomCfgModal').classList.contains('hidden')) closeRoomCfgModal();
       if (!$('nameModal').classList.contains('hidden') && !S.nameForced) closeNameModal();
       return;
@@ -3408,7 +3716,9 @@
       // com o overlay aberto, deixa Enter/Espaço acionar os botões normalmente
       if (!$('overlay').classList.contains('hidden')) return;
       e.preventDefault();
-      if (!e.repeat) sendBomb();
+      if (e.repeat) return;
+      // afunda o botão agora; a bomba só sai no keyup (onKeyUp).
+      bombPress('k:' + e.code);
     }
   }
 
@@ -3417,6 +3727,13 @@
       const i = S.keys.indexOf(e.code);
       if (i !== -1) S.keys.splice(i, 1);
       if (S.screen === 'game') e.preventDefault();
+    }
+    if (BOMB_KEYS.has(e.code)) {
+      const src = 'k:' + e.code;
+      if (BombInput.held.has(src)) {
+        if (S.screen === 'game') e.preventDefault();
+        bombRelease(src, S.screen === 'game' && $('overlay').classList.contains('hidden'));
+      }
     }
   }
 
@@ -3530,6 +3847,7 @@
     S.soundOn = storeGet('bombarena_sound') !== '0';
     updateSoundBtn();
     Sound.init();
+    preloadBotArt();
     updateNameChip();
     initBombUi();
     fsSetup();
@@ -3649,20 +3967,48 @@
       submitJoin();
     });
 
-    // sair durante a partida / transmissão
-    $('btnLeaveGame').addEventListener('click', leaveRoom);
+    // sair durante a partida / transmissão: sempre com o aviso de confirmação
+    $('btnLeaveGame').addEventListener('click', () => askLeave(false));
+
+    // aviso de saída
+    $('btnLeaveStay').addEventListener('click', closeLeaveModal);
+    $('btnLeaveConfirm').addEventListener('click', confirmLeaveModal);
+    $('leaveModal').addEventListener('click', (e) => {
+      if (e.target === $('leaveModal')) closeLeaveModal();
+    });
+
+    // seletor de bot por vaga/dificuldade
+    $('btnBotClose').addEventListener('click', closeBotModal);
+    $('botModal').addEventListener('click', (e) => {
+      if (e.target === $('botModal')) closeBotModal();
+    });
+    $('botPicks').addEventListener('click', (e) => {
+      const pick = e.target.closest && e.target.closest('[data-bot-level]');
+      if (pick) pickBotLevel(pick.getAttribute('data-bot-level'));
+    });
 
     // lobby
     $('btnCopyLink').addEventListener('click', copyInvite);
-    $('btnAddBot').addEventListener('click', () => sendMsg({ t: 'addBot' }));
+    $('btnAddBot').addEventListener('click', () => {
+      soundUnlock();
+      openBotModal(firstFreeSlot(S.room));
+    });
     $('btnStart').addEventListener('click', () => {
       soundUnlock();
       sendMsg({ t: 'start' });
     });
-    $('btnLeave').addEventListener('click', leaveRoom);
+    $('btnLeave').addEventListener('click', () => askLeave(false));
     $('lobbySlots').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-remove]');
-      if (btn) sendMsg({ t: 'removeBot', id: btn.getAttribute('data-remove') });
+      const remove = e.target.closest && e.target.closest('[data-remove]');
+      if (remove) {
+        sendMsg({ t: 'removeBot', id: remove.getAttribute('data-remove') });
+        return;
+      }
+      const slotBtn = e.target.closest && e.target.closest('[data-bot-slot]');
+      if (slotBtn) {
+        soundUnlock();
+        openBotModal(Number(slotBtn.getAttribute('data-bot-slot')));
+      }
     });
     $('lobbySettings').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-open-settings]');
@@ -3692,8 +4038,39 @@
     });
     $('btnBackLobby').addEventListener('click', () => {
       if (S.room && S.room.phase === 'matchEnd' && S.you && S.you.host) sendMsg({ t: 'toLobby' });
-      else leaveRoom();
+      else askLeave(false);
     });
+
+    // voltar do celular / botão voltar do navegador: estando numa sala, não
+    // derruba a sessão — abre o aviso de saída (modal).
+    window.addEventListener('popstate', (e) => {
+      if (Hist.restoring) {
+        // Chegamos de volta à entrada de proteção depois de cancelar o aviso.
+        Hist.restoring = false;
+        clearTimeout(Hist.restoreTimer);
+        Hist.guard = true;
+        return;
+      }
+      if (S.room) {
+        Hist.guard = false;
+        if (!Leave.open) askLeave(true);
+        return;
+      }
+      // Fora de sala: se o histórico caiu numa entrada antiga da sala, limpa o
+      // endereço para não reabrir convite/sala por engano.
+      if (e.state && e.state.bombarena) clearRoomUrl();
+    });
+
+    // teclado virtual do celular: mantém o campo do nome visível acima dele
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onViewportChange);
+      window.visualViewport.addEventListener('scroll', onViewportChange);
+    }
+    $('inputName').addEventListener('focus', () => {
+      onViewportChange();
+      setTimeout(onViewportChange, 260);
+    });
+    $('inputName').addEventListener('blur', () => setTimeout(onViewportChange, 60));
 
     // teclado e foco
     window.addEventListener('keydown', onKeyDown);
@@ -3712,20 +4089,32 @@
     // joystick (toque)
     setupJoystick();
 
-    // botão de bomba: o mesmo desenho/comportamento no computador e no toque
+    // botão de bomba: afunda ao pressionar e só planta ao soltar (mouse/toque),
+    // igual ao Espaço/Enter no teclado.
     for (const id of ['touchBomb', 'bombBtn']) {
       const btn = $(id);
       if (!btn) continue;
       btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         soundUnlock();
-        btn.classList.add('pressed');
-        sendBomb();
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch (_) {
+          /* ignora */
+        }
+        bombPress('p:' + id + ':' + e.pointerId);
       });
-      const bombUp = () => btn.classList.remove('pressed');
-      btn.addEventListener('pointerup', bombUp);
-      btn.addEventListener('pointercancel', bombUp);
-      btn.addEventListener('pointerleave', bombUp);
+      const srcOf = (e) => 'p:' + id + ':' + e.pointerId;
+      btn.addEventListener('pointerup', (e) => {
+        bombRelease(srcOf(e), true);
+      });
+      btn.addEventListener('pointercancel', (e) => {
+        bombRelease(srcOf(e), false);
+      });
+      btn.addEventListener('lostpointercapture', (e) => {
+        bombRelease(srcOf(e), false);
+      });
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 

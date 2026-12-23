@@ -383,6 +383,86 @@ async function testRoomWithBots() {
   await sleep(200);
 }
 
+async function testBotLevels() {
+  console.log('\n[1b] Bots por vaga e dificuldade (Fácil / Médio / Difícil)');
+  const a = await TestClient.connect();
+  a.send({ t: 'create', name: 'Dona', pid: 'donahost01' });
+  const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Dona');
+  const code = ja.code;
+  const b = await TestClient.connect();
+  await hostAndJoin(code).create(b, 'Beto', 'betoguest1');
+  const room2 = await a.waitFor((m) => m.t === 'room' && m.players.length === 2, 3000, 'room 2');
+  assert(room2.players.every((p) => !p.isBot && !p.botLevel), 'sala começa com 2 humanos sem nível de bot');
+
+  // Vaga 4 (slot 3) recebe bot Difícil
+  a.send({ t: 'addBot', slot: 3, difficulty: 'hard' });
+  const room3 = await a.waitFor((m) => m.t === 'room' && m.players.length === 3, 3000, 'bot hard na vaga 3');
+  const hard = room3.players.find((p) => p.isBot);
+  assert(hard && hard.slot === 3 && hard.botLevel === 'hard', 'addBot aceita vaga explícita e dificuldade Difícil');
+
+  // Vaga ocupada é recusada com aviso
+  a.drain();
+  a.send({ t: 'addBot', slot: 3, difficulty: 'easy' });
+  const errSlot = await a.waitFor((m) => m.t === 'error', 2000, 'erro vaga ocupada');
+  assert(/ocupada/i.test(errSlot.msg), 'não deixa colocar bot em vaga já ocupada');
+  assert(a.lastRoom.players.length === 3, 'sala continua com 3 após tentativa inválida');
+
+  // Dificuldade desconhecida cai no Médio; removeBot libera a vaga de novo
+  a.drain();
+  a.send({ t: 'addBot', slot: 2, difficulty: 'turbo' });
+  const roomM = await a.waitFor((m) => m.t === 'room' && m.players.length === 4, 3000, 'bot médio na vaga 2');
+  const med = roomM.players.find((p) => p.isBot && p.slot === 2);
+  assert(med && med.botLevel === 'medium', 'dificuldade desconhecida vira Médio');
+  a.send({ t: 'removeBot', id: med.id });
+  const roomR = await a.waitFor((m) => m.t === 'room' && m.players.length === 3 && !m.players.some((p) => p.id === med.id), 3000, 'bot removido');
+  assert(roomR.players.some((p) => p.id === hard.id), 'remover um bot mantém o outro');
+  a.send({ t: 'addBot', slot: 2, difficulty: 'easy' });
+  const room4 = await a.waitFor((m) => m.t === 'room' && m.players.length === 4, 3000, 'bot easy na vaga 2');
+  const easy = room4.players.find((p) => p.isBot && p.slot === 2);
+  assert(easy && easy.botLevel === 'easy', 'addBot aceita vaga explícita e dificuldade Fácil');
+
+  // Não-anfitrião não coloca bot (sala cheia ou não)
+  b.drain();
+  b.send({ t: 'addBot', slot: 0, difficulty: 'easy' });
+  await sleep(180);
+  assert(!b.queue.some((m) => m.t === 'room' && m.players.some((p) => p.slot === 0 && p.isBot)), 'não-anfitrião não adiciona bot');
+
+  // Partida: snapshot traz botLevel e cada nível tem seu ritmo (Fácil 154 ms, Médio 145, Difícil 131)
+  a.drain();
+  b.drain();
+  a.send({ t: 'start' });
+  const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'partida com bots');
+  const sh0 = s0.players.find((p) => p.id === hard.id);
+  const se0 = s0.players.find((p) => p.id === easy.id);
+  assert(sh0 && sh0.bot === true && sh0.botLevel === 'hard', 'snapshot do bot Difícil traz botLevel hard');
+  assert(se0 && se0.bot === true && se0.botLevel === 'easy', 'snapshot do bot Fácil traz botLevel easy');
+
+  let easyStep = 0;
+  let hardStep = 0;
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline && (!easyStep || !hardStep)) {
+    const st = a.lastState;
+    if (st && st.players) {
+      const h = st.players.find((p) => p.id === hard.id);
+      const e = st.players.find((p) => p.id === easy.id);
+      if (h && h.alive && h.prog > 0 && h.step !== 145) hardStep = h.step;
+      if (e && e.alive && e.prog > 0 && e.step !== 145) easyStep = e.step;
+    }
+    if (!easyStep || !hardStep) await sleep(40);
+  }
+  assert(hardStep === 131, `bot Difícil anda mais rápido que o humano (passo ${hardStep} ms, esperado 131)`);
+  assert(easyStep === 154, `bot Fácil anda mais devagar que o humano (passo ${easyStep} ms, esperado 154)`);
+
+  // Limpeza
+  a.send({ t: 'leave' });
+  await sleep(80);
+  b.send({ t: 'leave' });
+  await sleep(120);
+  a.close();
+  b.close();
+  await sleep(200);
+}
+
 function hostAndJoin(code) {
   return {
     async create(c, name, pid) {
@@ -1087,7 +1167,29 @@ async function main() {
     assert(html.ok, 'GET / responde 200');
     const htmlText = await html.text();
     assert(/rel="manifest" href="manifest\.webmanifest"/.test(htmlText), 'HTML aponta para o manifest (tela cheia ao adicionar à tela de início)');
+    assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa');
+    assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
+    assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
+    assert(/style\.css\?v=11/.test(htmlText) && /game\.js\?v=11/.test(htmlText), 'assets do HTML usam cache-busting ?v=11');
+    assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
+    assert(/id="leaveModal"/.test(htmlText) && /id="btnLeaveConfirm"/.test(htmlText), 'HTML tem o modal de confirmação de saída');
+    assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
     assert(/id="btnFullscreen"/.test(htmlText), 'topbar tem o botão de tela cheia');
+    const ogRes = await fetch(BASE + '/og/bombarena-og.jpg');
+    const ogBody = await ogRes.arrayBuffer();
+    assert(ogRes.ok && /image\/jpeg/.test(ogRes.headers.get('content-type') || '') && ogBody.byteLength > 20000, 'capa OG é servida como image/jpeg');
+    const coverRes = await fetch(BASE + '/og/bombarena.png');
+    const coverBody = await coverRes.arrayBuffer();
+    assert(coverRes.ok && /image\/png/.test(coverRes.headers.get('content-type') || '') && coverBody.byteLength > 100000, 'capa original PNG fica organizada em /og/bombarena.png');
+    for (const lv of ['facil', 'medio', 'dificil']) {
+      const artRes = await fetch(BASE + `/bots/bot-${lv}.svg`);
+      assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || ''), `arte do bot ${lv} é servida como SVG`);
+    }
+    const gameJsText = await (await fetch(BASE + '/game.js')).text();
+    assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
+    assert(!/BOMB_KEYS = new Set\(\[[^\]]*KeyE/.test(gameJsText), 'tecla E removida dos atalhos de plantar bomba');
+    const cssTextMain = await (await fetch(BASE + '/style.css')).text();
+    assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
     const manRes = await fetch(BASE + '/manifest.webmanifest');
     assert(manRes.ok && /manifest\+json/.test(manRes.headers.get('content-type') || ''), 'manifest é servido como application/manifest+json');
     const man = await manRes.json();
@@ -1125,6 +1227,7 @@ async function main() {
     assert(visStates.every((s) => s.html && s.css), 'opções Pública/Código/Privada têm estado ativo estilizado (data-cfg-vis)');
 
     await testRoomWithBots();
+    await testBotLevels();
     await testTwoHumansFullMatch();
     await testRoomFullAndLeave();
     await testLobbyDisconnectFreesSlot();
