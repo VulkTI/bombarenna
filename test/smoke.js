@@ -409,7 +409,7 @@ async function testRoomWithBots() {
     health.rangeBuffMs === 10000 && health.speedBuffMs === 7000,
     'healthz (padrão) informa +alcance 10 s e +velocidade 7 s'
   );
-  assert(typeof health.freezeMs === 'number' && health.freezeMs === 3000 && health.pushMs === 250, 'healthz (padrão) informa congelar 3 s e empurrar a cada 0,25 s');
+  assert(typeof health.freezeMs === 'number' && health.freezeMs === 3000 && health.pushMs === 500, 'healthz (padrão) informa congelar 3 s e empurrar a cada 0,5 s (v1.4.2)');
 
   // Limpeza: sair encerra a sala (sem ficar em carência)
   a.send({ t: 'leave' });
@@ -1313,48 +1313,126 @@ async function testLobbySwapAndChars() {
     'troca entre humanos aplica vaga e cor/spawn de cada uma'
   );
 
-  // v1.4.1: o anfitrião arrasta cards (dele, de outro jogador ou de um bot) para vagas livres
+  // v1.4.2: arrastar cards — o anfitrião arrasta qualquer card (o próprio, o
+  // de outro jogador ou o de um bot); os demais arrastam o próprio card.
+  // Vaga livre move; soltar sobre outro card troca (bot na hora, arrastando o
+  // card do jogador OU o do bot; outro humano recebe pedido para aceitar).
+  // Estado aqui: Ana (anfitriã) na vaga 1, Bia na 2, bot na 0, vaga 3 livre.
   b.drain();
   b.send({ t: 'moveSlot', id: AID, slot: 3 });
   const moveDenied = await b.waitFor((m) => m.t === 'error', 2000, 'moveSlot negado para não-anfitrião');
-  assert(moveDenied.code === 'MOVE_HOST', 'só o anfitrião move cards (MOVE_HOST)');
+  assert(moveDenied.code === 'MOVE_HOST', 'não-anfitrião não arrasta o card de outro jogador (MOVE_HOST)');
   await sleep(60);
   assert(a.lastRoom.players.find((p) => p.id === AID).slot === 1, 'não-anfitrião não move o card do anfitrião');
 
   a.drain();
   a.send({ t: 'moveSlot', id: bot.id, slot: 3 });
   const movedBot = await a.waitFor((m) => m.t === 'slotMoved' && m.id === bot.id, 3000, 'slotMoved bot');
-  assert(movedBot.slot === 3 && movedBot.color === '#4ee07a', 'anfitrião move o card do bot para uma vaga livre (leva a cor da vaga)');
+  assert(movedBot.slot === 3 && movedBot.color === '#4ee07a', 'anfitrião arrasta o card do bot para uma vaga livre (leva a cor da vaga)');
   await sleep(80);
   let rNow = a.lastRoom.players;
   assert(rNow.find((p) => p.id === bot.id).slot === 3 && rNow.find((p) => p.id === bot.id).color === '#4ee07a', 'bot aparece na vaga nova para todos');
 
-  a.drain();
+  // Bia (não-anfitriã, vaga 2) arrasta o próprio card para uma vaga livre (0)
   b.drain();
-  a.send({ t: 'moveSlot', id: BID, slot: 0 });
-  const movedBia = await a.waitFor((m) => m.t === 'slotMoved' && m.id === BID, 3000, 'slotMoved Bia');
-  assert(movedBia.slot === 0 && movedBia.color === '#ff5d6c', 'anfitrião move o card de outro jogador para uma vaga livre');
-  const biaMovedRoom = await b.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === BID && p.slot === 0 && p.color === '#ff5d6c'), 2000, 'Bia vê o card dela na vaga nova');
-  assert(biaMovedRoom.players.find((p) => p.id === BID).slot === 0, 'jogador movido recebe a sala atualizada');
-
   a.drain();
-  a.send({ t: 'moveSlot', id: AID, slot: 2 });
-  const movedSelf = await a.waitFor((m) => m.t === 'slotMoved' && m.id === AID, 3000, 'slotMoved próprio card');
-  assert(movedSelf.slot === 2 && movedSelf.color === '#ffd23f', 'anfitrião move o próprio card para uma vaga livre');
+  b.send({ t: 'moveSlot', id: BID, slot: 0 });
+  const movedBia = await b.waitFor((m) => m.t === 'slotMoved' && m.id === BID, 3000, 'slotMoved próprio card (Bia)');
+  assert(movedBia.slot === 0 && movedBia.color === '#ff5d6c', 'não-anfitrião arrasta o próprio card para uma vaga livre');
   await sleep(80);
-  assert(a.lastRoom.players.find((p) => p.id === AID).slot === 2, 'anfitrião confirma a própria vaga nova');
+  assert(a.lastRoom.players.find((p) => p.id === BID).slot === 0, 'o card do próprio jogador aparece na vaga nova para todos');
 
+  // Bia (vaga 0) arrasta o próprio card sobre o card do bot (vaga 3): troca na hora
+  b.drain();
+  b.send({ t: 'moveSlot', id: BID, slot: 3 });
+  const botSwapByPlayer = await b.waitFor((m) => m.t === 'swapDone' && m.instant === true, 3000, 'swapDone bot (arrastando o próprio card)');
+  assert(
+    botSwapByPlayer.fromId === BID && botSwapByPlayer.toId === bot.id && botSwapByPlayer.byHost === false,
+    'arrastar o próprio card sobre o card do bot troca de lugar na hora'
+  );
+  await sleep(80);
+  rNow = a.lastRoom.players;
+  assert(
+    rNow.find((p) => p.id === BID).slot === 3 && rNow.find((p) => p.isBot).slot === 0 &&
+      rNow.find((p) => p.id === BID).color === '#4ee07a' && rNow.find((p) => p.isBot).color === '#ff5d6c',
+    'jogador e bot trocam de vaga (e de cor/spawn) arrastando o card do jogador'
+  );
+
+  // O anfitrião arrasta o card do BOT (vaga 0) sobre o próprio card (vaga 1):
+  // como o dono da vaga de destino é quem arrasta, a troca é instantânea.
   a.drain();
-  a.send({ t: 'moveSlot', id: bot.id, slot: 0 });
-  const moveOccupied = await a.waitFor((m) => m.t === 'error', 2000, 'moveSlot em vaga ocupada');
-  assert(moveOccupied.code === 'MOVE_OCCUPIED', 'não dá para mover um card para uma vaga ocupada (MOVE_OCCUPIED)');
-  await sleep(60);
-  assert(a.lastRoom.players.find((p) => p.id === bot.id).slot === 3, 'vaga ocupada não muda o card de lugar');
+  a.send({ t: 'moveSlot', id: bot.id, slot: 1 });
+  const botSwapByHost = await a.waitFor((m) => m.t === 'swapDone' && m.instant === true && m.fromId === bot.id, 3000, 'swapDone bot (arrastando o card do bot)');
+  assert(
+    botSwapByHost.toId === AID && botSwapByHost.toName === 'Ana' && botSwapByHost.byHost === true,
+    'anfitrião arrasta o card do bot sobre o próprio card e a troca é instantânea'
+  );
+  await sleep(80);
+  rNow = a.lastRoom.players;
+  assert(rNow.find((p) => p.isBot).slot === 1 && rNow.find((p) => p.id === AID).slot === 0, 'bot e Ana trocam de vaga arrastando o card do bot');
 
-  // Pedido pendente é cancelado quando a partida começa (Ana na vaga 2 pede a vaga 0 de Bia)
+  // Bia (vaga 3) arrasta o próprio card sobre o card de Ana (anfitriã, vaga 0):
+  // com outro humano vira pedido de troca — Ana aceita.
+  a.drain();
+  b.drain();
+  b.send({ t: 'moveSlot', id: BID, slot: 0 });
+  const reqDrag = await a.waitFor((m) => m.t === 'swapRequest', 3000, 'swapRequest por arraste para a anfitriã');
+  const sentDrag = await b.waitFor((m) => m.t === 'swapSent', 3000, 'swapSent por arraste de Bia');
+  assert(
+    reqDrag.fromId === BID && reqDrag.toId === AID && reqDrag.fromName === 'Bia' && reqDrag.toName === 'Ana' &&
+      sentDrag.id === reqDrag.id,
+    'arrastar o próprio card sobre outro jogador humano envia pedido de troca (não troca sozinho)'
+  );
+  await sleep(60);
+  assert(a.lastRoom.players.find((p) => p.id === BID).slot === 3, 'pedido pendente ainda não muda as vagas');
+  a.send({ t: 'swapDecision', id: reqDrag.id, accept: true });
+  const [dragDoneA, dragDoneB] = await Promise.all([
+    a.waitFor((m) => m.t === 'swapDone' && m.id === reqDrag.id, 3000, 'swapDone Ana (arraste)'),
+    b.waitFor((m) => m.t === 'swapDone' && m.id === reqDrag.id, 3000, 'swapDone Bia (arraste)'),
+  ]);
+  assert(dragDoneA.slot === 3 && dragDoneB.slot === 0, 'aceite do pedido feito por arraste troca as vagas');
+  await sleep(80);
+  rNow = a.lastRoom.players;
+  assert(rNow.find((p) => p.id === BID).slot === 0 && rNow.find((p) => p.id === AID).slot === 3, 'Bia e Ana trocam de vaga depois do aceite');
+
+  // O anfitrião arrasta o card do bot (vaga 1) sobre Bia (vaga 0): Bia recebe o
+  // pedido em nome do bot e aceita.
+  a.drain();
+  b.drain();
+  a.send({ t: 'moveSlot', id: bot.id, slot: 0 });
+  const reqBotDrag = await b.waitFor((m) => m.t === 'swapRequest' && m.fromId === bot.id, 3000, 'swapRequest em nome do bot');
+  const sentBotDrag = await a.waitFor((m) => m.t === 'swapSent' && m.toId === BID, 3000, 'swapSent do anfitrião (bot)');
+  assert(
+    reqBotDrag.fromId === bot.id && reqBotDrag.toId === BID && reqBotDrag.fromName === bot.name && reqBotDrag.toName === 'Bia' &&
+      sentBotDrag.id === reqBotDrag.id,
+    'anfitrião arrastando o card do bot sobre um humano envia pedido de troca em nome do bot'
+  );
+  b.send({ t: 'swapDecision', id: reqBotDrag.id, accept: true });
+  const [botReqDoneB, botReqDoneA] = await Promise.all([
+    b.waitFor((m) => m.t === 'swapDone' && m.id === reqBotDrag.id, 3000, 'swapDone Bia (bot)'),
+    a.waitFor((m) => m.t === 'swapDone' && m.id === reqBotDrag.id, 3000, 'swapDone anfitrião (bot)'),
+  ]);
+  assert(botReqDoneB.slot === 1 && botReqDoneA.slot === 0, 'aceite da troca em nome do bot troca bot e humano');
+  await sleep(80);
+  rNow = a.lastRoom.players;
+  assert(rNow.find((p) => p.isBot).slot === 0 && rNow.find((p) => p.id === BID).slot === 1, 'bot e Bia trocam de vaga após o aceite');
+
+  // O anfitrião arrasta o card de Bia (vaga 1) sobre o próprio card (vaga 3):
+  // como quem arrasta é o dono da vaga de destino, a troca é instantânea.
+  a.drain();
+  b.drain();
+  a.send({ t: 'moveSlot', id: BID, slot: 3 });
+  const selfHostSwap = await a.waitFor((m) => m.t === 'swapDone' && m.instant === true && m.fromId === BID, 3000, 'swapDone anfitrião com o próprio card');
+  await b.waitFor((m) => m.t === 'swapDone' && m.instant === true && m.fromId === BID, 2000, 'Bia avisada da troca com o card do anfitrião');
+  assert(selfHostSwap.toId === AID && selfHostSwap.toName === 'Ana', 'anfitrião arrastando um card sobre o próprio card troca na hora');
+  await sleep(80);
+  rNow = a.lastRoom.players;
+  assert(rNow.find((p) => p.id === BID).slot === 3 && rNow.find((p) => p.id === AID).slot === 1, 'Bia e Ana trocam de vaga na troca instantânea');
+
+  // Pedido pendente é cancelado quando a partida começa (Ana na vaga 1 pede a vaga 3 de Bia)
   b.drain();
   a.drain();
-  a.send({ t: 'swapSlot', slot: 0 });
+  a.send({ t: 'swapSlot', slot: 3 });
   await b.waitFor((m) => m.t === 'swapRequest', 3000, 'swapRequest 3');
   a.send({ t: 'start' });
   const canc = await b.waitFor((m) => m.t === 'swapCancelled', 3000, 'swapCancelled no início');
@@ -1461,45 +1539,105 @@ async function testCharactersAndAbilities() {
     const sBoomA2 = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.char === 'robo'), 2500, 'explosão sem escudo');
     assert(P(sBoomA2, ROBO).alive === false, 'sem o escudo ativo, a explosão derruba o Robô (habilidade é temporária)');
 
-    // ----- Boneco de Neve (B, slot 1 em 13,11): congelar e empurrar -----
+    // ----- Boneco de Neve (B, slot 1 em 13,11): congelar e empurrar andando -----
     const NEVE = 'neve1234567';
+    // v1.4.2: o empurrão agora é manual. B anda até (12,11), planta a bomba lá,
+    // volta para (13,11) e congela a bomba olhando para a esquerda (dir 3).
+    await sleep(60);
+    await walkPx(B, [648, 552], [600, 552], { stepMs: 50 });
     B.drain();
     B.send({ t: 'bomb', req: 201 });
     const sDropB = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === 201), 2000, 'bola de neve');
     const dropB = sDropB.fx.find((f) => f.k === 'drop' && f.req === 201);
     const bombB = sDropB.bombs.find((b) => b.owner === NEVE);
     assert(dropB.char === 'neve' && bombB && bombB.char === 'neve' && bombB.kind === 'default' && !bombB.frozen, 'Boneco de Neve planta a bomba padrão (bola de neve com cordinha)');
+    assert(bombB.x === 12 && bombB.y === 11, 'bomba do Boneco de Neve nasce na casa (12,11)');
+    await walkPx(B, [600, 552], [648, 552], { stepMs: 50 });
+    await sleep(50);
     const tFreeze = Date.now();
+    B.drain();
     B.send({ t: 'ability', dir: 3 });
     const sFrozen = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'freeze' && f.char === 'neve'), 2000, 'congelar bomba');
     const frozenB = sFrozen.bombs.find((b) => b.id === bombB.id);
-    assert(frozenB && frozenB.frozen === true && frozenB.frozenLeft > 0 && frozenB.frozenLeft <= 900, 'Toque Congelante congela a bomba por 3 s (900 ms no teste)');
+    assert(frozenB && frozenB.x === 12 && frozenB.y === 11 && frozenB.frozen === true && frozenB.frozenLeft > 0 && frozenB.frozenLeft <= 900, 'Toque Congelante congela a bomba por 3 s (900 ms no teste)');
     const nf1 = P(sFrozen, NEVE);
     assert(nf1.freezing === true, 'snapshot marca freezing enquanto a bomba congelada está no mapa');
     assert(nf1.abilityCd === 0, 'congelar não inicia a recarga na hora: ela só começa quando a bomba congelada explode (v1.4.1)');
-    // Empurrão automático (v1.4.1): sem reenviar a habilidade, a bomba sai de (13,11) para (12,11)
-    const sPush1 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 12), 1500, 'primeiro empurrão automático');
-    const pushed1 = sPush1.bombs.find((b) => b.id === bombB.id);
-    assert(pushed1 && pushed1.x === 12 && pushed1.y === 11 && pushed1.frozen === true, 'Boneco de Neve empurra sozinho a bomba congelada 1 bloco (v1.4.1)');
-    // Cadência: o próximo empurrão só acontece depois de pushMs (140 ms no teste)
-    const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 11), 1500, 'segundo empurrão automático');
-    const pushed2 = sPush2.bombs.find((b) => b.id === bombB.id);
-    assert(pushed2 && pushed2.x === 11 && pushed2.y === 11, 'bomba congelada é empurrada outra vez (1 bloco)');
-    assert(sPush2.now - sPush1.now >= 140, 'empurrões automáticos respeitam a cadência (1 bloco a cada 0,25 s no jogo)');
-    // A bomba saiu do alcance de 1 casa do Boneco de Neve (agora em (11,11)): para de ser empurrada sozinha
-    await sleep(240);
+    // v1.4.2: ficar parado ao lado (ou só olhar para ela) NÃO empurra sozinho.
+    B.drain();
+    let autoPushSeen = false;
+    try {
+      await B.waitFor((m) => m.t === 'state' && m.fx && m.fx.some((f) => f.k === 'push'), 210, 'empurrão automático (não deve ocorrer)');
+      autoPushSeen = true;
+    } catch (_) {
+      autoPushSeen = false;
+    }
+    assert(!autoPushSeen, 'v1.4.2: a bomba congelada não é mais empurrada sozinha (parado/olhando não empurra)');
     assert(
-      B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 11 && b.y === 11 && b.frozen === true),
-      'bomba congelada só é empurrada enquanto está ao alcance (1 casa) do Boneco de Neve'
+      B.lastState && B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 12 && b.y === 11),
+      'bomba congelada continua na mesma casa enquanto o Boneco de Neve está parado'
     );
-    // Com a bomba congelada ainda no mapa (fora de alcance), não dá para congelar outra
+    // Bump sem estar encostado na borda da casa da bomba também não empurra
+    B.drain();
+    B.move({ x: 648, y: 552, dir: 3, bump: 1 });
+    await sleep(45);
+    assert(
+      !B.queue.some((m) => m.t === 'state' && m.fx && m.fx.some((f) => f.k === 'push')) &&
+        B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 12 && b.y === 11),
+      'v1.4.2: bump a distância (sem encostar na bomba) não empurra'
+    );
+    // Encosta na bomba (centro em x=637 = borda da casa 12 + meia caixa 13) e
+    // manda o bump como o cliente faz ao andar contra ela (dir 3 = esquerda).
+    B.move({ x: 637, y: 552, dir: 3 });
+    await sleep(20);
+    B.drain();
+    B.move({ x: 637, y: 552, dir: 3, bump: 1 });
+    const sPush1 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 11), 1000, 'primeiro empurrão manual');
+    const pushed1 = sPush1.bombs.find((b) => b.id === bombB.id);
+    const pushFx1 = sPush1.fx.find((f) => f.k === 'push' && f.char === 'neve');
+    assert(
+      pushed1 && pushed1.x === 11 && pushed1.y === 11 && pushed1.frozen === true &&
+        pushFx1 && pushFx1.x === 12 && pushFx1.tx === 11 && pushFx1.ty === 11,
+      'v1.4.2: Boneco de Neve empurra a bomba congelada 1 bloco ao andar/encostar nela (12,11 → 11,11)'
+    );
+    assert(P(sPush1, NEVE).x === 637 && P(sPush1, NEVE).cx === 13, 'o empurrão não move o Boneco de Neve para a casa da bomba (ele continua encostado)');
+    // Anda até encostar de novo (centro x=589 = borda da casa 11 + 13) e tenta
+    // empurrar de novo. A cadência é pushMs (140 ms no teste; 0,5 s no jogo).
+    const p1Wall = Date.now();
+    B.move({ x: 589, y: 552, dir: 3 });
+    await sleep(15);
+    B.drain();
+    B.move({ x: 589, y: 552, dir: 3, bump: 1 });
+    await sleep(25);
+    assert(
+      !B.queue.some((m) => m.t === 'state' && m.fx && m.fx.some((f) => f.k === 'push')) &&
+        B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 11 && b.y === 11),
+      'v1.4.2: empurrão repetido antes da cadência (pushMs) é ignorado'
+    );
+    const waitPush = 165 - (Date.now() - p1Wall);
+    if (waitPush > 0) await sleep(waitPush);
+    B.drain();
+    B.move({ x: 589, y: 552, dir: 3, bump: 1 });
+    const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 10), 1000, 'segundo empurrão manual');
+    const pushed2 = sPush2.bombs.find((b) => b.id === bombB.id);
+    assert(pushed2 && pushed2.x === 10 && pushed2.y === 11, 'segundo empurrão manual move a bomba congelada mais 1 bloco (11,11 → 10,11)');
+    assert(sPush2.now - sPush1.now >= 140, 'empurrões manuais respeitam a cadência (pushMs; 0,5 s no jogo v1.4.2)');
+    // A bomba saiu de alcance/encosto: ficar parado não a move mais.
+    await sleep(150);
+    assert(
+      B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 10 && b.y === 11 && b.frozen === true),
+      'bomba congelada só é empurrada quando o Boneco de Neve anda contra ela (parado, fica onde está)'
+    );
+    // Com a bomba congelada ainda no mapa, não dá para congelar outra
     B.drain();
     B.send({ t: 'ability', dir: 1 });
     const waitFrozen = await B.waitFor((m) => m.t === 'abilityDenied', 1200, 'abilityDenied aguardando bomba congelada');
     assert(waitFrozen.code === 'COOLDOWN' && /congelada/i.test(waitFrozen.msg), 'enquanto a bomba congelada não explodir, o Toque Congelante não congela outra');
-    // Aos ~560 ms do congelamento (pavio normal era 450 ms), a bomba congelada ainda existe
-    const waitMs = 560 - (Date.now() - tFreeze);
+    // Aos ~600 ms do congelamento (pavio normal era 450 ms), a bomba congelada ainda existe
+    const waitMs = 600 - (Date.now() - tFreeze);
     if (waitMs > 0) await sleep(waitMs);
+    B.drain();
+    await B.waitState((m) => m.t === 'state', 600, 'estado após 600 ms de congelamento');
     assert(
       B.lastState && B.lastState.bombs.some((b) => b.id === bombB.id && b.frozen === true),
       'bomba congelada não explode no fim do pavio normal (450 ms)'
@@ -1852,7 +1990,7 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=14/.test(htmlText) && /game\.js\?v=14/.test(htmlText), 'assets do HTML usam cache-busting ?v=14');
+    assert(/style\.css\?v=15/.test(htmlText) && /game\.js\?v=15/.test(htmlText), 'assets do HTML usam cache-busting ?v=15');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
@@ -1861,8 +1999,32 @@ async function main() {
     assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
     assert(/Toque Congelante/.test(htmlText) && /Salto Arcano/.test(htmlText) && /Campo de Força/.test(htmlText), 'ajuda documenta as habilidades dos 3 personagens');
     assert(/absorve <b>1 explosão<\/b>/.test(htmlText) && /a recarga de 5 s só começa quando a bomba congelada explode/.test(htmlText), 'ajuda da v1.4.1 explica o escudo de 1 explosão e a recarga do congelamento');
-    assert(/personagem aleatório/.test(htmlText) && /arrastar/.test(htmlText) && /cartola/.test(htmlText), 'ajuda da v1.4.1 cita personagem aleatório dos bots, arrastar cards e a cartola do Boneco de Neve');
+    assert(/personagem aleatório/.test(htmlText) && /arrastar/i.test(htmlText) && /cartola/.test(htmlText), 'ajuda da v1.4.1 cita personagem aleatório dos bots, arrastar cards e a cartola do Boneco de Neve');
+    assert(
+      /só empurra a bomba congelada quando você anda contra ela/.test(htmlText) && /1 casa a cada 0,5 s/.test(htmlText) &&
+        /ficar parado ao lado ou só olhar para ela não empurra/.test(htmlText),
+      'ajuda da v1.4.2 explica que o Boneco de Neve só empurra a bomba congelada andando contra ela, a cada 0,5 s'
+    );
+    assert(
+      /Não existe mais botão de troca/.test(htmlText) && /arraste o card/.test(htmlText) && /o ícone ⠿ é sempre o último à direita do card/.test(htmlText) &&
+        /arrastando tanto o card do jogador quanto o do bot/.test(htmlText),
+      'ajuda da v1.4.2 explica o arraste de cards (sem botão de troca, com bots nos dois sentidos e ⠿ por último)'
+    );
+    assert(
+      /joystick analógico/.test(htmlText) && /anda devagar/.test(htmlText) && /velocidade máxima/.test(htmlText) &&
+        /nunca atravessa/.test(htmlText) && /contorna a quina/.test(htmlText),
+      'ajuda da v1.4.2 explica o joystick analógico e o movimento que desliza/contorna colisões'
+    );
+    assert(
+      /ícone de sair da tela cheia/.test(htmlText) && /a página não rola/.test(htmlText) && /em pé ou deitado/.test(htmlText),
+      'ajuda da v1.4.2 fala do ícone de sair da tela cheia no celular e da página que não rola em pé/deitado'
+    );
     assert(/id="btnFullscreen"/.test(htmlText), 'topbar tem o botão de tela cheia');
+    assert(
+      /id="btnFullscreen"[^>]*>[\s\S]*?class="fs-ico fs-enter"[\s\S]*?class="fs-ico fs-exit"[\s\S]*?<\/button>/.test(htmlText) &&
+        !/id="btnFullscreen"[^>]*>[^<]*[⛶🗗]/.test(htmlText),
+      'botão de tela cheia usa SVGs inline de entrar e sair (sem glifo de emoji que some no celular)'
+    );
     const ogRes = await fetch(BASE + '/og/bombarena-og.jpg');
     const ogBody = await ogRes.arrayBuffer();
     assert(ogRes.ok && /image\/jpeg/.test(ogRes.headers.get('content-type') || '') && ogBody.byteLength > 20000, 'capa OG é servida como image/jpeg');
@@ -1892,7 +2054,47 @@ async function main() {
     );
     assert(!/BOMB_KEYS = new Set\(\[[^\]]*KeyE/.test(gameJsText) && /ABILITY_KEYS = new Set\(\['KeyE'\]\)/.test(gameJsText), 'tecla E não planta bomba e aciona a habilidade do personagem');
     assert(/drawSnowmanArt/.test(gameJsText) && /drawMageArt/.test(gameJsText) && /drawFrozenOverlay/.test(gameJsText) && /FLAME_PALETTES/.test(gameJsText), 'cliente desenha personagens, bomba congelada e explosões com visuais próprios');
-    assert(/swapRequest/.test(gameJsText) && /swapDecision/.test(gameJsText) && /swapSlot/.test(gameJsText) && /data-swap-slot/.test(gameJsText), 'cliente tem troca de vaga (bots na hora, humanos com pedido)');
+    assert(
+      /swapRequest/.test(gameJsText) && /swapDecision/.test(gameJsText) && /swapDone/.test(gameJsText) &&
+        !/data-swap-slot/.test(gameJsText) && !/swapSlot/.test(gameJsText) && !/slot-swap-ico/.test(gameJsText) &&
+        !/requestSwapSlot/.test(gameJsText),
+      'v1.4.2: cliente sem botão/clique de troca (swapSlot/data-swap-slot removidos); recebe pedidos e mostra o modal'
+    );
+    assert(
+      /room\.hostId !== S\.you\.id && id !== S\.you\.id/.test(gameJsText) && /data-slot/.test(gameJsText) &&
+        /closest\('#lobbySlots \[data-slot\]'\)/.test(gameJsText) && /swapDone/.test(gameJsText),
+      'v1.4.2: arraste habilitado para o anfitrião (qualquer card) e para o jogador (próprio card), soltando em qualquer vaga'
+    );
+    assert(
+      /removeBtn\}\$\{dragIco\}/.test(gameJsText) && /class="slot-drag-ico"/.test(gameJsText) &&
+        /data-drag-id/.test(gameJsText) && /slot-drag-ghost/.test(gameJsText) && /slotMoved/.test(gameJsText),
+      'v1.4.2: o ícone de arrastar (⠿) é renderizado por último à direita do card (depois do remover bot)'
+    );
+    assert(
+      /frozenBombBlocking/.test(gameJsText) && /BUMP_SEND_MS/.test(gameJsText) && /msg\.bump = 1/.test(gameJsText) &&
+        /L\.char === 'neve'/.test(gameJsText) && /function sendLocalMove\(force, bump\)/.test(gameJsText),
+      'v1.4.2: cliente detecta andar contra bomba congelada e envia bump (só Boneco de Neve)'
+    );
+    assert(
+      /JOY_DEAD/.test(gameJsText) && /--joy-mag/.test(gameJsText) && /mag = t \* \(0\.35 \+ 0\.65 \* t\)/.test(gameJsText) &&
+        /S\.touchPointers\.set\('joy', \{ x: vx, y: vy, mag \}\)/.test(gameJsText) && /raw\.mag != null \? raw\.mag : rawLen/.test(gameJsText),
+      'v1.4.2: joystick analógico de verdade (direção contínua e magnitude dinâmica pela distância do centro)'
+    );
+    assert(
+      !/rememberTap\(\{ x: vx, y: vy \}\)/.test(gameJsText) && /function cornerSlideLocal/.test(gameJsText) && /kind = 3/.test(gameJsText) &&
+        /const moved = stepLocal\(snap, L, ux, uy, dist\)/.test(gameJsText),
+      'v1.4.2: joystick não deixa passo residual ao soltar e o movimento desliza/contorna quinas sem atravessar'
+    );
+    assert(
+      /is-fullscreen/.test(gameJsText) && /fsUpdateBtn/.test(gameJsText) && /btn\.classList\.toggle\('is-fullscreen', active\)/.test(gameJsText) &&
+        !/btn\.textContent = active \?/.test(gameJsText),
+      'v1.4.2: botão de tela cheia alterna a classe is-fullscreen sem sobrescrever os SVGs'
+    );
+    assert(
+      /function fitLayout\(\)/.test(gameJsText) && /touchmove/.test(gameJsText) && /\.modal, #screen-lobby, \.room-list, \.join-layout, \.help-grid/.test(gameJsText) &&
+        /window\.addEventListener\('orientationchange'/.test(gameJsText),
+      'v1.4.2: cliente trava a rolagem no toque e refaz o layout ao girar/mudar o tamanho'
+    );
     assert(/bombarena_char/.test(gameJsText) && /t: 'char'/.test(gameJsText), 'cliente salva e envia o personagem escolhido');
     assert(
       /selecao_personagem\.ogg/.test(gameJsText) && /escudo_quebrar\.ogg/.test(gameJsText) && /escudo_expirar\.ogg/.test(gameJsText),
@@ -1909,8 +2111,42 @@ async function main() {
     );
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
-    assert(/\.char-options\s*\{/.test(cssTextMain) && /\.slot\.swap-target\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) && /\.swap-card\s*\{/.test(cssTextMain), 'CSS estiliza seletor de personagem, troca de vaga, habilidade e modal de troca');
-    assert(/\.slot\.draggable\s*\{/.test(cssTextMain) && /\.slot-drag-ghost\s*\{/.test(cssTextMain) && /\.slot\.empty\.drop-hover\s*\{/.test(cssTextMain), 'CSS estiliza o arraste de cards (draggable, fantasma, vaga em destaque)');
+    assert(/\.char-options\s*\{/.test(cssTextMain) && /\.slot\.filled\.drop-hover\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) && /\.swap-card\s*\{/.test(cssTextMain), 'CSS estiliza seletor de personagem, card ocupado como alvo de troca, habilidade e modal de troca');
+    assert(
+      /\.slot\.draggable\s*\{/.test(cssTextMain) && /\.slot-drag-ghost\s*\{/.test(cssTextMain) && /\.slot\.empty\.drop-hover\s*\{/.test(cssTextMain) &&
+        /\.slot\.filled\.drop-ready\s*\{/.test(cssTextMain) && !/\.slot\.swap-target\s*\{/.test(cssTextMain) && !/\.slot-swap-ico\s*\{/.test(cssTextMain),
+      'v1.4.2: CSS estiliza o arraste em vagas livres e ocupadas (sem botão ⇄ de troca)'
+    );
+    assert(
+      /body\.touch\s*\{[^}]*position:\s*fixed[^}]*overflow:\s*hidden/.test(cssTextMain) &&
+        /body\.touch #app\s*\{[^}]*height:\s*100dvh[^}]*overflow:\s*hidden/.test(cssTextMain) &&
+        /body\.touch main\s*\{[^}]*min-height:\s*0/.test(cssTextMain),
+      'v1.4.2: no celular a página fica travada na tela (position fixed, 100dvh, overflow hidden)'
+    );
+    assert(
+      /body\.touch #screen-menu\s*\{[^}]*justify-content:\s*center/.test(cssTextMain) &&
+        /@media \(orientation: portrait\)[\s\S]*?body\.touch \.menu-choice\s*\{[^}]*display:\s*grid/.test(cssTextMain) &&
+        /@media \(orientation: landscape\)[\s\S]*?body\.touch \.menu-choices\s*\{[^}]*grid-template-columns:\s*repeat\(2/.test(cssTextMain),
+      'v1.4.2: página inicial cabe inteira sem rolagem (cartões compactos em pé e lado a lado deitado)'
+    );
+    assert(
+      /body\.touch #screen-lobby\s*\{[^}]*overflow-y:\s*auto/.test(cssTextMain) &&
+        /body\.touch #screen-game\s*\{[^}]*padding/.test(cssTextMain) &&
+        /body\.touch \.arena-shell\s*\{[^}]*--arena-chrome/.test(cssTextMain) &&
+        /body\.touch \.topbar\s*\{[^}]*padding/.test(cssTextMain),
+      'v1.4.2: partida no toque usa arena por --arena-chrome e topbar compacta; lobby rola só por dentro'
+    );
+    assert(
+      /body\.touch\[data-screen="game"\] \.brand-text\s*\{\s*display:\s*none/.test(cssTextMain) &&
+        /body\.touch\s*\.name-chip-ico,\s*body\.touch\s*\.name-chip-edit\s*\{\s*display:\s*none/.test(cssTextMain) &&
+        /@media \(max-width: 420px\)[\s\S]*?body\.touch\s*\.brand-text\s*\{\s*display:\s*none/.test(cssTextMain),
+      'v1.4.2: topbar do celular encolhe o suficiente para o botão de tela cheia nunca sair da tela'
+    );
+    assert(
+      /\.icon-btn\.is-fullscreen \.fs-ico\.fs-enter\s*\{\s*display:\s*none/.test(cssTextMain) &&
+        /\.icon-btn\.is-fullscreen \.fs-ico\.fs-exit\s*\{\s*display:\s*block/.test(cssTextMain),
+      'v1.4.2: em tela cheia o CSS troca o SVG de entrar pelo de sair (ícone de saída visível no celular)'
+    );
     const manRes = await fetch(BASE + '/manifest.webmanifest');
     assert(manRes.ok && /manifest\+json/.test(manRes.headers.get('content-type') || ''), 'manifest é servido como application/manifest+json');
     const man = await manRes.json();

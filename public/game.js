@@ -19,6 +19,9 @@
   const HALF = 13; // meia largura da caixa de colisão do jogador (px) — igual ao servidor
   const TAP_GRACE_MS = 160; // janela para um toque rápido virar um pequeno deslocamento
   const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de posição
+  const BUMP_SEND_MS = 110; // intervalo entre pedidos de empurrão da bomba congelada (o servidor cobra 0,5 s)
+  const JOY_DEAD = 0.16; // zona morta do joystick (fração do raio útil) — pequena para responder logo
+  const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
   const WALL_WARN_MS = 1000; // aviso (tremor) antes da parede fixa sumir
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
@@ -45,9 +48,9 @@
     neve: {
       id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg',
       ability: 'freeze', abilityName: 'Toque Congelante', abilityIcon: '❄',
-      abilityShort: 'Congela uma bomba por 3 s e a empurra.',
-      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo) e empurra a bomba congelada 1 casa a cada 0,25 s. A recarga de 5 s só começa quando ela explode.',
-      cooldownMs: 5000, activeMs: 3000, pushMs: 250,
+      abilityShort: 'Congela uma bomba por 3 s; andando contra ela, empurra.',
+      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Andando contra a bomba congelada, ela é empurrada 1 casa a cada 0,5 s (ficar parado ou só olhar não empurra). A recarga de 5 s só começa quando ela explode.',
+      cooldownMs: 5000, activeMs: 3000, pushMs: 500,
     },
     maga: {
       id: 'maga', name: 'Maga', icon: '🧙', art: 'chars/maga.svg',
@@ -104,9 +107,11 @@
       tapX: 0,
       tapY: 0,
       tapUntil: 0,
-      lastMoveKind: 0, // 1 reto, 2 deslizando na parede
-      lastVecX: 0,
+      lastMoveKind: 0, // 1 reto, 2 deslizando/contornando colisão
+      lastVecX: 0, // direção unitária do último quadro (para detectar curvas do joystick)
       lastVecY: 0,
+      char: '', // personagem local (só o Boneco de Neve empurra bomba congelada)
+      lastBumpAt: 0, // último pedido de empurrão enviado ao servidor
       tp: 0, // epoch de teleporte (Salto Arcano): quando muda, adota a posição do servidor
       // Bombas previstas localmente (render, som e cooldown imediatos; o servidor
       // confirma ou recusa): [{ req, x, y, range, placedAt, explodeAt, state }]
@@ -560,14 +565,35 @@
       if (!document.body.classList.contains('touch')) {
         if (dock && getComputedStyle(dock).display !== 'none') used += dock.offsetHeight + 8;
         if (hint && getComputedStyle(hint).display !== 'none') used += hint.offsetHeight + 2;
+      } else {
+        // v1.4.2: no celular em pé o joystick/botões ficam empilhados embaixo
+        // da arena e entram na conta; em paisagem eles são absolutos nas
+        // laterais (position:absolute) e não gastam altura.
+        const tc = $('touchControls');
+        if (tc) {
+          const ts = getComputedStyle(tc);
+          if (ts.display !== 'none' && ts.position !== 'absolute') {
+            used += tc.offsetHeight + (parseFloat(ts.marginTop) || 0) + (parseFloat(ts.marginBottom) || 0) + 8;
+          }
+        }
       }
     }
     // Espectador: faixa "ASSISTINDO" acima da arena (padding-top de .arena-shell)
     if (document.body.classList.contains('spectating')) used += 46;
-    const val = Math.max(60, Math.ceil(used)) + 'px';
+    const val = Math.max(60, Math.ceil(used) + 4) + 'px';
     if (val === arenaChrome) return;
     arenaChrome = val;
     shell.style.setProperty('--arena-chrome', val);
+  }
+
+  // Recalcula o espaço útil da tela (arena x topbar/HUD/controles) e volta a
+  // página para o topo — no celular a página fica travada, sem rolagem.
+  function fitLayout() {
+    if (document.body.classList.contains('touch')) {
+      try { window.scrollTo(0, 0); } catch (_) { /* ignora */ }
+    }
+    arenaChrome = '';
+    fitArena();
   }
 
   function showScreen(name) {
@@ -764,10 +790,14 @@
   }
 
   // =========================================================================
-  // Arrastar cards no lobby (v1.4.1) — só o anfitrião
-  // Arrasta o próprio card, o de outro jogador ou o de um bot para uma vaga
-  // livre (data-empty-slot). Funciona com mouse e toque via Pointer Events;
-  // um clique sem arrastar continua usando a troca de vaga da v1.4.0.
+  // Arrastar cards no lobby (v1.4.1 → v1.4.2)
+  // O anfitrião arrasta qualquer card (o próprio, o de outro jogador ou o de
+  // um bot); os demais jogadores arrastam o próprio card. Soltar numa vaga
+  // livre move o card para lá; soltar sobre outro card troca de lugar — com
+  // bot a troca é instantânea (arrastando o card do jogador OU o do bot);
+  // com outro jogador humano, o dono da vaga recebe um pedido para aceitar ou
+  // recusar. Funciona com mouse e toque via Pointer Events. Não existe mais
+  // botão/clique de troca: arrastar o card faz tudo.
   // =========================================================================
   const SlotDrag = { pending: null, active: null, ghost: null, hover: null, justDraggedAt: -9999 };
 
@@ -792,9 +822,9 @@
 
   function slotDropAt(x, y) {
     const el = document.elementFromPoint(x, y);
-    const slotEl = el && el.closest ? el.closest('[data-empty-slot]') : null;
+    const slotEl = el && el.closest ? el.closest('#lobbySlots [data-slot]') : null;
     if (!slotEl || !$('lobbySlots') || !$('lobbySlots').contains(slotEl)) return null;
-    const n = Number(slotEl.getAttribute('data-empty-slot'));
+    const n = Number(slotEl.getAttribute('data-slot'));
     return Number.isInteger(n) ? n : null;
   }
 
@@ -804,7 +834,7 @@
     const rect = p.card.getBoundingClientRect();
     const ghost = p.card.cloneNode(true);
     ghost.classList.add('slot-drag-ghost');
-    ghost.classList.remove('drag-source', 'swap-target', 'draggable', 'self');
+    ghost.classList.remove('drag-source', 'draggable', 'drop-ready', 'drop-hover');
     ghost.style.width = rect.width + 'px';
     ghost.style.height = rect.height + 'px';
     ghost.style.left = rect.left + 'px';
@@ -812,7 +842,11 @@
     document.body.appendChild(ghost);
     p.card.classList.add('drag-source');
     document.body.classList.add('slot-dragging');
-    document.querySelectorAll('#lobbySlots [data-empty-slot]').forEach((el) => el.classList.add('drop-ready'));
+    // Todas as outras vagas (livres ou ocupadas) viram alvo de soltar.
+    document.querySelectorAll('#lobbySlots [data-slot]').forEach((el) => {
+      const n = Number(el.getAttribute('data-slot'));
+      if (n !== p.slot) el.classList.add('drop-ready');
+    });
     SlotDrag.active = { ...p, offsetX: p.x - rect.left, offsetY: p.y - rect.top, ghost };
     SlotDrag.ghost = ghost;
     SlotDrag.pending = null;
@@ -833,8 +867,9 @@
     e.preventDefault();
     SlotDrag.ghost.style.left = (e.clientX - active.offsetX) + 'px';
     SlotDrag.ghost.style.top = (e.clientY - active.offsetY) + 'px';
-    const target = slotDropAt(e.clientX, e.clientY);
-    const targetEl = target != null ? document.querySelector(`#lobbySlots [data-empty-slot="${target}"]`) : null;
+    const rawTarget = slotDropAt(e.clientX, e.clientY);
+    const target = rawTarget != null && rawTarget !== active.slot ? rawTarget : null;
+    const targetEl = target != null ? document.querySelector(`#lobbySlots [data-slot="${target}"]`) : null;
     if (SlotDrag.hover !== targetEl) {
       if (SlotDrag.hover) SlotDrag.hover.classList.remove('drop-hover');
       SlotDrag.hover = targetEl;
@@ -851,6 +886,8 @@
       slotDragCleanup();
       SlotDrag.justDraggedAt = performance.now();
       if (target != null && target !== data.slot) {
+        // Vaga livre → move; vaga ocupada → troca (o servidor decide: bot na
+        // hora, outro humano por pedido de troca).
         sendMsg({ t: 'moveSlot', id: data.id, slot: target });
       }
       return;
@@ -874,15 +911,6 @@
         sendMsg({ t: 'char', char: id });
       }
     }
-  }
-
-  function requestSwapSlot(slot) {
-    const room = S.room;
-    if (!room || !S.you || S.spectator || room.phase !== 'lobby') return;
-    const target = (room.players || []).find((p) => p.slot === slot);
-    if (!target || target.id === S.you.id) return;
-    soundUnlock();
-    sendMsg({ t: 'swapSlot', slot });
   }
 
   function openSwapModal(msg) {
@@ -1897,7 +1925,11 @@
       S.swapSentId = null;
       if (S.swapReq && S.swapReq.id === msg.id) closeSwapModal(null);
       Sound.ui('soundOn');
-      toast(`Você trocou de lugar com ${msg.toName}!`, 2400);
+      const youId = S.you && S.you.id;
+      const partner = youId && msg.fromId === youId ? msg.toName : youId && msg.toId === youId ? msg.fromName : null;
+      if (partner) toast(`Você trocou de lugar com ${partner}!`, 2400);
+      else if (msg.fromName && msg.toName) toast(`${msg.fromName} e ${msg.toName} trocaram de lugar!`, 2400);
+      else toast('Troca de lugar feita!', 2200);
     } else if (msg.t === 'swapDeclined') {
       S.swapSentId = null;
       Sound.synth('deny');
@@ -1908,7 +1940,8 @@
       toast(msg.toName ? `${msg.toName} saiu — pedido de troca cancelado.` : 'Pedido de troca cancelado.', 2600);
     } else if (msg.t === 'slotMoved') {
       Sound.charSelect();
-      toast(`${msg.name} foi para a vaga ${(msg.slot || 0) + 1}.`, 2000);
+      if (S.you && msg.id === S.you.id) toast(`Você foi para a vaga ${(msg.slot || 0) + 1}.`, 2000);
+      else toast(`${msg.name} foi para a vaga ${(msg.slot || 0) + 1}.`, 2000);
     } else if (msg.t === 'error') handleServerError(msg);
   }
 
@@ -2085,8 +2118,9 @@
             : 'Sala privada: quem quiser entrar ou assistir precisa da autorização do anfitrião.';
     if (!s.allowJoin) hint += ' Entrada de novos jogadores bloqueada.';
     else if (s.visibility !== 'private') hint += ' Quem chegar com a partida em andamento entra na próxima rodada.';
-    hint += ' Toque em outra vaga para trocar de lugar (bots trocam na hora; com outro jogador, ele precisa aceitar).';
-    if (isHost) hint += ' Arraste um card para uma vaga livre para mover você, um jogador ou um bot.';
+    hint += ' Arraste um card sobre outro para trocar de lugar (com bots a troca é instantânea; com outro jogador, ele precisa aceitar).';
+    if (isHost) hint += ' Você também pode arrastar qualquer card para uma vaga livre.';
+    else hint += ' Você pode arrastar o seu card para uma vaga livre.';
     if ($('lobbyHint')) $('lobbyHint').textContent = hint;
     if ($('btnCopyLink')) $('btnCopyLink').textContent = s.visibility === 'code' ? '🔗 Copiar link do convite' : '🔗 Copiar link da sala';
 
@@ -2101,18 +2135,16 @@
           `<span class="plus" aria-hidden="true">+</span>` +
           `<span class="slot-empty-txt">Vaga livre${clickable ? '<small>toque para colocar um bot</small>' : ''}</span>`;
         html += clickable
-          ? `<button class="slot empty slot-add-bot" type="button" data-bot-slot="${slot}" data-empty-slot="${slot}" aria-label="Vaga ${slot + 1} livre — adicionar bot ou soltar um card aqui">${inner}</button>`
-          : `<div class="slot empty">${inner}</div>`;
+          ? `<button class="slot empty slot-add-bot" type="button" data-slot="${slot}" data-bot-slot="${slot}" data-empty-slot="${slot}" aria-label="Vaga ${slot + 1} livre — adicionar bot ou soltar um card aqui">${inner}</button>`
+          : `<div class="slot empty" data-slot="${slot}">${inner}</div>`;
         continue;
       }
       const isSelf = p.id === you.id;
-      const canSwap = !isSelf && room.phase === 'lobby';
-      const canDrag = isHost && room.phase === 'lobby';
-      const swapAttr = canSwap
-        ? ` data-swap-slot="${p.slot}" role="button" tabindex="0" aria-label="Trocar de lugar com ${esc(p.name)}" title="Trocar de lugar com ${esc(p.name)}"`
-        : '';
+      // v1.4.2: sem botão/clique de troca — arrastar o card faz a troca.
+      // O anfitrião arrasta qualquer card; os demais arrastam o próprio.
+      const canDrag = room.phase === 'lobby' && (isHost || isSelf);
       const dragAttr = canDrag
-        ? ` data-drag-id="${esc(p.id)}" data-drag-slot="${p.slot}" title="Arraste para uma vaga livre"`
+        ? ` data-drag-id="${esc(p.id)}" data-drag-slot="${p.slot}" title="${isHost ? 'Arraste para uma vaga livre ou sobre outro card para trocar de lugar' : 'Arraste sobre outro card para trocar de lugar'}"`
         : '';
       const tags = [];
       if (p.id === room.hostId) tags.push('<span class="tag host">👑 Anfitrião</span>');
@@ -2130,12 +2162,13 @@
         isHost && p.isBot
           ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" title="Remover bot" aria-label="Remover ${esc(p.name)}">✕</button>`
           : '';
-      const swapIco = canSwap ? '<span class="slot-swap-ico" aria-hidden="true">⇄</span>' : '';
-      const dragIco = canDrag ? '<span class="slot-drag-ico" aria-hidden="true">⠿</span>' : '';
-      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canSwap ? 'swap-target' : 'self'} ${canDrag ? 'draggable' : ''}" style="--c:${esc(p.color)}"${swapAttr}${dragAttr}>
+      // v1.4.2: o ícone de arrastar é sempre o ÚLTIMO à direita do card
+      // (depois do botão de remover bot, quando existe).
+      const dragIco = canDrag ? '<span class="slot-drag-ico" aria-hidden="true" title="Arraste para mover ou trocar de lugar">⠿</span>' : '';
+      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canDrag ? 'draggable' : ''}" data-slot="${p.slot}" style="--c:${esc(p.color)}"${dragAttr}>
         <div class="avatar has-art" aria-hidden="true">${avatar}</div>
         <div class="slot-info"><div class="slot-name">${esc(p.name)}</div><div class="slot-tags">${tags.join('')}</div></div>
-        ${dragIco}${swapIco}${removeBtn}
+        ${removeBtn}${dragIco}
       </div>`;
     }
     $('lobbySlots').innerHTML = html;
@@ -2309,6 +2342,12 @@
       $('roundLabel').textContent =
         snap.phase === 'matchEnd' ? 'Fim de jogo' : snap.phase === 'roundEnd' ? 'Fim da rodada' : `Rodada ${snap.round}`;
       renderGameBadges();
+      // O HUD pode mudar de altura (nº de jogadores, quebra de linha, selos):
+      // recalcula a arena para caber na tela sem rolar.
+      if (S.screen === 'game') {
+        arenaChrome = '';
+        fitArena();
+      }
     }
     const me = S.you && snap.players.find((p) => p.id === S.you.id);
     const dead = snap.phase === 'playing' && me && me.inRound && !me.alive;
@@ -2614,12 +2653,20 @@
   function joyReset() {
     const base = $('joyBase');
     const knob = $('joyKnob');
+    const wasActive = S.joy.pointerId != null;
     S.joy.pointerId = null;
     S.touchPointers.delete('joy');
     if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
     if (knob) {
       knob.style.setProperty('--jx', '0px');
       knob.style.setProperty('--jy', '0px');
+      knob.style.setProperty('--joy-mag', '0');
+    }
+    // Soltar o joystick para na hora (não herda o passo do toque do teclado).
+    if (wasActive) {
+      S.local.tapX = 0;
+      S.local.tapY = 0;
+      S.local.tapUntil = 0;
     }
   }
 
@@ -2633,8 +2680,11 @@
     bombCancelAll();
   }
 
-  // Joystick analógico: a bolinha segue o dedo (limitada ao raio útil) e a
-  // direção sai em 8 setores (cardeais + diagonais), com zona morta no centro.
+  // Joystick analógico de verdade (v1.4.2): a bolinha segue o dedo (limitada
+  // ao raio útil) e o movimento usa a DIREÇÃO CONTÍNUA (qualquer ângulo, sem
+  // setores de 8 direções) com INTENSIDADE DINÂMICA: perto do centro anda
+  // devagar, no fim do curso anda na velocidade máxima. Uma pequena zona morta
+  // evita tremor do dedo e uma curva suave deixa o começo do toque mais dócil.
   function setupJoystick() {
     const base = $('joyBase');
     const knob = $('joyKnob');
@@ -2646,37 +2696,40 @@
       const maxR = r.width * 0.31;
       let dx = e.clientX - cx;
       let dy = e.clientY - cy;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxR) {
-        dx = (dx / dist) * maxR;
-        dy = (dy / dist) * maxR;
+      const rawDist = Math.hypot(dx, dy);
+      if (rawDist > maxR) {
+        dx = (dx / rawDist) * maxR;
+        dy = (dy / rawDist) * maxR;
       }
       knob.style.setProperty('--jx', dx.toFixed(1) + 'px');
       knob.style.setProperty('--jy', dy.toFixed(1) + 'px');
-      const dead = maxR * 0.28;
+      const dead = maxR * JOY_DEAD;
       let vx = 0;
       let vy = 0;
-      if (dist >= dead) {
-        const ux = dx / (dist || 1);
-        const uy = dy / (dist || 1);
-        const tan = Math.tan(Math.PI / 8); // 22,5°: fronteira entre cardinal e diagonal
-        if (Math.abs(uy) <= Math.abs(ux) * tan) vx = ux > 0 ? 1 : -1;
-        else if (Math.abs(ux) <= Math.abs(uy) * tan) vy = uy > 0 ? 1 : -1;
-        else {
-          vx = ux > 0 ? 1 : -1;
-          vy = uy > 0 ? 1 : -1;
-        }
-        const len = Math.hypot(vx, vy) || 1;
-        vx /= len;
-        vy /= len;
+      let mag = 0;
+      let ux = 0;
+      let uy = 0;
+      const knobDist = Math.hypot(dx, dy);
+      if (knobDist > 0.0001) {
+        ux = dx / knobDist;
+        uy = dy / knobDist;
       }
-      if (vx || vy) S.touchPointers.set('joy', { x: vx, y: vy });
+      if (rawDist > dead) {
+        const t = Math.min(1, (rawDist - dead) / (maxR - dead));
+        // Curva suave: começa bem devagar e chega à velocidade máxima no limite.
+        mag = t * (0.35 + 0.65 * t);
+        vx = ux * mag;
+        vy = uy * mag;
+      }
+      knob.style.setProperty('--joy-mag', mag.toFixed(3));
+      if (mag > 0) S.touchPointers.set('joy', { x: vx, y: vy, mag });
       else S.touchPointers.delete('joy');
-      base.classList.toggle('dir-up', vy < 0);
-      base.classList.toggle('dir-down', vy > 0);
-      base.classList.toggle('dir-left', vx < 0);
-      base.classList.toggle('dir-right', vx > 0);
-      if (vx || vy) rememberTap({ x: vx, y: vy });
+      // Setas da base acendem conforme os componentes da direção (diagonal
+      // acende as duas) — só um indicador visual da direção atual.
+      base.classList.toggle('dir-up', uy < -0.25 && mag > 0);
+      base.classList.toggle('dir-down', uy > 0.25 && mag > 0);
+      base.classList.toggle('dir-left', ux < -0.25 && mag > 0);
+      base.classList.toggle('dir-right', ux > 0.25 && mag > 0);
     };
     const release = (e) => {
       if (S.joy.pointerId == null) return;
@@ -2726,6 +2779,8 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.char = '';
+    L.lastBumpAt = 0;
     L.tp = 0;
     L.bombs.length = 0;
   }
@@ -2747,6 +2802,7 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.lastBumpAt = 0;
     L.moving = false;
     if (dir >= 1 && dir <= 4) L.dir = dir;
   }
@@ -2772,6 +2828,8 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.char = me.char || '';
+    L.lastBumpAt = 0;
     L.tp = me.tp || 0;
     L.bombs.length = 0;
   }
@@ -2791,6 +2849,7 @@
       return;
     }
     if (me.step && me.step !== L.stepMs) L.stepMs = me.step;
+    if (me.char) L.char = me.char;
     // v1.4.1: Salto Arcano — quando o epoch de teleporte muda, a simulação local
     // larga a posição antiga e passa a desenhar/andar da casa nova na hora.
     if (me.tp !== undefined && me.tp !== (L.tp || 0)) {
@@ -3044,12 +3103,66 @@
     sendLocalMove(true);
   }
 
+  // v1.4.2: contorno de quina. Quando o vetor pedido está bloqueado de frente
+  // e nenhum eixo livre permite deslizar, procura um pequeno deslocamento
+  // perpendicular (até ~1 casa de folga) que abra caminho para o eixo
+  // bloqueado; se existir, anda nessa direção perpendicular até contornar o
+  // obstáculo. É isso que deixa o jogador "mudar de direção e continuar
+  // andando" ao bater de quina numa parede/tijolo/bomba, sem atravessar nada.
+  function cornerSlideLocal(snap, x, y, vx, vy, s, ignore) {
+    const ax = Math.abs(vx);
+    const ay = Math.abs(vy);
+    const horizontal = ax >= ay;
+    const maxProbe = TILE + HALF + 1;
+    const probeStep = 3;
+    let best = null;
+    if (horizontal) {
+      const signD = vx >= 0 ? 1 : -1;
+      const dx = signD * s;
+      if (canOccupyLocal(snap, x + dx, y, ignore)) return null; // não está bloqueado nesse eixo
+      const pref = Math.abs(vy) > 0.05 ? (vy > 0 ? 1 : -1) : 0;
+      for (const sign of [1, -1]) {
+        let need = -1;
+        let free = true;
+        for (let d = probeStep; d <= maxProbe; d += probeStep) {
+          if (!canOccupyLocal(snap, x, y + sign * d, ignore)) { free = false; break; }
+          if (canOccupyLocal(snap, x + dx, y + sign * d, ignore)) { need = d; break; }
+        }
+        if (!free || need < 0) continue;
+        const score = need - (sign === pref ? 0.5 : 0);
+        if (!best || score < best.score) best = { sign, need, score };
+      }
+      if (!best) return null;
+      const ny = y + best.sign * Math.min(s, best.need);
+      return canOccupyLocal(snap, x, ny, ignore) ? { x, y: ny } : null;
+    }
+    const signD = vy >= 0 ? 1 : -1;
+    const dy = signD * s;
+    if (canOccupyLocal(snap, x, y + dy, ignore)) return null;
+    const pref = Math.abs(vx) > 0.05 ? (vx > 0 ? 1 : -1) : 0;
+    for (const sign of [1, -1]) {
+      let need = -1;
+      let free = true;
+      for (let d = probeStep; d <= maxProbe; d += probeStep) {
+        if (!canOccupyLocal(snap, x + sign * d, y, ignore)) { free = false; break; }
+        if (canOccupyLocal(snap, x + sign * d, y + dy, ignore)) { need = d; break; }
+      }
+      if (!free || need < 0) continue;
+      const score = need - (sign === pref ? 0.5 : 0);
+      if (!best || score < best.score) best = { sign, need, score };
+    }
+    if (!best) return null;
+    const nx = x + best.sign * Math.min(s, best.need);
+    return canOccupyLocal(snap, nx, y, ignore) ? { x: nx, y } : null;
+  }
+
   // Move a simulação local no vetor unitário (vx, vy) por até `dist` px, em
-  // micro-passos. Aceita cardeais e diagonais (a diagonal é normalizada, então
-  // a velocidade é a mesma); se um obstáculo bloquear um eixo, desliza no
-  // outro e para no eixo bloqueado. Não há auto-alinhamento: o personagem
-  // permanece exatamente onde está (inclusive entre duas casas) até o jogador
-  // mandar; encostar numa parede de frente só interrompe o movimento.
+  // micro-passos. Aceita qualquer ângulo (teclado em 8 direções ou joystick
+  // analógico contínuo); a diagonal do teclado é normalizada (mesma velocidade).
+  // Se um obstáculo bloquear o caminho, desliza no(s) eixo(s) livre(s) na
+  // direção do vetor pedido e, se estiver de frente para uma quina, contorna
+  // pelo lado livre mais próximo — sempre validando colisão a cada micro-passo,
+  // então nunca atravessa paredes, tijolos ou bombas.
   // Retorna quantos px foram realmente andados.
   function stepLocal(snap, L, vx, vy, dist) {
     if (!vx && !vy) return 0;
@@ -3066,23 +3179,41 @@
       let nx = L.x;
       let ny = L.y;
       let moved = 0;
-      // 1) anda no vetor pedido (reto ou diagonal)
+      // 1) anda no vetor pedido (reto, diagonal ou ângulo do joystick)
       if (canOccupyLocal(snap, L.x + dx, L.y + dy, ignore)) {
         kind = 1;
         nx = L.x + dx;
         ny = L.y + dy;
         moved = s;
+      } else if (L.char === 'neve' && frozenBombBlocking(snap, L, vx, vy)) {
+        // Boneco de Neve encostado numa bomba congelada e empurrando contra
+        // ela: para de frente e empurra (não desliza nem contorna a bomba).
+        break;
       } else {
-        // 2) desliza em um dos eixos quando só um lado está bloqueado
+        // 2) desliza nos eixos livres (projeta o vetor na superfície)
+        let movedX = false;
+        let movedY = false;
         if (Math.abs(dx) > 0.0001 && canOccupyLocal(snap, L.x + dx, L.y, ignore)) {
-          nx += dx;
-          moved += s * Math.abs(vx);
-          kind = 2;
+          nx = L.x + dx;
+          movedX = true;
         }
         if (Math.abs(dy) > 0.0001 && canOccupyLocal(snap, nx, L.y + dy, ignore)) {
-          ny += dy;
-          moved += s * Math.abs(vy);
+          ny = L.y + dy;
+          movedY = true;
+        }
+        if (movedX || movedY) {
           kind = 2;
+          moved = (movedX ? s * Math.abs(vx) : 0) + (movedY ? s * Math.abs(vy) : 0);
+        } else {
+          // 3) bloqueado de frente numa quina: contorna pelo lado que abre
+          // caminho mais perto (continua andando, sem atravessar o obstáculo).
+          const corner = cornerSlideLocal(snap, L.x, L.y, vx, vy, s, ignore);
+          if (corner) {
+            kind = 3;
+            nx = corner.x;
+            ny = corner.y;
+            moved = s;
+          }
         }
       }
       if (!kind) break;
@@ -3093,6 +3224,37 @@
       movedTotal += moved;
     }
     return movedTotal;
+  }
+
+  // v1.4.2: a bomba congelada só é empurrada quando o Boneco de Neve está
+  // literalmente andando contra ela: caixa encostada na casa da bomba e
+  // vetor de movimento apontando para essa casa. Parado ao lado/olhando para
+  // ela não empurra. Retorna a direção (1-4) do empurrão ou 0.
+  function frozenBombBlocking(snap, L, ux, uy) {
+    if (!snap || !Array.isArray(snap.bombs)) return 0;
+    const dir = facingFromVec({ x: ux, y: uy });
+    const dv = DIR_VEC[dir];
+    if (!dv) return 0;
+    if (dv[0] ? ux * dv[0] < 0.25 : uy * dv[1] < 0.25) return 0;
+    const cx = Math.floor(L.x / TILE);
+    const cy = Math.floor(L.y / TILE);
+    const bx = cx + dv[0];
+    const by = cy + dv[1];
+    let frozen = false;
+    for (let i = 0; i < snap.bombs.length; i++) {
+      const b = snap.bombs[i];
+      if (b.x === bx && b.y === by && b.frozen) {
+        frozen = true;
+        break;
+      }
+    }
+    if (!frozen) return 0;
+    const touching =
+      dv[0] > 0 ? L.x + HALF >= bx * TILE - 3 :
+      dv[0] < 0 ? L.x - HALF <= (bx + 1) * TILE + 3 :
+      dv[1] > 0 ? L.y + HALF >= by * TILE - 3 :
+      L.y - HALF <= (by + 1) * TILE + 3;
+    return touching ? dir : 0;
   }
 
   // Avança a simulação local um quadro (dtMs em milissegundos).
@@ -3107,9 +3269,11 @@
       L.tapUntil = 0;
     }
     const tap = L.tapUntil && now <= L.tapUntil && (L.tapX || L.tapY) ? { x: L.tapX, y: L.tapY } : null;
-    const vec = held || tap;
-    if (!vec) {
+    const raw = held || tap;
+    if (!raw) {
       L.moving = false;
+      L.lastVecX = 0;
+      L.lastVecY = 0;
       if (L.tapUntil && now > L.tapUntil) {
         L.tapX = 0;
         L.tapY = 0;
@@ -3117,41 +3281,66 @@
       }
       return;
     }
-    const v = TILE / (L.stepMs || STEP_BASE); // px por ms (mesma velocidade percebida de antes)
-    const dist = v * Math.min(dtMs, 60);
-    // Mudou de direção (inclusive ao soltar uma tecla e apertar outra): avisa
-    // onde a curva começa antes de seguir, para o servidor validar retas.
-    if (L.lastVecX || L.lastVecY) {
-      if (Math.abs(vec.x - L.lastVecX) > 0.01 || Math.abs(vec.y - L.lastVecY) > 0.01) flushMoveBend(L);
+    const rawLen = Math.hypot(raw.x, raw.y);
+    if (rawLen < 0.0001) {
+      L.moving = false;
+      return;
     }
-    L.lastVecX = vec.x;
-    L.lastVecY = vec.y;
-    const moved = stepLocal(snap, L, vec.x, vec.y, dist);
+    // Intensidade dinâmica: teclado = 1 (velocidade máxima); joystick varia de
+    // quase 0 (perto do centro) até 1 (fim do curso) conforme o deslocamento.
+    const mag = Math.min(1, raw.mag != null ? raw.mag : rawLen);
+    const ux = raw.x / rawLen;
+    const uy = raw.y / rawLen;
+    const v = TILE / (L.stepMs || STEP_BASE); // px por ms na velocidade máxima
+    const dist = v * mag * Math.min(dtMs, 60);
+    // Mudou de direção (tecla/joystick): avisa onde a curva começa antes de
+    // seguir, para o servidor validar retas. O limiar evita rajadas com o
+    // tremor natural do dedo no joystick analógico.
+    if (L.lastVecX || L.lastVecY) {
+      if (Math.hypot(ux - L.lastVecX, uy - L.lastVecY) > 0.12) flushMoveBend(L);
+    }
+    L.lastVecX = ux;
+    L.lastVecY = uy;
+    const moved = stepLocal(snap, L, ux, uy, dist);
     if (moved > 0.02) {
-      L.dir = facingFromVec(vec);
+      L.dir = facingFromVec({ x: ux, y: uy });
       L.moving = true;
       L.walk += moved;
-    } else {
-      L.moving = false;
-      if (!held) {
-        // Toque rápido bloqueado (parede/bomba): consome para não repetir.
-        L.tapX = 0;
-        L.tapY = 0;
-        L.tapUntil = 0;
+      return;
+    }
+    L.moving = false;
+    // Boneco de Neve: bloqueado por uma bomba congelada e empurrando contra
+    // ela → pede o empurrão ao servidor (ele cobra a cadência de 0,5 s).
+    if (L.char === 'neve') {
+      const bdir = frozenBombBlocking(snap, L, ux, uy);
+      if (bdir) {
+        L.dir = bdir;
+        if (now - (L.lastBumpAt || 0) >= BUMP_SEND_MS) {
+          L.lastBumpAt = now;
+          sendLocalMove(true, true);
+        }
+        return;
       }
+    }
+    if (!held) {
+      // Toque rápido bloqueado (parede/bomba): consome para não repetir.
+      L.tapX = 0;
+      L.tapY = 0;
+      L.tapUntil = 0;
     }
   }
 
   // Envia a posição local ao servidor (no máximo a cada ~50 ms; imediato quando
-  // forçado, ex.: ao plantar bomba). Guarda o histórico por seq para reconciliar.
-  function sendLocalMove(force) {
+  // forçado, ex.: ao plantar bomba ou pedir o empurrão de uma bomba congelada).
+  // Guarda o histórico por seq para reconciliar.
+  function sendLocalMove(force, bump) {
     const L = S.local;
     if (!L.active || S.spectator) return;
     if (!Net.ws || Net.ws.readyState !== 1) return;
     const now = performance.now();
     const changed = !L.sentValid || Math.abs(L.x - L.sentX) > 0.01 || Math.abs(L.y - L.sentY) > 0.01;
-    if (!force && !changed) return;
-    if (!force && now - L.lastSendAt < MOVE_SEND_MS) return;
+    if (!force && !bump && !changed) return;
+    if (!force && !bump && now - L.lastSendAt < MOVE_SEND_MS) return;
     L.seq += 1;
     L.lastSendAt = now;
     L.sentValid = true;
@@ -3159,13 +3348,15 @@
     L.sentY = L.y;
     L.history.push({ seq: L.seq, x: L.x, y: L.y });
     if (L.history.length > 80) L.history.shift();
-    sendMsg({
+    const msg = {
       t: 'move',
       seq: L.seq,
       x: Math.round(L.x * 100) / 100,
       y: Math.round(L.y * 100) / 100,
       dir: L.dir,
-    });
+    };
+    if (bump) msg.bump = 1;
+    sendMsg(msg);
   }
 
   // =========================================================================
@@ -5168,7 +5359,7 @@
   // Botão de habilidade ativa (desktop + toque)
   // Mostra o ícone/nome do personagem, o anel de recarga (--p de 1 a 0) e o
   // tempo restante. Para o Boneco de Neve, com uma bomba congelada ao alcance
-  // o botão acende mesmo durante a recarga (o toque empurra a bomba).
+  // o botão avisa para andar contra ela (v1.4.2: o empurrão é manual).
   // =========================================================================
   const abilityUi = { btns: [], lastSig: '' };
 
@@ -5229,7 +5420,7 @@
       else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
       else if (cooling) status = `${cdSec}s`;
       else if (freezing) status = 'Bomba congelada';
-      else status = pushable ? 'Empurrar ❄' : 'Pronta';
+      else status = pushable ? 'Ande contra ❄' : 'Pronta';
       if (b.name) b.name.textContent = ci.abilityName;
       if (b.cd) {
         b.cd.textContent = !canPlay ? 'E' : cooling ? `${cdSec}s` : shieldLeft > 0 ? `🛡 ${Math.ceil(shieldLeft / 1000)}s` : freezing ? '❄' : 'E';
@@ -5330,8 +5521,10 @@
     const btn = $('btnFullscreen');
     if (!btn) return;
     const active = !!fsElement();
+    // v1.4.2: os ícones ⛶ / 🗗 são SVGs inline (o glifo 🗗 não existe em
+    // muitas fontes de celular e o botão ficava vazio ao entrar em tela cheia).
+    // O CSS mostra o SVG de "sair" quando .is-fullscreen está ativo.
     btn.classList.toggle('is-fullscreen', active);
-    btn.textContent = active ? '🗗' : '⛶';
     btn.title = active ? 'Sair da tela cheia' : 'Tela cheia';
     btn.setAttribute('aria-label', btn.title);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -5386,7 +5579,7 @@
   function fsSetup() {
     const btn = $('btnFullscreen');
     if (!btn) return;
-    if (!fsSupported()) {
+    if (!fsSupported() && !fsElement()) {
       btn.classList.add('hidden');
       return;
     }
@@ -5401,9 +5594,14 @@
         arenaChrome = '';
         fitArena();
       }
+      // Em tela cheia no celular a barra do navegador some/muda: mantém a
+      // página travada no topo e o layout ajustado à nova área útil.
+      window.scrollTo(0, 0);
+      requestAnimationFrame(fitLayout);
     };
     document.addEventListener('fullscreenchange', onChange);
     document.addEventListener('webkitfullscreenchange', onChange);
+    document.addEventListener('MSFullscreenChange', onChange);
     fsUpdateBtn();
   }
 
@@ -5590,10 +5788,6 @@
       sendMsg({ t: 'start' });
     });
     $('btnLeave').addEventListener('click', () => askLeave(false));
-    const activateSwapSlot = (slotEl) => {
-      const slot = Number(slotEl.getAttribute('data-swap-slot'));
-      if (Number.isInteger(slot)) requestSwapSlot(slot);
-    };
     $('lobbySlots').addEventListener('click', (e) => {
       if (performance.now() - SlotDrag.justDraggedAt < 350) {
         e.preventDefault();
@@ -5608,29 +5802,22 @@
       if (slotBtn) {
         soundUnlock();
         openBotModal(Number(slotBtn.getAttribute('data-bot-slot')));
-        return;
       }
-      const swapEl = e.target.closest && e.target.closest('[data-swap-slot]');
-      if (swapEl) activateSwapSlot(swapEl);
     });
-    $('lobbySlots').addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      const swapEl = e.target.closest && e.target.closest('[data-swap-slot]');
-      if (!swapEl) return;
-      e.preventDefault();
-      soundUnlock();
-      activateSwapSlot(swapEl);
-    });
-    // v1.4.1: arrastar cards (mouse/toque) — só o anfitrião, na sala de espera.
+    // v1.4.2: arrastar cards (mouse/toque) — o anfitrião arrasta qualquer
+    // card; os demais jogadores arrastam o próprio card. Soltar numa vaga
+    // livre move; soltar sobre outro card troca de lugar.
     $('lobbySlots').addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const room = S.room;
-      if (!room || room.phase !== 'lobby' || !S.you || S.spectator || room.hostId !== S.you.id) return;
+      if (!room || room.phase !== 'lobby' || !S.you || S.spectator) return;
       if (e.target.closest && e.target.closest('[data-remove]')) return;
       const card = e.target.closest && e.target.closest('[data-drag-id]');
       if (!card) return;
+      const id = card.getAttribute('data-drag-id');
+      if (room.hostId !== S.you.id && id !== S.you.id) return;
       SlotDrag.pending = {
-        id: card.getAttribute('data-drag-id'),
+        id,
         slot: Number(card.getAttribute('data-drag-slot')),
         card,
         pointerId: e.pointerId,
@@ -5753,15 +5940,27 @@
     window.addEventListener('resize', () => {
       const nd = Math.min(window.devicePixelRatio || 1, 2.5);
       if (nd !== dpr) setupCanvas();
-      if (S.screen === 'game') {
-        arenaChrome = '';
-        fitArena();
-      }
+      fitLayout();
+      if (S.screen === 'game') window.requestAnimationFrame(fitLayout);
     });
     window.addEventListener('orientationchange', () => {
-      arenaChrome = '';
-      fitArena();
+      fitLayout();
+      setTimeout(fitLayout, 220);
+      setTimeout(fitLayout, 600);
     });
+
+    // v1.4.2: no celular a página não rola (nem na partida, nem na página
+    // inicial). O gesto de arrastar só rola dentro de modais, da lista de
+    // salas e do lobby; no resto o navegador não desce a página nem puxa o
+    // "atualizar" (pull-to-refresh).
+    document.addEventListener('touchmove', (e) => {
+      if (!document.body.classList.contains('touch')) return;
+      if (e.touches && e.touches.length > 1) return;
+      const t = e.target;
+      const scrollable = t && t.closest && t.closest('.modal, #screen-lobby, .room-list, .join-layout, .help-grid');
+      if (scrollable) return;
+      if (S.screen === 'game' || S.screen === 'menu') e.preventDefault();
+    }, { passive: false });
 
     window.requestAnimationFrame(frame);
 

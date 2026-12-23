@@ -85,7 +85,7 @@ const CHARS = {
     id: 'neve',
     ability: 'freeze',
     freezeMs: Math.max(200, envNumber('ARENA_FREEZE_MS', 3000)),
-    pushMs: Math.max(40, envNumber('ARENA_PUSH_MS', 250)),
+    pushMs: Math.max(40, envNumber('ARENA_PUSH_MS', 500)),
     cooldownMs: Math.max(0, envNumber('ARENA_NEVE_CD_MS', 5000)),
   },
   maga: {
@@ -865,9 +865,13 @@ function requestSlotSwap(room, p, slot, now) {
   // 1) Bot: troca instantânea, sem permissões extras.
   if (target.isBot) {
     clearSwapRequestsFor(room, p.id);
+    clearSwapRequestsFor(room, target.id);
     swapSlots(room, p, target);
     broadcastRoom(room);
-    send(p.ws, { t: 'swapDone', instant: true, toName: target.name, slot: p.slot });
+    send(p.ws, {
+      t: 'swapDone', instant: true, id: 'instant', fromId: p.id, fromName: p.name,
+      toId: target.id, toName: target.name, slot: p.slot,
+    });
     return;
   }
   // 2) Outro jogador humano: precisa estar conectado e aceitar o pedido.
@@ -916,19 +920,93 @@ function answerSlotSwap(room, p, msg) {
   if (!req || req.toId !== p.id) return;
   room.swapRequests.delete(req.id);
   const from = room.players.get(req.fromId);
-  if (room.phase !== 'lobby' || !from || from.isBot) {
+  // v1.4.2: o pedido pode vir de um bot (o anfitrião arrastou o card do bot
+  // sobre o de outro jogador); por isso bot também é um solicitante válido.
+  if (room.phase !== 'lobby' || !from) {
     if (from && from.ws) send(from.ws, { t: 'swapCancelled', id: req.id, toName: p.name });
     return;
   }
+  const host = room.players.get(room.hostId);
+  const notifyHost = req.byHost && host && host.ws && host.id !== from.id && host.id !== p.id;
   const accept = msg.accept === true;
   if (!accept) {
     if (from.ws) send(from.ws, { t: 'swapDeclined', id: req.id, toName: p.name });
+    if (notifyHost) send(host.ws, { t: 'swapDeclined', id: req.id, toName: p.name });
     return;
   }
   swapSlots(room, from, p);
   broadcastRoom(room);
   if (from.ws) send(from.ws, { t: 'swapDone', id: req.id, toName: p.name, slot: from.slot });
+  if (notifyHost) send(host.ws, { t: 'swapDone', id: req.id, toName: p.name, slot: from.slot });
   send(p.ws, { t: 'swapDone', id: req.id, toName: from.name, slot: p.slot });
+}
+
+// v1.4.2: um card arrastado e solto sobre uma vaga OCUPADA. O anfitrião pode
+// arrastar qualquer card; os demais jogadores só o próprio card. Com bot (ou
+// quando quem arrasta troca com o próprio card) a troca é instantânea — vale
+// arrastar tanto o card do jogador para cima do bot quanto o card do bot para
+// cima do jogador. Com outro jogador humano, vira um pedido de troca em nome
+// do card arrastado (que pode ser o do anfitrião, o de outro humano ou o de
+// um bot), e o dono da vaga precisa aceitar.
+function dragCardToOccupied(room, actor, dragged, occupant, now) {
+  const byHost = actor.id === room.hostId;
+  if (occupant.isBot || occupant.id === actor.id) {
+    clearSwapRequestsFor(room, dragged.id);
+    clearSwapRequestsFor(room, occupant.id);
+    const draggedSlot = dragged.slot;
+    swapSlots(room, dragged, occupant);
+    broadcastRoom(room);
+    const payload = {
+      t: 'swapDone', instant: true, byHost, id: 'drag-swap',
+      fromId: dragged.id, fromName: dragged.name, toId: occupant.id, toName: occupant.name,
+      slot: draggedSlot,
+    };
+    send(actor.ws, payload);
+    // Se o anfitrião trocou o card de outro humano com o de um bot (ou com o
+    // próprio card do anfitrião), avisa o jogador movido também.
+    if (dragged.id !== actor.id && dragged.ws) {
+      send(dragged.ws, { ...payload, slot: dragged.slot });
+    }
+    return;
+  }
+  if (!occupant.connected || !occupant.ws || occupant.ws.readyState !== 1) {
+    send(actor.ws, { t: 'error', code: 'SWAP_OFFLINE', msg: `${occupant.name} está desconectado no momento.` });
+    return;
+  }
+  let existing = null;
+  for (const [id, req] of room.swapRequests) {
+    if (req.fromId === dragged.id) existing = { id, req };
+  }
+  if (existing) {
+    if (existing.req.toId === occupant.id) {
+      send(actor.ws, { t: 'swapSent', id: existing.id, toId: occupant.id, toName: occupant.name });
+      return;
+    }
+    room.swapRequests.delete(existing.id);
+    const oldTarget = room.players.get(existing.req.toId);
+    if (oldTarget && !oldTarget.isBot && oldTarget.ws) {
+      send(oldTarget.ws, { t: 'swapCancelled', id: existing.id, toName: dragged.name });
+    }
+  }
+  for (const req of room.swapRequests.values()) {
+    if (req.toId === occupant.id || req.fromId === occupant.id) {
+      send(actor.ws, { t: 'error', code: 'SWAP_BUSY', msg: `${occupant.name} já está resolvendo outro pedido de troca.` });
+      return;
+    }
+  }
+  const req = { id: 'swap-' + (++swapSeq), fromId: dragged.id, toId: occupant.id, byHost, createdAt: now };
+  room.swapRequests.set(req.id, req);
+  send(occupant.ws, {
+    t: 'swapRequest',
+    id: req.id,
+    fromId: dragged.id,
+    fromName: dragged.name,
+    fromSlot: dragged.slot,
+    toId: occupant.id,
+    toName: occupant.name,
+    toSlot: occupant.slot,
+  });
+  send(actor.ws, { t: 'swapSent', id: req.id, toId: occupant.id, toName: occupant.name });
 }
 
 // ---------------------------------------------------------------------------
@@ -1114,6 +1192,13 @@ function applyClientMove(room, p, msg, now) {
   p.ny = ty;
   p.prog = 0;
   if (tx !== prevCx || ty !== prevCy) collectPowerup(room, p, now);
+  // v1.4.2: bump = o Boneco de Neve está andando contra uma bomba congelada
+  // (a posição x/y não muda nessa mensagem; o empurrão move a bomba).
+  if (msg.bump === true || msg.bump === 1) {
+    const pushed = tryPushFrozenBomb(room, p, dir, now);
+    // Empurrou: manda o estado na hora para os clientes verem a bomba sair.
+    if (pushed && pushed.changed) broadcastState(room, now);
+  }
   return true;
 }
 
@@ -1557,22 +1642,10 @@ function killCheck(room, now) {
 // Habilidades ativas dos personagens (v1.4.0)
 // - Robô: Campo de força (imune a explosões por 2,5 s; recarga de 9 s).
 // - Boneco de Neve: congela uma bomba próxima por 3 s (ela explode ao fim do
-//   prazo) e empurra a bomba congelada 1 casa a cada 0,25 s.
+//   prazo) e, andando contra ela, empurra a bomba congelada 1 casa a cada 0,5 s.
 // - Maga: teleporta até 3 casas na direção do olhar, atravessando paredes,
 //   tijolos e bombas (recarga de 4,5 s).
 // ---------------------------------------------------------------------------
-function directionFromPlayerTo(px, py, bx, by, fallback) {
-  const dx = bx - px;
-  const dy = by - py;
-  if (!dx && !dy) return fallback;
-  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 4 : 3;
-  if (Math.abs(dy) > Math.abs(dx)) return dy > 0 ? 2 : 1;
-  // Diagonal: usa o eixo do olhar, se ele apontar para o alvo.
-  const [fdx, fdy] = dirDelta(fallback);
-  if (dx * fdx > 0 || dy * fdy > 0) return fallback;
-  return dx > 0 ? 4 : 3;
-}
-
 function abilityDir(p, msg) {
   const d = Number(msg && msg.dir);
   if (Number.isInteger(d) && d >= 1 && d <= 4) return d;
@@ -1606,72 +1679,42 @@ function nearbyBomb(room, p, dir, needFrozen, now) {
   return null;
 }
 
-function pushFrozenBomb(room, p, msg, now, dir) {
+// v1.4.2: empurrão manual do Boneco de Neve. A bomba congelada só é empurrada
+// quando o Boneco de Neve está literalmente andando contra ela: a caixa do
+// jogador encostada na casa da bomba e o movimento apontando para essa casa
+// (o cliente manda `move` com bump: 1; ficar parado ao lado ou só olhar para
+// ela não empurra). Cada empurrão anda 1 bloco e respeita a recarga de 0,5 s
+// (pushMs). O Boneco de Neve não entra na casa da bomba nesse instante: no
+// próximo quadro ele caminha para a casa que a bomba liberou.
+function tryPushFrozenBomb(room, p, dir, now) {
+  if (cleanChar(p.char) !== 'neve') return { ok: false, quiet: true };
+  if (dir < 1 || dir > 4) return { ok: false, quiet: true };
   const cfg = CHARS.neve;
-  const [px, py] = nearestCell(p);
-  const [fdx, fdy] = dirDelta(dir);
-  let bomb = null;
-  let pushDir = dir;
-
-  // 1) bomba congelada na própria casa: empurra na direção do olhar.
-  const under = bombAt(room, px, py);
-  if (under && under.frozenUntil > now) {
-    bomb = under;
-    pushDir = dir;
-  }
-  // 2) bomba congelada vizinha (prioriza a casa da frente e depois as demais).
-  if (!bomb) {
-    const order = [[px + fdx, py + fdy]];
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        order.push([px + dx, py + dy]);
-      }
-    }
-    const seen = new Set();
-    for (const [x, y] of order) {
-      const k = key(x, y);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const b = bombAt(room, x, y);
-      if (b && !b.exploding && b.frozenUntil > now) {
-        bomb = b;
-        pushDir = directionFromPlayerTo(px, py, x, y, dir);
-        break;
-      }
-    }
-  }
-  if (!bomb) return null; // não há bomba congelada: tenta congelar
-
-  // Cadência: no máximo 1 bloco a cada 0,25 s por bomba.
+  const [dx, dy] = dirDelta(dir);
+  const bx = p.cx + dx;
+  const by = p.cy + dy;
+  const bomb = bombAt(room, bx, by);
+  if (!bomb || bomb.exploding || bomb.frozenUntil <= now) return { ok: false, quiet: true };
+  // Encostado na borda da casa da bomba (a caixa tem 26 px e o cliente anda em
+  // passos de até 1,25 px; 3 px de tolerância para o toque).
+  const touching =
+    dx > 0 ? p.x + HALF >= bx * TILE - 3 :
+    dx < 0 ? p.x - HALF <= (bx + 1) * TILE + 3 :
+    dy > 0 ? p.y + HALF >= by * TILE - 3 :
+    p.y - HALF <= (by + 1) * TILE + 3;
+  if (!touching) return { ok: false, quiet: true };
   if (now < (bomb.nextPushAt || 0)) return { ok: false, quiet: true };
-  const [dx, dy] = dirDelta(pushDir);
-  const tx = bomb.x + dx;
-  const ty = bomb.y + dy;
+  const tx = bx + dx;
+  const ty = by + dy;
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return { ok: false, quiet: true };
   if (room.map[ty][tx] !== T_EMPTY) return { ok: false, quiet: true };
   if (bombAt(room, tx, ty)) return { ok: false, quiet: true };
-
-  const fx0 = bomb.x;
-  const fy0 = bomb.y;
   bomb.x = tx;
   bomb.y = ty;
   bomb.nextPushAt = now + cfg.pushMs;
-  p.dir = pushDir;
-  p.pushReadyAt = now + cfg.pushMs;
-  room.fx.push({ k: 'push', x: fx0, y: fy0, tx, ty, id: bomb.id, owner: p.id, char: 'neve' });
+  p.dir = dir;
+  room.fx.push({ k: 'push', x: bx, y: by, tx, ty, id: bomb.id, owner: p.id, char: 'neve' });
   return { ok: true, changed: true };
-}
-
-// v1.4.1: o Boneco de Neve empurra sozinho a bomba congelada que estiver ao
-// alcance, 1 bloco a cada pushMs (0,25 s), na direção do olhar (p.dir).
-function updateFrozenPushes(room, now) {
-  for (const p of room.players.values()) {
-    if (!p.inRound || !p.alive) continue;
-    if (cleanChar(p.char) !== 'neve') continue;
-    const dir = p.dir >= 1 && p.dir <= 4 ? p.dir : 2;
-    pushFrozenBomb(room, p, null, now, dir);
-  }
 }
 
 function useAbility(room, p, msg, now) {
@@ -1682,12 +1725,9 @@ function useAbility(room, p, msg, now) {
   const dir = abilityDir(p, msg);
 
   if (char === 'neve') {
-    // Com uma bomba congelada ao alcance, a habilidade empurra (mesmo durante
-    // a recarga do congelamento). Sem ela, congela a bomba mais próxima.
-    const pushed = pushFrozenBomb(room, p, msg, now, dir);
-    if (pushed) return pushed;
-    // Enquanto a bomba congelada ainda não explodiu, não dá para congelar outra:
-    // a recarga de 5 s só começa no instante em que ela explode.
+    // v1.4.2: a habilidade só congela — o empurrão é manual (andando contra a
+    // bomba congelada). Enquanto a bomba congelada não explodiu, não dá para
+    // congelar outra: a recarga de 5 s só começa no instante em que ela explode.
     if (p.frozenBombId) {
       const cur = room.bombs.find((b) => b.id === p.frozenBombId && !b.exploding);
       if (cur) return { ok: false, code: 'COOLDOWN', msg: 'Aguarde a bomba congelada explodir.' };
@@ -1701,7 +1741,7 @@ function useAbility(room, p, msg, now) {
     target.frozenUntil = now + cfg.freezeMs;
     target.explodeAt = now + cfg.freezeMs; // após o prazo congelada, explode na hora
     target.frozenBy = p.id;
-    target.nextPushAt = now + cfg.pushMs;
+    target.nextPushAt = 0; // o primeiro empurrão (andando contra ela) sai na hora
     p.frozenBombId = target.id;
     p.dir = dir;
     room.fx.push({ k: 'freeze', x: target.x, y: target.y, id: target.id, owner: p.id, char: 'neve', ms: cfg.freezeMs });
@@ -1883,8 +1923,8 @@ function tickRoom(room, now) {
       if (p.isBot && p.inRound && p.alive) updateMovement(room, p, now, dt);
     }
 
-    // 1.5) Boneco de Neve empurra a bomba congelada 1 bloco a cada 0,25 s
-    updateFrozenPushes(room, now);
+    // 1.5) v1.4.2: sem empurrão automático — o Boneco de Neve só empurra a
+    // bomba congelada andando contra ela (tratado em applyClientMove/bump).
 
     // 2) chamas expiradas + explosões
     room.flames = room.flames.filter((f) => f.until > now);
@@ -2458,6 +2498,7 @@ function handleMessage(ws, msg, now) {
       if (room.hostId !== p.id || room.phase !== 'lobby') return;
       const bot = room.players.get(String(msg.id));
       if (bot && bot.isBot) {
+        clearSwapRequestsFor(room, bot.id);
         room.players.delete(bot.id);
         broadcastRoom(room);
       }
@@ -2508,11 +2549,9 @@ function handleMessage(ws, msg, now) {
     }
 
     case 'moveSlot': {
-      // v1.4.1: o anfitrião arrasta um card para uma vaga livre do lobby.
-      if (room.hostId !== p.id) {
-        send(ws, { t: 'error', code: 'MOVE_HOST', msg: 'Só o anfitrião pode mover os cards.' });
-        return;
-      }
+      // v1.4.2: arrastar um card para uma vaga livre (move) ou sobre outro
+      // card (troca de lugar). O anfitrião arrasta qualquer card (o próprio,
+      // o de outro jogador ou o de um bot); os demais só arrastam o próprio.
       if (room.phase !== 'lobby') {
         send(ws, { t: 'error', code: 'MOVE_LOBBY', msg: 'Só dá para mover os cards na sala de espera.' });
         return;
@@ -2520,9 +2559,14 @@ function handleMessage(ws, msg, now) {
       const target = room.players.get(String(msg.id));
       const slot = Number(msg.slot);
       if (!target || !Number.isInteger(slot) || slot < 0 || slot >= MAX_PLAYERS) return;
+      if (room.hostId !== p.id && target.id !== p.id) {
+        send(ws, { t: 'error', code: 'MOVE_HOST', msg: 'Só o anfitrião pode mover o card de outro jogador.' });
+        return;
+      }
       if (target.slot === slot) return;
-      if ([...room.players.values()].some((q) => q.slot === slot)) {
-        send(ws, { t: 'error', code: 'MOVE_OCCUPIED', msg: 'Essa vaga já está ocupada.' });
+      const occupant = [...room.players.values()].find((q) => q.slot === slot);
+      if (occupant) {
+        dragCardToOccupied(room, p, target, occupant, now);
         return;
       }
       if (movePlayerToSlot(room, target, slot)) {

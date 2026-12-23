@@ -176,6 +176,14 @@ button { -webkit-tap-highlight-color: transparent; }
 .icon-btn:active { transform: translateY(1px); }
 .icon-btn.muted { opacity: 0.55; }
 .icon-btn.is-fullscreen { background: rgba(255, 176, 32, 0.22); border-color: rgba(255, 176, 32, 0.6); color: #ffe2ad; }
+/* v1.4.2: ícones de tela cheia em SVG inline (entrar = setas para fora,
+   sair = setas para dentro). O de "sair" aparece quando o botão está em
+   tela cheia; funciona em qualquer celular, sem depender de fonte de emoji. */
+.icon-btn .fs-ico { width: 19px; height: 19px; display: block; pointer-events: none; }
+.icon-btn .fs-ico.fs-exit { display: none; }
+.icon-btn.is-fullscreen .fs-ico.fs-enter { display: none; }
+.icon-btn.is-fullscreen .fs-ico.fs-exit { display: block; }
+body[data-screen="game"] .icon-btn .fs-ico { width: 17px; height: 17px; }
 
 /* Nome do jogador na topbar: clique para reabrir o modal e trocar */
 .name-chip {
@@ -1061,49 +1069,15 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
 }
 .slot-remove:hover { background: rgba(255, 93, 108, 0.22); transform: translateY(-1px); }
 
-/* Troca de vaga no lobby: vagas ocupadas por outros jogadores/bots são clicáveis */
-.slot.swap-target {
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
-}
-.slot.swap-target:hover, .slot.swap-target:focus-visible {
-  border-color: rgba(150, 214, 255, 0.55);
-  background: rgba(64, 112, 214, 0.16);
-  transform: translateY(-1px);
-  box-shadow: 0 14px 30px -20px rgba(120, 190, 255, 0.8);
-  outline: none;
-}
-.slot.swap-target .slot-info { pointer-events: none; }
-.slot-swap-ico {
-  flex: none;
-  margin-left: auto;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 1px solid rgba(150, 214, 255, 0.3);
-  background: rgba(120, 190, 255, 0.12);
-  color: #a9dcff;
-  font-size: 0.96rem;
-  font-weight: 900;
-  line-height: 1;
-  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
-  pointer-events: none;
-}
-.slot.swap-target:hover .slot-swap-ico, .slot.swap-target:focus-visible .slot-swap-ico {
-  background: rgba(120, 190, 255, 0.28);
-  color: #eaf8ff;
-  transform: scale(1.08);
-}
-.slot-swap-ico + .slot-remove { margin-left: 0; }
-
-/* Arrastar cards no lobby (v1.4.1): só o anfitrião; solta em uma vaga livre */
+/* Arrastar cards no lobby (v1.4.1 → v1.4.2): sem botão/clique de troca; o
+   anfitrião arrasta qualquer card e os demais jogadores arrastam o próprio.
+   O card pode ser solto numa vaga livre (move) ou sobre outro card (troca). */
 .slot.draggable {
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
 }
 .slot.draggable:active { cursor: grabbing; }
 .slot.draggable img { -webkit-user-drag: none; pointer-events: none; }
@@ -1112,35 +1086,56 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
   border-style: dashed;
   border-color: rgba(255, 176, 32, 0.55);
 }
+/* Ícone de arrastar: sempre o ÚLTIMO elemento à direita do card (depois do
+   botão de remover bot, quando o card é de um bot do anfitrião). */
 .slot-drag-ico {
   flex: none;
   margin-left: auto;
-  width: 24px;
+  width: 26px;
   height: 30px;
   display: grid;
   place-items: center;
+  border-radius: 50%;
   color: #8f9bc4;
   font-size: 1.05rem;
   line-height: 1;
   pointer-events: none;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
-.slot.draggable:hover .slot-drag-ico { color: #ffcf70; }
-.slot-drag-ico + .slot-swap-ico,
-.slot-drag-ico + .slot-remove { margin-left: 0; }
+.slot.draggable:hover .slot-drag-ico { color: #ffcf70; background: rgba(255, 176, 32, 0.1); }
+.slot-remove + .slot-drag-ico { margin-left: 0; }
+.slot.draggable:hover:not(.drag-source) {
+  border-color: rgba(255, 190, 80, 0.42);
+  box-shadow: 0 14px 30px -22px rgba(255, 176, 32, 0.7);
+}
 
-/* Vaga livre durante o arraste: todas acendem; a que está sob o card fica forte */
+/* Alvos durante o arraste: todas as outras vagas acendem; a que está sob o
+   card fica forte. Vaga livre = dourado; card ocupado = azul (troca). */
+.slot.drop-ready {
+  border-color: rgba(255, 176, 32, 0.5);
+  background: rgba(255, 176, 32, 0.06);
+}
 .slot.empty.drop-ready {
-  border-color: rgba(255, 176, 32, 0.55);
-  background: rgba(255, 176, 32, 0.07);
   color: #ffe2ad;
   transform: scale(1.015);
 }
-.slot.empty.drop-hover {
+.slot.filled.drop-ready {
+  border-color: rgba(150, 214, 255, 0.45);
+  background: rgba(64, 112, 214, 0.12);
+}
+.slot.drop-hover {
   border-color: #ffd257;
   border-style: solid;
-  background: rgba(255, 176, 32, 0.2);
   box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.22), 0 16px 32px -20px rgba(255, 176, 32, 0.8);
   transform: scale(1.035);
+}
+.slot.empty.drop-hover {
+  background: rgba(255, 176, 32, 0.2);
+}
+.slot.filled.drop-hover {
+  border-color: #9fdcff;
+  background: rgba(64, 132, 224, 0.26);
+  box-shadow: 0 0 0 3px rgba(120, 190, 255, 0.24), 0 16px 32px -20px rgba(90, 170, 255, 0.85);
 }
 .slot.empty.drop-hover .plus {
   border-color: #ffd257;
@@ -1955,7 +1950,13 @@ body.touch #screen-game.active .touch-controls {
   -webkit-user-select: none;
 }
 body.touch .keys-hint { display: none; }
-body.touch .arena-shell { width: min(100%, 800px); }
+/* v1.4.2: no toque a arena usa o mesmo cálculo por altura do fitArena()
+   (topbar + HUD + joystick/botões medidos no --arena-chrome), então nunca
+   estoura a altura da tela nem empurra a página para rolar. */
+body.touch .arena-shell {
+  width: min(100%, 880px, max(160px, calc((100vh - var(--arena-chrome)) * 1.1538)));
+  width: min(100%, 880px, max(160px, calc((100dvh - var(--arena-chrome)) * 1.1538)));
+}
 
 /* Joystick analógico: base circular fixa + bolinha que segue o dedo (limitada
    ao raio). A direção segue o eixo dominante; soltar centraliza e para. */
@@ -2509,7 +2510,6 @@ kbd {
   .chip.me .chip-name { color: #ffd98f; }
   .chip-sub { font-size: 0.65rem; padding-left: 13px; gap: 4px; flex-wrap: wrap; row-gap: 1px; }
   .chip-stats { gap: 4px; }
-  body.touch .arena-shell { width: 100%; }
   .overlay-card { padding: 16px 14px; border-radius: 18px; }
   .overlay-emoji { font-size: 2rem; }
   .ov-row { padding: 6px 10px; font-size: 0.84rem; }
@@ -2588,9 +2588,8 @@ kbd {
 @media (orientation: landscape) {
   body.touch #screen-game.active { position: relative; }
   body.touch #screen-game.active .arena-shell {
-    --arena-chrome: 84px;
-    width: min(100%, 880px, max(240px, calc((100vh - var(--arena-chrome)) * 1.1538)));
-    width: min(100%, 880px, max(240px, calc((100dvh - var(--arena-chrome)) * 1.1538)));
+    width: min(100%, 880px, max(160px, calc((100vh - var(--arena-chrome)) * 1.1538)));
+    width: min(100%, 880px, max(160px, calc((100dvh - var(--arena-chrome)) * 1.1538)));
   }
   body.touch #screen-game.active .touch-controls {
     position: absolute;
@@ -2656,6 +2655,286 @@ kbd {
   .bot-pick-name { font-size: 1.04rem; }
   .bot-pick-desc { font-size: 0.68rem; line-height: 1.3; }
   .bot-pick-cta { margin-top: 2px; padding: 5px 9px; font-size: 0.64rem; }
+}
+
+/* --------------------------------------------------------------------------
+   Celular (v1.4.2): a página fica travada na área visível (sem rolagem nem
+   pull-to-refresh). A página inicial cabe inteira em pé e deitada; na partida
+   o fitArena() mede topbar + HUD + controles e a arena ocupa o resto exato.
+   -------------------------------------------------------------------------- */
+html { height: 100%; }
+body.touch {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+body.touch #app {
+  height: 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+body.touch main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+body.touch .screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+/* Lobby e lista de salas podem rolar por dentro quando há muita gente/sala;
+   a página em si continua travada. */
+body.touch #screen-lobby {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+body.touch .join-panel:not(.hidden) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 8px;
+}
+body.touch #screen-menu.invite-mode {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Topbar compacta: logo, nome, tela cheia, som e ajuda sempre cabem na
+   largura de um celular (inclusive 320-360 px), sem empurrar o botão de tela
+   cheia para fora da tela. */
+body.touch .topbar { padding: 6px 12px 4px; gap: 6px; }
+body.touch .brand { min-width: 0; flex: 0 1 auto; gap: 8px; }
+body.touch .brand-text { font-size: 1.12rem; }
+body.touch .bomb-logo { width: 30px; height: 30px; }
+body.touch .top-actions { gap: 5px; flex: 0 1 auto; min-width: 0; }
+body.touch .icon-btn { width: 34px; height: 34px; flex: none; }
+body.touch .name-chip {
+  height: 34px;
+  max-width: 132px;
+  padding: 0 9px;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+body.touch .name-chip-ico, body.touch .name-chip-edit { display: none; }
+body.touch .name-chip-text { max-width: 76px; flex: 1 1 auto; }
+body.touch .leave-game-btn { height: 34px; padding: 0 10px; font-size: 0.8rem; }
+
+/* ---------- Página inicial: cabe inteira sem rolagem ---------- */
+body.touch #screen-menu {
+  padding: 2px 12px 6px;
+  justify-content: center;
+}
+body.touch .menu-home {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  justify-content: center;
+  gap: 0;
+}
+body.touch .hero {
+  margin: clamp(2px, 1.6vh, 14px) auto clamp(8px, 2vh, 20px);
+  max-width: 680px;
+  padding: 0 4px;
+}
+body.touch .hero-pill {
+  margin-bottom: 6px;
+  padding: 4px 11px;
+  font-size: 0.68rem;
+}
+body.touch .hero h1 {
+  font-size: clamp(1.65rem, min(7.6vw, 6.4vh), 3rem);
+  line-height: 1;
+  margin-bottom: 6px;
+}
+body.touch .hero-sub {
+  font-size: clamp(0.78rem, 2.9vw, 0.95rem);
+  line-height: 1.38;
+  max-width: 520px;
+}
+body.touch .menu-choices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  max-width: 880px;
+}
+body.touch .menu-choice {
+  min-height: 0;
+  padding: 28px 28px 24px;
+  border-radius: 28px;
+}
+
+/* Em pé: cartões compactos em linha (ícone à esquerda, texto no meio, ação à
+   direita). Dois cartões + título cabem com folga de 568 px a 900+ px de
+   altura, sem rolagem. */
+@media (orientation: portrait) {
+  body.touch .menu-choices {
+    grid-template-columns: 1fr;
+    gap: clamp(8px, 1.8vh, 14px);
+    max-width: 520px;
+  }
+  body.touch .menu-choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "ico title cta"
+      "ico sub cta";
+    align-items: center;
+    column-gap: clamp(8px, 2.6vw, 14px);
+    row-gap: 0;
+    min-height: 0;
+    padding: clamp(10px, 2.2vh, 18px) clamp(12px, 4vw, 20px);
+    border-radius: 20px;
+  }
+  body.touch .mc-ico {
+    grid-area: ico;
+    width: clamp(42px, 13vw, 56px);
+    height: clamp(42px, 13vw, 56px);
+    border-radius: 15px;
+    font-size: clamp(1.25rem, 5vw, 1.7rem);
+  }
+  body.touch .mc-title {
+    grid-area: title;
+    font-size: clamp(1.22rem, 5.6vw, 1.6rem);
+    margin-top: 0;
+  }
+  body.touch .mc-sub {
+    grid-area: sub;
+    font-size: clamp(0.74rem, 3.1vw, 0.88rem);
+    line-height: 1.3;
+    max-width: none;
+  }
+  body.touch .mc-cta {
+    grid-area: cta;
+    margin-top: 0;
+    padding-top: 0;
+    font-size: clamp(0.72rem, 3vw, 0.86rem);
+    white-space: nowrap;
+  }
+  body.touch .mc-glow { width: 160px; height: 160px; }
+}
+
+/* Deitado: título curto e os dois cartões lado a lado, com altura compacta
+   para caber em telas de 320-430 px de altura (celulares em paisagem). */
+@media (orientation: landscape) {
+  body.touch .topbar { padding: 4px 12px 2px; }
+  body.touch .brand-text { font-size: 1.05rem; }
+  body.touch .bomb-logo { width: 28px; height: 28px; }
+  body.touch .name-chip { height: 30px; padding: 0 8px; font-size: 0.76rem; max-width: 120px; }
+  body.touch .name-chip-text { max-width: 68px; }
+  body.touch .icon-btn { width: 30px; height: 30px; }
+  body.touch .leave-game-btn { height: 30px; padding: 0 8px; font-size: 0.76rem; }
+  body.touch #screen-menu { padding: 2px 14px 4px; }
+  body.touch .hero { margin: 2px auto 8px; }
+  body.touch .hero-pill { display: none; }
+  body.touch .hero h1 {
+    font-size: clamp(1.25rem, 5.2vh, 2rem);
+    margin-bottom: 2px;
+  }
+  body.touch .hero-sub {
+    font-size: clamp(0.7rem, 2.6vh, 0.88rem);
+    line-height: 1.3;
+  }
+  body.touch .menu-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(8px, 2vw, 14px);
+    max-width: 760px;
+  }
+  body.touch .menu-choice {
+    min-height: 0;
+    padding: clamp(9px, 2.8vh, 16px) clamp(12px, 2.6vw, 18px);
+    gap: 4px;
+    border-radius: 18px;
+  }
+  body.touch .mc-ico {
+    width: clamp(34px, 10vh, 46px);
+    height: clamp(34px, 10vh, 46px);
+    border-radius: 13px;
+    font-size: clamp(1.05rem, 3.8vh, 1.45rem);
+  }
+  body.touch .mc-title {
+    font-size: clamp(1.05rem, 4.6vh, 1.55rem);
+    margin-top: 2px;
+  }
+  body.touch .mc-sub {
+    font-size: clamp(0.68rem, 2.6vh, 0.82rem);
+    line-height: 1.3;
+  }
+  body.touch .mc-cta {
+    padding-top: 4px;
+    font-size: clamp(0.7rem, 2.6vh, 0.84rem);
+  }
+}
+
+/* Telas muito estreitas: a marca fica só com o logo + versão; botões e nome
+   encolhem para caber sem estourar a topbar (o botão de tela cheia continua
+   visível). */
+@media (max-width: 420px) {
+  body.touch .brand-text { display: none; }
+  body.touch .brand { gap: 6px; }
+  body.touch .brand-stack { gap: 0; }
+  body.touch .version-tag { font-size: 0.55rem; }
+  body.touch[data-screen="game"] .version-tag { display: none; }
+  body.touch[data-screen="game"] .topbar { padding: 3px 8px 1px; gap: 4px; }
+  body.touch[data-screen="game"] .top-actions { gap: 4px; }
+  body.touch[data-screen="game"] .icon-btn { width: 30px; height: 30px; }
+  body.touch[data-screen="game"] .name-chip { height: 30px; padding: 0 7px; max-width: 96px; }
+  body.touch[data-screen="game"] .name-chip-text { max-width: 54px; }
+  body.touch[data-screen="game"] .leave-game-btn { height: 30px; padding: 0 7px; font-size: 0.72rem; }
+}
+
+/* Partida no toque: layout ocupa exatamente a tela; a arena usa o cálculo do
+   fitArena() e os controles ficam logo abaixo (em pé) ou nas laterais
+   (deitado). Nada rola. */
+body.touch #screen-game { padding: 0 8px 2px; }
+body.touch #screen-game .game-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 4px;
+}
+body.touch #screen-game .game-side {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+body.touch #screen-game .game-main {
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: 0;
+  justify-content: center;
+}
+body.touch #screen-game.active .touch-controls {
+  margin: clamp(6px, 1.6vh, 14px) auto 2px;
+  flex: none;
+}
+body.touch[data-screen="game"] .topbar { padding: 4px 10px 1px; }
+body.touch[data-screen="game"] .brand-text { display: none; }
+body.touch[data-screen="game"] .brand { gap: 6px; }
+body.touch[data-screen="game"] .bomb-logo { width: 28px; height: 28px; }
+body.touch[data-screen="game"] .icon-btn { width: 32px; height: 32px; }
+body.touch[data-screen="game"] .leave-game-btn { height: 32px; padding: 0 9px; font-size: 0.78rem; }
+body.touch[data-screen="game"] .name-chip { height: 32px; }
+body.touch[data-screen="game"] .name-chip-text { max-width: 66px; }
+@media (orientation: landscape) {
+  body.touch[data-screen="game"] .topbar { padding: 2px 10px 0; }
+  body.touch[data-screen="game"] .bomb-logo { width: 25px; height: 25px; }
+  body.touch[data-screen="game"] .icon-btn { width: 30px; height: 30px; }
+  body.touch[data-screen="game"] .leave-game-btn { height: 30px; }
+  body.touch[data-screen="game"] .name-chip { height: 30px; }
+  body.touch #screen-game.active .touch-controls { margin: 0; }
+  body.touch #screen-game .game-layout { gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
