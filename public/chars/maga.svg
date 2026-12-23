@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Maga">
+  <defs>
+    <radialGradient id="bg" cx="34%" cy="24%" r="88%">
+      <stop offset="0" stop-color="#f0d4ff"/>
+      <stop offset="0.45" stop-color="#8648dc"/>
+      <stop offset="1" stop-color="#24104f"/>
+    </radialGradient>
+    <linearGradient id="robe" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d4be0"/>
+      <stop offset="0.55" stop-color="#4a259c"/>
+      <stop offset="1" stop-color="#24104e"/>
+    </linearGradient>
+    <linearGradient id="hat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7a45d6"/>
+      <stop offset="1" stop-color="#2c115f"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="40%" cy="35%" r="72%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.4" stop-color="#f0c8ff"/>
+      <stop offset="0.75" stop-color="#b46bff"/>
+      <stop offset="1" stop-color="#6c2bd0"/>
+    </radialGradient>
+    <radialGradient id="skin" cx="40%" cy="34%" r="75%">
+      <stop offset="0" stop-color="#fff2e2"/>
+      <stop offset="1" stop-color="#f3c9a6"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2.5"/>
+  <!-- estrelas de fundo -->
+  <g fill="#ffe58f" opacity="0.9">
+    <path d="M26 30 l2.2 5 5 2.2 -5 2.2 -2.2 5 -2.2 -5 -5 -2.2 5 -2.2 Z"/>
+    <path d="M104 40 l1.7 3.8 3.8 1.7 -3.8 1.7 -1.7 3.8 -1.7 -3.8 -3.8 -1.7 3.8 -1.7 Z"/>
+    <path d="M99 92 l1.5 3.4 3.4 1.5 -3.4 1.5 -1.5 3.4 -1.5 -3.4 -3.4 -1.5 3.4 -1.5 Z"/>
+  </g>
+  <!-- cajado e orbe -->
+  <path d="M100 104 L95 52" stroke="#8a5a33" stroke-width="5.5" stroke-linecap="round"/>
+  <circle cx="94" cy="42" r="15" fill="rgba(225,170,255,0.35)"/>
+  <circle cx="94" cy="42" r="10.5" fill="url(#orb)" stroke="#3a1470" stroke-width="3"/>
+  <circle cx="90.5" cy="38.5" r="3" fill="#ffffff" opacity="0.85"/>
+  <!-- manto -->
+  <path d="M44 70 C33 82 30 98 32 109 C46 116 82 116 96 109 C98 98 95 82 84 70 Z" fill="url(#robe)" stroke="#190a38" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M34 102 C50 109 78 109 94 102 L93 110 C78 116 50 116 35 110 Z" fill="#ffd257" stroke="#7a4b00" stroke-width="2.5"/>
+  <path d="M48 76 C42 86 40 96 41 103" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="3" stroke-linecap="round"/>
+  <!-- cinto -->
+  <rect x="48" y="85" width="32" height="7" rx="3.5" fill="#2a1554"/>
+  <circle cx="64" cy="88.5" r="3.6" fill="#ffe38a" stroke="#7a4b00" stroke-width="1.6"/>
+  <!-- mangas e mãos -->
+  <path d="M43 74 C34 74 29 82 29 90 C34 94 41 93 44 87 Z" fill="#5b31b3" stroke="#190a38" stroke-width="3.5"/>
+  <path d="M85 74 C94 74 99 82 99 90 C94 94 87 93 84 87 Z" fill="#5b31b3" stroke="#190a38" stroke-width="3.5"/>
+  <circle cx="31" cy="92" r="5" fill="url(#skin)" stroke="#5a3b2a" stroke-width="2"/>
+  <circle cx="96" cy="92" r="5" fill="url(#skin)" stroke="#5a3b2a" stroke-width="2"/>
+  <!-- cabeça -->
+  <circle cx="64" cy="60" r="17" fill="url(#skin)" stroke="#4a2c4a" stroke-width="3.2"/>
+  <!-- barba -->
+  <path d="M51 64 C53 84 59 92 64 95 C69 92 75 84 77 64 C71 69 57 69 51 64 Z" fill="#f5f8ff" stroke="#8ea4cf" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- olhos -->
+  <circle cx="57.5" cy="58" r="3" fill="#1c1230"/>
+  <circle cx="70.5" cy="58" r="3" fill="#1c1230"/>
+  <circle cx="56.5" cy="57" r="1" fill="#ffffff"/>
+  <circle cx="69.5" cy="57" r="1" fill="#ffffff"/>
+  <path d="M56 67 C60 69.5 68 69.5 72 67" fill="none" stroke="#8ea4cf" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- chapéu pontudo -->
+  <ellipse cx="64" cy="47" rx="28" ry="9" fill="#3a1b7c" stroke="#160a34" stroke-width="4"/>
+  <path d="M44 45 C50 31 60 19 74 12 C72 26 77 37 84 45 C72 50 56 50 44 45 Z" fill="url(#hat)" stroke="#160a34" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M47 44 C58 48 72 48 81 44" fill="none" stroke="#ffd257" stroke-width="4" stroke-linecap="round"/>
+  <path d="M63 32 l2.6 6 6 2.6 -6 2.6 -2.6 6 -2.6 -6 -6 -2.6 6 -2.6 Z" fill="#ffe58f"/>
+  <circle cx="75" cy="13" r="3.2" fill="#fff3c4"/>
+</svg>

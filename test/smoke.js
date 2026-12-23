@@ -173,6 +173,35 @@ async function apiRooms(base = BASE) {
   return res.json();
 }
 
+// Sobe um servidor temporário com variáveis ARENA_* próprias (tempos curtos) e
+// garante o encerramento no fim do teste.
+async function withTestServer(port, env, fn) {
+  const base = `http://127.0.0.1:${port}`;
+  const url = `ws://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, PORT: String(port), ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stdout.on('data', (d) => (logs += d.toString()));
+  child.stderr.on('data', (d) => (logs += d.toString()));
+  try {
+    await waitHealth(base, 8000);
+    return await fn({ base, url, health: await waitHealth(base) });
+  } catch (err) {
+    err.message += '\n--- log do servidor de teste ---\n' + logs;
+    throw err;
+  } finally {
+    try {
+      child.kill();
+    } catch (_) {
+      /* ignora */
+    }
+    await sleep(150);
+  }
+}
+
 // Anda por pixel na velocidade normal (nível 0), enviando posições parciais a
 // cada ~50 ms como o cliente faz. O crédito de movimento do servidor acompanha.
 async function walkPx(client, from, to, opts = {}) {
@@ -372,6 +401,15 @@ async function testRoomWithBots() {
   assert(typeof health.version === 'string' && /^\d+\.\d+\.\d+$/.test(health.version), 'healthz informa a versão do jogo');
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
+  assert(
+    Array.isArray(health.chars) && health.chars.length === 3 && ['robo', 'neve', 'maga'].every((c) => health.chars.includes(c)),
+    'healthz (padrão) lista os 3 personagens da v1.4.0'
+  );
+  assert(
+    health.rangeBuffMs === 10000 && health.speedBuffMs === 7000,
+    'healthz (padrão) informa +alcance 10 s e +velocidade 7 s'
+  );
+  assert(typeof health.freezeMs === 'number' && health.freezeMs === 3000 && health.pushMs === 250, 'healthz (padrão) informa congelar 3 s e empurrar a cada 0,25 s');
 
   // Limpeza: sair encerra a sala (sem ficar em carência)
   a.send({ t: 'leave' });
@@ -1186,6 +1224,430 @@ async function testRoomsApi() {
   await sleep(200);
 }
 
+async function stepToCell(client, from, to, pauseMs = 70) {
+  if (pauseMs) await sleep(pauseMs);
+  const c = (v) => (v + 0.5) * TILE;
+  await walkPx(client, [c(from[0]), c(from[1])], [c(to[0]), c(to[1])], { stepMs: 50 });
+}
+
+// [9] Lobby v1.4.0: personagens e troca de vaga (bot na hora; humano aceita/recusa)
+async function testLobbySwapAndChars() {
+  console.log('\n[9] Lobby v1.4.0: personagens e troca de vaga (bot na hora; humano aceita/recusa)');
+  const AID = 'swapana1234';
+  const BID = 'swapbia1234';
+  const a = await TestClient.connect();
+  a.send({ t: 'create', name: 'Ana', pid: AID, char: 'maga' });
+  const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana troca');
+  const code = ja.code;
+  assert(ja.you.host === true && ja.players.length === 1, 'sala de troca criada');
+  assert(ja.players[0].char === 'maga', 'criador entra com o personagem escolhido (Maga)');
+
+  const b = await TestClient.connect();
+  b.send({ t: 'join', room: code, name: 'Bia', pid: BID, char: 'neve' });
+  const jb = await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia troca');
+  const biaJoin = jb.players.find((p) => p.id === BID);
+  assert(biaJoin && biaJoin.char === 'neve' && biaJoin.slot === 1, 'convidada entra com personagem (Boneco de Neve) no slot 1');
+
+  // Trocar para vaga livre é recusado
+  b.send({ t: 'swapSlot', slot: 2 });
+  const errEmpty = await b.waitFor((m) => m.t === 'error' && m.code === 'SWAP_EMPTY', 2000, 'erro vaga vazia');
+  assert(/livre/i.test(errEmpty.msg), 'trocar para vaga vazia é recusado com aviso');
+
+  // Só o anfitrião adiciona bot; bot fica no slot 2
+  b.send({ t: 'addBot', slot: 2 });
+  await sleep(120);
+  assert(a.lastRoom.players.length === 2, 'não-anfitrião não adiciona bot');
+  a.send({ t: 'addBot', slot: 2, difficulty: 'hard' });
+  const rBot = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.isBot && p.slot === 2), 3000, 'bot no slot 2');
+  const bot = rBot.players.find((p) => p.isBot);
+  assert(bot && bot.botLevel === 'hard' && bot.char === 'robo', 'bot entra na vaga escolhida com dificuldade e personagem padrão');
+
+  // Troca com bot é instantânea
+  const botColorBefore = bot.color;
+  a.drain();
+  a.send({ t: 'swapSlot', slot: 2 });
+  const doneBot = await a.waitFor((m) => m.t === 'swapDone' && m.instant === true, 3000, 'swapDone bot');
+  assert(doneBot.toName === bot.name && doneBot.slot === 2, 'pedido de vaga com bot confirma na hora');
+  await sleep(80);
+  const anaAfterBot = a.lastRoom.players.find((p) => p.id === AID);
+  const botAfter = a.lastRoom.players.find((p) => p.isBot);
+  assert(anaAfterBot.slot === 2 && botAfter.slot === 0, 'humano e bot trocam de vaga');
+  assert(anaAfterBot.color === botColorBefore && botAfter.color === '#ff5d6c', 'cores/spawns acompanham as vagas trocadas');
+
+  // Troca entre humanos: Ana (slot 2) pede a vaga de Bia (slot 1)
+  b.drain();
+  a.drain();
+  a.send({ t: 'swapSlot', slot: 1 });
+  const req1 = await b.waitFor((m) => m.t === 'swapRequest', 3000, 'swapRequest Bia');
+  const sent1 = await a.waitFor((m) => m.t === 'swapSent', 3000, 'swapSent Ana');
+  assert(req1.fromName === 'Ana' && req1.toName === 'Bia' && req1.fromSlot === 2 && req1.toSlot === 1, 'pedido de troca chega ao dono da vaga com nomes e vagas');
+  assert(sent1.id === req1.id && sent1.toName === 'Bia', 'quem pediu recebe confirmação de envio');
+  a.send({ t: 'swapSlot', slot: 1 });
+  const sentDup = await a.waitFor((m) => m.t === 'swapSent' && m.id === req1.id, 2000, 'swapSent repetido');
+  assert(sentDup.id === req1.id, 'repetir o pedido para o mesmo alvo não cria outro pedido');
+
+  // Bia recusa
+  b.send({ t: 'swapDecision', id: req1.id, accept: false });
+  const declined = await a.waitFor((m) => m.t === 'swapDeclined' && m.id === req1.id, 2000, 'swapDeclined');
+  assert(declined.toName === 'Bia', 'recusa avisa quem pediu');
+  await sleep(80);
+  assert(
+    a.lastRoom.players.find((p) => p.id === AID).slot === 2 && a.lastRoom.players.find((p) => p.id === BID).slot === 1,
+    'recusa mantém as vagas'
+  );
+
+  // Novo pedido e Bia aceita
+  a.send({ t: 'swapSlot', slot: 1 });
+  const req2 = await b.waitFor((m) => m.t === 'swapRequest' && m.id !== req1.id, 3000, 'swapRequest 2');
+  b.send({ t: 'swapDecision', id: req2.id, accept: true });
+  const [doneA, doneB] = await Promise.all([
+    a.waitFor((m) => m.t === 'swapDone' && m.id === req2.id, 3000, 'swapDone Ana'),
+    b.waitFor((m) => m.t === 'swapDone' && m.id === req2.id, 3000, 'swapDone Bia'),
+  ]);
+  assert(doneA.slot === 1 && doneB.slot === 2, 'aceite troca as vagas dos dois');
+  await sleep(80);
+  const anaNow = a.lastRoom.players.find((p) => p.id === AID);
+  const biaNow = a.lastRoom.players.find((p) => p.id === BID);
+  assert(
+    anaNow.slot === 1 && biaNow.slot === 2 && anaNow.color === '#4aa8ff' && biaNow.color === '#ffd23f',
+    'troca entre humanos aplica vaga e cor/spawn de cada uma'
+  );
+
+  // Pedido pendente é cancelado quando a partida começa
+  b.drain();
+  a.send({ t: 'swapSlot', slot: 2 });
+  await b.waitFor((m) => m.t === 'swapRequest', 3000, 'swapRequest 3');
+  a.send({ t: 'start' });
+  const canc = await b.waitFor((m) => m.t === 'swapCancelled', 3000, 'swapCancelled no início');
+  assert(typeof canc.id === 'string' && canc.id.length > 0, 'pedido pendente é cancelado quando a partida começa');
+  const st = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'partida iniciada');
+  assert(
+    st.players.find((p) => p.id === AID).char === 'maga' && st.players.find((p) => p.id === BID).char === 'neve',
+    'partida começa com os personagens escolhidos'
+  );
+
+  a.send({ t: 'leave' });
+  b.send({ t: 'leave' });
+  await sleep(150);
+  a.close();
+  b.close();
+  await sleep(200);
+}
+
+// [10] Personagens e habilidades ativas
+async function testCharactersAndAbilities() {
+  console.log('\n[10] Personagens e habilidades ativas (Robô, Boneco de Neve e Maga)');
+  await withTestServer(3997, {
+    ARENA_BRICK_CHANCE: '0',
+    ARENA_FUSE_MS: '450',
+    ARENA_SHIELD_MS: '1200',
+    ARENA_ROBO_CD_MS: '700',
+    ARENA_FREEZE_MS: '900',
+    ARENA_PUSH_MS: '140',
+    ARENA_NEVE_CD_MS: '1000',
+    ARENA_MAGA_CD_MS: '350',
+    ARENA_WALL_START_MS: '60000',
+    ARENA_SHRINK_START_MS: '120000',
+  }, async ({ url, health }) => {
+    assert(
+      Array.isArray(health.chars) && health.chars.length === 3 && ['robo', 'neve', 'maga'].every((c) => health.chars.includes(c)),
+      'healthz lista os 3 personagens (robo, neve, maga)'
+    );
+    assert(health.freezeMs === 900 && health.pushMs === 140, 'healthz informa tempos de congelar/empurrar do Boneco de Neve');
+
+    const A = await TestClient.connect(url);
+    A.send({ t: 'create', name: 'Robo', pid: 'robo1234567', char: 'robo' });
+    const ja = await A.waitFor((m) => m.t === 'joined', 3000, 'joined Robo');
+    const B = await TestClient.connect(url);
+    B.send({ t: 'join', room: ja.code, name: 'Neve', pid: 'neve1234567', char: 'neve' });
+    await B.waitFor((m) => m.t === 'joined', 3000, 'joined Neve');
+    const C = await TestClient.connect(url);
+    C.send({ t: 'join', room: ja.code, name: 'Maga', pid: 'maga1234567', char: 'maga' });
+    await C.waitFor((m) => m.t === 'joined', 3000, 'joined Maga');
+    A.send({ t: 'char', char: 'invalido' });
+    await sleep(80);
+    const roomNow = A.lastRoom.players.find((p) => p.id === 'robo1234567');
+    assert(roomNow && roomNow.char === 'robo', 'personagem inválido é normalizado para o padrão (Robô)');
+
+    A.send({ t: 'start' });
+    await A.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início partida habilidades');
+    const P = (m, id) => m.players.find((p) => p.id === id);
+
+    // ----- Robô (A, slot 0 em 1,1): Campo de Força -----
+    const ROBO = 'robo1234567';
+    A.drain();
+    A.send({ t: 'bomb', req: 101 });
+    const sDropA = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === 101), 2000, 'bomba do Robô');
+    const dropA = sDropA.fx.find((f) => f.k === 'drop' && f.req === 101);
+    assert(dropA.char === 'robo' && dropA.kind === 'default', 'bomba do Robô é visual elétrico/clássico e nasce como padrão');
+    A.send({ t: 'ability', dir: 1 });
+    const sShield = await A.waitState((m) => {
+      const p = P(m, ROBO);
+      return p && p.shieldLeft > 0 && p.abilityCd > 0;
+    }, 2000, 'escudo do Robô');
+    const pShield = P(sShield, ROBO);
+    assert(pShield.shieldLeft > 0 && pShield.shieldLeft <= 1200 && pShield.abilityCd > 0, 'Robô ativa o Campo de Força temporário e entra em recarga');
+    assert(
+      Array.isArray(sShield.fx) && sShield.fx.some((f) => f.k === 'ability' && f.ability === 'shield' && f.char === 'robo'),
+      'Campo de Força tem efeito visual próprio'
+    );
+    A.drain();
+    A.send({ t: 'ability', dir: 1 });
+    const cdRobo = await A.waitFor((m) => m.t === 'abilityDenied', 1500, 'abilityDenied recarga Robô');
+    assert(cdRobo.code === 'COOLDOWN' && /recarregando/i.test(cdRobo.msg), 'habilidade em recarga avisa e não reativa');
+    const sBoomA = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.char === 'robo'), 2500, 'explosão do Robô');
+    assert(P(sBoomA, ROBO).alive === true, 'escudo do Robô absorve a própria explosão');
+    // Depois do escudo expirar, uma nova bomba sem escudo mata o Robô
+    const sNoShield = await A.waitState((m) => {
+      const p = P(m, ROBO);
+      return p && p.shieldLeft === 0 && p.abilityCd === 0 && m.bombs.length === 0;
+    }, 2500, 'Robô sem escudo');
+    assert(P(sNoShield, ROBO).alive === true, 'Robô continua vivo após o escudo expirar');
+    A.drain();
+    A.send({ t: 'bomb', req: 102 });
+    const sBoomA2 = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.char === 'robo'), 2500, 'explosão sem escudo');
+    assert(P(sBoomA2, ROBO).alive === false, 'sem o escudo ativo, a explosão derruba o Robô (habilidade é temporária)');
+
+    // ----- Boneco de Neve (B, slot 1 em 13,11): congelar e empurrar -----
+    const NEVE = 'neve1234567';
+    B.drain();
+    B.send({ t: 'bomb', req: 201 });
+    const sDropB = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === 201), 2000, 'bola de neve');
+    const dropB = sDropB.fx.find((f) => f.k === 'drop' && f.req === 201);
+    const bombB = sDropB.bombs.find((b) => b.owner === NEVE);
+    assert(dropB.char === 'neve' && bombB && bombB.char === 'neve' && bombB.kind === 'default' && !bombB.frozen, 'Boneco de Neve planta a bomba padrão (bola de neve com cordinha)');
+    const tFreeze = Date.now();
+    B.send({ t: 'ability', dir: 3 });
+    const sFrozen = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'freeze' && f.char === 'neve'), 2000, 'congelar bomba');
+    const frozenB = sFrozen.bombs.find((b) => b.id === bombB.id);
+    assert(frozenB && frozenB.frozen === true && frozenB.frozenLeft > 0 && frozenB.frozenLeft <= 900, 'Toque Congelante congela a bomba por 3 s (900 ms no teste)');
+    assert(P(sFrozen, NEVE).abilityCd > 0, 'congelar inicia a recarga do Boneco de Neve');
+    // Empurrão 1: bomba sai de (13,11) para (12,11) (respeita a cadência desde o congelamento)
+    await sleep(170);
+    B.send({ t: 'ability', dir: 3 });
+    const sPush1 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 12), 1500, 'primeiro empurrão');
+    const pushed1 = sPush1.bombs.find((b) => b.id === bombB.id);
+    assert(pushed1 && pushed1.x === 12 && pushed1.y === 11 && pushed1.frozen === true, 'empurrão move a bomba congelada 1 bloco');
+    // Cadência: empurrar de novo antes de 140 ms não move
+    B.send({ t: 'ability', dir: 3 });
+    await sleep(50);
+    assert(B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 12 && b.y === 11), 'empurrões respeitam a cadência (1 bloco a cada 0,25 s)');
+    await sleep(130);
+    B.send({ t: 'ability', dir: 3 });
+    const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 11), 1500, 'segundo empurrão');
+    const pushed2 = sPush2.bombs.find((b) => b.id === bombB.id);
+    assert(pushed2 && pushed2.x === 11 && pushed2.y === 11, 'bomba congelada é empurrada outra vez (1 bloco)');
+    // Aos ~560 ms do congelamento (pavio normal era 450 ms), a bomba congelada ainda existe
+    const waitMs = 560 - (Date.now() - tFreeze);
+    if (waitMs > 0) await sleep(waitMs);
+    assert(
+      B.lastState && B.lastState.bombs.some((b) => b.id === bombB.id && b.frozen === true),
+      'bomba congelada não explode no fim do pavio normal (450 ms)'
+    );
+    const sBoomB = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.char === 'neve'), 2500, 'explosão da bola de neve');
+    assert(
+      !sBoomB.bombs.some((b) => b.id === bombB.id) && P(sBoomB, NEVE).alive === true,
+      'bomba congelada explode ao fim do prazo e o Boneco de Neve está a salvo'
+    );
+    // Sem bomba por perto (e depois da recarga), o Toque Congelante avisa
+    await sleep(1050);
+    B.drain();
+    B.send({ t: 'ability', dir: 1 });
+    const noBomb = await B.waitFor((m) => m.t === 'abilityDenied', 1500, 'abilityDenied sem bomba');
+    assert(noBomb.code === 'NO_BOMB' && /bomba/i.test(noBomb.msg), 'Toque Congelante sem bomba por perto avisa');
+
+    // ----- Maga (C, slot 2 em 13,1): Salto Arcano -----
+    const MAGA = 'maga1234567';
+    C.drain();
+    C.send({ t: 'ability', dir: 3 });
+    const sBlink = await C.waitState((m) => m.fx && m.fx.some((f) => f.k === 'blink' && f.char === 'maga'), 2000, 'blink da Maga');
+    const cBlink = P(sBlink, MAGA);
+    assert(cBlink.cx === 10 && cBlink.cy === 1 && cBlink.x === 504 && cBlink.y === 72, 'Salto Arcano teleporta até 3 casas na direção do olhar');
+    assert(cBlink.abilityCd > 0, 'teleporte inicia a recarga da Maga');
+    C.drain();
+    C.send({ t: 'ability', dir: 3 });
+    const cdMaga = await C.waitFor((m) => m.t === 'abilityDenied', 1500, 'abilityDenied recarga Maga');
+    assert(cdMaga.code === 'COOLDOWN', 'Maga não teleporta durante a recarga');
+    // Vai até (12,1) e teleporta para baixo atravessando a parede fixa (12,2) até (12,3)
+    await sleep(70);
+    await walkPx(C, [504, 72], [600, 72], { stepMs: 50 });
+    const sAt12 = await C.waitState((m) => {
+      const p = P(m, MAGA);
+      return p && p.cx === 12 && p.cy === 1 && p.x === 600 && p.y === 72 && p.abilityCd === 0;
+    }, 2500, 'Maga em (12,1) pronta');
+    assert(P(sAt12, MAGA).x === 600 && P(sAt12, MAGA).abilityCd === 0, 'Maga anda por pixel até (12,1) e a recarga termina');
+    C.send({ t: 'ability', dir: 2 });
+    const sBlink2 = await C.waitState((m) => {
+      const p = P(m, MAGA);
+      return p && p.cx === 12 && p.cy === 3;
+    }, 2000, 'blink através da parede');
+    const pBlink2 = P(sBlink2, MAGA);
+    assert(
+      pBlink2.cx === 12 && pBlink2.cy === 3 && pBlink2.x === 600 && pBlink2.y === 168,
+      'Salto Arcano atravessa a parede fixa (12,2) e para na casa livre (12,3)'
+    );
+
+    for (const cl of [A, B, C]) {
+      try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
+    }
+    await sleep(150);
+    for (const cl of [A, B, C]) cl.close();
+    await sleep(200);
+  });
+}
+
+// [11] Power-ups temporários (+alcance 10 s, +velocidade 7 s) e +bomba extra sem recarga
+async function testTemporaryPowerups() {
+  console.log('\n[11] Power-ups temporários e +bomba extra (padrão tem prioridade; extra não recarrega)');
+  const FUSE = 2800;
+  const RANGE_MS = 700;
+  const SPEED_MS = 500;
+  await withTestServer(3996, {
+    ARENA_BRICK_CHANCE: '1',
+    ARENA_POWERUP_CHANCE: '1',
+    ARENA_POWERUP_KINDS: 'f,s,b,b',
+    ARENA_FUSE_MS: String(FUSE),
+    ARENA_RANGE_MS: String(RANGE_MS),
+    ARENA_SPEED_MS: String(SPEED_MS),
+    ARENA_WALL_START_MS: '120000',
+    ARENA_SHRINK_START_MS: '240000',
+  }, async ({ url }) => {
+    const AID = 'buffana12345';
+    const a = await TestClient.connect(url);
+    a.send({ t: 'create', name: 'Ana', pid: AID, char: 'robo' });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana buffs');
+    const b = await TestClient.connect(url);
+    b.send({ t: 'join', room: ja.code, name: 'Bia', pid: 'buffbia12345', char: 'maga' });
+    await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia buffs');
+    a.send({ t: 'start' });
+    const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início partida buffs');
+    const P = (m) => m.players.find((p) => p.id === AID);
+    const p0 = P(s0);
+    assert(p0.range === 1 && p0.rangeLeft === 0 && p0.speed === 0 && p0.speedLeft === 0, 'jogador começa com alcance 1 e velocidade 0 (sem buffs)');
+    assert(p0.bombs === 1 && p0.extra === 0 && p0.activeDefault === 0, 'jogador começa com 1 bomba padrão e nenhuma extra');
+    const BASE_STEP = p0.step;
+
+    const waitClear = (label) => a.waitState((m) => m.bombs.length === 0 && m.flames.length === 0 && m.powerups.length >= 0 && m.now > 0, 9000, label);
+    const waitDrop = (req, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === req && f.kind === kind), 2500, label);
+
+    // 1) +alcance: bomba em (2,1) revela 'f' em (3,1)
+    await stepToCell(a, [1, 1], [2, 1]);
+    a.drain();
+    a.send({ t: 'bomb', req: 11 });
+    await waitDrop(11, 'default', 'bomba inicial');
+    await stepToCell(a, [2, 1], [1, 1]);
+    await stepToCell(a, [1, 1], [1, 2]);
+    const sF = await a.waitState((m) => m.powerups.some((u) => u.x === 3 && u.y === 1 && u.k === 'f'), 3500, 'power-up +alcance revelado');
+    assert(sF.powerups.some((u) => u.x === 3 && u.y === 1 && u.k === 'f'), 'tijolo derrubado revela +alcance');
+    await waitClear('fim da explosão 1');
+    assert(P(a.lastState).alive === true, 'Ana sobrevive à primeira explosão');
+    await stepToCell(a, [1, 2], [1, 1]);
+    await stepToCell(a, [1, 1], [2, 1]);
+    await stepToCell(a, [2, 1], [3, 1]);
+    const sRange = await a.waitState((m) => P(m).range === 2 && P(m).rangeLeft > 0, 2000, 'coleta +alcance');
+    const pRange = P(sRange);
+    assert(pRange.range === 2 && pRange.rangeLeft > 0 && pRange.rangeLeft <= RANGE_MS, '+alcance sobe o alcance para 2 com prazo temporário (10 s no jogo)');
+    assert(!sRange.powerups.some((u) => u.x === 3 && u.y === 1), 'power-up +alcance some ao ser coletado');
+    const sRangeBack = await a.waitState((m) => P(m).range === 1 && P(m).rangeLeft === 0, 2500, '+alcance expira');
+    assert(P(sRangeBack).range === 1 && P(sRangeBack).rangeLeft === 0, '+alcance volta ao valor base quando o prazo termina');
+
+    // 2) +velocidade: bomba em (3,1) revela 's' em (3,2) e 'b' em (4,1)
+    a.drain();
+    a.send({ t: 'bomb', req: 12 });
+    await waitDrop(12, 'default', 'segunda bomba');
+    await stepToCell(a, [3, 1], [2, 1]);
+    await stepToCell(a, [2, 1], [1, 1]);
+    const sSReveal = await a.waitState((m) => m.powerups.some((u) => u.x === 3 && u.y === 2 && u.k === 's') && m.powerups.some((u) => u.x === 4 && u.y === 1 && u.k === 'b'), 3500, 'power-ups revelados');
+    assert(
+      sSReveal.powerups.some((u) => u.k === 's' && u.x === 3 && u.y === 2) && sSReveal.powerups.some((u) => u.k === 'b' && u.x === 4 && u.y === 1),
+      'bomba revela +velocidade e +bomba em tijolos vizinhos'
+    );
+    await waitClear('fim da explosão 2');
+    await stepToCell(a, [1, 1], [2, 1]);
+    await stepToCell(a, [2, 1], [3, 1]);
+    await stepToCell(a, [3, 1], [3, 2]);
+    const sSpeed = await a.waitState((m) => P(m).speed === 1 && P(m).speedLeft > 0, 2000, 'coleta +velocidade');
+    const pSpeed = P(sSpeed);
+    assert(pSpeed.speed === 1 && pSpeed.speedLeft > 0 && pSpeed.speedLeft <= SPEED_MS, '+velocidade sobe o nível para 1 com prazo temporário (7 s no jogo)');
+    assert(pSpeed.step < BASE_STEP, '+velocidade reduz o tempo por casa do jogador');
+    const sSpeedBack = await a.waitState((m) => P(m).speed === 0 && P(m).speedLeft === 0 && P(m).step === BASE_STEP, 2500, '+velocidade expira');
+    assert(P(sSpeedBack).speed === 0 && P(sSpeedBack).step === BASE_STEP, '+velocidade volta ao valor base quando o prazo termina');
+
+    // 3) +bomba em (4,1): vira estoque extra (não recarrega)
+    await stepToCell(a, [3, 2], [3, 1]);
+    await stepToCell(a, [3, 1], [4, 1]);
+    const sExtra1 = await a.waitState((m) => P(m).extra === 1 && P(m).bombs === 2, 2000, 'coleta +bomba');
+    assert(P(sExtra1).extra === 1 && P(sExtra1).bombs === 2 && P(sExtra1).range === 1 && P(sExtra1).speed === 0, '+bomba adiciona 1 bomba extra ao estoque (sem afetar buffs temporários)');
+
+    // 4) Bomba padrão em (4,1) tem prioridade e revela outro +bomba em (5,1)
+    a.drain();
+    a.send({ t: 'bomb', req: 13 });
+    const sDrop13 = await waitDrop(13, 'default', 'padrão com extra no estoque');
+    assert(P(sDrop13).extra === 1 && P(sDrop13).activeDefault === 1 && P(sDrop13).active === 1, 'com a padrão pronta, ela é usada primeiro e a extra fica guardada');
+    await stepToCell(a, [4, 1], [3, 1]);
+    await stepToCell(a, [3, 1], [2, 1]);
+    const sBReveal = await a.waitState((m) => m.powerups.some((u) => u.x === 5 && u.y === 1 && u.k === 'b'), 4000, 'segundo +bomba revelado');
+    assert(sBReveal.powerups.some((u) => u.x === 5 && u.y === 1 && u.k === 'b'), 'explosão revela outro +bomba');
+    await waitClear('fim da explosão 3');
+    const sAfterDefault = a.lastState;
+    assert(
+      P(sAfterDefault).alive === true && P(sAfterDefault).activeDefault === 0 && P(sAfterDefault).extra === 1 && P(sAfterDefault).bombs === 2,
+      'padrão recarrega sozinha e o estoque extra continua igual (não recarrega nem é consumido)'
+    );
+
+    // Coleta o segundo +bomba em (5,1): estoque extra vai a 2
+    await stepToCell(a, [2, 1], [3, 1]);
+    await stepToCell(a, [3, 1], [4, 1]);
+    await stepToCell(a, [4, 1], [5, 1]);
+    const sExtra2 = await a.waitState((m) => P(m).extra === 2 && P(m).bombs === 3, 2000, 'coleta segundo +bomba');
+    assert(P(sExtra2).extra === 2 && P(sExtra2).bombs === 3, 'segundo +bomba acumula no estoque (2 extras, 3 bombas no total)');
+
+    // 5) Planta 1 padrão + 2 extras e tenta a 4ª (recusada); extras não recarregam depois
+    //    Bombas em (5,1) [padrão], (3,2) [extra] e (1,2) [extra]; Ana termina segura em (2,1).
+    a.drain();
+    a.send({ t: 'bomb', req: 14 });
+    const sDrop14 = await waitDrop(14, 'default', 'padrão com 2 extras');
+    assert(P(sDrop14).extra === 2 && P(sDrop14).activeDefault === 1 && P(sDrop14).active === 1, 'padrão continua tendo prioridade mesmo com 2 extras guardadas');
+    await stepToCell(a, [5, 1], [4, 1]);
+    await stepToCell(a, [4, 1], [3, 1]);
+    await stepToCell(a, [3, 1], [3, 2]);
+    a.send({ t: 'bomb', req: 15 });
+    const sDrop15 = await waitDrop(15, 'extra', 'primeira extra');
+    assert(P(sDrop15).extra === 1 && P(sDrop15).activeDefault === 1 && P(sDrop15).active === 2, 'com a padrão ativa, a próxima bomba consome 1 extra');
+    await stepToCell(a, [3, 2], [3, 1]);
+    await stepToCell(a, [3, 1], [2, 1]);
+    await stepToCell(a, [2, 1], [1, 1]);
+    await stepToCell(a, [1, 1], [1, 2]);
+    a.send({ t: 'bomb', req: 16 });
+    const sDrop16 = await waitDrop(16, 'extra', 'segunda extra');
+    assert(P(sDrop16).extra === 0 && P(sDrop16).activeDefault === 1 && P(sDrop16).active === 3, 'segunda extra é consumida mantendo a padrão ativa');
+    a.send({ t: 'bomb', req: 17 });
+    const denied17 = await a.waitFor((m) => m.t === 'bombDenied' && m.req === 17, 1500, 'bombDenied sem extras');
+    assert(denied17.req === 17, 'sem padrão livre e sem extras, a bomba é recusada');
+    await stepToCell(a, [1, 2], [1, 1]);
+    await stepToCell(a, [1, 1], [2, 1]);
+    const sAllDone = await a.waitState((m) => m.bombs.length === 0 && m.flames.length === 0 && m.now > 0, 12000, 'fim das 3 explosões');
+    const pDone = P(sAllDone);
+    assert(
+      pDone.alive === true && pDone.active === 0 && pDone.activeDefault === 0 && pDone.extra === 0 && pDone.bombs === 1,
+      'após explodir, as extras não voltam (estoque 0; só a padrão recarregada)'
+    );
+    await sleep(150);
+    a.drain();
+    a.send({ t: 'bomb', req: 18 });
+    const sDrop18 = await waitDrop(18, 'default', 'padrão de volta');
+    assert(P(sDrop18).extra === 0 && P(sDrop18).activeDefault === 1 && P(sDrop18).active === 1, 'padrão recarregada volta a ser usada; nenhuma extra é recriada');
+
+    for (const cl of [a, b]) {
+      try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
+    }
+    await sleep(150);
+    for (const cl of [a, b]) cl.close();
+    await sleep(200);
+  });
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -1208,10 +1670,14 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=12/.test(htmlText) && /game\.js\?v=12/.test(htmlText), 'assets do HTML usam cache-busting ?v=12');
+    assert(/style\.css\?v=13/.test(htmlText) && /game\.js\?v=13/.test(htmlText), 'assets do HTML usam cache-busting ?v=13');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
+    assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
+    assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
+    assert(/id="abilityBtn"/.test(htmlText) && /id="touchAbility"/.test(htmlText) && /id="abilityIcon"/.test(htmlText), 'HTML tem botão de habilidade no desktop e no toque');
     assert(/id="leaveModal"/.test(htmlText) && /id="btnLeaveConfirm"/.test(htmlText), 'HTML tem o modal de confirmação de saída');
     assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
+    assert(/Toque Congelante/.test(htmlText) && /Salto Arcano/.test(htmlText) && /Campo de Força/.test(htmlText), 'ajuda documenta as habilidades dos 3 personagens');
     assert(/id="btnFullscreen"/.test(htmlText), 'topbar tem o botão de tela cheia');
     const ogRes = await fetch(BASE + '/og/bombarena-og.jpg');
     const ogBody = await ogRes.arrayBuffer();
@@ -1228,15 +1694,24 @@ async function main() {
       const artRes = await fetch(BASE + `/bots/bot-${lv}.svg`);
       assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || ''), `arte do bot ${lv} é servida como SVG`);
     }
+    for (const ch of ['robo', 'neve', 'maga']) {
+      const artRes = await fetch(BASE + `/chars/${ch}.svg`);
+      const body = await artRes.text();
+      assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') && /<svg[\s\S]*<\/svg>/.test(body), `arte do personagem ${ch} é servida como SVG`);
+    }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
     assert(
       /reconcileLocalBombs/.test(gameJsText) && /bombDenied/.test(gameJsText) && /mergeBombsForLocal/.test(gameJsText),
       'cliente prevê bomba localmente (render/som/cooldown) e reconcilia por confirmação ou bombDenied'
     );
-    assert(!/BOMB_KEYS = new Set\(\[[^\]]*KeyE/.test(gameJsText), 'tecla E removida dos atalhos de plantar bomba');
+    assert(!/BOMB_KEYS = new Set\(\[[^\]]*KeyE/.test(gameJsText) && /ABILITY_KEYS = new Set\(\['KeyE'\]\)/.test(gameJsText), 'tecla E não planta bomba e aciona a habilidade do personagem');
+    assert(/drawSnowmanArt/.test(gameJsText) && /drawMageArt/.test(gameJsText) && /drawFrozenOverlay/.test(gameJsText) && /FLAME_PALETTES/.test(gameJsText), 'cliente desenha personagens, bomba congelada e explosões com visuais próprios');
+    assert(/swapRequest/.test(gameJsText) && /swapDecision/.test(gameJsText) && /swapSlot/.test(gameJsText) && /data-swap-slot/.test(gameJsText), 'cliente tem troca de vaga (bots na hora, humanos com pedido)');
+    assert(/bombarena_char/.test(gameJsText) && /t: 'char'/.test(gameJsText), 'cliente salva e envia o personagem escolhido');
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
+    assert(/\.char-options\s*\{/.test(cssTextMain) && /\.slot\.swap-target\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) && /\.swap-card\s*\{/.test(cssTextMain), 'CSS estiliza seletor de personagem, troca de vaga, habilidade e modal de troca');
     const manRes = await fetch(BASE + '/manifest.webmanifest');
     assert(manRes.ok && /manifest\+json/.test(manRes.headers.get('content-type') || ''), 'manifest é servido como application/manifest+json');
     const man = await manRes.json();
@@ -1283,6 +1758,9 @@ async function main() {
     await testSettingsAndPrivateRoom();
     await testSpectators();
     await testRoomsApi();
+    await testLobbySwapAndChars();
+    await testCharactersAndAbilities();
+    await testTemporaryPowerups();
 
     assert(!exited, 'servidor não caiu durante os testes');
     console.log(`\nTodos os ${passed} testes passaram.`);

@@ -824,6 +824,106 @@ main {
 }
 .lobby-hint { margin-top: 12px; }
 
+/* Seletor de personagem no lobby (Robô, Boneco de Neve e Maga) */
+.char-card {
+  margin: 16px 0 4px;
+  padding: 15px 16px 16px;
+  border-radius: 20px;
+  background: rgba(7, 10, 24, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.char-picker-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.char-picker-head .eyebrow { margin-bottom: 2px; color: #9fd8ff; }
+.char-picker-head h3 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 800;
+  font-size: 1.16rem;
+  color: #fff;
+  line-height: 1.15;
+}
+.char-picker-head p {
+  margin: 0;
+  flex: 1 1 230px;
+  text-align: right;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.char-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.char-opt {
+  --char: #8fd4ff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 11px 9px 9px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dfe5ff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.char-opt.char-robo { --char: #6ab8ff; }
+.char-opt.char-neve { --char: #b7ecff; }
+.char-opt.char-maga { --char: #c88cff; }
+.char-opt:hover, .char-opt:focus-visible {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.075);
+  transform: translateY(-1px);
+  outline: none;
+}
+.char-opt.active {
+  border-color: var(--char);
+  background: linear-gradient(165deg, rgba(36, 48, 92, 0.85), rgba(14, 19, 44, 0.92));
+  box-shadow: 0 14px 30px -18px var(--char), inset 0 0 24px -18px var(--char);
+}
+.char-opt-art {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  display: block;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.13), rgba(7, 10, 24, 0.62));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 18px -10px #000;
+}
+.char-opt.active .char-opt-art { border-color: var(--char); box-shadow: 0 10px 22px -12px var(--char); }
+.char-opt-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.char-opt-name {
+  font-weight: 800;
+  font-size: 0.93rem;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.char-opt-ability {
+  font-size: 0.69rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--char);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.char-opt-ability b { font-weight: 900; }
+.char-opt-txt small { font-size: 0.67rem; line-height: 1.3; color: #98a3c9; }
+.char-opt.active .char-opt-txt small { color: #c3ceea; }
+
 .slots {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -942,6 +1042,9 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
 .tag.you { background: rgba(78, 224, 122, 0.15); color: #7ff0a1; }
 .tag.off { background: rgba(255, 93, 108, 0.18); color: #ff929c; }
 .tag.bot { background: rgba(74, 168, 255, 0.16); color: #93ccff; }
+.tag.char.c-robo { background: rgba(106, 184, 255, 0.16); color: #9fd6ff; }
+.tag.char.c-neve { background: rgba(190, 238, 255, 0.16); color: #d5f4ff; }
+.tag.char.c-maga { background: rgba(196, 130, 255, 0.18); color: #deb0ff; }
 .slot-remove {
   margin-left: auto;
   flex: none;
@@ -957,6 +1060,43 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
   transition: background 0.15s ease, transform 0.12s ease;
 }
 .slot-remove:hover { background: rgba(255, 93, 108, 0.22); transform: translateY(-1px); }
+
+/* Troca de vaga no lobby: vagas ocupadas por outros jogadores/bots são clicáveis */
+.slot.swap-target {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.slot.swap-target:hover, .slot.swap-target:focus-visible {
+  border-color: rgba(150, 214, 255, 0.55);
+  background: rgba(64, 112, 214, 0.16);
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px -20px rgba(120, 190, 255, 0.8);
+  outline: none;
+}
+.slot.swap-target .slot-info { pointer-events: none; }
+.slot-swap-ico {
+  flex: none;
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(150, 214, 255, 0.3);
+  background: rgba(120, 190, 255, 0.12);
+  color: #a9dcff;
+  font-size: 0.96rem;
+  font-weight: 900;
+  line-height: 1;
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  pointer-events: none;
+}
+.slot.swap-target:hover .slot-swap-ico, .slot.swap-target:focus-visible .slot-swap-ico {
+  background: rgba(120, 190, 255, 0.28);
+  color: #eaf8ff;
+  transform: scale(1.08);
+}
+.slot-swap-ico + .slot-remove { margin-left: 0; }
 
 .lobby-actions {
   display: flex;
@@ -1604,6 +1744,127 @@ body.spectating .arena-shell { padding-top: 46px; }
 .bomb-dock, .bomb-hint * { user-select: none; -webkit-user-select: none; -moz-user-select: none; }
 body.touch .bomb-dock { display: none !important; }
 
+/* Habilidade ativa do personagem: botão ao lado da bomba (desktop) e entre o
+   joystick e a bomba (toque). O anel escurecido (--p de 1 a 0) mostra a recarga. */
+.ability-btn {
+  --p: 0;
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 64px;
+  padding: 0 18px 0 9px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(150, 224, 255, 0.45);
+  background: radial-gradient(120% 160% at 22% 15%, rgba(96, 150, 240, 0.52), rgba(18, 26, 62, 0.96) 66%);
+  color: #eaf7ff;
+  font: inherit;
+  line-height: 1.1;
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 9px 0 #0c1330, 0 16px 28px -12px rgba(80, 160, 255, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 0.09s ease, border-color 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.ability-btn .ability-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(
+    from 0deg,
+    rgba(4, 7, 18, 0.82) 0deg,
+    rgba(4, 7, 18, 0.82) calc(var(--p) * 1turn),
+    rgba(4, 7, 18, 0) calc(var(--p) * 1turn)
+  );
+  transition: opacity 0.16s ease;
+}
+.ability-btn .ability-ico {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  font-size: 1.42rem;
+  background: radial-gradient(circle at 35% 28%, #b3ebff, #55a4ff 55%, #2458cc 100%);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 5px 0 #17327a, 0 10px 20px -6px rgba(80, 170, 255, 0.75), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.08s ease, filter 0.15s ease;
+}
+.ability-btn .ability-meta {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.ability-btn .ability-meta b {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #f2fbff;
+  white-space: nowrap;
+}
+.ability-btn .ability-meta small {
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9fd8ff;
+  white-space: nowrap;
+}
+.ability-btn.cooling .ability-shade { opacity: 1; }
+.ability-btn.cooling .ability-ico { filter: saturate(0.55) brightness(0.8); animation: none; }
+.ability-btn.cooling .ability-meta b { opacity: 0.72; }
+.ability-btn.has-ready {
+  border-color: rgba(176, 238, 255, 0.9);
+  animation: abilityBreathe 1.6s ease-in-out infinite alternate;
+}
+.ability-btn.has-ready .ability-ico { animation: abilityIcoPulse 1.4s ease-in-out infinite alternate; }
+.ability-btn.shield-up { border-color: rgba(130, 255, 222, 0.92); }
+.ability-btn:active { transform: translateY(2px) scale(0.97); }
+.ability-btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+@keyframes abilityBreathe {
+  from { box-shadow: 0 9px 0 #0c1330, 0 14px 24px -12px rgba(80, 160, 255, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.16); }
+  to { box-shadow: 0 9px 0 #0c1330, 0 16px 34px -10px rgba(130, 220, 255, 0.9), inset 0 2px 0 rgba(255, 255, 255, 0.26); }
+}
+@keyframes abilityIcoPulse {
+  from { transform: scale(1); filter: brightness(1); }
+  to { transform: scale(1.06); filter: brightness(1.12); }
+}
+
+/* No toque, a habilidade fica num botão redondo entre joystick e bomba */
+.ability-btn.touch-ability {
+  --ability-size: clamp(60px, 19.5vw, 86px);
+  width: var(--ability-size);
+  height: var(--ability-size);
+  margin-left: auto;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  border-width: 2px;
+  gap: 0;
+  box-shadow: 0 8px 0 #0c1330, 0 14px 24px -10px rgba(80, 160, 255, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.18);
+}
+.ability-btn.touch-ability .ability-shade { border-radius: 50%; }
+.ability-btn.touch-ability .ability-ico {
+  width: 68%;
+  height: 68%;
+  font-size: clamp(1.3rem, 6vw, 1.85rem);
+}
+.ability-btn.touch-ability.has-ready { animation: none; }
+.ability-btn.touch-ability.has-ready .ability-ico { animation: abilityIcoPulse 1.4s ease-in-out infinite alternate; }
+
 .keys-hint {
   margin: 12px auto 0;
   text-align: center;
@@ -1620,7 +1881,7 @@ body.touch #screen-game.active .touch-controls {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 26px;
+  gap: clamp(8px, 3vw, 26px);
   width: min(100%, 430px);
   margin: 14px auto 4px;
   touch-action: none;
@@ -1633,7 +1894,7 @@ body.touch .arena-shell { width: min(100%, 800px); }
 /* Joystick analógico: base circular fixa + bolinha que segue o dedo (limitada
    ao raio). A direção segue o eixo dominante; soltar centraliza e para. */
 .joystick {
-  --joy-size: 170px;
+  --joy-size: clamp(124px, 40vw, 170px);
   flex: none;
   width: var(--joy-size);
   height: var(--joy-size);
@@ -1730,7 +1991,7 @@ body.touch .arena-shell { width: min(100%, 800px); }
 }
 .bomb-btn {
   --p: 1;
-  --bomb-size: 98px;
+  --bomb-size: clamp(72px, 23vw, 98px);
   position: relative;
   flex: none;
   width: var(--bomb-size);
@@ -1997,6 +2258,18 @@ body.touch .arena-shell { width: min(100%, 800px); }
 .leave-actions { justify-content: center; margin-top: 20px; flex-wrap: wrap; }
 .leave-actions .btn { flex: 1 1 140px; }
 .leave-actions .btn.ghost { flex: 1 1 110px; }
+
+/* Pedido de troca de vaga (recebido de outro jogador no lobby) */
+.swap-card { width: min(100%, 470px); text-align: center; }
+.swap-card .eyebrow { color: #9fd8ff; }
+.swap-card h2 { padding: 0 10px; }
+.swap-card .muted { font-size: 0.92rem; line-height: 1.5; margin: 0; }
+.swap-card .leave-ico {
+  background: rgba(110, 190, 255, 0.14);
+  border-color: rgba(150, 220, 255, 0.38);
+  color: #d4f1ff;
+  box-shadow: 0 14px 34px -16px rgba(90, 170, 255, 0.75);
+}
 .room-cfg-card .eyebrow { color: #ffcf70; margin-bottom: 6px; }
 .room-cfg-card h2 { margin-bottom: 8px; padding-right: 40px; }
 .cfg-section { margin-top: 16px; display: flex; flex-direction: column; gap: 9px; }
@@ -2140,6 +2413,13 @@ kbd {
   .room-locked { flex: 1; text-align: center; }
   .slots { grid-template-columns: 1fr; }
   .lobby-box { padding: 20px 16px; border-radius: 22px; }
+  .char-card { padding: 13px 12px 14px; }
+  .char-picker-head { align-items: flex-start; }
+  .char-picker-head p { text-align: left; flex-basis: 100%; }
+  .char-options { grid-template-columns: 1fr; gap: 8px; }
+  .char-opt { padding: 8px 10px 8px 8px; }
+  .char-opt-art { width: 48px; height: 48px; border-radius: 12px; }
+  .char-opt-txt small { font-size: 0.7rem; }
   .lobby-top { gap: 12px; }
   .lobby-top .btn { width: 100%; }
   .settings-card { padding: 14px; }
@@ -2212,10 +2492,9 @@ kbd {
   .brand-text { font-size: 1.05rem; }
   .name-chip-ico { display: none; }
   .name-chip-text { max-width: 64px; }
-  .joystick { --joy-size: 150px; }
+  /* Os tamanhos de toque são fluidos (clamp em vw) para joystick, habilidade e
+     bomba caberem lado a lado em qualquer largura de celular. */
   .joy-arrow { font-size: 0.72rem; }
-  .bomb-btn { --bomb-size: 84px; }
-  .touch-controls { gap: 14px; }
   .chip .chip-name { max-width: none; }
   .chip-sub { font-size: 0.62rem; padding-left: 11px; gap: 3px; flex-wrap: nowrap; }
   .chip-stats { gap: 3px; }
@@ -2287,8 +2566,17 @@ kbd {
   body.touch .joystick { --joy-size: 132px; }
   body.touch .joy-arrow { font-size: 0.64rem; }
   body.touch .bomb-btn { --bomb-size: 76px; }
+  body.touch .ability-btn.touch-ability { --ability-size: 64px; }
+  body.touch .ability-btn.touch-ability .ability-ico { font-size: 1.32rem; }
   body.touch .bomb-count { min-width: 26px; height: 26px; font-size: 0.88rem; }
   .touch-controls { gap: 10px; }
+  body.touch #screen-game.active .bomb-dock { display: none; }
+  .bomb-dock { gap: 8px; }
+  .ability-btn { height: 52px; padding: 0 12px 0 7px; gap: 7px; }
+  .ability-btn .ability-ico { width: 38px; height: 38px; font-size: 1.15rem; }
+  .ability-btn .ability-meta b { font-size: 0.72rem; }
+  .ability-btn .ability-meta small { font-size: 0.58rem; }
+  .bomb-hint { font-size: 0.76rem; }
   .overlay-card { padding: 12px 12px; }
   .overlay-emoji { font-size: 1.6rem; }
   /* Seletor de bot em paisagem baixa: os 3 cartões cabem inteiros na tela */

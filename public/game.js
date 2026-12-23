@@ -31,6 +31,35 @@
   };
   const botLevelInfo = (lv) => BOT_LEVELS[lv] || BOT_LEVELS.medium;
   const botArtUrl = (lv) => botLevelInfo(lv).art;
+
+  // Personagens jogáveis (v1.4.0): cada um tem habilidade ativa própria e
+  // visual próprio de bomba/explosão. O bot continua usando a arte de bot.
+  const CHARS = {
+    robo: {
+      id: 'robo', name: 'Robô', icon: '🤖', art: 'chars/robo.svg',
+      ability: 'shield', abilityName: 'Campo de Força', abilityIcon: '🛡',
+      abilityShort: 'Fica imune a explosões por 2,5 s.',
+      abilityDesc: 'Ativa um campo de força que ignora explosões por 2,5 s. Recarga: 9 s.',
+      cooldownMs: 9000, activeMs: 2500,
+    },
+    neve: {
+      id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg',
+      ability: 'freeze', abilityName: 'Toque Congelante', abilityIcon: '❄',
+      abilityShort: 'Congela uma bomba por 3 s e a empurra.',
+      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Toque de novo para empurrar a bomba congelada 1 casa a cada 0,25 s.',
+      cooldownMs: 5000, activeMs: 3000, pushMs: 250,
+    },
+    maga: {
+      id: 'maga', name: 'Maga', icon: '🧙', art: 'chars/maga.svg',
+      ability: 'blink', abilityName: 'Salto Arcano', abilityIcon: '✨',
+      abilityShort: 'Teleporta até 3 casas pelo cenário.',
+      abilityDesc: 'Teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas. Recarga: 4,5 s.',
+      cooldownMs: 4500, range: 3,
+    },
+  };
+  const CHAR_ORDER = ['robo', 'neve', 'maga'];
+  const charInfo = (id) => CHARS[id] || CHARS.robo;
+  const charArtUrl = (id) => charInfo(id).art;
   const DEFAULT_SETTINGS = { visibility: 'public', allowSpectators: true, allowJoin: true };
 
   const $ = (id) => document.getElementById(id);
@@ -51,8 +80,10 @@
     lastRound: -1,
     inviteCode: '', // código do convite (?sala=XXXX) quando o menu está no modo convite
     eventSig: '',
-    profile: { name: '' },
+    profile: { name: '', char: 'robo' },
     nameForced: false,
+    swapReq: null, // pedido de troca de vaga recebido no lobby { id, fromId, fromName, fromSlot }
+    swapSentId: null,
     // Simulação local do jogador controlado neste cliente (movimento contínuo em px).
     // seq é monotônico por sessão da página; o servidor devolve o último seq
     // processado em cada jogador do snapshot para reconciliação.
@@ -389,6 +420,42 @@
 
     drop() { this.play('drop'); },
     boom() { this.play('boom'); },
+    // Efeitos sintetizados das habilidades (sem arquivos extras): ondas curtas
+    // de osciladores para escudo, congelamento, empurrão, teleporte e recusa.
+    synth(kind) {
+      if (!this.ctx || !this.master || !S.soundOn) return;
+      try {
+        const ctx = this.ctx;
+        const t0 = ctx.currentTime + 0.005;
+        const specs = {
+          cast: [[520, 780, 0.12, 'triangle', 0.16]],
+          shield: [[300, 720, 0.22, 'sine', 0.2], [900, 1250, 0.16, 'triangle', 0.1]],
+          freeze: [[1320, 1760, 0.16, 'sine', 0.16], [990, 1320, 0.2, 'triangle', 0.1]],
+          push: [[180, 420, 0.11, 'sawtooth', 0.12]],
+          blink: [[980, 320, 0.18, 'sine', 0.18], [1540, 660, 0.16, 'triangle', 0.08]],
+          deny: [[220, 150, 0.16, 'square', 0.1]],
+        };
+        const list = specs[kind] || specs.cast;
+        for (let i = 0; i < list.length; i++) {
+          const [f0, f1, dur, type, vol] = list[i];
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          const st = t0 + i * 0.045;
+          osc.type = type;
+          osc.frequency.setValueAtTime(f0, st);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(30, f1), st + dur);
+          g.gain.setValueAtTime(0.0001, st);
+          g.gain.exponentialRampToValueAtTime(vol, st + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(st);
+          osc.stop(st + dur + 0.02);
+        }
+      } catch (_) {
+        /* ignora */
+      }
+    },
     brick() { this.play('brick'); },
     pickup(kind) {
       this.play(kind === 'f' ? 'pickup_f' : kind === 'b' ? 'pickup_b' : 'pickup_s');
@@ -683,6 +750,70 @@
     closeBotModal();
     if (slot == null) return;
     sendMsg({ t: 'addBot', slot, difficulty: lv });
+  }
+
+  // =========================================================================
+  // Personagem e troca de vagas no lobby (v1.4.0)
+  // =========================================================================
+  function selectChar(raw) {
+    const id = CHARS[raw] ? raw : 'robo';
+    S.profile.char = id;
+    storeSet('bombarena_char', id);
+    if (S.room && S.you && !S.spectator && S.room.phase === 'lobby') {
+      const mine = S.room.players.find((p) => p.id === S.you.id);
+      if (mine && mine.char !== id) {
+        mine.char = id;
+        renderLobby();
+        sendMsg({ t: 'char', char: id });
+      }
+    }
+  }
+
+  function requestSwapSlot(slot) {
+    const room = S.room;
+    if (!room || !S.you || S.spectator || room.phase !== 'lobby') return;
+    const target = (room.players || []).find((p) => p.slot === slot);
+    if (!target || target.id === S.you.id) return;
+    soundUnlock();
+    sendMsg({ t: 'swapSlot', slot });
+  }
+
+  function openSwapModal(msg) {
+    S.swapReq = {
+      id: msg.id,
+      fromId: msg.fromId,
+      fromName: msg.fromName || 'Jogador',
+      fromSlot: msg.fromSlot,
+    };
+    const text = $('swapText');
+    if (text) {
+      text.textContent = `${S.swapReq.fromName} quer trocar de lugar com você: vaga ${(msg.fromSlot || 0) + 1} ⇄ vaga ${(msg.toSlot || 0) + 1}.`;
+    }
+    const modal = $('swapModal');
+    if (modal) {
+      modal.classList.remove('hidden');
+      fitModalToViewport(modal);
+    }
+  }
+
+  function closeSwapModal(accept) {
+    const req = S.swapReq;
+    S.swapReq = null;
+    const modal = $('swapModal');
+    if (modal) {
+      resetModalViewport(modal);
+      modal.classList.add('hidden');
+    }
+    if (req && accept != null) sendMsg({ t: 'swapDecision', id: req.id, accept: !!accept });
+  }
+
+  function clearSwapState() {
+    if (S.swapReq) {
+      S.swapReq = null;
+      const modal = $('swapModal');
+      if (modal) modal.classList.add('hidden');
+    }
+    S.swapSentId = null;
   }
 
   // =========================================================================
@@ -1089,6 +1220,7 @@
     joyReset();
     bombCancelAll();
     S.keys.length = 0;
+    clearSwapState();
     hideOverlay();
     Sound.stopAllLoops(0.12);
     $('deadBanner').classList.add('hidden');
@@ -1115,7 +1247,7 @@
     hardCloseSocket();
     S.session = null;
     S.spectator = false;
-    Net.pending = { t: 'create', name, pid: randomPid(), settings: cfg };
+    Net.pending = { t: 'create', name, pid: randomPid(), settings: cfg, char: S.profile.char || 'robo' };
     Net.attempts = 0;
     Net.wantOpen = true;
     setMenuMsg('');
@@ -1222,7 +1354,7 @@
     S.session = null;
     S.spectator = false;
     const pid = storeGet('bombarena_pid_' + code) || randomPid();
-    Net.pending = { t: 'join', room: code, name, pid };
+    Net.pending = { t: 'join', room: code, name, pid, char: S.profile.char || 'robo' };
     Net.attempts = 0;
     Net.wantOpen = true;
     setMenuMsg('');
@@ -1317,7 +1449,7 @@
           if (S.session.spectator) {
             ws.send(JSON.stringify({ t: 'spectate', room: S.session.code, name: S.session.name }));
           } else {
-            ws.send(JSON.stringify({ t: 'join', room: S.session.code, name: S.session.name, pid: S.session.pid }));
+            ws.send(JSON.stringify({ t: 'join', room: S.session.code, name: S.session.name, pid: S.session.pid, char: S.profile.char || 'robo' }));
           }
         } catch (_) {
           /* ignora */
@@ -1592,6 +1724,7 @@
       renderLobby();
       return;
     }
+    if (S.swapReq) closeSwapModal(null);
     if (S.screen === 'lobby') {
       showScreen('game');
       if (!S.snap) renderRoomHud();
@@ -1642,7 +1775,33 @@
       renderRequestPanel();
     } else if (msg.t === 'kicked') handleKicked(msg);
     else if (msg.t === 'bombDenied') handleBombDenied(msg);
-    else if (msg.t === 'error') handleServerError(msg);
+    else if (msg.t === 'abilityDenied') handleAbilityDenied(msg);
+    else if (msg.t === 'swapRequest') {
+      Sound.tick();
+      setTimeout(() => Sound.tick(), 130);
+      openSwapModal(msg);
+    } else if (msg.t === 'swapSent') {
+      S.swapSentId = msg.id;
+      toast(`Pedido de troca enviado para ${msg.toName}. Aguardando resposta…`, 2800);
+    } else if (msg.t === 'swapDone') {
+      S.swapSentId = null;
+      if (S.swapReq && S.swapReq.id === msg.id) closeSwapModal(null);
+      Sound.ui('soundOn');
+      toast(`Você trocou de lugar com ${msg.toName}!`, 2400);
+    } else if (msg.t === 'swapDeclined') {
+      S.swapSentId = null;
+      Sound.synth('deny');
+      toast(`${msg.toName} recusou a troca de lugar.`, 2600);
+    } else if (msg.t === 'swapCancelled') {
+      if (S.swapSentId === msg.id) S.swapSentId = null;
+      if (S.swapReq && S.swapReq.id === msg.id) closeSwapModal(null);
+      toast(msg.toName ? `${msg.toName} saiu — pedido de troca cancelado.` : 'Pedido de troca cancelado.', 2600);
+    } else if (msg.t === 'error') handleServerError(msg);
+  }
+
+  function handleAbilityDenied(msg) {
+    Sound.synth('deny');
+    if (msg && msg.msg) toast(msg.msg, 2200);
   }
 
   function handleBombDenied(msg) {
@@ -1704,7 +1863,7 @@
     const name = storeGet('bombarena_name');
     if (pid && name) {
       S.profile.name = name;
-      Net.pending = { t: 'join', room: raw, name, pid };
+      Net.pending = { t: 'join', room: raw, name, pid, char: S.profile.char || 'robo' };
       Net.attempts = 0;
       Net.wantOpen = true;
       openSocket();
@@ -1722,6 +1881,9 @@
     if (slots) slots.innerHTML = '';
     if ($('lobbyCode')) $('lobbyCode').textContent = '----';
     if ($('lobbySettings')) $('lobbySettings').innerHTML = '';
+    if ($('charPicker')) $('charPicker').innerHTML = '';
+    S.charSig = '';
+    clearSwapState();
     closeRoomCfgModal();
     setLobbyMsg('');
   }
@@ -1750,6 +1912,31 @@
       </div>`;
   }
 
+  function charPickerHtml(room, you) {
+    const me = (room.players || []).find((p) => p.id === you.id);
+    const current = charInfo(me ? me.char : S.profile.char).id;
+    const cards = CHAR_ORDER.map((id) => {
+      const c = CHARS[id];
+      const on = id === current;
+      return `<button class="char-opt char-${id}${on ? ' active' : ''}" type="button" data-char="${id}" aria-pressed="${on ? 'true' : 'false'}">
+        <img class="char-opt-art" src="${esc(c.art)}" alt="" width="64" height="64">
+        <span class="char-opt-txt">
+          <span class="char-opt-name">${c.icon} ${esc(c.name)}</span>
+          <span class="char-opt-ability">${c.abilityIcon} <b>${esc(c.abilityName)}</b></span>
+          <small>${esc(c.abilityShort)}</small>
+        </span>
+      </button>`;
+    }).join('');
+    return `<div class="char-picker-head">
+        <div>
+          <span class="eyebrow">SEU PERSONAGEM</span>
+          <h3>Escolha quem entra na arena</h3>
+        </div>
+        <p class="muted">Cada personagem tem habilidade ativa e bombas/explosões próprias. Use <kbd>E</kbd> ou o botão de habilidade.</p>
+      </div>
+      <div class="char-options" role="group" aria-label="Escolher personagem">${cards}</div>`;
+  }
+
   function renderLobby() {
     const room = S.room;
     const you = S.you;
@@ -1761,7 +1948,7 @@
       room.phase,
       room.hostId,
       you.id,
-      players.map((p) => [p.id, p.name, p.slot, p.isBot, p.botLevel || '', p.connected]),
+      players.map((p) => [p.id, p.name, p.slot, p.isBot, p.botLevel || '', p.connected, p.char]),
       s,
       room.spectators || 0,
     ]);
@@ -1785,6 +1972,7 @@
             : 'Sala privada: quem quiser entrar ou assistir precisa da autorização do anfitrião.';
     if (!s.allowJoin) hint += ' Entrada de novos jogadores bloqueada.';
     else if (s.visibility !== 'private') hint += ' Quem chegar com a partida em andamento entra na próxima rodada.';
+    hint += ' Toque em outra vaga para trocar de lugar (bots trocam na hora; com outro jogador, ele precisa aceitar).';
     if ($('lobbyHint')) $('lobbyHint').textContent = hint;
     if ($('btnCopyLink')) $('btnCopyLink').textContent = s.visibility === 'code' ? '🔗 Copiar link do convite' : '🔗 Copiar link da sala';
 
@@ -1803,52 +1991,55 @@
           : `<div class="slot empty">${inner}</div>`;
         continue;
       }
+      const isSelf = p.id === you.id;
+      const canSwap = !isSelf && room.phase === 'lobby';
+      const swapAttr = canSwap
+        ? ` data-swap-slot="${p.slot}" role="button" tabindex="0" aria-label="Trocar de lugar com ${esc(p.name)}" title="Trocar de lugar com ${esc(p.name)}"`
+        : '';
       const tags = [];
       if (p.id === room.hostId) tags.push('<span class="tag host">👑 Anfitrião</span>');
-      if (p.id === you.id) tags.push('<span class="tag you">Você</span>');
+      if (isSelf) tags.push('<span class="tag you">Você</span>');
       if (p.isBot) {
         const bl = botLevelInfo(p.botLevel);
         tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">🤖 ${esc(bl.label)}</span>`);
+      } else {
+        const ci = charInfo(p.char);
+        tags.push(`<span class="tag char c-${esc(ci.id)}">${ci.icon} ${esc(ci.name)}</span>`);
       }
       if (!p.connected) tags.push('<span class="tag off">Desconectado</span>');
-      const initial = p.isBot ? '🤖' : esc((p.name || '?').trim().charAt(0).toUpperCase() || '?');
-      const avatar = p.isBot
-        ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="46" height="46">`
-        : initial;
+      const art = p.isBot ? botArtUrl(p.botLevel) : charArtUrl(p.char);
+      const avatar = `<img src="${esc(art)}" alt="" width="46" height="46">`;
       const removeBtn =
         isHost && p.isBot
           ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" title="Remover bot" aria-label="Remover ${esc(p.name)}">✕</button>`
           : '';
-      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'}" style="--c:${esc(p.color)}">
-        <div class="avatar${p.isBot ? ' has-art' : ''}" aria-hidden="true">${avatar}</div>
+      const swapIco = canSwap ? '<span class="slot-swap-ico" aria-hidden="true">⇄</span>' : '';
+      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canSwap ? 'swap-target' : 'self'}" style="--c:${esc(p.color)}"${swapAttr}>
+        <div class="avatar has-art" aria-hidden="true">${avatar}</div>
         <div class="slot-info"><div class="slot-name">${esc(p.name)}</div><div class="slot-tags">${tags.join('')}</div></div>
-        ${removeBtn}
+        ${swapIco}${removeBtn}
       </div>`;
     }
     $('lobbySlots').innerHTML = html;
     if ($('lobbySettings')) $('lobbySettings').innerHTML = lobbySettingsHtml(room, isHost);
+    if ($('charPicker')) $('charPicker').innerHTML = charPickerHtml(room, you);
 
     const n = players.length;
-    const addBotBtn = $('btnAddBot');
     const startBtn = $('btnStart');
     if (isHost) {
-      addBotBtn.classList.remove('hidden');
-      addBotBtn.disabled = n >= 4;
-      addBotBtn.textContent = n >= 4 ? '🤖 Sala cheia (4/4)' : '🤖 Adicionar bot';
       startBtn.classList.remove('hidden');
       startBtn.disabled = n < 2;
       startBtn.textContent = n < 2 ? '⏳ Aguardando mais um jogador…' : '▶ Iniciar partida';
       if (n < 2) {
         setLobbyMsg(
           s.allowJoin
-            ? 'Compartilhe o link ou adicione um bot para jogar sozinho.'
-            : 'Entrada bloqueada: reabra a entrada nas configurações, compartilhe o link ou adicione um bot.',
+            ? 'Compartilhe o link ou toque numa vaga livre para colocar um bot e jogar sozinho.'
+            : 'Entrada bloqueada: reabra a entrada nas configurações, compartilhe o link ou toque numa vaga livre para colocar um bot.',
           true
         );
       } else if (n >= 4) setLobbyMsg('Sala cheia! Tudo pronto para começar.', true);
       else setLobbyMsg('');
     } else {
-      addBotBtn.classList.add('hidden');
       startBtn.classList.add('hidden');
       const host = players.find((p) => p.id === room.hostId);
       setLobbyMsg(
@@ -1910,11 +2101,13 @@
     if (p.bot) cls.push('bot');
     if (p.bot && p.botLevel) cls.push('bot-' + p.botLevel);
     const target = opts.target || TARGET;
-    const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
+    const ci = charInfo(p.char);
+    const secs = (ms) => Math.max(0, Math.ceil((ms || 0) / 1000));
     const tags = [];
     if (p.id === hostId) tags.push('<span class="tag host">👑</span>');
     if (me) tags.push('<span class="tag you">Você</span>');
     if (p.conn === false) tags.push('<span class="tag off">off</span>');
+    const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
     let status = '';
     if (opts.playing) {
       if (!p.inRound) status = '⏳ Aguardando';
@@ -1923,18 +2116,24 @@
     }
     let stats = '';
     if (opts.playing && p.inRound) {
+      const rangeTxt = p.rangeLeft > 0 ? `🔥 ${p.range} <em>${secs(p.rangeLeft)}s</em>` : `🔥 ${p.range != null ? p.range : 1}`;
+      const speedTxt = p.speedLeft > 0 ? `⚡ ${p.speed} <em>${secs(p.speedLeft)}s</em>` : `⚡ ${p.speed != null ? p.speed : 0}`;
+      const bombsTxt = `💣 ${p.bombs != null ? p.bombs : 1}${p.extra > 0 ? ` <em>+${p.extra}</em>` : ''}`;
+      const shieldTxt = p.shieldLeft > 0 ? `<span class="chip-buff shield" title="Campo de força ativo">🛡 ${secs(p.shieldLeft)}s</span>` : '';
       stats = `<span class="chip-stats">
-        <span title="Bombas por vez">💣 ${p.bombs != null ? p.bombs : 1}</span>
-        <span title="Alcance das chamas">🔥 ${p.range != null ? p.range : 1}</span>
-        <span title="Velocidade">⚡ ${p.speed != null ? p.speed : 0}</span>
+        <span title="Bombas: padrão + extras guardadas">${bombsTxt}</span>
+        <span title="Alcance das chamas${p.rangeLeft > 0 ? ' (temporário)' : ''}">${rangeTxt}</span>
+        <span title="Velocidade${p.speedLeft > 0 ? ' (temporária)' : ''}">${speedTxt}</span>
+        ${shieldTxt}
       </span>`;
     }
     const letter = p.bot
       ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="40" height="40">`
-      : esc((p.name || '?').trim().charAt(0).toUpperCase() || '?');
-    const title = `${p.name}${p.bot ? ` (bot ${botLevelInfo(p.botLevel).label})` : ''}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
+      : `<img src="${esc(charArtUrl(p.char))}" alt="" width="40" height="40">`;
+    const who = p.bot ? ` (bot ${botLevelInfo(p.botLevel).label})` : ` (${ci.name})`;
+    const title = `${p.name}${who}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
     return `<div class="${cls.join(' ')}" style="--c:${esc(p.color)}" title="${esc(title)}">
-      <span class="chip-avatar${p.bot ? ' has-art' : ''}" aria-hidden="true">${letter}</span>
+      <span class="chip-avatar has-art" aria-hidden="true">${letter}</span>
       <span class="chip-main">
         <span class="chip-line">
           <span class="dot"></span>
@@ -1971,9 +2170,14 @@
   function renderHud(snap) {
     const hostId = S.room && S.room.hostId;
     const vis = S.room ? readSettings(S.room.settings).visibility : 'public';
+    const secsLeft = (ms) => (ms > 0 ? Math.ceil(ms / 1000) : 0);
     const sig =
       snap.players
-        .map((p) => [p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.botLevel, p.color, p.bombs, p.range, p.speed].join(':'))
+        .map((p) => [
+          p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.botLevel, p.color, p.char,
+          p.bombs, p.extra, p.active, p.activeDefault, p.range, p.speed,
+          secsLeft(p.rangeLeft), secsLeft(p.speedLeft), secsLeft(p.shieldLeft),
+        ].join(':'))
         .join('|') +
       '|' +
       [snap.phase, snap.round, snap.target, hostId, S.you && S.you.id, S.spectator ? 1 : 0, vis].join(':');
@@ -2158,6 +2362,7 @@
     ArrowRight: [1, 0], KeyD: [1, 0],
   };
   const BOMB_KEYS = new Set(['Space', 'Enter', 'NumpadEnter']); // a tecla E não planta bomba
+  const ABILITY_KEYS = new Set(['KeyE']); // E usa a habilidade ativa do personagem
 
   // Vetor de movimento normalizado: combina teclas (diagonal = soma dos eixos,
   // com o mesmo comprimento) ou o joystick analógico (até 8 direções).
@@ -2225,6 +2430,22 @@
     syncBombPressedVisual();
   }
 
+  // Habilidade ativa do personagem (tecla E, botão ao lado da bomba ou toque).
+  // A direção enviada é a do movimento/olhar atual (usada pelo Salto Arcano e
+  // pelo empurrão do Boneco de Neve); o servidor valida tudo.
+  function sendAbility() {
+    if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
+    if (S.spectator || !S.you) return;
+    if (!Net.ws || Net.ws.readyState !== 1) return;
+    const me = S.snap.players.find((p) => p.id === S.you.id);
+    if (!me || !me.alive || !me.inRound) return;
+    if (!$('overlay').classList.contains('hidden')) return;
+    const v = heldVector();
+    const dir = v ? facingFromVec(v) : (S.local.active && S.local.dir ? S.local.dir : (me.dir || 2));
+    Sound.synth('cast');
+    sendMsg({ t: 'ability', dir });
+  }
+
   function sendBomb() {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
     if (S.spectator || !S.you || !S.local.active) return;
@@ -2235,6 +2456,9 @@
     reconcileLocalBombs(S.snap, now);
     const st = localBombStatus(S.snap, me, now);
     if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
+    // A bomba padrão tem prioridade; com ela em campo, a próxima usa o estoque
+    // extra (+bomba), que não recarrega.
+    const kind = st.defaultReady > 0 ? 'default' : 'extra';
     const L = S.local;
     // Mesma casa que o servidor usa: o chão sob o centro do jogador.
     const cx = Math.floor(L.x / TILE);
@@ -2250,6 +2474,8 @@
       x: cx,
       y: cy,
       range,
+      kind,
+      char: me.char || 'robo',
       placedAt: now,
       explodeAt: now + FUSE_MS,
       state: 'pending',
@@ -2484,10 +2710,12 @@
           // Explodiu (ou foi fechada pela arena): o snapshot manda.
           L.bombs.splice(i, 1);
           changed = true;
-        } else if (lb.x !== sb.x || lb.y !== sb.y || lb.range !== sb.range) {
+        } else if (lb.x !== sb.x || lb.y !== sb.y || lb.range !== sb.range || lb.kind !== (sb.kind || 'default')) {
           lb.x = sb.x;
           lb.y = sb.y;
           lb.range = sb.range;
+          lb.kind = sb.kind || lb.kind || 'default';
+          lb.char = sb.char || lb.char || 'robo';
           changed = true;
         }
       } else if (sb) {
@@ -2495,6 +2723,8 @@
         lb.x = sb.x;
         lb.y = sb.y;
         lb.range = sb.range;
+        lb.kind = sb.kind || lb.kind || 'default';
+        lb.char = sb.char || lb.char || 'robo';
         changed = true;
       } else if (now - lb.placedAt > 8000) {
         // Sem confirmação nem recusa (rede muito ruim): desiste da previsão.
@@ -2518,6 +2748,7 @@
     const list = (snap && snap.bombs) || [];
     for (let i = 0; i < list.length; i++) {
       const sb = list[i];
+      const frozenLeft = Math.max(0, (sb.frozenLeft != null ? sb.frozenLeft : sb.left || 0) - elapsed);
       let lb = null;
       if (sb.owner === L.id && local.length) {
         for (let j = 0; j < local.length; j++) {
@@ -2532,13 +2763,20 @@
       if (lb) {
         used.add(lb);
         out.push({
-          x: sb.x, y: sb.y, owner: sb.owner, range: sb.range, mine: true,
-          left: Math.max(0, lb.explodeAt - now), predicted: true, pending: false,
+          ...sb,
+          owner: sb.owner, range: sb.range, mine: true,
+          // Bomba congelada segue o relógio do servidor (o prazo muda ao congelar).
+          left: sb.frozen ? frozenLeft : Math.max(0, (lb.explodeAt || 0) - now),
+          frozen: !!sb.frozen && frozenLeft > 0, frozenLeft,
+          predicted: true, pending: false,
         });
       } else {
         out.push({
-          x: sb.x, y: sb.y, owner: sb.owner, range: sb.range, mine: sb.owner === L.id,
-          left: Math.max(0, sb.left - elapsed), predicted: false, pending: false,
+          ...sb,
+          owner: sb.owner, range: sb.range, mine: sb.owner === L.id,
+          left: Math.max(0, sb.left - elapsed),
+          frozen: !!sb.frozen && frozenLeft > 0, frozenLeft,
+          predicted: false, pending: false,
         });
       }
     }
@@ -2547,34 +2785,49 @@
       if (used.has(lb) || lb.state !== 'pending') continue;
       out.push({
         x: lb.x, y: lb.y, owner: L.id, range: lb.range, mine: true,
-        left: Math.max(0, lb.explodeAt - now), predicted: true, pending: true,
+        left: Math.max(0, lb.explodeAt - now), kind: lb.kind || 'default', char: lb.char || 'robo',
+        frozen: false, frozenLeft: 0, predicted: true, pending: true,
       });
     }
     return out;
   }
 
-  // Bombas prontas e cooldown. `active` do servidor já inclui as confirmadas;
-  // as previstas ainda pendentes descontam do total para não plantar além do
+  // Bombas prontas e recarga no modelo v1.4.0:
+  // - 1 bomba padrão que recarrega quando explode;
+  // - estoque de bombas extras (+bomba), que não recarrega e só é usado
+  //   enquanto a padrão está em campo (recarregando).
+  // As previstas ainda pendentes descontam do total para não plantar além do
   // limite antes do snapshot chegar.
   function localBombStatus(snap, me, now) {
     const bombs = mergeBombsForLocal(snap, now);
-    const max = Math.max(1, me.bombs || 1);
-    let pending = 0;
+    const baseExtra = me.extra != null ? Math.max(0, me.extra | 0) : Math.max(0, (me.bombs || 1) - 1);
+    const baseDefault = me.activeDefault != null ? Math.max(0, me.activeDefault | 0) : Math.min(1, me.active || 0);
+    let pendingDefault = 0;
+    let pendingExtra = 0;
     if (S.local.active) {
       for (let i = 0; i < S.local.bombs.length; i++) {
-        if (S.local.bombs[i].state === 'pending') pending++;
+        const lb = S.local.bombs[i];
+        if (lb.state !== 'pending') continue;
+        if (lb.kind === 'extra') pendingExtra++;
+        else pendingDefault++;
       }
     }
-    const ready = Math.max(0, max - (me.active || 0) - pending);
+    const activeDefault = baseDefault + pendingDefault;
+    const extraLeft = Math.max(0, baseExtra - pendingExtra);
+    const defaultReady = activeDefault < 1 ? 1 : 0;
+    const ready = defaultReady + extraLeft;
     let remaining = null;
     if (ready === 0) {
+      // Sem nada pronto: a padrão está em campo e o estoque extra acabou.
+      // A recarga termina quando a bomba PADRÃO explode (extras não contam).
       for (let i = 0; i < bombs.length; i++) {
         const b = bombs[i];
-        if (!b.mine) continue;
+        if (!b.mine || b.kind === 'extra') continue;
         if (remaining == null || b.left < remaining) remaining = b.left;
       }
+      if (remaining == null) remaining = 0;
     }
-    return { ready, cooling: ready === 0, remaining, bombs };
+    return { ready, cooling: ready === 0, remaining, bombs, extraLeft, defaultReady };
   }
 
   function bombAtLocal(snap, cx, cy) {
@@ -2818,12 +3071,69 @@
       if (f.k === 'boom') {
         if (booms++ < 3) Sound.boom();
         S.shake = Math.max(S.shake, 7);
+        // Cada personagem tem sua própria explosão: laranja do robô, gelo do
+        // boneco de neve e magia violeta da maga.
+        const bcol = charInfo(f.char).id;
+        const ringCol = bcol === 'neve' ? '150, 224, 255' : bcol === 'maga' ? '208, 128, 255' : '255, 196, 92';
+        const sparkCols =
+          bcol === 'neve'
+            ? ['rgb(235, 252, 255)', 'rgb(160, 226, 255)', 'rgb(92, 170, 255)']
+            : bcol === 'maga'
+              ? ['rgb(255, 220, 255)', 'rgb(218, 130, 255)', 'rgb(142, 74, 255)']
+              : ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'];
         S.rings.push({
           x: cx, y: cy, r: 10, maxR: TILE * (1.35 + (f.range || 1) * 0.5),
-          life: 0, maxLife: 0.34, color: '255, 196, 92', width: 7,
+          life: 0, maxLife: 0.34, color: ringCol, width: 7,
         });
-        addParticles(12, cx, cy, ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'], {
+        addParticles(14, cx, cy, sparkCols, {
           shape: 'spark', speedMin: 140, speedMax: 340, gravity: 180, lifeMin: 0.2, lifeMax: 0.45, sizeMin: 3, sizeMax: 5,
+        });
+        if (bcol === 'neve') {
+          addParticles(8, cx, cy, ['#ffffff', '#c9efff', '#7cc8ff'], {
+            shape: 'rect', speedMin: 80, speedMax: 230, gravity: 420, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 3, sizeMax: 7, jitter: 14,
+          });
+        } else if (bcol === 'maga') {
+          addParticles(7, cx, cy, ['#f5d0ff', '#c77dff', '#8e4aff'], {
+            shape: 'circle', speedMin: 25, speedMax: 150, up: 60, gravity: -70, lifeMin: 0.35, lifeMax: 0.75, sizeMin: 2.5, sizeMax: 5, jitter: 8,
+          });
+        }
+      } else if (f.k === 'freeze') {
+        Sound.synth('freeze');
+        S.rings.push({ x: cx, y: cy, r: 8, maxR: TILE * 1.05, life: 0, maxLife: 0.36, color: '150, 224, 255', width: 4 });
+        S.floaters.push({ x: cx, y: cy - 16, text: 'CONGELADA!', color: 'rgb(160, 228, 255)', life: 0, maxLife: 0.9 });
+        addParticles(14, cx, cy, ['#ffffff', '#c9efff', '#7cc8ff', '#4aa8ff'], {
+          shape: 'rect', speedMin: 35, speedMax: 150, up: 50, gravity: -60, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 2.5, sizeMax: 5, jitter: 10,
+        });
+      } else if (f.k === 'push') {
+        Sound.synth('push');
+        const tx = ((f.tx != null ? f.tx : f.x) + 0.5) * TILE;
+        const ty = ((f.ty != null ? f.ty : f.y) + 0.5) * TILE;
+        S.rings.push({ x: cx, y: cy, r: 8, maxR: 24, life: 0, maxLife: 0.26, color: '170, 232, 255', width: 3.5 });
+        S.rings.push({ x: tx, y: ty, r: 6, maxR: 20, life: 0, maxLife: 0.28, color: '220, 246, 255', width: 3 });
+        addParticles(8, tx, ty, ['#ffffff', '#b9e7ff', '#6fc0ff'], {
+          shape: 'spark', speedMin: 30, speedMax: 120, up: 30, gravity: 220, lifeMin: 0.22, lifeMax: 0.42, sizeMin: 2, sizeMax: 4,
+        });
+      } else if (f.k === 'ability') {
+        Sound.synth(f.ability || 'shield');
+        S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.42, color: '120, 226, 255', width: 4 });
+        S.rings.push({ x: cx, y: cy, r: 6, maxR: TILE * 0.8, life: 0, maxLife: 0.32, color: '255, 255, 255', width: 2 });
+        S.floaters.push({ x: cx, y: cy - 18, text: 'ESCUDO!', color: 'rgb(140, 235, 255)', life: 0, maxLife: 0.8 });
+        addParticles(12, cx, cy, ['#d9fbff', '#7fe0ff', '#3fa9ff'], {
+          shape: 'circle', speedMin: 30, speedMax: 120, up: 50, gravity: -90, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 2.5, sizeMax: 5,
+        });
+      } else if (f.k === 'blink') {
+        Sound.synth('blink');
+        const fx0 = f.fx != null ? f.fx : cx;
+        const fy0 = f.fy != null ? f.fy : cy;
+        const bx = Number.isFinite(f.x) ? f.x : cx;
+        const by = Number.isFinite(f.y) ? f.y : cy;
+        S.rings.push({ x: fx0, y: fy0, r: 10, maxR: 32, life: 0, maxLife: 0.34, color: '205, 130, 255', width: 4 });
+        S.rings.push({ x: bx, y: by, r: 8, maxR: 34, life: 0, maxLife: 0.38, color: '235, 180, 255', width: 4 });
+        addParticles(12, fx0, fy0, ['#e9c8ff', '#bd7dff', '#7a45e0'], {
+          shape: 'circle', speedMin: 20, speedMax: 130, up: 30, gravity: -40, lifeMin: 0.3, lifeMax: 0.6, sizeMin: 2.5, sizeMax: 5,
+        });
+        addParticles(12, bx, by, ['#ffffff', '#e9c8ff', '#a76bff'], {
+          shape: 'spark', speedMin: 50, speedMax: 190, up: 20, gravity: 60, lifeMin: 0.25, lifeMax: 0.5, sizeMin: 2.5, sizeMax: 4.5,
         });
       } else if (f.k === 'brick') {
         if (bricks++ < 5) Sound.brick();
@@ -3359,72 +3669,284 @@
     }
   }
 
+  function drawFrozenOverlay(cx, cy, r, left, now) {
+    const pulse = left < 900 ? 0.6 + 0.4 * Math.sin(now * 0.03) : 1;
+    ctx.save();
+    // Halo gelado
+    const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 1.65);
+    halo.addColorStop(0, 'rgba(160, 230, 255, 0.38)');
+    halo.addColorStop(1, 'rgba(120, 200, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+    // Bloco de gelo translúcido
+    const s = r * 1.34;
+    const g = ctx.createLinearGradient(cx - s, cy - s, cx + s, cy + s);
+    g.addColorStop(0, `rgba(230, 251, 255, ${0.74 * pulse})`);
+    g.addColorStop(0.5, `rgba(140, 214, 255, ${0.46 * pulse})`);
+    g.addColorStop(1, `rgba(66, 146, 232, ${0.64 * pulse})`);
+    ctx.fillStyle = g;
+    rr(cx - s, cy - s, s * 2, s * 2, 7);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(238, 253, 255, ${0.95 * pulse})`;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    // Rachaduras / facetas do gelo
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - s + 4, cy - 2);
+    ctx.lineTo(cx - 4, cy - 6);
+    ctx.lineTo(cx - s + 6, cy - s + 9);
+    ctx.moveTo(cx + s - 5, cy + 4);
+    ctx.lineTo(cx + 5, cy - 1);
+    ctx.lineTo(cx + s - 7, cy + s - 8);
+    ctx.stroke();
+    // Floco de neve girando no canto
+    ctx.save();
+    ctx.translate(cx - s + 9, cy - s + 9);
+    ctx.rotate(now * 0.001);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+      ctx.lineTo(-Math.cos(a) * 5, -Math.sin(a) * 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Contador de segundos até explodir
+    ctx.fillStyle = 'rgba(6, 18, 38, 0.84)';
+    ctx.beginPath();
+    ctx.arc(cx + s - 6, cy + s - 6, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(160, 228, 255, 0.95)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#e8fbff';
+    ctx.font = '800 10px Nunito, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(Math.max(0, Math.ceil(left / 1000))), cx + s - 6, cy + s - 5.5);
+    ctx.restore();
+  }
+
+  function drawBombBody(cx, cy, r, ch, flashing, now) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 15, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (ch === 'neve') {
+      // Bomba = bola de neve com cordinha
+      const g = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.42, r * 0.1, cx, cy, r * 1.04);
+      if (flashing) {
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.5, '#e6f8ff');
+        g.addColorStop(1, '#8fcdf8');
+      } else {
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.55, '#e3f3ff');
+        g.addColorStop(0.85, '#b9dcf7');
+        g.addColorStop(1, '#7fb2de');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(46, 86, 126, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.beginPath();
+      ctx.ellipse(cx - r * 0.35, cy - r * 0.4, r * 0.3, r * 0.18, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(110, 160, 205, 0.45)';
+      for (const [ux, uy] of [[-0.35, 0.15], [0.28, 0.35], [0.15, -0.25], [-0.15, 0.5]]) {
+        ctx.beginPath();
+        ctx.arc(cx + r * ux, cy + r * uy, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // cordinha enrolada (pavio) saindo do topo da bola de neve
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#9a5a2e';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
+      ctx.quadraticCurveTo(cx + r * 0.65, cy - r * 1.4, cx + r * 0.95, cy - r * 1.02);
+      ctx.quadraticCurveTo(cx + r * 1.18, cy - r * 0.76, cx + r * 1.02, cy - r * 0.56);
+      ctx.stroke();
+      ctx.strokeStyle = '#e05a4f';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
+      ctx.quadraticCurveTo(cx + r * 0.46, cy - r * 1.22, cx + r * 0.68, cy - r * 1.15);
+      ctx.stroke();
+      const sx = cx + r * 1.02;
+      const sy = cy - r * 0.56;
+      const flick = 0.8 + Math.random() * 0.5;
+      ctx.fillStyle = 'rgba(160, 230, 255, 0.45)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f2fbff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.6 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (ch === 'maga') {
+      // Bomba = orbe arcano roxo com runa pulsante
+      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.38, r * 0.1, cx, cy, r * 1.05);
+      if (flashing) {
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.4, '#f3d9ff');
+        g.addColorStop(0.8, '#b06bff');
+        g.addColorStop(1, '#5a1fa8');
+      } else {
+        g.addColorStop(0, '#c9a2ff');
+        g.addColorStop(0.35, '#5a2f9e');
+        g.addColorStop(0.8, '#2a1557');
+        g.addColorStop(1, '#120726');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(235, 180, 255, 0.68)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // runa em estrela de 4 pontas girando devagar
+      const pulse = 0.75 + 0.25 * Math.sin(now * 0.012);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(now * 0.0012);
+      ctx.fillStyle = `rgba(255, 215, 255, ${0.82 * pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.55);
+      ctx.quadraticCurveTo(r * 0.1, -r * 0.1, r * 0.55, 0);
+      ctx.quadraticCurveTo(r * 0.1, r * 0.1, 0, r * 0.55);
+      ctx.quadraticCurveTo(-r * 0.1, r * 0.1, -r * 0.55, 0);
+      ctx.quadraticCurveTo(-r * 0.1, -r * 0.1, 0, -r * 0.55);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d08cff';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
+      ctx.quadraticCurveTo(cx + r * 0.72, cy - r * 1.36, cx + r * 1.04, cy - r * 1.04);
+      ctx.stroke();
+      const sx = cx + r * 1.08;
+      const sy = cy - r * 1.04;
+      const flick = 0.8 + Math.random() * 0.5;
+      ctx.fillStyle = 'rgba(225, 150, 255, 0.5)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fbe6ff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    // Robô: bomba metálica clássica
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
+    if (flashing) {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.35, '#ffd9a0');
+      g.addColorStop(0.8, '#ff8a3a');
+      g.addColorStop(1, '#a12c12');
+    } else {
+      g.addColorStop(0, '#808eae');
+      g.addColorStop(0.3, '#3b4359');
+      g.addColorStop(0.75, '#151926');
+      g.addColorStop(1, '#05060b');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.38, cy - r * 0.42, r * 0.3, r * 0.17, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c9a36b';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx + r * 0.25, cy - r * 0.9);
+    ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    const sx = cx + r * 1.08;
+    const sy = cy - r * 1.05;
+    const flick = 0.8 + Math.random() * 0.55;
+    ctx.fillStyle = 'rgba(255, 180, 60, 0.45)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe28a';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3.2 * flick, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.4 * flick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   function drawBombs(snap, now) {
     // Inclui as bombas previstas localmente que o snapshot ainda não confirmou.
     for (const b of mergeBombsForLocal(snap, now)) {
       const cx = (b.x + 0.5) * TILE;
       const cy = (b.y + 0.5) * TILE;
       const left = Math.max(0, b.left);
-      const urgency = 1 - Math.min(1, left / FUSE_MS);
-      const phase = now * (0.008 + urgency * 0.022);
+      const frozen = !!b.frozen && left > 0;
+      const ch = charInfo(b.char).id;
+      const urgency = frozen
+        ? 0.35 + 0.45 * Math.sin(now * (left < 1000 ? 0.028 : 0.012))
+        : 1 - Math.min(1, left / FUSE_MS);
+      const phase = now * (0.008 + Math.max(0, urgency) * 0.022);
       const scale = 1 + 0.08 * Math.sin(phase);
       const r = 15.5 * scale;
-      const flashing = left < 520 && Math.sin(now * 0.04) > 0;
+      const flashing = !frozen && left < 520 && Math.sin(now * 0.04) > 0;
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 15, 14, 5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      drawBombBody(cx, cy, r, ch, flashing, now);
 
-      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
-      if (flashing) {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.35, '#ffd9a0');
-        g.addColorStop(0.8, '#ff8a3a');
-        g.addColorStop(1, '#a12c12');
-      } else {
-        g.addColorStop(0, '#808eae');
-        g.addColorStop(0.3, '#3b4359');
-        g.addColorStop(0.75, '#151926');
-        g.addColorStop(1, '#05060b');
+      // Bomba extra (+bomba): aro dourado e marca “+”
+      if (b.kind === 'extra') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 215, 110, 0.95)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 2.6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffd766';
+        ctx.beginPath();
+        ctx.arc(cx + r * 0.86, cy + r * 0.86, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#3a2400';
+        ctx.font = '900 7px Nunito, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('+', cx + r * 0.86, cy + r * 0.86 + 0.3);
+        ctx.restore();
       }
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.38, cy - r * 0.42, r * 0.3, r * 0.17, -0.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#c9a36b';
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.25, cy - r * 0.9);
-      ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
-      ctx.stroke();
-      ctx.lineCap = 'butt';
-
-      const sx = cx + r * 1.08;
-      const sy = cy - r * 1.05;
-      const flick = 0.8 + Math.random() * 0.55;
-      ctx.fillStyle = 'rgba(255, 180, 60, 0.45)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffe28a';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 3.2 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 1.4 * flick, 0, Math.PI * 2);
-      ctx.fill();
+      if (frozen) drawFrozenOverlay(cx, cy, r, left, now);
     }
   }
 
@@ -3501,6 +4023,350 @@
     for (const lv of Object.keys(BOT_LEVELS)) botArtImage(lv);
   }
 
+  // -------------------------------------------------------------------------
+  // Artes dos personagens (Robô, Boneco de Neve e Maga) desenhadas no canvas
+  // -------------------------------------------------------------------------
+  function starPath(cx, cy, spikes, outer, inner, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? outer : inner;
+      const a = rot + (i * Math.PI) / spikes - Math.PI / 2;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawShieldBubble(x, by, now, left) {
+    const pulse = 0.82 + 0.18 * Math.sin(now * 0.012);
+    const edge = left < 650 ? 0.55 + 0.45 * Math.abs(Math.sin(now * 0.025)) : 1;
+    const r = 24.5 + Math.sin(now * 0.006) * 1.2;
+    ctx.save();
+    const g = ctx.createRadialGradient(x, by - 2, r * 0.3, x, by - 2, r);
+    g.addColorStop(0, 'rgba(120, 225, 255, 0.03)');
+    g.addColorStop(0.68, 'rgba(90, 205, 255, 0.16)');
+    g.addColorStop(0.93, `rgba(150, 236, 255, ${0.42 * pulse * edge})`);
+    g.addColorStop(1, 'rgba(220, 250, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, by - 2, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(176, 242, 255, ${0.85 * edge})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(x, by - 2, r - 1.4, now * 0.002, now * 0.002 + Math.PI * 1.55);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 * edge})`;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.arc(x, by - 2, r - 5, -now * 0.002, -now * 0.002 + Math.PI * 1.8);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let i = 0; i < 3; i++) {
+      const a = now * 0.004 + (i * Math.PI * 2) / 3;
+      const sx = x + Math.cos(a) * (r - 2);
+      const sy = by - 2 + Math.sin(a) * (r - 2);
+      ctx.fillStyle = `rgba(225, 252, 255, ${0.85 * edge})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Boneco de Neve: bolas de neve empilhadas, cachecol vermelho, pontinhos
+  // pretos (olhos/boca/botões), nariz de cenoura e braços de graveto.
+  function drawSnowmanArt(p, x, by, facing, swing, now) {
+    ctx.save();
+    ctx.strokeStyle = '#6e4525';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const armY = by - 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 8, armY);
+    ctx.lineTo(x - 18, armY - 4 + swing * 0.9);
+    ctx.moveTo(x - 14, armY - 2 + swing * 0.45);
+    ctx.lineTo(x - 17, armY - 8 + swing * 0.45);
+    ctx.moveTo(x - 16, armY - 3 + swing * 0.7);
+    ctx.lineTo(x - 21, armY + 1 + swing * 0.7);
+    ctx.moveTo(x + 8, armY);
+    ctx.lineTo(x + 18, armY - 4 - swing * 0.9);
+    ctx.moveTo(x + 14, armY - 2 - swing * 0.45);
+    ctx.lineTo(x + 17, armY - 8 - swing * 0.45);
+    ctx.moveTo(x + 16, armY - 3 - swing * 0.7);
+    ctx.lineTo(x + 21, armY + 1 - swing * 0.7);
+    ctx.stroke();
+
+    const snowBall = (cx, cy, r) => {
+      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.55, '#eef9ff');
+      g.addColorStop(0.86, '#c5e3fb');
+      g.addColorStop(1, '#8fbce6');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 92, 138, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    };
+    snowBall(x, by + 6.5, 11.5);
+    snowBall(x, by - 2.5, 9);
+    snowBall(x, by - 13.5, 7.4);
+    ctx.fillStyle = 'rgba(80, 124, 176, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(x, by + 12, 8.5, 3.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // cachecol
+    ctx.fillStyle = '#e24848';
+    rr(x - 9.2, by - 8.3, 18.4, 4.8, 2.4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(74, 12, 12, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#c83737';
+    rr(x + 4.2, by - 5.2, 4.6, 10.5, 2.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    rr(x - 7, by - 7.4, 14, 1.5, 0.75);
+    ctx.fill();
+    ctx.fillStyle = '#ffd9d9';
+    for (let i = 0; i < 3; i++) ctx.fillRect(x + 4.5 + i * 1.5, by + 4.5, 0.9, 2.6);
+
+    // botões de carvão
+    ctx.fillStyle = '#1a2233';
+    for (const [bx, byy, br] of [[0, -3.5, 1.75], [0, 0.8, 1.75], [0, 5.2, 1.9]]) {
+      ctx.beginPath();
+      ctx.arc(x + bx, by + byy, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // olhos e boca
+    let fx = 0;
+    let fy = 0;
+    if (facing === 1) fy = -1.2;
+    else if (facing === 3) fx = -1.8;
+    else if (facing === 4) fx = 1.8;
+    else fy = 0.7;
+    ctx.fillStyle = '#161d2c';
+    ctx.beginPath();
+    ctx.arc(x - 2.7 + fx, by - 15.1 + fy, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + 2.7 + fx, by - 15.1 + fy, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = -2; i <= 2; i++) {
+      const mx = x + fx + i * 1.8;
+      const my = by - 11.3 + fy + (2 - Math.abs(i)) * 0.6;
+      ctx.beginPath();
+      ctx.arc(mx, my, 0.62, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // nariz de cenoura (aponta no sentido do olhar)
+    ctx.save();
+    ctx.translate(x + fx * 0.6, by - 13.1 + fy);
+    if (facing === 3) ctx.rotate(-Math.PI / 2.4);
+    else if (facing === 4) ctx.rotate(Math.PI / 2.4);
+    else if (facing === 1) ctx.rotate(Math.PI * 0.9);
+    ctx.fillStyle = '#ff9326';
+    ctx.beginPath();
+    ctx.moveTo(-1.9, -1.5);
+    ctx.lineTo(6.2, 0.7);
+    ctx.lineTo(-1.7, 1.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120, 52, 0, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.beginPath();
+    ctx.arc(0.4, -0.4, 0.65, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    const gl = 0.5 + 0.35 * Math.sin(now * 0.005 + x);
+    ctx.strokeStyle = `rgba(230, 249, 255, ${0.5 * gl})`;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(x, by - 4, 19.5, Math.PI * 1.1, Math.PI * 1.45);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Maga: manto roxo com barra dourada, barba branca, chapéu pontudo com
+  // estrela e cajado com orbe arcano.
+  function drawMageArt(p, x, by, facing, swing, rgb, now) {
+    const staffX = x + 14;
+    ctx.save();
+    ctx.strokeStyle = '#8a5a33';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(staffX, by + 13);
+    ctx.lineTo(staffX, by - 17);
+    ctx.stroke();
+    const orbPulse = 0.75 + 0.25 * Math.sin(now * 0.009);
+    const og = ctx.createRadialGradient(staffX - 1, by - 20, 0.5, staffX, by - 19, 8 * orbPulse);
+    og.addColorStop(0, '#ffffff');
+    og.addColorStop(0.35, '#f0c8ff');
+    og.addColorStop(0.7, '#b46bff');
+    og.addColorStop(1, 'rgba(120, 60, 220, 0)');
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(staffX, by - 19, 8 * orbPulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8ebff';
+    ctx.beginPath();
+    ctx.arc(staffX, by - 19, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    const bodyY = by - 8;
+    const g = ctx.createLinearGradient(x, bodyY, x, by + 15);
+    g.addColorStop(0, '#7b4bd8');
+    g.addColorStop(0.55, '#4a259c');
+    g.addColorStop(1, '#25104f');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x - 9, bodyY);
+    ctx.quadraticCurveTo(x - 15, by + 6, x - 14.5, by + 13.5);
+    ctx.quadraticCurveTo(x, by + 17.5, x + 14.5, by + 13.5);
+    ctx.quadraticCurveTo(x + 15, by + 6, x + 9, bodyY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 6, 26, 0.8)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffd257';
+    ctx.beginPath();
+    ctx.moveTo(x - 13.8, by + 10.4);
+    ctx.quadraticCurveTo(x, by + 14.1, x + 13.8, by + 10.4);
+    ctx.lineTo(x + 13.3, by + 12.4);
+    ctx.quadraticCurveTo(x, by + 16.3, x - 13.3, by + 12.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120, 75, 0, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#2a1554';
+    rr(x - 9.5, by + 1.5, 19, 3.8, 1.9);
+    ctx.fill();
+    ctx.fillStyle = '#ffe38a';
+    ctx.beginPath();
+    ctx.arc(x, by + 3.4, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // mangas e mãos com orbe
+    ctx.fillStyle = '#5b31b3';
+    ctx.beginPath();
+    ctx.ellipse(x - 11.5 + swing * 0.5, by - 3, 5, 7.5, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x + 11.5 - swing * 0.5, by - 3, 5, 7.5, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe1c4';
+    ctx.beginPath();
+    ctx.arc(x - 13.2 + swing * 0.6, by + 2.2, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + 13.2 - swing * 0.6, by + 2.2, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    const hg = 0.7 + 0.3 * Math.sin(now * 0.007 + 1.4);
+    ctx.fillStyle = `rgba(220, 170, 255, ${0.5 * hg})`;
+    ctx.beginPath();
+    ctx.arc(x - 13.2 + swing * 0.6, by + 2.2, 5.4 * hg, 0, Math.PI * 2);
+    ctx.fill();
+
+    // cabeça
+    const headY = by - 12.5;
+    ctx.fillStyle = '#ffe2c7';
+    ctx.beginPath();
+    ctx.arc(x, headY, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(50, 30, 60, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    let ex = 0;
+    let ey = 0;
+    if (facing === 1) ey = -1;
+    else if (facing === 3) ex = -1.7;
+    else if (facing === 4) ex = 1.7;
+    else ey = 0.6;
+    ctx.fillStyle = '#1c1230';
+    ctx.beginPath();
+    ctx.arc(x - 2.4 + ex, headY - 0.8 + ey, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + 2.4 + ex, headY - 0.8 + ey, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x - 2.8 + ex, headY - 1.2 + ey, 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + 2 + ex, headY - 1.2 + ey, 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    // barba
+    ctx.fillStyle = '#f3f6ff';
+    ctx.beginPath();
+    ctx.moveTo(x - 5.4, headY + 3.2);
+    ctx.quadraticCurveTo(x - 4.2, headY + 11.5, x, headY + 13.5);
+    ctx.quadraticCurveTo(x + 4.2, headY + 11.5, x + 5.4, headY + 3.2);
+    ctx.quadraticCurveTo(x, headY + 5.4, x - 5.4, headY + 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(140, 158, 200, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // chapéu pontudo
+    ctx.fillStyle = '#3a1b7c';
+    ctx.beginPath();
+    ctx.ellipse(x, headY - 6.4, 12.6, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12, 6, 32, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const hg2 = ctx.createLinearGradient(x - 10, headY - 8, x + 6, headY - 30);
+    hg2.addColorStop(0, '#6a3ac7');
+    hg2.addColorStop(1, '#2c115f');
+    ctx.fillStyle = hg2;
+    ctx.beginPath();
+    ctx.moveTo(x - 9.2, headY - 7.2);
+    ctx.quadraticCurveTo(x - 4.5, headY - 18, x + 3.4, headY - 27.5);
+    ctx.quadraticCurveTo(x + 4.8, headY - 16, x + 9.2, headY - 7.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd257';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x - 8.2, headY - 8.7);
+    ctx.quadraticCurveTo(x, headY - 6, x + 8.2, headY - 8.7);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe58f';
+    starPath(x + 0.6, headY - 15.5, 5, 2.2, 1, 0);
+    const tw = 0.6 + 0.4 * Math.sin(now * 0.01);
+    ctx.fillStyle = `rgba(255, 226, 150, ${tw})`;
+    ctx.beginPath();
+    ctx.arc(x + 3.6, headY - 28.2, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // aura na cor do jogador
+    ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.55)`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(x, by + 15.2, 16, 4.4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
@@ -3541,6 +4407,15 @@
         ctx.restore();
         artDrawn = true;
       }
+    }
+
+    const pchar = p.bot ? 'robo' : charInfo(p.char).id;
+    if (!artDrawn && pchar === 'neve') {
+      drawSnowmanArt(p, x, by, facing, swing, now);
+      artDrawn = true;
+    } else if (!artDrawn && pchar === 'maga') {
+      drawMageArt(p, x, by, facing, swing, rgb, now);
+      artDrawn = true;
     }
 
     if (!artDrawn) {
@@ -3614,7 +4489,30 @@
     ctx.arc(x, by - 3, 11.5, Math.PI * 1.12, Math.PI * 1.5);
     ctx.stroke();
     ctx.lineCap = 'butt';
+
+    // Robô: antena metálica com luz na cor do jogador
+    ctx.strokeStyle = '#b9c4df';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 1.5, by - 17);
+    ctx.lineTo(x + 3, by - 23.5);
+    ctx.stroke();
+    ctx.fillStyle = p.color || '#ffcf5c';
+    ctx.beginPath();
+    ctx.arc(x + 3.2, by - 24.6, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(8, 11, 24, 0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.beginPath();
+    ctx.arc(x + 2.4, by - 25.4, 0.9, 0, Math.PI * 2);
+    ctx.fill();
     }
+
+    // Escudo do Robô: bolha de força translúcida enquanto estiver ativo
+    const shieldLeft = Math.max(0, (p.shieldLeft || 0) - (now - S.snapAt));
+    if (shieldLeft > 0 && !p.bot) drawShieldBubble(x, by, now, shieldLeft);
 
     // seta indicando o jogador local
     // O nome é desenhado no canvas (720 px de largura interna), que em telas
@@ -3658,6 +4556,23 @@
     ctx.fillText(label, x, ly + 0.5);
   }
 
+  // Paletas de explosão por personagem: laranja (Robô), gelo (Boneco de Neve)
+  // e magia violeta (Maga). Cada entrada é [centro, meio, borda, transparente].
+  const FLAME_PALETTES = {
+    robo: {
+      core: ['rgba(255, 246, 205, ', 'rgba(255, 190, 70, ', 'rgba(255, 100, 30, ', 'rgba(255, 60, 20, 0)'],
+      blob: ['rgba(255, 236, 165, ', 'rgba(255, 140, 40, ', 'rgba(255, 80, 20, 0)'],
+    },
+    neve: {
+      core: ['rgba(250, 254, 255, ', 'rgba(170, 230, 255, ', 'rgba(86, 166, 255, ', 'rgba(60, 130, 255, 0)'],
+      blob: ['rgba(255, 255, 255, ', 'rgba(130, 210, 255, ', 'rgba(70, 145, 255, 0)'],
+    },
+    maga: {
+      core: ['rgba(255, 240, 255, ', 'rgba(228, 145, 255, ', 'rgba(156, 74, 255, ', 'rgba(100, 40, 220, 0)'],
+      blob: ['rgba(255, 222, 255, ', 'rgba(194, 104, 255, ', 'rgba(112, 52, 232, 0)'],
+    },
+  };
+
   function drawFlames(snap, now) {
     if (!snap.flames.length) return;
     ctx.save();
@@ -3665,6 +4580,8 @@
     for (const f of snap.flames) {
       const left = Math.max(0, f.left);
       if (left <= 0) continue;
+      const ch = charInfo(f.char).id;
+      const pal = FLAME_PALETTES[ch] || FLAME_PALETTES.robo;
       const grow = Math.min(1, (FLAME_MS - left) / 70);
       const fade = Math.min(1, left / 150);
       const cx = (f.x + 0.5) * TILE;
@@ -3673,10 +4590,10 @@
       const rad = TILE * 0.56 * grow * (0.9 + 0.1 * flick) * (0.75 + 0.25 * fade);
 
       const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad * 1.35);
-      g.addColorStop(0, `rgba(255, 246, 205, ${0.95 * fade})`);
-      g.addColorStop(0.35, `rgba(255, 190, 70, ${0.88 * fade})`);
-      g.addColorStop(0.7, `rgba(255, 100, 30, ${0.55 * fade})`);
-      g.addColorStop(1, 'rgba(255, 60, 20, 0)');
+      g.addColorStop(0, `${pal.core[0]}${0.95 * fade})`);
+      g.addColorStop(0.35, `${pal.core[1]}${0.88 * fade})`);
+      g.addColorStop(0.7, `${pal.core[2]}${0.55 * fade})`);
+      g.addColorStop(1, pal.core[3]);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(cx, cy, rad * 1.35, 0, Math.PI * 2);
@@ -3688,13 +4605,77 @@
         const ty = Math.sin(a * 1.3) * 6 * grow - 5;
         const rr2 = rad * (0.42 + 0.1 * Math.sin(a * 2));
         const g2 = ctx.createRadialGradient(cx + tx, cy + ty, 0, cx + tx, cy + ty, rr2);
-        g2.addColorStop(0, `rgba(255, 236, 165, ${0.8 * fade})`);
-        g2.addColorStop(0.6, `rgba(255, 140, 40, ${0.55 * fade})`);
-        g2.addColorStop(1, 'rgba(255, 80, 20, 0)');
+        g2.addColorStop(0, `${pal.blob[0]}${0.8 * fade})`);
+        g2.addColorStop(0.6, `${pal.blob[1]}${0.55 * fade})`);
+        g2.addColorStop(1, pal.blob[2]);
         ctx.fillStyle = g2;
         ctx.beginPath();
         ctx.arc(cx + tx, cy + ty, rr2, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      if (ch === 'neve') {
+        // Cristais de gelo: flocos girando e pequenas lascas quadradas
+        ctx.save();
+        ctx.strokeStyle = `rgba(240, 253, 255, ${0.8 * fade})`;
+        ctx.lineWidth = 1.3;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const a = now * 0.004 + i * 2.1 + f.x * 0.9 + f.y * 1.4;
+          const sx = cx + Math.cos(a * 1.7) * rad * 0.55;
+          const sy = cy + Math.sin(a * 1.3) * rad * 0.5;
+          const s = 3.4 * grow;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(a * 1.4);
+          ctx.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const ang = (k * Math.PI) / 3;
+            ctx.moveTo(Math.cos(ang) * s, Math.sin(ang) * s);
+            ctx.lineTo(-Math.cos(ang) * s, -Math.sin(ang) * s);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.fillStyle = `rgba(235, 251, 255, ${0.7 * fade})`;
+        for (let i = 0; i < 3; i++) {
+          const a = -now * 0.005 + i * 2.4 + f.x;
+          const sx = cx + Math.cos(a) * rad * 0.75;
+          const sy = cy + Math.sin(a) * rad * 0.75;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(a);
+          ctx.fillRect(-2.2, -2.2, 4.4, 4.4);
+          ctx.restore();
+        }
+        ctx.restore();
+      } else if (ch === 'maga') {
+        // Runa arcana girando ao redor da explosão
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(now * 0.004 + f.x * 0.7);
+        ctx.strokeStyle = `rgba(255, 225, 255, ${0.72 * fade})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad * 0.86, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 235, 255, ${0.85 * fade})`;
+        for (let i = 0; i < 4; i++) {
+          const a = (i * Math.PI) / 2 + 0.4;
+          const sx = Math.cos(a) * rad * 0.86;
+          const sy = Math.sin(a) * rad * 0.86;
+          starPath(sx, sy, 4, 3.4 * grow, 1.1 * grow, a);
+        }
+        ctx.restore();
+      } else {
+        // Faíscas metálicas do Robô
+        ctx.fillStyle = `rgba(255, 240, 190, ${0.85 * fade})`;
+        for (let i = 0; i < 3; i++) {
+          const a = now * 0.01 + i * 2.3 + f.x * 1.1;
+          const sx = cx + Math.cos(a) * rad * 0.6;
+          const sy = cy + Math.sin(a * 1.4) * rad * 0.55;
+          ctx.fillRect(sx - 1.2, sy - 1.2, 2.4, 2.4);
+        }
       }
     }
     ctx.restore();
@@ -3829,6 +4810,7 @@
       draw(now, dtMs);
     }
     updateBombUi(now);
+    updateAbilityUi(now);
     window.requestAnimationFrame(frame);
   }
 
@@ -3888,10 +4870,89 @@
   }
 
   // =========================================================================
+  // Botão de habilidade ativa (desktop + toque)
+  // Mostra o ícone/nome do personagem, o anel de recarga (--p de 1 a 0) e o
+  // tempo restante. Para o Boneco de Neve, com uma bomba congelada ao alcance
+  // o botão acende mesmo durante a recarga (o toque empurra a bomba).
+  // =========================================================================
+  const abilityUi = { btns: [], lastSig: '' };
+
+  function initAbilityUi() {
+    abilityUi.btns = [
+      { el: $('abilityBtn'), ico: $('abilityIcon'), name: $('abilityName'), cd: $('abilityCd') },
+      { el: $('touchAbility'), ico: $('touchAbilityIcon'), name: null, cd: null },
+    ].filter((b) => b.el && b.ico);
+    for (const b of abilityUi.btns) {
+      b.el.addEventListener('click', () => {
+        soundUnlock();
+        sendAbility();
+      });
+    }
+  }
+
+  function updateAbilityUi(now) {
+    const snap = S.snap;
+    const me = S.you && !S.spectator && snap ? snap.players.find((p) => p.id === S.you.id) : null;
+    const canPlay = S.screen === 'game' && !!snap && snap.phase === 'playing' && !!me && me.inRound && me.alive;
+    const ci = charInfo(me ? me.char : 'robo');
+    const elapsed = Math.max(0, now - S.snapAt);
+    const cdLeft = canPlay ? Math.max(0, (me.abilityCd || 0) - elapsed) : 0;
+    const shieldLeft = canPlay ? Math.max(0, (me.shieldLeft || 0) - elapsed) : 0;
+    let pushable = false;
+    if (canPlay && ci.id === 'neve') {
+      const px = S.local.active ? S.local.x : (me.x != null ? me.x : (me.cx + 0.5) * TILE);
+      const py = S.local.active ? S.local.y : (me.y != null ? me.y : (me.cy + 0.5) * TILE);
+      for (const b of snap.bombs || []) {
+        const fl = Math.max(0, (b.frozenLeft != null ? b.frozenLeft : b.left || 0) - elapsed);
+        if (!b.frozen || fl <= 0) continue;
+        const bx = (b.x + 0.5) * TILE;
+        const by = (b.y + 0.5) * TILE;
+        if (Math.hypot(bx - px, by - py) <= TILE * 1.55) {
+          pushable = true;
+          break;
+        }
+      }
+    }
+    const cooling = canPlay && cdLeft > 0 && !pushable;
+    const cdTotal = Math.max(1, ci.cooldownMs || 1);
+    const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
+    const cdSec = cdLeft > 0 ? Math.ceil(cdLeft / 1000) : 0;
+    const sig = [canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, p.toFixed(3), shieldLeft > 0 ? 1 : 0, cdSec].join('|');
+    if (sig === abilityUi.lastSig) return;
+    abilityUi.lastSig = sig;
+    for (const b of abilityUi.btns) {
+      b.el.classList.toggle('cooling', cooling);
+      b.el.classList.toggle('has-ready', canPlay && !cooling);
+      b.el.classList.toggle('shield-up', shieldLeft > 0);
+      b.el.style.setProperty('--p', p.toFixed(3));
+      b.el.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
+      if (b.ico.textContent !== ci.abilityIcon) b.ico.textContent = ci.abilityIcon;
+      let status = '';
+      if (!canPlay) status = 'Habilidade';
+      else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
+      else if (cooling) status = `${cdSec}s`;
+      else status = pushable ? 'Empurrar ❄' : 'Pronta';
+      if (b.name) b.name.textContent = ci.abilityName;
+      if (b.cd) {
+        b.cd.textContent = !canPlay ? 'E' : cooling ? `${cdSec}s` : shieldLeft > 0 ? `🛡 ${Math.ceil(shieldLeft / 1000)}s` : 'E';
+      }
+      const title = cooling
+        ? `${ci.abilityName} recarregando (${cdSec} s)`
+        : `${ci.abilityName} — ${ci.abilityDesc} (E)`;
+      b.el.title = title;
+      b.el.setAttribute(
+        'aria-label',
+        canPlay ? `${ci.abilityName}: ${status}` : `Habilidade de ${ci.name}`
+      );
+    }
+  }
+
+  // =========================================================================
   // Teclado
   // =========================================================================
   function onKeyDown(e) {
     if (e.key === 'Escape') {
+      if ($('swapModal') && !$('swapModal').classList.contains('hidden')) closeSwapModal(false);
       if (!$('helpModal').classList.contains('hidden')) closeHelp();
       if ($('botModal') && !$('botModal').classList.contains('hidden')) closeBotModal();
       if ($('leaveModal') && !$('leaveModal').classList.contains('hidden')) closeLeaveModal();
@@ -3911,6 +4972,13 @@
         S.keys.push(e.code);
         rememberTap(heldVector());
       }
+      return;
+    }
+    if (ABILITY_KEYS.has(e.code)) {
+      if (!$('overlay').classList.contains('hidden')) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      sendAbility();
       return;
     }
     if (BOMB_KEYS.has(e.code)) {
@@ -4045,12 +5113,14 @@
   function init() {
     const savedName = storeGet('bombarena_name') || '';
     S.profile.name = savedName;
+    S.profile.char = CHARS[storeGet('bombarena_char')] ? storeGet('bombarena_char') : 'robo';
     S.soundOn = storeGet('bombarena_sound') !== '0';
     updateSoundBtn();
     Sound.init();
     preloadBotArt();
     updateNameChip();
     initBombUi();
+    initAbilityUi();
     fsSetup();
 
     // dispositivos de toque
@@ -4190,15 +5260,40 @@
 
     // lobby
     $('btnCopyLink').addEventListener('click', copyInvite);
-    $('btnAddBot').addEventListener('click', () => {
+    $('charPicker').addEventListener('click', (e) => {
+      const opt = e.target.closest && e.target.closest('[data-char]');
+      if (!opt) return;
       soundUnlock();
-      openBotModal(firstFreeSlot(S.room));
+      Sound.ui('soundOn');
+      selectChar(opt.getAttribute('data-char'));
+    });
+    // troca de vaga: aceitar/recusar o pedido recebido de outro jogador
+    $('btnSwapAccept').addEventListener('click', () => {
+      soundUnlock();
+      Sound.ui('soundOn');
+      closeSwapModal(true);
+    });
+    $('btnSwapDecline').addEventListener('click', () => {
+      soundUnlock();
+      Sound.synth('deny');
+      closeSwapModal(false);
+    });
+    $('btnSwapClose').addEventListener('click', () => {
+      soundUnlock();
+      closeSwapModal(false);
+    });
+    $('swapModal').addEventListener('click', (e) => {
+      if (e.target === $('swapModal')) closeSwapModal(false);
     });
     $('btnStart').addEventListener('click', () => {
       soundUnlock();
       sendMsg({ t: 'start' });
     });
     $('btnLeave').addEventListener('click', () => askLeave(false));
+    const activateSwapSlot = (slotEl) => {
+      const slot = Number(slotEl.getAttribute('data-swap-slot'));
+      if (Number.isInteger(slot)) requestSwapSlot(slot);
+    };
     $('lobbySlots').addEventListener('click', (e) => {
       const remove = e.target.closest && e.target.closest('[data-remove]');
       if (remove) {
@@ -4209,7 +5304,18 @@
       if (slotBtn) {
         soundUnlock();
         openBotModal(Number(slotBtn.getAttribute('data-bot-slot')));
+        return;
       }
+      const swapEl = e.target.closest && e.target.closest('[data-swap-slot]');
+      if (swapEl) activateSwapSlot(swapEl);
+    });
+    $('lobbySlots').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const swapEl = e.target.closest && e.target.closest('[data-swap-slot]');
+      if (!swapEl) return;
+      e.preventDefault();
+      soundUnlock();
+      activateSwapSlot(swapEl);
     });
     $('lobbySettings').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-open-settings]');

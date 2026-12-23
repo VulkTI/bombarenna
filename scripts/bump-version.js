@@ -1,8 +1,9 @@
 'use strict';
 
 /*
- * Incrementa a versão a cada commit: `npm run bump`.
- * Atualiza package.json, package-lock.json e o fallback do rodapé/marca no HTML.
+ * Incrementa a versão a cada commit: `npm run bump` (patch) ou
+ * `npm run bump -- minor` / `major`. Atualiza package.json,
+ * package-lock.json e o fallback do rodapé/marca no HTML.
  * (O servidor lê a versão de package.json e o cliente mostra vX.Y.Z + commit.)
  */
 
@@ -14,7 +15,17 @@ const pkgPath = path.join(root, 'package.json');
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 const parts = String(pkg.version || '1.0.0').split('.').map((n) => Number(n) || 0);
 while (parts.length < 3) parts.push(0);
-parts[2] += 1;
+const level = String(process.argv[2] || 'patch').toLowerCase();
+if (level === 'major') {
+  parts[0] += 1;
+  parts[1] = 0;
+  parts[2] = 0;
+} else if (level === 'minor') {
+  parts[1] += 1;
+  parts[2] = 0;
+} else {
+  parts[2] += 1;
+}
 pkg.version = parts.join('.');
 fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Boneco de Neve">
+  <defs>
+    <radialGradient id="bg" cx="34%" cy="24%" r="88%">
+      <stop offset="0" stop-color="#f2fcff"/>
+      <stop offset="0.45" stop-color="#7cc4f4"/>
+      <stop offset="1" stop-color="#1c4d86"/>
+    </radialGradient>
+    <radialGradient id="snow" cx="36%" cy="30%" r="78%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.58" stop-color="#eef9ff"/>
+      <stop offset="0.86" stop-color="#c6e4fb"/>
+      <stop offset="1" stop-color="#8ebce6"/>
+    </radialGradient>
+    <linearGradient id="scarf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6a6a"/>
+      <stop offset="1" stop-color="#b92f38"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2.5"/>
+  <!-- flocos de fundo -->
+  <g stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.65">
+    <path d="M25 30 v10 M20 35 h10 M21.5 31.5 l7 7 M28.5 31.5 l-7 7"/>
+    <path d="M103 88 v9 M98.5 92.5 h9 M100 89.5 l6 6 M106 89.5 l-6 6"/>
+    <path d="M99 25 v8 M95 29 h8"/>
+  </g>
+  <!-- braços de graveto -->
+  <g fill="none" stroke="#6e4525" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M45 74 L17 63"/>
+    <path d="M26 66.5 L22 55"/>
+    <path d="M30 68 L32 78"/>
+    <path d="M83 74 L111 63"/>
+    <path d="M102 66.5 L106 55"/>
+    <path d="M98 68 L96 78"/>
+  </g>
+  <!-- bolas de neve -->
+  <circle cx="64" cy="95" r="28" fill="url(#snow)" stroke="#3f6d9f" stroke-width="4"/>
+  <circle cx="64" cy="70" r="22" fill="url(#snow)" stroke="#3f6d9f" stroke-width="4"/>
+  <circle cx="64" cy="45" r="19" fill="url(#snow)" stroke="#3f6d9f" stroke-width="4"/>
+  <!-- cachecol -->
+  <path d="M46 55 C55 60 73 60 82 55 L83 63 C73 68 55 68 45 63 Z" fill="url(#scarf)" stroke="#6d1720" stroke-width="3"/>
+  <path d="M73 63 L80 63 L83 84 L74 86 Z" fill="url(#scarf)" stroke="#6d1720" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M75 84 v5 M78.5 83.5 v5" stroke="#ffd9d9" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M50 58.5 C58 61.5 70 61.5 78 58.5" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- botões de carvão -->
+  <circle cx="64" cy="72" r="3.6" fill="#1a2233"/>
+  <circle cx="64" cy="83" r="3.8" fill="#1a2233"/>
+  <circle cx="64" cy="94" r="4" fill="#1a2233"/>
+  <!-- olhos e boca -->
+  <circle cx="56.5" cy="42" r="3.6" fill="#161d2c"/>
+  <circle cx="71.5" cy="42" r="3.6" fill="#161d2c"/>
+  <circle cx="55.4" cy="40.8" r="1.1" fill="#ffffff" opacity="0.85"/>
+  <circle cx="70.4" cy="40.8" r="1.1" fill="#ffffff" opacity="0.85"/>
+  <g fill="#1a2233">
+    <circle cx="56" cy="50" r="1.35"/>
+    <circle cx="60" cy="51.8" r="1.35"/>
+    <circle cx="64" cy="52.4" r="1.35"/>
+    <circle cx="68" cy="51.8" r="1.35"/>
+    <circle cx="72" cy="50" r="1.35"/>
+  </g>
+  <!-- nariz de cenoura -->
+  <path d="M64 45 L79 47.8 L64 51 Z" fill="#ff9326" stroke="#8a3c00" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M67 46.6 L73 47.6" stroke="rgba(255,255,255,0.55)" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- brilho gelado -->
+  <path d="M41 88 C46 76 54 68 64 65" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="3" stroke-linecap="round"/>
+</svg>

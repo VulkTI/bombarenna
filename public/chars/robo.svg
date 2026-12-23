@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Robô">
+  <defs>
+    <radialGradient id="bg" cx="34%" cy="24%" r="88%">
+      <stop offset="0" stop-color="#bfe3ff"/>
+      <stop offset="0.45" stop-color="#4b90ee"/>
+      <stop offset="1" stop-color="#14275e"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f9ff"/>
+      <stop offset="0.55" stop-color="#c4d5f0"/>
+      <stop offset="1" stop-color="#7f97c4"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f3668"/>
+      <stop offset="1" stop-color="#0a1230"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="42%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#fff8c9"/>
+      <stop offset="0.5" stop-color="#ffc53d"/>
+      <stop offset="1" stop-color="#ff7a1a"/>
+    </radialGradient>
+    <radialGradient id="lamp" cx="45%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#7fe3ff"/>
+      <stop offset="1" stop-color="#2a8cff"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="2.5"/>
+  <circle cx="64" cy="64" r="49" fill="rgba(8,16,42,0.28)"/>
+  <!-- orelhas mecânicas -->
+  <rect x="15" y="58" width="15" height="28" rx="6" fill="#5aa7ff" stroke="#12214a" stroke-width="4"/>
+  <rect x="98" y="58" width="15" height="28" rx="6" fill="#5aa7ff" stroke="#12214a" stroke-width="4"/>
+  <circle cx="22.5" cy="72" r="3" fill="#12214a" opacity="0.65"/>
+  <circle cx="105.5" cy="72" r="3" fill="#12214a" opacity="0.65"/>
+  <!-- antena com luz -->
+  <path d="M64 37 L64 21" stroke="#3c5a99" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="64" cy="15" r="6.8" fill="url(#lamp)" stroke="#12214a" stroke-width="3"/>
+  <circle cx="62" cy="12.8" r="2" fill="#ffffff"/>
+  <!-- placa superior -->
+  <rect x="45" y="29" width="38" height="14" rx="7" fill="#2f6fe0" stroke="#12214a" stroke-width="4"/>
+  <path d="M52 36 H76" stroke="#bfe3ff" stroke-width="2.5" stroke-linecap="round" opacity="0.8"/>
+  <!-- cabeça metálica -->
+  <rect x="23" y="38" width="82" height="66" rx="21" fill="url(#metal)" stroke="#12214a" stroke-width="5"/>
+  <path d="M37 48 C46 43 58 42 69 42" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.85"/>
+  <!-- visor -->
+  <rect x="33" y="52" width="62" height="33" rx="14" fill="url(#visor)" stroke="#12214a" stroke-width="4"/>
+  <path d="M42 57 C50 55 60 54.5 68 55" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- olhos -->
+  <circle cx="51" cy="68" r="8.2" fill="url(#eye)" stroke="#7a3a00" stroke-width="2"/>
+  <circle cx="77" cy="68" r="8.2" fill="url(#eye)" stroke="#7a3a00" stroke-width="2"/>
+  <circle cx="48.5" cy="65.5" r="2.4" fill="#ffffff" opacity="0.9"/>
+  <circle cx="74.5" cy="65.5" r="2.4" fill="#ffffff" opacity="0.9"/>
+  <!-- boca / grade -->
+  <rect x="53" y="78" width="22" height="4.5" rx="2.2" fill="#57d7ff" opacity="0.85"/>
+  <!-- parafusos -->
+  <circle cx="33" cy="46" r="2.6" fill="#7f97c4" stroke="#12214a" stroke-width="1.5"/>
+  <circle cx="95" cy="46" r="2.6" fill="#7f97c4" stroke="#12214a" stroke-width="1.5"/>
+  <circle cx="34" cy="97" r="2.8" fill="#7f97c4" stroke="#12214a" stroke-width="1.5"/>
+  <circle cx="94" cy="97" r="2.8" fill="#7f97c4" stroke="#12214a" stroke-width="1.5"/>
+</svg>
