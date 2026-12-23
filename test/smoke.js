@@ -7,6 +7,7 @@
  */
 
 const { spawn } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
 
@@ -231,6 +232,11 @@ async function testRoomWithBots() {
   assert(s0.map[1 * 15 + 2] === '0' && s0.map[2 * 15 + 1] === '0', 'saídas do spawn estão livres');
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(typeof s0.event.wallIn === 'number' && typeof s0.event.shrinkIn === 'number', 'snapshot traz contagem dos eventos');
+  assert(
+    s0.event.nextSide === 'l' && s0.event.bounds && s0.event.bounds.l === 1 && s0.event.bounds.r === 13 &&
+      s0.event.bounds.t === 1 && s0.event.bounds.b === 11 && s0.event.shrinkStepMs > 0 && s0.event.wallWarnMs === 1000,
+    'snapshot traz o aviso antecipado da área que vai fechar'
+  );
 
   // Movimento contínuo por pixel: Bia sobe 24 px (metade de uma casa) e para entre casas.
   const BIA = 'bia123456';
@@ -607,10 +613,22 @@ async function testArenaEvents() {
     let crushed = null;
     let placed = null;
     let done = null;
+    let pendingWarn = null;
+    let firstWarn = null;
     const t0 = Date.now();
     while (Date.now() - t0 < 11000) {
       const s = await a.waitState(() => true, 3000, 'estado dos eventos');
       const fx = s.fx || [];
+      if (s.event && s.event.openingWall && !firstUnwall) {
+        pendingWarn = {
+          x: s.event.openingWall.x,
+          y: s.event.openingWall.y,
+          in: s.event.openingWall.in,
+          nextSide: s.event.nextSide,
+          bounds: s.event.bounds,
+        };
+        if (!firstWarn) firstWarn = pendingWarn;
+      }
       const unwall = fx.find((f) => f.k === 'unwall');
       if (unwall && !firstUnwall) {
         firstUnwall = {
@@ -619,7 +637,9 @@ async function testArenaEvents() {
           tile: s.map[unwall.y * 15 + unwall.x],
           opened: s.event ? s.event.opened : 0,
           fixed: s.map.split('').filter((ch) => ch === '1').length,
+          warn: pendingWarn,
         };
+        pendingWarn = null;
       }
       const shrink = fx.find((f) => f.k === 'shrink');
       if (shrink && !firstShrink) {
@@ -659,6 +679,15 @@ async function testArenaEvents() {
     );
     assert(firstUnwall && firstUnwall.tile === '0', 'evento removeu uma parede fixa (casa virou livre)');
     assert(firstUnwall && firstUnwall.fixed < fixed0 && firstUnwall.opened >= 1, 'contagem de paredes fixas diminuiu');
+    assert(
+      firstUnwall && firstUnwall.warn && firstUnwall.warn.x === firstUnwall.x && firstUnwall.warn.y === firstUnwall.y,
+      'a parede avisada (chacoalha 1 s antes) é exatamente a que some'
+    );
+    assert(
+      firstWarn && firstWarn.nextSide === 'l' && firstWarn.in > 0 && firstWarn.in <= 1000 && firstWarn.bounds &&
+        firstWarn.bounds.l === 1 && firstWarn.bounds.r === 13,
+      'aviso antecipado traz parede, tempo restante e faixa que vai fechar'
+    );
     assert(firstShrink && firstShrink.shrinking && firstShrink.allWalls && firstShrink.count > 0, 'faixa do fechamento virou parede no mapa');
     assert(crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall, 'quem ficou na casa fechada foi esmagado pela parede');
     assert(done, 'fechamento termina durante a rodada');
@@ -1061,6 +1090,23 @@ async function main() {
     assert(iconsOk.length >= 2 && iconsOk.every(Boolean), 'ícones PNG do manifest são servidos');
     const touchIcon = await fetch(BASE + '/apple-touch-icon.png');
     assert(touchIcon.ok, 'apple-touch-icon é servido (Adicionar à Tela de Início no iPhone)');
+    const oggRes = await fetch(BASE + '/sons/bombarena_partida.ogg');
+    const oggBody = await oggRes.arrayBuffer();
+    assert(
+      oggRes.ok && /audio\/ogg/.test(oggRes.headers.get('content-type') || '') && oggBody.byteLength > 100000,
+      'música e efeitos OGG são servidos como audio/ogg'
+    );
+    const sonsDir = path.join(__dirname, '..', 'sons', 'ogg');
+    const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
+    let sonsOk = sonFiles.length === 18;
+    for (const f of sonFiles) {
+      const r = await fetch(BASE + '/sons/' + encodeURIComponent(f));
+      if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
+      await r.arrayBuffer();
+    }
+    assert(sonsOk, 'os 18 OGG de sons/ogg ficam disponíveis em /sons/*.ogg');
+    const traversal = await fetch(BASE + '/sons/%2e%2e/%2e%2e/server.js');
+    assert(traversal.status === 403 || traversal.status === 404, 'rota /sons não escapa de sons/ogg');
 
     await testRoomWithBots();
     await testTwoHumansFullMatch();

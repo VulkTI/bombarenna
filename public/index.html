@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -40,7 +40,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.2.2</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.2.3</span>
         </div>
       </div>
       <div class="top-actions">
@@ -120,7 +120,13 @@
                   <h3>Salas abertas</h3>
                   <p class="muted" id="roomListUpdated">A lista atualiza sozinha a cada 30 s</p>
                 </div>
-                <button class="btn small" id="btnRefreshRooms" type="button">🔄 Recarregar</button>
+                <button class="btn small refresh-btn" id="btnRefreshRooms" type="button">
+                  <svg class="refresh-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M20 11a8 8 0 1 0-2.35 6.36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M20 4.5V11h-6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>Recarregar</span>
+                </button>
               </div>
               <div class="room-list" id="roomList" aria-live="polite">
                 <p class="room-empty">Carregando salas…</p>
@@ -227,7 +233,7 @@
 
             <div class="bomb-dock" id="bombDock">
               <button class="bomb-btn" id="bombBtn" type="button" aria-label="Plantar bomba (Espaço)" title="Plantar bomba (Espaço)">
-                <span class="bomb-ring" aria-hidden="true"></span>
+                <span class="bomb-shade" aria-hidden="true"></span>
                 <span class="bomb-ico" aria-hidden="true">💣</span>
                 <span class="bomb-count" id="bombBtnCount">1</span>
               </button>
@@ -249,7 +255,7 @@
             </div>
           </div>
           <button class="bomb-btn" id="touchBomb" type="button" aria-label="Plantar bomba">
-            <span class="bomb-ring" aria-hidden="true"></span>
+            <span class="bomb-shade" aria-hidden="true"></span>
             <span class="bomb-ico" aria-hidden="true">💣</span>
             <span class="bomb-count" id="touchBombCount">1</span>
           </button>
@@ -278,6 +284,56 @@
     </div>
   </div>
 
+  <!-- ============================ CONFIGURAÇÕES DA SALA (criar/editar) ============================ -->
+  <div class="modal hidden" id="roomCfgModal" role="dialog" aria-modal="true" aria-labelledby="roomCfgTitle">
+    <div class="modal-card room-cfg-card">
+      <button class="modal-close" id="btnRoomCfgClose" type="button" aria-label="Fechar">✕</button>
+      <span class="eyebrow" id="roomCfgEyebrow">CRIAR SALA</span>
+      <h2 id="roomCfgTitle">Configurações da sala</h2>
+      <p class="muted" id="roomCfgSub">Escolha como a sala começa. Você pode mudar tudo depois no lobby.</p>
+
+      <div class="cfg-section">
+        <div class="cfg-label">Visibilidade</div>
+        <div class="vis-picker" id="roomCfgVis" role="group" aria-label="Visibilidade da sala">
+          <button type="button" class="vis-opt" data-cfg-vis="public" aria-pressed="false">
+            <span class="vis-ico" aria-hidden="true">🌐</span>
+            <b>Pública</b>
+            <small>Qualquer um vê na lista e entra</small>
+          </button>
+          <button type="button" class="vis-opt" data-cfg-vis="code" aria-pressed="false">
+            <span class="vis-ico" aria-hidden="true">🔗</span>
+            <b>Código</b>
+            <small>Só por link ou código</small>
+          </button>
+          <button type="button" class="vis-opt" data-cfg-vis="private" aria-pressed="false">
+            <span class="vis-ico" aria-hidden="true">🔒</span>
+            <b>Privada</b>
+            <small>Só entra com sua autorização</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="cfg-section">
+        <div class="cfg-label">Permissões</div>
+        <div class="toggle-list">
+          <label class="toggle-row">
+            <span class="toggle-info"><b>👁 Podem assistir as partidas</b><small>Espectadores acompanham sem jogar nem ocupar vaga</small></span>
+            <input type="checkbox" class="switch" id="cfgAllowSpectators" aria-label="Permitir espectadores">
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-info"><b>🚪 Permitir entrada de novos jogadores</b><small>Desligue para trancar a sala para novos jogadores</small></span>
+            <input type="checkbox" class="switch" id="cfgAllowJoin" aria-label="Permitir entrada de novos jogadores">
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions room-cfg-actions">
+        <button class="btn ghost" id="btnRoomCfgCancel" type="button">Cancelar</button>
+        <button class="btn primary big" id="btnRoomCfgConfirm" type="button">Criar sala</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============================ SOLICITAÇÕES (ANFITRIÃO) ============================ -->
   <div class="req-panel hidden" id="reqPanel" role="alertdialog" aria-live="assertive" aria-label="Pedidos para entrar ou assistir"></div>
 
@@ -288,11 +344,11 @@
       <h2 id="helpTitle">Como jogar</h2>
       <div class="help-grid">
         <div class="help-item"><b>🎯 Objetivo</b><span>Seja o último de pé em cada rodada. Cada vitória vale 1 ponto; quem chegar a 3 pontos primeiro vence a partida.</span></div>
-        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel). <kbd>Espaço</kbd>, <kbd>Enter</kbd> ou o botão de bomba para plantar. No celular, arraste o <b>joystick</b> na tela: quanto mais para o lado, na direção escolhida, o personagem anda; solte para parar.</span></div>
-        <div class="help-item"><b>💣 Bombas</b><span>A bomba explode após ~2 segundos e solta chamas em cruz. O fogo para em paredes de pedra, destrói tijolos e é bloqueado por eles. Você pode sair de cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba. O botão de bomba mostra o número de bombas prontas e o anel esvazia até a próxima ficar disponível.</span></div>
+        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel, e dá para andar na diagonal combinando duas direções). <kbd>Espaço</kbd>, <kbd>Enter</kbd> ou o botão de bomba para plantar. No celular, arraste o <b>joystick</b> na tela: quanto mais para o lado, na direção escolhida, o personagem anda; solte para parar.</span></div>
+        <div class="help-item"><b>💣 Bombas</b><span>A bomba explode após ~2 segundos e solta chamas em cruz. O fogo para em paredes de pedra, destrói tijolos e é bloqueado por eles. Você pode sair de cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba. O botão de bomba mostra o número de bombas prontas e escurece enquanto recarrega, clareando no sentido anti-horário até a próxima ficar disponível.</span></div>
         <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> (pode plantar mais de uma), <b>+alcance</b> (chamas mais longas) e <b>+velocidade</b> (anda mais rápido). Chamas posteriores queimam power-ups não coletados.</span></div>
-        <div class="help-item"><b>🧱 Eventos da arena</b><span>Depois de 30 s, paredes fixas começam a sumir sozinhas a cada 2,5 s. A partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5 — quem for pego pela parede é esmagado.</span></div>
-        <div class="help-item"><b>🏠 Salas e espectadores</b><span>O anfitrião escolhe se a sala é <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
+        <div class="help-item"><b>🧱 Eventos da arena</b><span>Depois de 30 s, paredes fixas começam a sumir sozinhas a cada 2,5 s — a parede avisa chacoalhando por 1 s antes de se desmanchar. A partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5: a faixa que vai fechar aparece marcada de vermelho e fica mais forte até virar parede. Quem for pego é esmagado.</span></div>
+        <div class="help-item"><b>🏠 Salas e espectadores</b><span>Ao criar uma sala, o modal <b>Configurações da sala</b> reúne todas as opções: <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores. No lobby, o anfitrião reabre esse modal pelo botão <b>⚙ Configurações da sala</b>. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
         <div class="help-item"><b>📱 Tela cheia no celular</b><span>No celular, ao criar ou entrar numa sala o jogo abre em <b>tela cheia</b> (some a barra do navegador) quando o aparelho permite. O botão <b>⛶</b> na barra superior entra ou sai da tela cheia quando você quiser; no computador ele também funciona (equivale ao F11). No iPhone, o Safari não libera tela cheia para sites: toque em <b>Compartilhar → Adicionar à Tela de Início</b> e abra o jogo pelo ícone para ficar sem a barra do navegador.</span></div>
         <div class="help-item"><b>🔌 Conexão</b><span>Se cair durante a partida, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Na sala de espera, sair ou desconectar libera a vaga na hora. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
       </div>
@@ -302,6 +358,6 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="game.js?v=7"></script>
+  <script src="game.js?v=8"></script>
 </body>
 </html>

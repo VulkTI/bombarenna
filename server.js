@@ -60,6 +60,7 @@ const BRICK_CHANCE = Math.min(1, envNumber('ARENA_BRICK_CHANCE', 0.72));
 // demorar, a área jogável fecha em anéis até sobrar um quadrado central 5x5.
 const WALL_OPEN_START_MS = envNumber('ARENA_WALL_START_MS', 30000);
 const WALL_OPEN_EVERY_MS = envNumber('ARENA_WALL_EVERY_MS', 2500);
+const WALL_WARN_MS = 1000;       // parede avisa (chacoalha) 1 s antes de sumir
 const SHRINK_START_MS = envNumber('ARENA_SHRINK_START_MS', 60000);
 const SHRINK_STEP_MS = envNumber('ARENA_SHRINK_STEP_MS', 1600);
 const SHRINK_W = 5;
@@ -177,6 +178,9 @@ function send(ws, obj) {
 // HTTP: arquivos estáticos + healthcheck
 // ---------------------------------------------------------------------------
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// Sons e trilha ficam em bomberman/sons/ogg (junto dos fontes e do LEIA-ME em
+// bomberman/sons/) e são servidos em /sons/*.ogg, sem duplicar os arquivos.
+const SOUNDS_DIR = path.join(__dirname, 'sons', 'ogg');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -186,6 +190,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.ogg': 'audio/ogg',
 };
 
 const server = http.createServer((req, res) => {
@@ -234,10 +239,16 @@ const server = http.createServer((req, res) => {
     res.end('Bad request');
     return;
   }
-  if (rel === '/') rel = '/index.html';
+  // /sons/<arquivo>.ogg → sons/ogg/<arquivo>.ogg; o restante vem de public/.
+  let baseDir = PUBLIC_DIR;
+  if (rel === '/sons' || rel.startsWith('/sons/')) {
+    baseDir = SOUNDS_DIR;
+    rel = rel.slice('/sons'.length) || '/';
+  }
+  if (baseDir === PUBLIC_DIR && rel === '/') rel = '/index.html';
 
-  const file = path.normalize(path.join(PUBLIC_DIR, rel));
-  if (file !== PUBLIC_DIR && !file.startsWith(PUBLIC_DIR + path.sep)) {
+  const file = path.normalize(path.join(baseDir, rel));
+  if (file !== baseDir && !file.startsWith(baseDir + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -251,7 +262,7 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': path.extname(file).toLowerCase() === '.ogg' ? 'public, max-age=86400' : 'no-cache',
     });
     res.end(data);
   });
@@ -568,6 +579,7 @@ function startRound(room, now) {
     wallsOpened: 0,
     side: 0,
     bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
+    warnWall: null, // { x, y } da parede escolhida que vai sumir (aviso de 1 s)
   };
 
   for (const p of room.players.values()) {
@@ -902,11 +914,22 @@ function interiorFixedWalls(room) {
   return out;
 }
 
-function openFixedWall(room) {
+function pickFixedWall(room) {
+  const walls = interiorFixedWalls(room);
+  if (!walls.length) return null;
+  return walls[Math.floor(Math.random() * walls.length)];
+}
+
+function openFixedWall(room, cell) {
   const ev = room.events;
   const walls = interiorFixedWalls(room);
   if (!walls.length) return false;
-  const [x, y] = walls[Math.floor(Math.random() * walls.length)];
+  let x, y;
+  if (cell && room.map[cell[1]] && room.map[cell[1]][cell[0]] === T_WALL) {
+    [x, y] = cell;
+  } else {
+    [x, y] = walls[Math.floor(Math.random() * walls.length)];
+  }
   room.map[y][x] = T_EMPTY;
   ev.wallsOpened += 1;
   room.fx.push({ k: 'unwall', x, y });
@@ -939,40 +962,57 @@ function sealCells(room, cells) {
   }
 }
 
+// Próxima faixa que o fechamento vai virar parede (sem alterar o estado).
+// Usada tanto para executar o passo quanto para o cliente desenhar o aviso
+// antecipado da área que vai diminuir.
+function peekNextShrink(room) {
+  const ev = room.events;
+  if (!ev || !ev.bounds) return null;
+  const b = ev.bounds;
+  const target = SHRINK_BOUNDS;
+  const sides = ['l', 'r', 't', 'b'];
+  let cursor = ev.side % 4;
+  for (let i = 0; i < 4; i++) {
+    const s = sides[cursor];
+    cursor = (cursor + 1) % 4;
+    const cells = [];
+    if (s === 'l' && b.l < target.l) {
+      for (let y = b.t; y <= b.b; y++) cells.push([b.l, y]);
+      return { side: 'l', cells, cursor };
+    }
+    if (s === 'r' && b.r > target.r) {
+      for (let y = b.t; y <= b.b; y++) cells.push([b.r, y]);
+      return { side: 'r', cells, cursor };
+    }
+    if (s === 't' && b.t < target.t) {
+      for (let x = b.l; x <= b.r; x++) cells.push([x, b.t]);
+      return { side: 't', cells, cursor };
+    }
+    if (s === 'b' && b.b > target.b) {
+      for (let x = b.l; x <= b.r; x++) cells.push([x, b.b]);
+      return { side: 'b', cells, cursor };
+    }
+  }
+  return null;
+}
+
 function nextShrinkStep(room) {
   const ev = room.events;
   const b = ev.bounds;
   const target = SHRINK_BOUNDS;
-  const sides = ['l', 'r', 't', 'b'];
-  let pick = null;
-  for (let i = 0; i < 4; i++) {
-    const s = sides[ev.side % 4];
-    ev.side = (ev.side + 1) % 4;
-    if (s === 'l' && b.l < target.l) { pick = 'l'; break; }
-    if (s === 'r' && b.r > target.r) { pick = 'r'; break; }
-    if (s === 't' && b.t < target.t) { pick = 't'; break; }
-    if (s === 'b' && b.b > target.b) { pick = 'b'; break; }
-  }
-  if (!pick) {
+  const next = peekNextShrink(room);
+  if (!next) {
     ev.shrinkDone = true;
     ev.nextShrinkAt = null;
     return false;
   }
-
-  const cells = [];
-  if (pick === 'l') {
-    for (let y = b.t; y <= b.b; y++) cells.push([b.l, y]);
-    b.l += 1;
-  } else if (pick === 'r') {
-    for (let y = b.t; y <= b.b; y++) cells.push([b.r, y]);
-    b.r -= 1;
-  } else if (pick === 't') {
-    for (let x = b.l; x <= b.r; x++) cells.push([x, b.t]);
-    b.t += 1;
-  } else {
-    for (let x = b.l; x <= b.r; x++) cells.push([x, b.b]);
-    b.b -= 1;
-  }
+  ev.side = next.cursor;
+  const pick = next.side;
+  const cells = next.cells;
+  if (pick === 'l') b.l += 1;
+  else if (pick === 'r') b.r -= 1;
+  else if (pick === 't') b.t += 1;
+  else b.b -= 1;
   sealCells(room, cells);
   room.fx.push({ k: 'shrink', cells, side: pick, w: b.r - b.l + 1, h: b.b - b.t + 1 });
 
@@ -987,13 +1027,36 @@ function updateArenaEvents(room, now) {
   const ev = room.events;
   if (!ev) return;
   if (!ev.shrinking) {
-    if (now >= ev.nextWallAt) {
-      openFixedWall(room);
-      ev.nextWallAt = now + WALL_OPEN_EVERY_MS;
+    const wallsBeforeShrink = ev.nextShrinkAt == null || ev.nextWallAt == null || ev.nextWallAt <= ev.nextShrinkAt;
+    // 1) escolhe a parede 1 s antes e guarda para o tremor/aviso do cliente
+    if (
+      !ev.warnWall &&
+      ev.nextWallAt != null &&
+      wallsBeforeShrink &&
+      interiorFixedWalls(room).length > 0 &&
+      now >= ev.nextWallAt - WALL_WARN_MS
+    ) {
+      const cell = pickFixedWall(room);
+      if (cell) ev.warnWall = { x: cell[0], y: cell[1] };
     }
-    if (now >= ev.nextShrinkAt) {
+    // 2) no horário marcado a parede avisada some (com VFX de desmanche)
+    if (ev.nextWallAt != null && now >= ev.nextWallAt) {
+      const cell = ev.warnWall ? [ev.warnWall.x, ev.warnWall.y] : pickFixedWall(room);
+      if (cell && openFixedWall(room, cell)) {
+        ev.nextWallAt = now + WALL_OPEN_EVERY_MS;
+      } else {
+        ev.nextWallAt = null;
+      }
+      ev.warnWall = null;
+    }
+    if (ev.nextWallAt == null || interiorFixedWalls(room).length === 0) {
+      ev.nextWallAt = null;
+      ev.warnWall = null;
+    }
+    if (ev.nextShrinkAt != null && now >= ev.nextShrinkAt) {
       ev.shrinking = true;
       ev.nextWallAt = null;
+      ev.warnWall = null;
     }
   }
   if (ev.shrinking && !ev.shrinkDone && now >= ev.nextShrinkAt) {
@@ -1007,16 +1070,28 @@ function arenaEventInfo(room, now) {
   if (!ev) return null;
   const b = ev.bounds;
   const wallsLeft = !ev.shrinking && !ev.shrinkDone ? interiorFixedWalls(room).length : 0;
+  const preview = !ev.shrinkDone ? peekNextShrink(room) : null;
+  const opening = ev.warnWall && ev.nextWallAt != null
+    ? { x: ev.warnWall.x, y: ev.warnWall.y, in: Math.max(0, ev.nextWallAt - now) }
+    : null;
   return {
     shrinking: ev.shrinking,
     done: ev.shrinkDone,
-    wallIn: !ev.shrinking && !ev.shrinkDone && wallsLeft > 0 ? Math.max(0, ev.nextWallAt - now) : null,
+    wallIn: !ev.shrinking && !ev.shrinkDone && wallsLeft > 0 && ev.nextWallAt != null ? Math.max(0, ev.nextWallAt - now) : null,
     shrinkIn: !ev.shrinkDone && ev.nextShrinkAt != null ? Math.max(0, ev.nextShrinkAt - now) : null,
     opened: ev.wallsOpened,
     w: Math.max(0, b.r - b.l + 1),
     h: Math.max(0, b.b - b.t + 1),
     targetW: SHRINK_W,
     targetH: SHRINK_H,
+    // Aviso antecipado para o cliente: área que vai diminuir, parede que vai
+    // sumir e janelas de tempo para a intensidade do aviso.
+    bounds: { l: b.l, r: b.r, t: b.t, b: b.b },
+    nextSide: preview ? preview.side : null,
+    openingWall: opening,
+    shrinkStartMs: SHRINK_START_MS,
+    shrinkStepMs: SHRINK_STEP_MS,
+    wallWarnMs: WALL_WARN_MS,
   };
 }
 

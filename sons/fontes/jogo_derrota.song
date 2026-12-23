@@ -1,0 +1,35 @@
+# BombArena - DERROTA NO JOGO (melhor de 3 / "Fim de jogo": outro jogador e o campeao)
+# Tema melancolico em Re menor, 8 beats a 96 BPM = 5.0 s:
+#   melodia: D5 C5 Bb4 A4 G4 F4 E4 D4 (escala de Re menor descendente, 1 compasso + 1 compasso)
+#   harmonia: Dm | C | Bb | Am | Gm | Am | Dm (cadencia iv - v - i)
+title: BombArena - Derrota no jogo
+bpm: 96
+sample_rate: 44100
+time_signature: 4/4
+key: D minor
+fade_in: 0.01
+fade_out: 0.9
+normalize: true
+peak_db: -1.0
+duration_beats: 8
+
+instrument lead preset=triangle attack=0.02 decay=0.15 sustain=0.75 release=0.35 cutoff=2400 vibrato_hz=4.6 vibrato_cents=9 vibrato_delay=0.18
+instrument pad  preset=pad attack=0.12 decay=0.4 sustain=0.85 release=0.8 cutoff=1700
+instrument bell preset=bell fm_index=2.0 fm_decay=0.6 decay=1.6 release=0.8 cutoff=6500
+instrument low  preset=bass cutoff=480 resonance=1.0 cutoff_env_octaves=1.2 cutoff_env_time=0.2 sustain=0.8 release=0.3
+
+# --- melodia (triangle expressivo, com vibrato e eco) --------------------------
+track lead instrument=lead gain_db=-4 pan=0.05 reverb=0.3 reverb_decay=2.0 delay=0.12 delay_beats=0.75 delay_feedback=0.28
+notes: D5:1 C5:1 Bb4:1 A4:1 G4:0.5 F4:0.5 E4:1 D4:2
+
+# --- pad: acordes descendo passo a passo ---------------------------------------
+track pad instrument=pad gain_db=-12 pan=0 reverb=0.42 reverb_decay=2.6
+notes: D3+F3+A3:1 C3+E3+G3:1 Bb2+D3+F3:1 A2+C3+E3:1 G2+Bb2+D3:1 A2+C3+E3:1 D3+F3+A3+D4:2
+
+# --- sino grave (tres badaladas: inicio, meio e acorde final) ------------------
+track bell instrument=bell gain_db=-12 pan=0.22 reverb=0.4 reverb_decay=2.4
+notes: D5:1 r:3 A4:1 r:1 D4:2
+
+# --- baixo: D C Bb A G A D -----------------------------------------------------
+track low instrument=low gain_db=-10 pan=0 reverb=0.1 reverb_decay=1.5
+notes: D2:1 C2:1 Bb1:1 A1:1 G1:1 A1:1 D2:2

@@ -1,0 +1,142 @@
+# Sons do BombArena
+
+Efeitos sonoros sintetizados do zero (sem samples) com a skill `procedural-audio`, no mesmo
+espírito da trilha `bombarena_partida.ogg` (144 BPM, Ré menor): power-ups e jingles puxam
+para Ré maior/Re menor para combinar com a música.
+
+## Estrutura
+
+```
+bomberman/sons/
+  ogg/<nome>.ogg      OGG Vorbis 44,1 kHz — usados pelo jogo, servidos em /sons/*.ogg
+  fontes/             scores .song dos jingles + gerar_sons.py (regera tudo)
+  LEIA-ME.md
+```
+
+O jogo usa **somente OGG** (`bomberman/sons/ogg/*.ogg`, 44,1 kHz, mono para sons do mundo e
+estéreo para jingles/UI/música). Os antigos `.mp3` foram removidos do projeto. A pasta `sons/`
+fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.md`.
+
+## Lista de sons
+
+| Arquivo | Chave/método no `Sound` (`game.js`) | Quando toca no jogo | Construção | Duração | Canais |
+| --- | --- | --- | --- | --- | --- |
+| `powerup_alcance` | `Sound.pickup('f')` | `fx.k === 'pickup'` com `kind === 'f'` (🔥 +alcance) | receita `powerup` (base D5) + crepitar de fogo | 0,81 s | mono |
+| `powerup_bomba` | `Sound.pickup('b')` | `fx.k === 'pickup'` com `kind === 'b'` (💣 +bomba) | receita `pickup` (base A4) + baque grave | 0,55 s | mono |
+| `powerup_velocidade` | `Sound.pickup('s')` | `fx.k === 'pickup'` com `kind === 's'` (⚡ +velocidade) | receita `powerup` curta e aguda (`--pitch 4`) | 0,42 s | mono |
+| `powerup_queimar` | `Sound.burn()` | `fx.k === 'burn'` (power-up queimado por uma chama) | estouro curto + crepitar de fogo | 0,42 s | mono |
+| `bomba_plantar` | `Sound.drop()` | `fx.k === 'drop'` (bomba plantada) | baque surdo + clique de gatilho | 0,20 s | mono |
+| `bomba_explodir` | `Sound.boom()` | `fx.k === 'boom'` (explosão; até 3 por quadro) | receita `explosion` (low 60, 1,05 s) | 1,05 s | mono |
+| `tijolo_quebrar` | `Sound.brick()` | `fx.k === 'brick'` (tijolo destruído; até 5 por quadro) | estilhaço + mini explosão + impacto | 0,42 s | mono |
+| `parede_sumir` | `Sound.unwall()` | `fx.k === 'unwall'` (pilar de pedra some após 30 s) | estilhaço cristalino + mini explosão + impacto | 0,41 s | mono |
+| `arena_fechar` | `Sound.seal()` | `fx.k === 'shrink'` (arena fecha pelas bordas após 60 s) | impacto grave + portão pesado fechando | 1,00 s | mono |
+| `jogador_morrer` | `Sound.die()` | `fx.k === 'die'` (jogador explodiu ou foi esmagado) | receita `death` (frase 8-bit descendente) | 0,99 s | mono |
+| `tick` | `Sound.tick()` | contagem 3‑2‑1 da rodada e pedido de entrada na sala | receita `beep` em B5 (987,8 Hz), pico −8 dBFS | 0,10 s | estéreo |
+| `rodada_vitoria` | `Sound.roundWin()` | **Vitória da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você venceu | receita `level_up` (base D5, fanfarra + sinos) | 1,26 s | estéreo |
+| `rodada_derrota` | `Sound.roundLose()` | **Derrota da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você perdeu | frase A‑F‑E‑D (triangle + saw grave) | 1,55 s | estéreo |
+| `jogo_vitoria` | `Sound.startVictory()` (loop) | **Vitória do jogo (melhor de 3)**: `phase === 'matchEnd'` e você é o campeão | fanfarra em Ré maior em 3 frases (chamada, tema, subida) + acorde de Ré com sinos, prato e 808; chip lead, metais, cordas, baixo e bateria. **Loop perfeito** (sem fades): ver seção abaixo | 6,00 s (loop) | estéreo |
+| `jogo_derrota` | `Sound.loseGame()` | **Derrota do jogo (melhor de 3)**: `phase === 'matchEnd'` e outro jogador é o campeão | tema melancólico em Ré menor (D‑C‑Bb‑A‑G‑F‑E‑D) com pad, sino grave e baixo descendentes | 5,00 s | estéreo |
+| `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 ao **ligar** o som | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
+| `som_desligar` | `Sound.ui('soundOff')` | botão 🔇 ao **desligar** o som | espelho descendente D6‑A5‑F#5‑D5, abafado | 0,60 s | estéreo |
+| `bombarena_partida` | `Sound.startMusic()` (loop) | música da partida: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema em Ré menor, 144 BPM | ~120 s (loop) | estéreo |
+
+Cobertura: todos os métodos do objeto `Sound` (`drop`, `boom`, `brick`, `pickup`, `burn`,
+`die`, `roundWin`, `roundLose`, `startVictory`/`stopVictory`, `loseGame`, `tick`, `unwall`,
+`seal`, `ui`) + a música da partida (`startMusic`/`stopMusic`). `pickup` tem três sons distintos
+(um por power-up).
+
+### Fim de rodada x fim de jogo
+
+| Momento | Vitória | Derrota | Duração |
+| --- | --- | --- | --- |
+| Fim de **rodada** (a "partida" de cada mapa; o jogo chama de rodada) | `rodada_vitoria` | `rodada_derrota` | 1,26 s / 1,55 s |
+| Fim de **jogo** (melhor de 3; `phase === 'matchEnd'`, "Fim de jogo") | `jogo_vitoria` | `jogo_derrota` | 6,00 s / 5,00 s |
+
+Os sons de fim de jogo são bem mais longos e elaborados que os de fim de rodada. No
+`processFx` (`fx.k === 'roundEnd'`), a regra fica: se `snap.phase === 'matchEnd'`, tocar
+`jogo_vitoria` em loop (`Sound.startVictory()`) quando o campeão for você e `jogo_derrota`
+(`Sound.loseGame()`, uma vez) quando for outro jogador; senão tocar `rodada_vitoria` /
+`rodada_derrota` conforme o vencedor da rodada. O `syncMatchAudio` (chamado a cada snapshot)
+mantém a música da partida em loop durante `playing`/`roundEnd` e garante o loop de vitória
+em `matchEnd` para o campeão, inclusive ao reconectar; ao sair ou voltar ao lobby os loops
+são parados com fade curto.
+
+## Loop perfeito do `jogo_vitoria`
+
+O `jogo_vitoria` pode ficar repetindo (`loop = true`) sem costura audível:
+
+- O ciclo tem **14 beats a 140 BPM = 6,000 s = 264 600 amostras** exatas (o score
+  `jogo_vitoria.song` renderiza 35 beats: 14 do loop + 21 de cauda). Não há fade de entrada
+  nem de saída no arquivo.
+- A cauda do final (release dos acordes, reverb, delay, sinos e prato do acorde de Ré) é
+  **dobrada de volta para o início**, sample a sample, como se o loop já estivesse tocando há
+  várias repetições (`layer_loop` no `gerar_sons.py`). Por isso o fim de uma volta emenda no
+  começo da próxima com o acorde ainda soando e o novo downbeat entrando por cima — sem
+  silêncio, sem corte e sem clique.
+- Medições na costura (OGG): degrau entre a última e a primeira amostra = **0,0092**, menor que
+  o degrau mediano do próprio sinal (0,025) — ou seja, fica no percentil 21% dos degraus
+  normais do áudio (não é um clique); RMS em janelas de 10 ms de −150 ms a +150 ms em volta da
+  costura fica entre −19,7 e −12,7 dBFS (sem buraco). WAV e MP3 têm o mesmo comportamento e
+  exatamente 264 600 amostras.
+- **Como tocar em loop:** no WebAudio use `AudioBufferSourceNode` com `source.loop = true`
+  (emenda exata por amostra, funciona com OGG e MP3) ou, com `<audio>`, `audio.loop = true`
+  usando o **OGG** (o Vorbis mantém o comprimento exato; em alguns navegadores o `<audio loop>`
+  com MP3 pode inserir um pequeno silêncio por causa do padding do encoder).
+- **Para encerrar:** pare em um múltiplo de 6,0 s aplicando um fade curto (0,2–0,5 s) ou
+  simplesmente toque `jogo_derrota`/`rodada_*` por cima; não há fade de saída embutido, então
+  não interrompa o loop no meio de uma volta com corte seco.
+- Numa única reprodução (sem loop), o som continua sendo a mesma fanfarra de 6,0 s; só não
+  termina em silêncio, pois o último acorde já está emendado no começo do ciclo.
+
+## Níveis
+
+Todos estão normalizados com pico em −1 dBFS (exceto `tick`, deixado em −8 dBFS por ser um bipe
+curto e repetitivo). Se for tocar tudo com o mesmo volume, estes ganhos relativos reproduzem
+mais ou menos o balanço do WebAudio antigo:
+
+| Som | Ganho sugerido | Som | Ganho sugerido |
+| --- | --- | --- | --- |
+| `bomba_explodir` | 1,0 | `rodada_vitoria` | 0,65 |
+| `arena_fechar` | 0,75 | `rodada_derrota` | 0,5 |
+| `jogador_morrer` | 0,65 | `jogo_vitoria` | 0,8 |
+| `bomba_plantar` | 0,6 | `jogo_derrota` | 0,7 |
+| `parede_sumir` | 0,6 | `tick` | 1,0 (já está mais baixo) |
+| `tijolo_quebrar` | 0,5 | `som_ligar` / `som_desligar` | 0,65 |
+| `powerup_*` | 0,55 | `powerup_queimar` | 0,5 |
+
+## Como foi gerado / como regerar
+
+- Receitas procedurais + camadas (mixagem em numpy): definidas em `fontes/gerar_sons.py`.
+- Jingles/UI (`som_ligar`, `som_desligar`, `rodada_derrota`, `jogo_derrota`): scores `.song`
+  em `fontes/` (o antigo `campeao` de 3,00 s foi substituído pelo `jogo_vitoria`).
+- `jogo_vitoria`: score `fontes/jogo_vitoria.song` (loop + cauda, sem fades) + `layer_loop`
+  no `gerar_sons.py` (dobra a cauda e corta em 264 600 amostras).
+- Para regerar o áudio (`gerar_sons.py` ainda exporta outros formatos, mas só os OGG ficam no
+  projeto):
+
+  ```
+  py sons/fontes/gerar_sons.py    # execute a partir da pasta bomberman/
+  ```
+
+  Requer Python 3 com `numpy` e `soundfile`, e o script `mc_sound.py` da skill `procedural-audio`
+  (procura em `~/.config/opencode/skills/procedural-audio/scripts/mc_sound.py`; dá para apontar
+  outro caminho com a variável de ambiente `MC_SOUND`). O script grava direto em
+  `sons/ogg/` (e em `sons/mp3/` e `tmp_sfx/`, que não são versionados — só os `.ogg` de
+  `sons/ogg/` ficam no projeto).
+
+## Integração (feita)
+
+Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 17 efeitos/jingles +
+`bombarena_partida.ogg`; o score da música fica em `sons/fontes/bombarena_partida.song`).
+O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
+`Content-Type: audio/ogg` e cache de 1 dia. No cliente (`public/game.js`), o objeto `Sound`:
+
+- cria o `AudioContext` no carregamento (suspenso) e baixa/decodifica todos os arquivos uma vez
+  com `fetch` + `decodeAudioData`, retomando o contexto no primeiro gesto (`pointerdown`, teclas
+  e botões);
+- toca efeitos e jingles com `AudioBufferSourceNode` e os ganhos relativos da tabela de níveis
+  (`SOUND_GAIN`), com um compressor no caminho principal; o botão 🔊/🔇 controla o ganho master
+  (`MASTER_GAIN`) e os sons de UI tocam num barramento próprio, então `som_ligar`/`som_desligar`
+  soam mesmo com o som desligado;
+- usa `loop = true` para `bombarena_partida` e `jogo_vitoria`, com fade curto ao parar; os
+  loops são sincronizados com a fase da sala em `syncMatchAudio()`.

@@ -20,10 +20,10 @@
   const TAP_GRACE_MS = 160; // janela para um toque rápido virar um pequeno deslocamento
   const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de posição
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
+  const WALL_WARN_MS = 1000; // aviso (tremor) antes da parede fixa sumir
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
   const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
   const DEFAULT_SETTINGS = { visibility: 'public', allowSpectators: true, allowJoin: true };
-  const DIR_DELTA = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -62,13 +62,17 @@
       history: [], // [{ seq, x, y }] para conferir a posição aceita pelo servidor
       moving: false,
       walk: 0,
-      tapDir: 0,
+      tapX: 0,
+      tapY: 0,
       tapUntil: 0,
+      lastMoveKind: 0, // 1 reto, 2 deslizando na parede, 3/4 auto-alinhamento
+      lastVecX: 0,
+      lastVecY: 0,
     },
     remote: new Map(), // id → { x, y, walk, moving } suavização dos demais jogadores
     keys: [],
     touchPointers: new Map(),
-    joy: { pointerId: null, dir: 0 },
+    joy: { pointerId: null },
     soundOn: true,
     overlaySig: '',
     overlayKind: '',
@@ -80,11 +84,14 @@
     roomsData: null,
     roomsAt: 0,
     roomsLoading: false,
+    roomsFetchId: 0,
     roomsTimer: null,
     roomsTick: null,
+    roomCfg: { open: false, mode: 'create', ...DEFAULT_SETTINGS },
     particles: [],
     rings: [],
     floaters: [],
+    wallGhosts: [],
     shake: 0,
   };
 
@@ -123,139 +130,290 @@
   }
 
   // =========================================================================
-  // Som sintetizado (WebAudio, sem arquivos)
+  // Som (WebAudio): efeitos, música da partida e loop de vitória em OGG
+  // Os arquivos ficam em sons/ogg/*.ogg (servidos em /sons/*.ogg) e são decodificados uma única vez.
   // =========================================================================
+  const SOUND_FILES = {
+    drop: 'sons/bomba_plantar.ogg',
+    boom: 'sons/bomba_explodir.ogg',
+    brick: 'sons/tijolo_quebrar.ogg',
+    pickup_f: 'sons/powerup_alcance.ogg',
+    pickup_b: 'sons/powerup_bomba.ogg',
+    pickup_s: 'sons/powerup_velocidade.ogg',
+    burn: 'sons/powerup_queimar.ogg',
+    die: 'sons/jogador_morrer.ogg',
+    unwall: 'sons/parede_sumir.ogg',
+    seal: 'sons/arena_fechar.ogg',
+    tick: 'sons/tick.ogg',
+    roundWin: 'sons/rodada_vitoria.ogg',
+    roundLose: 'sons/rodada_derrota.ogg',
+    champion: 'sons/jogo_vitoria.ogg',
+    loseGame: 'sons/jogo_derrota.ogg',
+    soundOn: 'sons/som_ligar.ogg',
+    soundOff: 'sons/som_desligar.ogg',
+    music: 'sons/bombarena_partida.ogg',
+  };
+  // Ganhos relativos sugeridos em sons/LEIA-ME.md
+  const SOUND_GAIN = {
+    drop: 0.6, boom: 1.0, brick: 0.5,
+    pickup_f: 0.55, pickup_b: 0.55, pickup_s: 0.55, burn: 0.5,
+    die: 0.65, unwall: 0.6, seal: 0.75, tick: 1.0,
+    roundWin: 0.65, roundLose: 0.5, champion: 0.8, loseGame: 0.7,
+    soundOn: 0.65, soundOff: 0.65, music: 0.42,
+  };
+  const MASTER_GAIN = 0.85;
+
   const Sound = {
     ctx: null,
     master: null,
-    noiseBuf: null,
+    uiBus: null,
+    buffers: new Map(),
+    loading: new Map(),
+    musicNode: null,
+    victoryNode: null,
+    musicWanted: false,
+    victoryWanted: false,
 
     init() {
       if (this.ctx) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       try {
-        this.ctx = new AC();
-        this.master = this.ctx.createGain();
-        this.master.gain.value = 0.5;
-        this.master.connect(this.ctx.destination);
-        const len = Math.floor(this.ctx.sampleRate * 0.8);
-        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-        this.noiseBuf = buf;
+        const ctx = new AC();
+        this.ctx = ctx;
+        const master = ctx.createGain();
+        master.gain.value = S.soundOn ? MASTER_GAIN : 0;
+        this.master = master;
+        let out = master;
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -14;
+          comp.knee.value = 22;
+          comp.ratio.value = 5;
+          comp.attack.value = 0.003;
+          comp.release.value = 0.18;
+          master.connect(comp);
+          out = comp;
+        }
+        out.connect(ctx.destination);
+        const ui = ctx.createGain();
+        ui.gain.value = 1;
+        ui.connect(ctx.destination);
+        this.uiBus = ui;
       } catch (_) {
         this.ctx = null;
+        this.master = null;
+        this.uiBus = null;
+        return;
+      }
+      // Pré-carrega todos os arquivos (o contexto pode começar suspenso; o
+      // decode funciona e o resume acontece no primeiro gesto do usuário).
+      for (const name of Object.keys(SOUND_FILES)) this.load(name);
+    },
+
+    unlock() {
+      if (!this.ctx) this.init();
+      if (!this.ctx) return;
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    },
+
+    load(name) {
+      if (!this.ctx) return Promise.resolve(null);
+      const have = this.buffers.get(name);
+      if (have) return Promise.resolve(have);
+      if (this.loading.has(name)) return this.loading.get(name);
+      const ctx = this.ctx;
+      const url = SOUND_FILES[name];
+      const p = fetch(url)
+        .then((res) => {
+          if (!res.ok) throw new Error('http ' + res.status);
+          return res.arrayBuffer();
+        })
+        .then((data) => new Promise((resolve, reject) => {
+          let settled = false;
+          const ok = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+          const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+          try {
+            const ret = ctx.decodeAudioData(data, ok, fail);
+            if (ret && typeof ret.then === 'function') ret.then(ok, fail);
+          } catch (err) {
+            fail(err);
+          }
+        }))
+        .then((buf) => {
+          this.buffers.set(name, buf);
+          this.loading.delete(name);
+          this.onBufferReady(name);
+          return buf;
+        })
+        .catch(() => {
+          this.loading.delete(name);
+          return null;
+        });
+      this.loading.set(name, p);
+      return p;
+    },
+
+    onBufferReady(name) {
+      if (name === 'music' && this.musicWanted && !this.musicNode) this.startMusic();
+      if (name === 'champion' && this.victoryWanted && !this.victoryNode) this.startVictory();
+    },
+
+    play(name, opts) {
+      if (!this.ctx || !this.master) return null;
+      const o = opts || {};
+      if (!o.force && !S.soundOn) return null;
+      const buf = this.buffers.get(name);
+      if (!buf) {
+        this.load(name);
+        return null;
+      }
+      try {
+        const ctx = this.ctx;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.value = o.gain != null ? o.gain : (SOUND_GAIN[name] != null ? SOUND_GAIN[name] : 0.6);
+        src.connect(g);
+        g.connect(o.bus || this.master);
+        src.start(0);
+        return { src, gain: g };
+      } catch (_) {
+        return null;
       }
     },
 
-    resume() {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
+    makeLoop(name, fadeIn) {
+      if (!this.ctx || !this.master) return null;
+      const buf = this.buffers.get(name);
+      if (!buf) {
+        this.load(name);
+        return null;
+      }
+      try {
+        const ctx = this.ctx;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const g = ctx.createGain();
+        const target = SOUND_GAIN[name] != null ? SOUND_GAIN[name] : 0.5;
+        const t0 = ctx.currentTime;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, target), t0 + Math.max(0.02, fadeIn));
+        src.connect(g);
+        g.connect(this.master);
+        const handle = { src, gain: g };
+        src.onended = () => {
+          if (this.musicNode === handle) this.musicNode = null;
+          if (this.victoryNode === handle) this.victoryNode = null;
+        };
+        src.start(0);
+        return handle;
+      } catch (_) {
+        return null;
       }
     },
 
-    ac() {
-      if (!S.soundOn) return null;
-      this.init();
-      if (!this.ctx) return null;
-      this.resume();
-      return this.ctx;
+    stopNode(handle, fade) {
+      if (!handle || !this.ctx) return null;
+      try {
+        const ctx = this.ctx;
+        const t = ctx.currentTime;
+        const f = Math.max(0.04, fade == null ? 0.25 : fade);
+        const g = handle.gain.gain;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(Math.max(0.0001, g.value), t);
+        g.exponentialRampToValueAtTime(0.0001, t + f);
+        handle.src.stop(t + f + 0.03);
+      } catch (_) {
+        /* já parado */
+      }
+      return null;
     },
 
-    tone(freq, dur, type = 'sine', vol = 0.15, slideTo = null, delay = 0) {
-      const ctx = this.ac();
-      if (!ctx) return;
-      const t0 = ctx.currentTime + delay;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, t0);
-      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      osc.connect(g).connect(this.master);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.04);
+    // Música da partida: toca do início da partida até alguém vencer.
+    startMusic() {
+      this.musicWanted = true;
+      if (!this.ctx || this.musicNode) return;
+      this.musicNode = this.makeLoop('music', 0.25);
+    },
+    stopMusic(fade) {
+      this.musicWanted = false;
+      this.musicNode = this.stopNode(this.musicNode, fade == null ? 0.3 : fade);
     },
 
-    noise(dur, vol = 0.3, fromFreq = 2000, toFreq = 200, q = 0.8, delay = 0) {
-      const ctx = this.ac();
-      if (!ctx || !this.noiseBuf) return;
-      const t0 = ctx.currentTime + delay;
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      src.loop = true;
-      const flt = ctx.createBiquadFilter();
-      flt.type = 'lowpass';
-      flt.Q.value = q;
-      flt.frequency.setValueAtTime(fromFreq, t0);
-      flt.frequency.exponentialRampToValueAtTime(Math.max(30, toFreq), t0 + dur);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      src.connect(flt).connect(g).connect(this.master);
-      src.start(t0);
-      src.stop(t0 + dur + 0.04);
+    // Loop de vitória (jogo_vitoria): fica repetindo para o campeão da partida.
+    startVictory() {
+      this.victoryWanted = true;
+      if (!this.ctx || this.victoryNode) return;
+      this.victoryNode = this.makeLoop('champion', 0.05);
+    },
+    stopVictory(fade) {
+      this.victoryWanted = false;
+      this.victoryNode = this.stopNode(this.victoryNode, fade == null ? 0.3 : fade);
     },
 
-    drop() {
-      this.tone(250, 0.09, 'triangle', 0.24, 115);
-      this.tone(540, 0.045, 'square', 0.05, 300);
+    stopAllLoops(fade) {
+      this.stopMusic(fade);
+      this.stopVictory(fade);
     },
-    boom() {
-      this.noise(0.42, 0.5, 1800, 90, 0.7);
-      this.tone(145, 0.4, 'sine', 0.42, 38);
-      this.tone(72, 0.22, 'square', 0.1, 40, 0.02);
+
+    setEnabled(on) {
+      if (!this.ctx || !this.master) return;
+      const t = this.ctx.currentTime;
+      const g = this.master.gain;
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(on ? MASTER_GAIN : 0, t, 0.025);
     },
-    brick() {
-      this.noise(0.09, 0.13, 2500, 600, 0.5);
+
+    ui(name) {
+      if (!this.ctx) this.init();
+      if (!this.ctx) return;
+      this.unlock();
+      this.play(name, { force: true, bus: this.uiBus });
     },
-    pickup() {
-      this.tone(660, 0.08, 'triangle', 0.16);
-      this.tone(880, 0.08, 'triangle', 0.16, null, 0.07);
-      this.tone(1320, 0.15, 'triangle', 0.16, null, 0.14);
+
+    drop() { this.play('drop'); },
+    boom() { this.play('boom'); },
+    brick() { this.play('brick'); },
+    pickup(kind) {
+      this.play(kind === 'f' ? 'pickup_f' : kind === 'b' ? 'pickup_b' : 'pickup_s');
     },
-    die() {
-      this.tone(370, 0.42, 'sawtooth', 0.14, 65);
-      this.noise(0.25, 0.2, 900, 120, 0.6);
-    },
-    burn() {
-      this.noise(0.12, 0.07, 1200, 300, 0.5);
-    },
-    roundWin() {
-      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.16, null, i * 0.1));
-      this.tone(1318.5, 0.3, 'triangle', 0.13, null, 0.4);
-    },
-    roundLose() {
-      [392, 329.63, 261.63].forEach((f, i) => this.tone(f, 0.22, 'sawtooth', 0.07, null, i * 0.13));
-    },
-    champion() {
-      [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568, 2093].forEach((f, i) =>
-        this.tone(f, 0.2, 'triangle', 0.17, null, i * 0.09)
-      );
-      this.noise(0.5, 0.08, 6000, 1500, 0.4, 0.1);
-    },
-    tick() {
-      this.tone(740, 0.055, 'square', 0.055);
-    },
-    crack() {
-      this.noise(0.16, 0.16, 1500, 240, 0.7);
-      this.tone(210, 0.16, 'triangle', 0.12, 92);
-    },
-    seal() {
-      this.noise(0.34, 0.3, 760, 70, 0.9);
-      this.tone(108, 0.32, 'sine', 0.26, 42);
-    },
+    burn() { this.play('burn'); },
+    die() { this.play('die'); },
+    unwall() { this.play('unwall'); },
+    seal() { this.play('seal'); },
+    tick() { this.play('tick'); },
+    roundWin() { this.play('roundWin'); },
+    roundLose() { this.play('roundLose'); },
+    loseGame() { this.play('loseGame'); },
   };
 
-  let soundUnlocked = false;
   function soundUnlock() {
-    Sound.init();
-    Sound.resume();
-    soundUnlocked = true;
+    Sound.unlock();
+  }
+
+  // Mantém a trilha e o loop de vitória de acordo com a fase da partida:
+  // música só durante a partida (jogando ou entre rodadas) e para quando
+  // alguém vence; jogo_vitoria em loop só para o campeão.
+  function syncMatchAudio(snap) {
+    if (!snap) {
+      Sound.stopAllLoops();
+      return;
+    }
+    const inGame = S.screen === 'game';
+    if (inGame && (snap.phase === 'playing' || snap.phase === 'roundEnd')) {
+      Sound.startMusic();
+    } else {
+      Sound.stopMusic();
+    }
+    if (inGame && snap.phase === 'matchEnd') {
+      const won = !!(S.you && snap.championId && snap.championId === S.you.id);
+      if (won) Sound.startVictory();
+      else Sound.stopVictory();
+    } else {
+      Sound.stopVictory();
+    }
   }
 
   // =========================================================================
@@ -547,15 +705,23 @@
 
   async function fetchRooms(manual) {
     if (S.roomsLoading) return;
+    const fetchId = (S.roomsFetchId = (S.roomsFetchId || 0) + 1);
+    const startedAt = performance.now();
     S.roomsLoading = true;
     const btn = $('btnRefreshRooms');
-    if (btn) btn.classList.add('spinning');
+    if (btn) {
+      btn.classList.remove('just-refreshed');
+      btn.classList.add('spinning');
+      btn.setAttribute('aria-busy', 'true');
+    }
+    let ok = false;
     try {
       const res = await fetch('/api/rooms', { cache: 'no-store' });
       if (!res.ok) throw new Error('http ' + res.status);
       const data = await res.json();
       S.roomsData = data;
       S.roomsAt = Date.now();
+      ok = true;
     } catch (_) {
       if (!S.roomsData && $('roomList')) {
         $('roomList').innerHTML = '<p class="room-empty">Não foi possível carregar as salas agora. Toque em “Recarregar”.</p>';
@@ -563,9 +729,30 @@
       if (manual) setMenuMsg('Não foi possível atualizar a lista de salas.');
     } finally {
       S.roomsLoading = false;
-      if (btn) btn.classList.remove('spinning');
       renderRoomList();
       updateRoomsAge();
+      const list = $('roomList');
+      if (ok && list) {
+        list.classList.remove('list-fresh');
+        void list.offsetWidth;
+        list.classList.add('list-fresh');
+      }
+      const finish = () => {
+        if (S.roomsFetchId !== fetchId || !btn) return;
+        btn.classList.remove('spinning');
+        btn.setAttribute('aria-busy', 'false');
+        if (ok) {
+          btn.classList.remove('just-refreshed');
+          void btn.offsetWidth;
+          btn.classList.add('just-refreshed');
+          setTimeout(() => btn.classList.remove('just-refreshed'), 520);
+        }
+      };
+      // No recarregar manual mantém o giro do ícone por um instante mínimo
+      // para o feedback não "piscar" quando a resposta chega rápido.
+      const wait = manual ? Math.max(0, 480 - (performance.now() - startedAt)) : 0;
+      if (wait > 0) setTimeout(finish, wait);
+      else finish();
     }
   }
 
@@ -690,11 +877,13 @@
     S.particles.length = 0;
     S.rings.length = 0;
     S.floaters.length = 0;
+    S.wallGhosts.length = 0;
     S.shake = 0;
     S.touchPointers.clear();
     joyReset();
     S.keys.length = 0;
     hideOverlay();
+    Sound.stopAllLoops(0.12);
     $('deadBanner').classList.add('hidden');
     $('waitBanner').classList.add('hidden');
   }
@@ -710,19 +899,105 @@
     return '';
   }
 
-  function startCreate() {
+  function startCreate(settings) {
     soundUnlock();
     const name = ensureName(true);
     if (!name) return;
+    const cfg = readSettings(settings || DEFAULT_SETTINGS);
     fsAutoEnter();
     hardCloseSocket();
     S.session = null;
     S.spectator = false;
-    Net.pending = { t: 'create', name, pid: randomPid() };
+    Net.pending = { t: 'create', name, pid: randomPid(), settings: cfg };
     Net.attempts = 0;
     Net.wantOpen = true;
     setMenuMsg('');
     openSocket();
+  }
+
+  // -------------------------------------------------------------------------
+  // Modal único de configurações da sala: usado para criar a sala (todas as
+  // opções antes de entrar) e, no lobby, pelo botão "Configurações da sala".
+  // -------------------------------------------------------------------------
+  function openCreateRoomModal() {
+    if (S.inviteCode) exitInviteMode();
+    S.roomCfg = { open: true, mode: 'create', ...DEFAULT_SETTINGS };
+    renderRoomCfgModal();
+    $('roomCfgModal').classList.remove('hidden');
+    setTimeout(() => {
+      const first = document.querySelector('#roomCfgVis .vis-opt.active');
+      if (first) {
+        try { first.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
+      }
+      $('roomCfgModal').querySelector('.room-cfg-card').scrollTop = 0;
+    }, 40);
+  }
+
+  function openEditRoomModal() {
+    if (!S.room || !S.you || S.room.hostId !== S.you.id) return;
+    const s = readSettings(S.room.settings);
+    S.roomCfg = { open: true, mode: 'edit', ...s };
+    renderRoomCfgModal();
+    $('roomCfgModal').classList.remove('hidden');
+    setTimeout(() => {
+      const first = document.querySelector('#roomCfgVis .vis-opt.active');
+      if (first) {
+        try { first.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
+      }
+      $('roomCfgModal').querySelector('.room-cfg-card').scrollTop = 0;
+    }, 40);
+  }
+
+  function closeRoomCfgModal() {
+    S.roomCfg.open = false;
+    const modal = $('roomCfgModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function renderRoomCfgModal() {
+    const cfg = S.roomCfg;
+    const editing = cfg.mode === 'edit';
+    $('roomCfgEyebrow').textContent = editing ? 'CONFIGURAÇÕES DA SALA' : 'CRIAR SALA';
+    $('roomCfgTitle').textContent = editing ? 'Configurações da sala' : 'Criar uma nova sala';
+    $('roomCfgSub').textContent = editing
+      ? 'Altere quem pode entrar e assistir. As mudanças valem na hora para todos.'
+      : 'Escolha como a sala começa. Você pode mudar tudo depois no lobby.';
+    $('btnRoomCfgConfirm').textContent = editing ? 'Salvar alterações' : 'Criar sala';
+    const opts = document.querySelectorAll('#roomCfgVis [data-cfg-vis]');
+    for (const btn of opts) {
+      const active = btn.getAttribute('data-cfg-vis') === cfg.visibility;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
+    $('cfgAllowJoin').checked = !!cfg.allowJoin;
+  }
+
+  function confirmRoomCfg() {
+    const cfg = S.roomCfg;
+    if (!cfg.open) return;
+    soundUnlock();
+    if (cfg.mode === 'edit') {
+      if (!S.room || !S.you || S.room.hostId !== S.you.id) {
+        closeRoomCfgModal();
+        return;
+      }
+      closeRoomCfgModal();
+      const settings = {
+        visibility: cfg.visibility,
+        allowSpectators: !!cfg.allowSpectators,
+        allowJoin: !!cfg.allowJoin,
+      };
+      sendMsg({ t: 'settings', settings });
+      toast('Configurações da sala salvas.', 1900);
+      return;
+    }
+    closeRoomCfgModal();
+    startCreate({
+      visibility: cfg.visibility,
+      allowSpectators: !!cfg.allowSpectators,
+      allowJoin: !!cfg.allowJoin,
+    });
   }
 
   function startJoin(code) {
@@ -1133,11 +1408,13 @@
       S.particles.length = 0;
       S.rings.length = 0;
       S.floaters.length = 0;
+      S.wallGhosts.length = 0;
       S.shake = 0;
       S.remote.clear();
     }
 
     syncLocal(snap);
+    syncMatchAudio(snap);
     processFx(snap, now);
     renderHud(snap);
     fitArena();
@@ -1230,47 +1507,31 @@
     if (slots) slots.innerHTML = '';
     if ($('lobbyCode')) $('lobbyCode').textContent = '----';
     if ($('lobbySettings')) $('lobbySettings').innerHTML = '';
+    closeRoomCfgModal();
     setLobbyMsg('');
   }
 
   function lobbySettingsHtml(room, isHost) {
     const s = readSettings(room.settings);
-    if (!isHost) {
-      return `<div class="settings-head">
-          <span class="eyebrow">CONFIGURAÇÕES DA SALA</span>
-          <h3>${VIS_ICON[s.visibility]} ${s.visibility === 'public' ? 'Sala pública' : s.visibility === 'code' ? 'Sala por código' : 'Sala privada'}</h3>
+    const title = s.visibility === 'public' ? 'Sala pública' : s.visibility === 'code' ? 'Sala por código' : 'Sala privada';
+    const sub = isHost
+      ? 'Tudo da sala fica reunido em um único lugar: visibilidade, espectadores e entrada de novos jogadores.'
+      : 'Estas são as configurações escolhidas pelo anfitrião.';
+    return `<div class="settings-summary">
+        <div class="settings-summary-head">
+          <div class="settings-head">
+            <span class="eyebrow">CONFIGURAÇÕES DA SALA</span>
+            <h3>${VIS_ICON[s.visibility]} ${title}</h3>
+            <p class="muted">${sub}</p>
+          </div>
+          ${isHost ? '<button class="btn primary settings-open-btn" type="button" data-open-settings>⚙ Configurações da sala</button>' : ''}
         </div>
         <div class="badge-row">
           <span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>
           <span class="state-badge ${s.allowSpectators ? 'on' : 'off'}">${s.allowSpectators ? '👁 Espectadores permitidos' : '🚫 Sem espectadores'}</span>
           <span class="state-badge ${s.allowJoin ? 'on' : 'off'}">${s.allowJoin ? '🚪 Entrada aberta' : '🔒 Entrada bloqueada'}</span>
         </div>
-        <p class="muted settings-note">Só o anfitrião pode mudar estas configurações.</p>`;
-    }
-    const opt = (v, ico, title, sub) =>
-      `<button type="button" class="vis-opt ${s.visibility === v ? 'active' : ''}" data-vis="${v}" aria-pressed="${s.visibility === v}">
-        <span class="vis-ico" aria-hidden="true">${ico}</span>
-        <b>${title}</b>
-        <small>${sub}</small>
-      </button>`;
-    return `<div class="settings-head">
-        <span class="eyebrow">CONFIGURAÇÕES DA SALA</span>
-        <h3>Quem pode entrar e assistir</h3>
-      </div>
-      <div class="vis-picker" role="group" aria-label="Visibilidade da sala">
-        ${opt('public', '🌐', 'Pública', 'Qualquer um vê na lista e entra')}
-        ${opt('code', '🔗', 'Código', 'Só por link ou código')}
-        ${opt('private', '🔒', 'Privada', 'Só entra com sua autorização')}
-      </div>
-      <div class="toggle-list">
-        <label class="toggle-row">
-          <span class="toggle-info"><b>👁 Podem assistir as partidas</b><small>Espectadores acompanham sem jogar nem ocupar vaga</small></span>
-          <input type="checkbox" class="switch" data-setting="allowSpectators" ${s.allowSpectators ? 'checked' : ''} aria-label="Permitir espectadores">
-        </label>
-        <label class="toggle-row">
-          <span class="toggle-info"><b>🚪 Permitir entrada de novos jogadores</b><small>Desligue para trancar a sala para novos jogadores</small></span>
-          <input type="checkbox" class="switch" data-setting="allowJoin" ${s.allowJoin ? 'checked' : ''} aria-label="Permitir entrada de novos jogadores">
-        </label>
+        ${isHost ? '' : '<p class="muted settings-note">Só o anfitrião pode mudar estas configurações.</p>'}
       </div>`;
   }
 
@@ -1659,29 +1920,42 @@
   // =========================================================================
   // Entrada: teclado + toque
   // =========================================================================
-  const KEY_DIR = {
-    ArrowUp: 1, KeyW: 1,
-    ArrowDown: 2, KeyS: 2,
-    ArrowLeft: 3, KeyA: 3,
-    ArrowRight: 4, KeyD: 4,
+  const KEY_VEC = {
+    ArrowUp: [0, -1], KeyW: [0, -1],
+    ArrowDown: [0, 1], KeyS: [0, 1],
+    ArrowLeft: [-1, 0], KeyA: [-1, 0],
+    ArrowRight: [1, 0], KeyD: [1, 0],
   };
   const BOMB_KEYS = new Set(['Space', 'Enter', 'NumpadEnter', 'KeyE']);
 
-  function heldDir() {
-    let td = 0;
-    for (const d of S.touchPointers.values()) td = d;
-    if (td) return td;
-    for (let i = S.keys.length - 1; i >= 0; i--) {
-      const d = KEY_DIR[S.keys[i]];
-      if (d) return d;
+  // Vetor de movimento normalizado: combina teclas (diagonal = soma dos eixos,
+  // com o mesmo comprimento) ou o joystick analógico (até 8 direções).
+  function heldVector() {
+    const joy = S.touchPointers.get('joy');
+    if (joy) return joy;
+    let x = 0;
+    let y = 0;
+    for (let i = 0; i < S.keys.length; i++) {
+      const v = KEY_VEC[S.keys[i]];
+      if (!v) continue;
+      x += v[0];
+      y += v[1];
     }
-    return 0;
+    if (!x && !y) return null;
+    const len = Math.hypot(x, y);
+    return { x: x / len, y: y / len };
+  }
+
+  function facingFromVec(v) {
+    if (Math.abs(v.x) >= Math.abs(v.y)) return v.x >= 0 ? 4 : 3;
+    return v.y >= 0 ? 2 : 1;
   }
 
   // Toque curto (tecla/botão pressionado e solto entre dois quadros): garante um passo.
-  function rememberTap(d) {
-    if (!d) return;
-    S.local.tapDir = d;
+  function rememberTap(v) {
+    if (!v || (!v.x && !v.y)) return;
+    S.local.tapX = v.x;
+    S.local.tapY = v.y;
     S.local.tapUntil = performance.now() + TAP_GRACE_MS;
   }
 
@@ -1699,7 +1973,6 @@
     const base = $('joyBase');
     const knob = $('joyKnob');
     S.joy.pointerId = null;
-    S.joy.dir = 0;
     S.touchPointers.delete('joy');
     if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
     if (knob) {
@@ -1712,15 +1985,14 @@
     S.keys.length = 0;
     S.touchPointers.clear();
     joyReset();
-    S.local.tapDir = 0;
+    S.local.tapX = 0;
+    S.local.tapY = 0;
     S.local.tapUntil = 0;
     document.querySelectorAll('.bomb-btn.pressed').forEach((b) => b.classList.remove('pressed'));
   }
 
   // Joystick analógico: a bolinha segue o dedo (limitada ao raio útil) e a
-  // direção segue o eixo dominante, com zona morta no centro. O estado entra
-  // no mesmo mapa dos antigos botões (S.touchPointers), então heldDir() e o
-  // movimento por pixel continuam iguais.
+  // direção sai em 8 setores (cardeais + diagonais), com zona morta no centro.
   function setupJoystick() {
     const base = $('joyBase');
     const knob = $('joyKnob');
@@ -1740,19 +2012,29 @@
       knob.style.setProperty('--jx', dx.toFixed(1) + 'px');
       knob.style.setProperty('--jy', dy.toFixed(1) + 'px');
       const dead = maxR * 0.28;
-      let dir = 0;
+      let vx = 0;
+      let vy = 0;
       if (dist >= dead) {
-        if (Math.abs(dx) >= Math.abs(dy)) dir = dx > 0 ? 4 : 3;
-        else dir = dy > 0 ? 2 : 1;
+        const ux = dx / (dist || 1);
+        const uy = dy / (dist || 1);
+        const tan = Math.tan(Math.PI / 8); // 22,5°: fronteira entre cardinal e diagonal
+        if (Math.abs(uy) <= Math.abs(ux) * tan) vx = ux > 0 ? 1 : -1;
+        else if (Math.abs(ux) <= Math.abs(uy) * tan) vy = uy > 0 ? 1 : -1;
+        else {
+          vx = ux > 0 ? 1 : -1;
+          vy = uy > 0 ? 1 : -1;
+        }
+        const len = Math.hypot(vx, vy) || 1;
+        vx /= len;
+        vy /= len;
       }
-      S.joy.dir = dir;
-      if (dir) S.touchPointers.set('joy', dir);
+      if (vx || vy) S.touchPointers.set('joy', { x: vx, y: vy });
       else S.touchPointers.delete('joy');
-      base.classList.toggle('dir-up', dir === 1);
-      base.classList.toggle('dir-down', dir === 2);
-      base.classList.toggle('dir-left', dir === 3);
-      base.classList.toggle('dir-right', dir === 4);
-      if (dir) rememberTap(dir);
+      base.classList.toggle('dir-up', vy < 0);
+      base.classList.toggle('dir-down', vy > 0);
+      base.classList.toggle('dir-left', vx < 0);
+      base.classList.toggle('dir-right', vx > 0);
+      if (vx || vy) rememberTap({ x: vx, y: vy });
     };
     const release = (e) => {
       if (S.joy.pointerId == null) return;
@@ -1796,8 +2078,12 @@
     L.moving = false;
     L.sentValid = false;
     L.history.length = 0;
-    L.tapDir = 0;
+    L.tapX = 0;
+    L.tapY = 0;
     L.tapUntil = 0;
+    L.lastMoveKind = 0;
+    L.lastVecX = 0;
+    L.lastVecY = 0;
   }
 
   function adoptLocal(me, round) {
@@ -1813,10 +2099,14 @@
     L.sentX = L.x;
     L.sentY = L.y;
     L.history.length = 0;
-    L.tapDir = 0;
+    L.tapX = 0;
+    L.tapY = 0;
     L.tapUntil = 0;
     L.moving = false;
     L.walk = 0;
+    L.lastMoveKind = 0;
+    L.lastVecX = 0;
+    L.lastVecY = 0;
   }
 
   // Reconcilia a simulação local com o snapshot do servidor: quando o servidor
@@ -1842,7 +2132,8 @@
         L.x = me.x;
         L.y = me.y;
         L.sentValid = false;
-        L.tapDir = 0;
+        L.tapX = 0;
+        L.tapY = 0;
         L.tapUntil = 0;
       }
       if (ack >= L.seq) L.history.length = 0;
@@ -1894,49 +2185,83 @@
     return true;
   }
 
-  // Move a simulação local na direção d por até `dist` px, em micro-passos, com
-  // auto-alinhamento suave no eixo perpendicular (para encaixar nos corredores).
+  // O servidor confere o trajeto em linha reta entre dois relatos. Quando o
+  // caminho faz uma curva (deslizar na parede e depois voltar à diagonal, ou
+  // auto-alinhar num canto), avisamos a posição da curva antes de seguir para
+  // que a reta conferida pelo servidor não corte o canto.
+  function flushMoveBend(L) {
+    if (!L.sentValid) return;
+    if (Math.abs(L.x - L.sentX) <= 0.01 && Math.abs(L.y - L.sentY) <= 0.01) return;
+    sendLocalMove(true);
+  }
+
+  // Move a simulação local no vetor unitário (vx, vy) por até `dist` px, em
+  // micro-passos. Aceita cardeais e diagonais (a diagonal é normalizada, então
+  // a velocidade é a mesma); se um obstáculo bloquear um eixo, desliza no
+  // outro. No movimento cardinal mantém o auto-alinhamento suave no corredor.
   // Retorna quantos px foram realmente andados.
-  function stepLocal(snap, L, d, dist) {
-    const delta = DIR_DELTA[d];
-    if (!delta) return 0;
-    const horiz = delta[0] !== 0;
+  function stepLocal(snap, L, vx, vy, dist) {
+    if (!vx && !vy) return 0;
+    const diag = Math.abs(vx) > 0.001 && Math.abs(vy) > 0.001;
     let remaining = dist;
     let movedTotal = 0;
     let guard = 0;
-    while (remaining > 0.0001 && guard++ < 64) {
+    while (remaining > 0.0001 && guard++ < 96) {
       const s = Math.min(remaining, 1.5);
       remaining -= s;
       const ignore = bombsOverlappingLocal(snap, L.x, L.y);
-      // centro da casa onde está o centro do jogador (eixo perpendicular)
-      const rowCenterY = (Math.floor(L.y / TILE) + 0.5) * TILE;
-      const colCenterX = (Math.floor(L.x / TILE) + 0.5) * TILE;
-      const wx = L.x + delta[0] * s;
-      const wy = L.y + delta[1] * s;
-      const ay = horiz ? Math.max(-s, Math.min(s, rowCenterY - wy)) : 0;
-      const ax = horiz ? 0 : Math.max(-s, Math.min(s, colCenterX - wx));
-      // 1) anda e alinha junto
-      if ((ax || ay) && canOccupyLocal(snap, wx + ax, wy + ay, ignore)) {
-        L.x = wx + ax;
-        L.y = wy + ay;
-        movedTotal += s;
-        continue;
+      const dx = vx * s;
+      const dy = vy * s;
+      let kind = 0;
+      let nx = L.x;
+      let ny = L.y;
+      let moved = 0;
+      // 1) anda no vetor pedido (reto ou diagonal)
+      if (canOccupyLocal(snap, L.x + dx, L.y + dy, ignore)) {
+        kind = 1;
+        nx = L.x + dx;
+        ny = L.y + dy;
+        moved = s;
+      } else {
+        // 2) desliza em um dos eixos quando só um lado está bloqueado
+        if (Math.abs(dx) > 0.0001 && canOccupyLocal(snap, L.x + dx, L.y, ignore)) {
+          nx += dx;
+          moved += s * Math.abs(vx);
+          kind = 2;
+        }
+        if (Math.abs(dy) > 0.0001 && canOccupyLocal(snap, nx, L.y + dy, ignore)) {
+          ny += dy;
+          moved += s * Math.abs(vy);
+          kind = 2;
+        }
+        // 3) auto-alinhamento cardinal: encaixa no centro do corredor antes de seguir
+        if (!kind && !diag) {
+          const horiz = Math.abs(vx) > Math.abs(vy);
+          const rowCenterY = (Math.floor(L.y / TILE) + 0.5) * TILE;
+          const colCenterX = (Math.floor(L.x / TILE) + 0.5) * TILE;
+          const wx = L.x + dx;
+          const wy = L.y + dy;
+          const ay = horiz ? Math.max(-s, Math.min(s, rowCenterY - wy)) : 0;
+          const ax = horiz ? 0 : Math.max(-s, Math.min(s, colCenterX - wx));
+          if ((ax || ay) && canOccupyLocal(snap, wx + ax, wy + ay, ignore)) {
+            kind = 3;
+            nx = wx + ax;
+            ny = wy + ay;
+            moved = s;
+          } else if ((ax || ay) && canOccupyLocal(snap, L.x + ax, L.y + ay, ignore)) {
+            kind = 4;
+            nx = L.x + ax;
+            ny = L.y + ay;
+            moved = s * 0.5;
+          }
+        }
       }
-      // 2) anda sem alinhar
-      if (canOccupyLocal(snap, wx, wy, ignore)) {
-        L.x = wx;
-        L.y = wy;
-        movedTotal += s;
-        continue;
-      }
-      // 3) só alinha (destrava cantos antes de continuar)
-      if ((ax || ay) && canOccupyLocal(snap, L.x + ax, L.y + ay, ignore)) {
-        L.x += ax;
-        L.y += ay;
-        movedTotal += s * 0.5;
-        continue;
-      }
-      break;
+      if (!kind) break;
+      if (L.lastMoveKind && kind !== L.lastMoveKind) flushMoveBend(L);
+      L.lastMoveKind = kind;
+      L.x = nx;
+      L.y = ny;
+      movedTotal += moved;
     }
     return movedTotal;
   }
@@ -1945,33 +2270,44 @@
   function updateLocalMovement(dtMs, snap, now) {
     const L = S.local;
     if (!L.active || S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
-    const held = heldDir();
+    const held = heldVector();
     if (held) {
       // Segurando: movimento contínuo; o buffer de toque não é necessário.
-      L.tapDir = 0;
+      L.tapX = 0;
+      L.tapY = 0;
       L.tapUntil = 0;
     }
-    const d = held || (L.tapDir && now <= L.tapUntil ? L.tapDir : 0);
-    if (!d) {
+    const tap = L.tapUntil && now <= L.tapUntil && (L.tapX || L.tapY) ? { x: L.tapX, y: L.tapY } : null;
+    const vec = held || tap;
+    if (!vec) {
       L.moving = false;
-      if (L.tapDir && now > L.tapUntil) {
-        L.tapDir = 0;
+      if (L.tapUntil && now > L.tapUntil) {
+        L.tapX = 0;
+        L.tapY = 0;
         L.tapUntil = 0;
       }
       return;
     }
     const v = TILE / (L.stepMs || STEP_BASE); // px por ms (mesma velocidade percebida de antes)
     const dist = v * Math.min(dtMs, 60);
-    const moved = stepLocal(snap, L, d, dist);
+    // Mudou de direção (inclusive ao soltar uma tecla e apertar outra): avisa
+    // onde a curva começa antes de seguir, para o servidor validar retas.
+    if (L.lastVecX || L.lastVecY) {
+      if (Math.abs(vec.x - L.lastVecX) > 0.01 || Math.abs(vec.y - L.lastVecY) > 0.01) flushMoveBend(L);
+    }
+    L.lastVecX = vec.x;
+    L.lastVecY = vec.y;
+    const moved = stepLocal(snap, L, vec.x, vec.y, dist);
     if (moved > 0.02) {
-      L.dir = d;
+      L.dir = facingFromVec(vec);
       L.moving = true;
       L.walk += moved;
     } else {
       L.moving = false;
       if (!held) {
         // Toque rápido bloqueado (parede/bomba): consome para não repetir.
-        L.tapDir = 0;
+        L.tapX = 0;
+        L.tapY = 0;
         L.tapUntil = 0;
       }
     }
@@ -2066,7 +2402,7 @@
           speedMin: 60, speedMax: 210, up: 120, gravity: 900, lifeMin: 0.4, lifeMax: 0.8, sizeMin: 4, sizeMax: 8, jitter: 22,
         });
       } else if (f.k === 'pickup') {
-        Sound.pickup();
+        Sound.pickup(f.kind);
         const rgb = f.kind === 'f' ? '255, 150, 80' : f.kind === 'b' ? '255, 209, 102' : '96, 190, 255';
         S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 0.95, life: 0, maxLife: 0.42, color: rgb, width: 4 });
         const label = f.kind === 'f' ? '+ ALCANCE' : f.kind === 'b' ? '+ BOMBA' : '+ VELOCIDADE';
@@ -2087,10 +2423,17 @@
         S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.45, color: rgb, width: 5 });
         S.shake = Math.max(S.shake, 4.5);
       } else if (f.k === 'unwall') {
-        Sound.crack();
-        S.rings.push({ x: cx, y: cy, r: 8, maxR: TILE * 1.05, life: 0, maxLife: 0.42, color: '170, 200, 255', width: 3 });
-        addParticles(12, cx, cy, ['#9bb4d8', '#6f86aa', '#d6e2f5'], {
-          speedMin: 40, speedMax: 160, up: 90, gravity: 620, lifeMin: 0.4, lifeMax: 0.75, sizeMin: 3, sizeMax: 6, jitter: 26,
+        Sound.unwall();
+        S.shake = Math.max(S.shake, 3.4);
+        // VFX de desmanche: parede-fantasma encolhendo + ondas de choque, poeira e estilhaços
+        S.wallGhosts.push({ x: f.x, y: f.y, life: 0, maxLife: 0.46 });
+        S.rings.push({ x: cx, y: cy, r: 8, maxR: TILE * 1.45, life: 0, maxLife: 0.5, color: '176, 214, 255', width: 4 });
+        S.rings.push({ x: cx, y: cy, r: 4, maxR: TILE * 0.95, life: 0, maxLife: 0.34, color: '255, 255, 255', width: 2.5 });
+        addParticles(12, cx, cy, ['rgba(190, 210, 240, 0.75)', 'rgba(120, 145, 190, 0.65)', 'rgba(80, 100, 140, 0.55)'], {
+          shape: 'circle', speedMin: 20, speedMax: 90, up: 30, gravity: -40, lifeMin: 0.4, lifeMax: 0.75, sizeMin: 6, sizeMax: 14, jitter: 24,
+        });
+        addParticles(26, cx, cy, ['#9bb4d8', '#6f86aa', '#d6e2f5', '#4d6288'], {
+          speedMin: 60, speedMax: 235, up: 115, gravity: 760, lifeMin: 0.45, lifeMax: 0.9, sizeMin: 4, sizeMax: 9, jitter: 24,
         });
       } else if (f.k === 'shrink') {
         Sound.seal();
@@ -2112,8 +2455,11 @@
         Sound.drop();
         S.rings.push({ x: cx, y: cy + 10, r: 6, maxR: 20, life: 0, maxLife: 0.22, color: '200, 210, 235', width: 2.5 });
       } else if (f.k === 'roundEnd') {
-        if (snap.phase === 'matchEnd') Sound.champion();
-        else if (f.winnerId && S.you && f.winnerId === S.you.id) Sound.roundWin();
+        if (snap.phase === 'matchEnd') {
+          // jogo_vitoria em loop só para o campeão; os demais ouvem jogo_derrota.
+          if (f.winnerId && S.you && f.winnerId === S.you.id) Sound.startVictory();
+          else if (S.you) Sound.loseGame();
+        } else if (f.winnerId && S.you && f.winnerId === S.you.id) Sound.roundWin();
         else Sound.roundLose();
       }
     }
@@ -2139,6 +2485,10 @@
     for (let i = S.floaters.length - 1; i >= 0; i--) {
       S.floaters[i].life += dt;
       if (S.floaters[i].life >= S.floaters[i].maxLife) S.floaters.splice(i, 1);
+    }
+    for (let i = S.wallGhosts.length - 1; i >= 0; i--) {
+      S.wallGhosts[i].life += dt;
+      if (S.wallGhosts[i].life >= S.wallGhosts[i].maxLife) S.wallGhosts.splice(i, 1);
     }
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 28);
   }
@@ -2229,9 +2579,19 @@
   // -------------------------------------------------------------------------
   // Peças do cenário
   // -------------------------------------------------------------------------
-  function drawWall(x, y) {
+  function drawWall(x, y, warnT, now) {
     const px = x * TILE;
     const py = y * TILE;
+    const w = warnT || 0;
+    ctx.save();
+    if (w > 0) {
+      // Parede prestes a sumir: tremor com amplitude que aumenta até 1 s.
+      const t = now || performance.now();
+      const amp = 0.35 + 4.8 * Math.pow(w, 1.7);
+      const ox = Math.sin(t * 0.085 + x * 2.3 + y * 1.1) * amp + Math.sin(t * 0.21) * amp * 0.35;
+      const oy = Math.cos(t * 0.095 + y * 1.9 + x * 0.7) * amp * 0.85 + Math.cos(t * 0.19) * amp * 0.3;
+      ctx.translate(ox, oy);
+    }
     ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
     rr(px + 5, py + 7, TILE - 8, TILE - 8, 10);
     ctx.fill();
@@ -2268,6 +2628,144 @@
     ctx.moveTo(px + 24, py + 20.5);
     ctx.lineTo(px + 24, py + 28.5);
     ctx.stroke();
+    if (w > 0) {
+      // Rachaduras e brilho avermelhado crescendo com o aviso.
+      const crack = Math.min(1, w * 1.15);
+      ctx.strokeStyle = `rgba(255, 132, 82, ${0.28 + 0.6 * w})`;
+      ctx.lineWidth = 1.4 + 1.4 * w;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px + 9, py + 9);
+      ctx.lineTo(px + 15 + crack * 3, py + 17);
+      ctx.lineTo(px + 12, py + 23);
+      ctx.lineTo(px + 20 + crack * 2, py + 32 + crack * 5);
+      ctx.moveTo(px + 39, py + 8);
+      ctx.lineTo(px + 32 - crack * 2, py + 16);
+      ctx.lineTo(px + 38, py + 24);
+      ctx.lineTo(px + 31, py + 33 + crack * 4);
+      ctx.moveTo(px + 8, py + 36);
+      ctx.lineTo(px + 16, py + 39 - crack * 2);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = `rgba(255, 76, 54, ${0.22 + 0.55 * w})`;
+      ctx.lineWidth = 2;
+      rr(px + 2, py + 2, TILE - 4, TILE - 4, 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Parede-fantasma que encolhe logo após sumir (parte do VFX de desmanche).
+  function drawWallGhosts() {
+    for (const g of S.wallGhosts) {
+      const t = Math.min(1, g.life / g.maxLife);
+      const ease = 1 - Math.pow(1 - t, 2);
+      const cx = (g.x + 0.5) * TILE;
+      const cy = (g.y + 0.5) * TILE;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - t) * 0.85;
+      ctx.translate(cx, cy - ease * 10);
+      const sc = 1 - ease * 0.45;
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+      drawWall(g.x, g.y, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  // Marcador antecipado da faixa que a arena vai fechar: preenchimento vermelho
+  // com faixas de perigo e contorno pulsante; fica mais vermelho e mais forte
+  // conforme o fechamento se aproxima (usando o relógio local entre snapshots).
+  function shrinkPreviewCells(ev) {
+    if (!ev || ev.done || !ev.nextSide || !ev.bounds) return null;
+    const b = ev.bounds;
+    const cells = [];
+    if (ev.nextSide === 'l') {
+      for (let y = b.t; y <= b.b; y++) cells.push([b.l, y]);
+    } else if (ev.nextSide === 'r') {
+      for (let y = b.t; y <= b.b; y++) cells.push([b.r, y]);
+    } else if (ev.nextSide === 't') {
+      for (let x = b.l; x <= b.r; x++) cells.push([x, b.t]);
+    } else if (ev.nextSide === 'b') {
+      for (let x = b.l; x <= b.r; x++) cells.push([x, b.b]);
+    }
+    return cells.length ? cells : null;
+  }
+
+  function drawShrinkPreview(now) {
+    const snap = S.snap;
+    const ev = snap && snap.phase === 'playing' ? snap.event : null;
+    const cells = shrinkPreviewCells(ev);
+    if (!cells) return;
+    const elapsed = Math.max(0, now - S.snapAt);
+    const remaining = Math.max(0, (ev.shrinkIn != null ? ev.shrinkIn : 0) - elapsed);
+    const windowMs = ev.shrinking ? (ev.shrinkStepMs || 1600) : (ev.shrinkStartMs || 60000);
+    const progress = Math.max(0, Math.min(1, 1 - remaining / Math.max(1, windowMs)));
+    const pulse = 0.5 + 0.5 * Math.sin(now * (0.004 + 0.014 * progress));
+    const fillA = 0.10 + 0.32 * progress + 0.05 * pulse * progress;
+    const stripeA = 0.16 + 0.46 * progress;
+    const edgeA = 0.46 + 0.5 * progress;
+    const g = Math.round(86 - 56 * progress);
+    const bcol = Math.round(92 - 64 * progress);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    ctx.save();
+    for (const [x, y] of cells) {
+      const px = x * TILE;
+      const py = y * TILE;
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+      ctx.fillStyle = `rgba(255, ${g}, ${bcol}, ${fillA.toFixed(3)})`;
+      ctx.fillRect(px, py, TILE, TILE);
+      // Faixas diagonais de "zona de perigo" correndo devagar.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(px + 1, py + 1, TILE - 2, TILE - 2);
+      ctx.clip();
+      ctx.strokeStyle = `rgba(255, ${Math.round(70 - 30 * progress)}, ${Math.round(70 - 30 * progress)}, ${stripeA.toFixed(3)})`;
+      ctx.lineWidth = 5;
+      const off = (now * 0.014) % 24;
+      ctx.beginPath();
+      for (let d = -TILE - 24; d < TILE + 24; d += 24) {
+        ctx.moveTo(px + d + off, py + TILE);
+        ctx.lineTo(px + d + off + TILE, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = `rgba(255, 58, 66, ${(edgeA * 0.75).toFixed(3)})`;
+      ctx.lineWidth = 1.5 + 1.2 * progress;
+      ctx.strokeRect(px + 1.25, py + 1.25, TILE - 2.5, TILE - 2.5);
+    }
+    // Contorno externo da faixa inteira, com brilho vermelho crescente.
+    const bw = maxX + TILE - minX;
+    const bh = maxY + TILE - minY;
+    ctx.shadowColor = `rgba(255, 40, 50, ${(0.45 + 0.55 * progress).toFixed(3)})`;
+    ctx.shadowBlur = 8 + 14 * progress + 4 * pulse * progress;
+    ctx.strokeStyle = `rgba(255, 54, 62, ${edgeA.toFixed(3)})`;
+    ctx.lineWidth = 2.5 + 2.2 * progress;
+    ctx.strokeRect(minX + 2, minY + 2, bw - 4, bh - 4);
+    ctx.restore();
+  }
+
+  // Poeira saindo da parede que está chacoalhando antes de sumir.
+  function emitWallWarnDust(now) {
+    const snap = S.snap;
+    if (!snap || snap.phase !== 'playing' || !snap.event || !snap.event.openingWall) return;
+    const ow = snap.event.openingWall;
+    const warnMs = snap.event.wallWarnMs || WALL_WARN_MS;
+    const rem = Math.max(0, ow.in - (now - S.snapAt));
+    const t = 1 - Math.min(1, rem / warnMs);
+    if (t <= 0.06) return;
+    if (Math.random() > 0.1 + 0.45 * t) return;
+    const cx = (ow.x + 0.5) * TILE + (Math.random() - 0.5) * TILE * 0.72;
+    const cy = (ow.y + 0.5) * TILE + (Math.random() - 0.5) * TILE * 0.72;
+    addParticles(1, cx, cy, ['#9bb4d8', '#6f86aa', '#d6e2f5'], {
+      shape: 'circle', speedMin: 8, speedMax: 38, up: 20, gravity: 160, lifeMin: 0.28, lifeMax: 0.55, sizeMin: 2.5, sizeMax: 5, jitter: 4,
+    });
   }
 
   function drawBrick(x, y) {
@@ -2787,13 +3285,25 @@
     ctx.save();
     ctx.translate(sx, sy);
 
+    const ev = snap.phase === 'playing' ? snap.event : null;
+    const ow = ev && ev.openingWall ? ev.openingWall : null;
+    let warnT = 0;
+    if (ow) {
+      const warnMs = ev.wallWarnMs || WALL_WARN_MS;
+      const rem = Math.max(0, (ow.in != null ? ow.in : 0) - (now - S.snapAt));
+      warnT = Math.max(0, Math.min(1, 1 - rem / warnMs));
+    }
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const t = mapStr.charCodeAt(y * COLS + x) - 48;
-        if (t === T_WALL) drawWall(x, y);
-        else if (t === T_BRICK) drawBrick(x, y);
+        if (t === T_WALL) {
+          const shaking = ow && ow.x === x && ow.y === y;
+          drawWall(x, y, shaking ? warnT : 0, now);
+        } else if (t === T_BRICK) drawBrick(x, y);
       }
     }
+    drawWallGhosts();
+    if (ev) drawShrinkPreview(now);
 
     drawPowerups(snap, now);
     drawBombs(snap, now);
@@ -2816,6 +3326,7 @@
       if (S.snap.phase === 'playing') {
         updateLocalMovement(dtMs, S.snap, now);
         sendLocalMove(false);
+        emitWallWarnDust(now);
       }
       updateEventBadge(now);
       draw(now, dtMs);
@@ -2826,9 +3337,10 @@
 
   // =========================================================================
   // Botão de bomba (desktop + toque)
-  // Anel cheio quando há bomba pronta; sem bombas prontas, o anel se desfaz em
-  // sentido anti-horário até a próxima bomba ficar disponível. O número no canto
-  // inferior direito indica quantas bombas estão prontas (0 se nenhuma).
+  // Com bomba pronta o botão fica aceso; sem bombas prontas ele escurece e o
+  // escurecimento some em sentido anti-horário (--p vai de 1 a 0) até a próxima
+  // bomba ficar disponível. O número no canto inferior direito indica quantas
+  // bombas estão prontas (0 se nenhuma).
   // =========================================================================
   const bombUi = { btns: [], lastSig: '' };
 
@@ -2884,6 +3396,7 @@
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       if (!$('helpModal').classList.contains('hidden')) closeHelp();
+      if ($('roomCfgModal') && !$('roomCfgModal').classList.contains('hidden')) closeRoomCfgModal();
       if (!$('nameModal').classList.contains('hidden') && !S.nameForced) closeNameModal();
       return;
     }
@@ -2893,11 +3406,11 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (S.spectator) return; // espectador não controla nada
 
-    if (KEY_DIR[e.code]) {
+    if (KEY_VEC[e.code]) {
       e.preventDefault();
       if (!S.keys.includes(e.code)) {
         S.keys.push(e.code);
-        rememberTap(KEY_DIR[e.code]);
+        rememberTap(heldVector());
       }
       return;
     }
@@ -2910,7 +3423,7 @@
   }
 
   function onKeyUp(e) {
-    if (KEY_DIR[e.code]) {
+    if (KEY_VEC[e.code]) {
       const i = S.keys.indexOf(e.code);
       if (i !== -1) S.keys.splice(i, 1);
       if (S.screen === 'game') e.preventDefault();
@@ -3026,6 +3539,7 @@
     S.profile.name = savedName;
     S.soundOn = storeGet('bombarena_sound') !== '0';
     updateSoundBtn();
+    Sound.init();
     updateNameChip();
     initBombUi();
     fsSetup();
@@ -3062,10 +3576,9 @@
       S.soundOn = !S.soundOn;
       storeSet('bombarena_sound', S.soundOn ? '1' : '0');
       updateSoundBtn();
-      if (S.soundOn) {
-        soundUnlock();
-        Sound.tick();
-      }
+      Sound.unlock();
+      Sound.setEnabled(S.soundOn);
+      Sound.ui(S.soundOn ? 'soundOn' : 'soundOff');
     });
     $('btnHelp').addEventListener('click', openHelp);
     $('btnHelpClose').addEventListener('click', closeHelp);
@@ -3073,8 +3586,32 @@
       if (e.target === $('helpModal')) closeHelp();
     });
 
+    // modal de configurações da sala (criar sala / editar no lobby)
+    $('roomCfgVis').addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-cfg-vis]');
+      if (!btn) return;
+      S.roomCfg.visibility = readSettings({ visibility: btn.getAttribute('data-cfg-vis') }).visibility;
+      renderRoomCfgModal();
+    });
+    $('cfgAllowSpectators').addEventListener('change', (e) => {
+      S.roomCfg.allowSpectators = !!e.target.checked;
+    });
+    $('cfgAllowJoin').addEventListener('change', (e) => {
+      S.roomCfg.allowJoin = !!e.target.checked;
+    });
+    $('btnRoomCfgConfirm').addEventListener('click', confirmRoomCfg);
+    $('btnRoomCfgCancel').addEventListener('click', closeRoomCfgModal);
+    $('btnRoomCfgClose').addEventListener('click', closeRoomCfgModal);
+    $('roomCfgModal').addEventListener('click', (e) => {
+      if (e.target === $('roomCfgModal')) closeRoomCfgModal();
+    });
+
     // menu principal: só os dois botões grandes
-    $('btnMenuCreate').addEventListener('click', startCreate);
+    $('btnMenuCreate').addEventListener('click', () => {
+      soundUnlock();
+      if (!ensureName(true)) return;
+      openCreateRoomModal();
+    });
     $('btnMenuJoin').addEventListener('click', openJoinPanel);
     $('btnJoinBack').addEventListener('click', () => {
       closeJoinPanel();
@@ -3113,7 +3650,9 @@
     $('btnInviteCreate').addEventListener('click', () => {
       exitInviteMode();
       setMenuMsg('');
-      startCreate();
+      soundUnlock();
+      if (!ensureName(true)) return;
+      openCreateRoomModal();
     });
     $('formInvite').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -3136,15 +3675,10 @@
       if (btn) sendMsg({ t: 'removeBot', id: btn.getAttribute('data-remove') });
     });
     $('lobbySettings').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-vis]');
+      const btn = e.target.closest && e.target.closest('[data-open-settings]');
       if (!btn) return;
       soundUnlock();
-      sendMsg({ t: 'settings', settings: { visibility: btn.getAttribute('data-vis') } });
-    });
-    $('lobbySettings').addEventListener('change', (e) => {
-      const input = e.target && e.target.closest && e.target.closest('input[data-setting]');
-      if (!input) return;
-      sendMsg({ t: 'settings', settings: { [input.getAttribute('data-setting')]: input.checked } });
+      openEditRoomModal();
     });
 
     // pedidos de entrada/transmissão (anfitrião de sala privada)

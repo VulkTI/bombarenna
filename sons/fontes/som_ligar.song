@@ -1,0 +1,21 @@
+# BombArena - som ao LIGAR o audio (UI): arpejo maior curto e brilhante
+# Obs.: no formato .song o caractere # inicia comentario, entao notas sustenidas usam MIDI:
+# D5=74, F#5=78, A5=81, D6=86, A6=93
+title: BombArena - Som ligado
+bpm: 150
+sample_rate: 44100
+time_signature: 4/4
+fade_in: 0.002
+fade_out: 0.05
+normalize: true
+peak_db: -1.0
+duration_beats: 1.5
+
+instrument blip  preset=triangle attack=0.003 decay=0.09 sustain=0.35 release=0.14 cutoff=6000
+instrument spark preset=bell fm_index=1.6 fm_decay=0.15 decay=0.25 release=0.1 cutoff=7000
+
+track blip instrument=blip gain_db=-3 pan=0 reverb=0.14 reverb_decay=1.0
+notes: 74:0.15 78:0.15 81:0.15 86:0.6
+
+track spark instrument=spark gain_db=-15 pan=0.15 reverb=0.2 reverb_decay=1.0
+notes: r:0.45 93:0.5

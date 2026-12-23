@@ -3,18 +3,19 @@
 Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria uma sala, manda o link para os amigos (ou adiciona bots) e joga de 2 a 4 jogadores, sem instalar nada e sem criar conta. Feito para partidas rápidas entre amigos — hospedagem gratuita no **Render**.
 
 - **Servidor autoritativo nas regras** (bombas, chamas, power-ups, placar) em Node.js + WebSocket (`ws`) — sem build step, sem banco de dados. A **movimentação dos jogadores humanos é feita no cliente, por pixel** (simulada a 60 fps, dá para parar entre uma casa e outra) e validada pelo servidor; os bots são simulados no servidor.
-- **Cliente** em HTML/CSS/Canvas 2D puro, visual e sons procedurais (nenhum asset externo).
+- **Cliente** em HTML/CSS/Canvas 2D puro, com sons e trilha em **OGG** (`sons/ogg/`, WebAudio) — nenhum asset externo.
 - **Apelido na primeira visita**: um modal pede o nome antes de tudo (fica salvo no navegador); depois ele aparece na barra superior ao lado de som/ajuda e basta clicar para trocar.
-- **Menu principal com dois botões**: **Criar Sala** e **Entrar em sala** — este último traz o campo de código e a lista de salas (com estados PÚBLICA, CÓDIGO, PRIVADA, EM JOGO), recarregada sozinha a cada 30 s ou pelo botão **Recarregar**, além de uma seção separada **Ao vivo** para assistir a partidas em andamento.
-- **Configurações da sala** (só o anfitrião muda): visibilidade **🌐 Pública** / **🔗 Código** / **🔒 Privada** (entra só com autorização do anfitrião, via aviso de aceitar/recusar), além dos interruptores **permitir espectadores** e **permitir entrada de novos jogadores**.
+- **Menu principal com dois botões**: **Criar Sala** (abre o modal de configurações da sala antes de criar) e **Entrar em sala** — este último traz o campo de código e a lista de salas (com estados PÚBLICA, CÓDIGO, PRIVADA, EM JOGO), recarregada sozinha a cada 30 s ou pelo botão **Recarregar** (só o ícone gira), além de uma seção separada **Ao vivo** para assistir a partidas em andamento.
+- **Configurações da sala em um único modal**: visibilidade **🌐 Pública** / **🔗 Código** / **🔒 Privada** (entra só com autorização do anfitrião, via aviso de aceitar/recusar), além dos interruptores **permitir espectadores** e **permitir entrada de novos jogadores**. O mesmo modal abre a sala no menu e, no lobby, pelo botão **⚙ Configurações da sala** (só o anfitrião muda).
 - **Espectador**: qualquer pessoa de fora pode assistir a partidas em andamento (públicas e por código direto; privadas com autorização do anfitrião), sem ocupar vaga e sem controles de jogo.
 - **Salas por código/link** (código de 4 caracteres, até 4 jogadores por sala).
 - **Bots** com IA própria (desviam de bombas e chamas, buscam power-ups, quebram tijolos e cercam inimigos).
 - **Reconexão**: se a internet cair durante a partida, dá para voltar à mesma partida em até ~25 s. Na sala de espera (lobby), sair ou desconectar libera a vaga na hora.
-- **Eventos da arena**: depois de 30 s as paredes fixas começam a sumir; a partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5.
+- **Eventos da arena**: depois de 30 s as paredes fixas começam a sumir (cada uma chacoalha por 1 s antes e solta um VFX de desmanche); a partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5, com a faixa que vai fechar marcada de vermelho e ficando cada vez mais forte até ser fechada.
+- **Sons e trilha em OGG**: os 17 efeitos e a música `bombarena_partida.ogg` ficam em `sons/ogg/` (com fontes e documentação em `sons/`). A música toca em loop só durante a partida (jogando e entre rodadas) e para quando alguém vence; o campeão ouve `jogo_vitoria.ogg` em loop e os demais ouvem `jogo_derrota.ogg`. O botão 🔊/🔇 alterna tudo, com sons próprios ao ligar e desligar.
 - **Convite por link** (`/?sala=XXXX`): a tela já vem com o código e só pede o apelido, com botões para voltar ao início ou criar a própria sala.
 - **Sair da partida** a qualquer momento pelo botão **🚪 Sair** na barra superior.
-- **Botão de bomba também no computador**: o mesmo círculo grande do celular fica ao lado da arena (ou tecla `Espaço`), com um **anel que se desfaz em sentido anti-horário** até a bomba ficar pronta de novo e um **número no canto inferior direito** com quantas bombas estão prontas (0 quando nenhuma).
+- **Botão de bomba também no computador**: o mesmo círculo grande do celular fica ao lado da arena (ou tecla `Espaço`); sem bombas prontas ele **escurece** e o escurecimento some em sentido **anti-horário** até a bomba ficar pronta de novo, com um **número no canto inferior direito** indicando quantas bombas estão prontas (0 quando nenhuma).
 - **Tela cheia**: botão **⛶** na barra superior; no celular o jogo abre em tela cheia sozinho ao criar/entrar numa sala (Android e navegadores de desktop com Fullscreen API). No iPhone, o `manifest.webmanifest` + “Adicionar à Tela de Início” abrem sem a barra do Safari.
 - **Computador**: os cards dos jogadores ficam numa coluna à esquerda, altos e com avatar, nome, vitórias, status e poderes; no celular o HUD fica compacto no topo (o nome do jogador sempre inteiro, o selo “Você” vira destaque dourado e o placar vira `0/3` na linha de status) e o **joystick analógico** e o botão de bomba ficam embaixo (ou nas laterais, em paisagem).
 - **Versão visível**: a marca no topo mostra `vX.Y.Z · commit` (lido de `/healthz`), atualizada a cada commit.
@@ -34,8 +35,8 @@ Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria um
   - ⚡ **+velocidade** — anda mais rápido.
 - Chamas posteriores queimam power-ups que ainda não foram coletados.
 - **Eventos da arena** (para as rodadas não ficarem eternas):
-  - a partir de **30 s**, uma parede fixa interna (pilar de pedra) some a cada **2,5 s** — abre novas rotas e pode esconder quem está atrás dela;
-  - a partir de **60 s**, a área jogável começa a **fechar pelas bordas**, uma coluna/linha inteira a cada **1,6 s** (alternando esquerda, direita, cima e baixo), até sobrar só o quadrado central de **5×5** (colunas 5–9 × linhas 4–8);
+  - a partir de **30 s**, uma parede fixa interna (pilar de pedra) some a cada **2,5 s** — ela chacoalha por **1 s** (cada vez mais forte, com rachaduras e poeira) antes de se desmanchar com um VFX de estilhaços; abre novas rotas e pode esconder quem está atrás dela;
+  - a partir de **60 s**, a área jogável começa a **fechar pelas bordas**, uma coluna/linha inteira a cada **1,6 s** (alternando esquerda, direita, cima e baixo), até sobrar só o quadrado central de **5×5** (colunas 5–9 × linhas 4–8); a próxima faixa a fechar fica marcada de vermelho com listras de perigo e vai ficando **cada vez mais vermelha** até virar parede;
   - casas fechadas viram parede de pedra na hora: bombas, chamas e power-ups são limpos e **quem estiver nelas é esmagado** (a morte conta como normal);
   - o HUD mostra a contagem até a próxima parede sumir e até a arena começar a fechar.
 - Último jogador vivo vence a rodada e ganha 1 ponto. **Primeiro a 3 vitórias vence a partida.**
@@ -45,30 +46,37 @@ Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria um
 
 | Ação | Teclado | Celular |
 | --- | --- | --- |
-| Andar | Setas ou `W` `A` `S` `D` | Joystick analógico na tela (arraste; solte para parar) |
-| Plantar bomba | `Espaço`, `Enter`, `E` ou o botão circular ao lado da arena | Botão 💣 com anel e contador |
+| Andar | Setas ou `W` `A` `S` `D` (duas direções = diagonal) | Joystick analógico na tela (8 direções; arraste e solte para parar) |
+| Plantar bomba | `Espaço`, `Enter`, `E` ou o botão circular ao lado da arena | Botão 💣 com escurecimento e contador |
 | Trocar o nome | Clique no seu nome na barra superior | Toque no seu nome na barra superior |
 | Fechar ajuda | `Esc` | Botão ✕ |
 
-O movimento é **por pixel**: segurando uma direção o personagem anda continuamente (uma direção por vez) e, ao soltar, para onde estiver, inclusive entre duas casas; ao encostar numa parede ou numa curva, ele se alinha sozinho com o corredor. Um toque rápido na direção dá um passo curto. No celular, o joystick funciona do mesmo jeito: a bolinha acompanha o dedo (limitada ao raio da base), a direção segue o eixo dominante com uma pequena zona morta no centro e as setas da base acendem na direção ativa.
+O movimento é **por pixel**: segurando uma direção o personagem anda continuamente e, ao soltar, para onde estiver, inclusive entre duas casas. Segurando duas direções ao mesmo tempo (por exemplo `→` + `↓`), ele anda na **diagonal** com a mesma velocidade total (o vetor é normalizado — a diagonal não é mais rápida); ao encostar numa parede, desliza pelo lado livre, e no movimento reto/cardinal se alinha sozinho com o corredor. Um toque rápido na direção dá um passo curto. No celular, o joystick funciona do mesmo jeito: a bolinha acompanha o dedo (limitada ao raio da base), a direção sai em **8 setores** (cardeais + diagonais) com uma pequena zona morta no centro e as setas da base acendem na direção ativa.
 
-O botão de bomba mostra um **anel laranja**: com bomba pronta o anel fica cheio e o número no canto inferior direito indica quantas estão disponíveis (ex.: `1`, ou `2` com o power-up 💣). Ao plantar, o número cai para `0` e o anel se desfaz em sentido **anti-horário** até a explosão; quando a bomba some, o anel volta a encher e o número volta a subir. Sem bombas prontas, o botão não planta outra (o `Espaço` também é ignorado).
+O botão de bomba mostra um **número no canto inferior direito** com quantas bombas estão prontas (ex.: `1`, ou `2` com o power-up 💣). Com bomba pronta ele fica aceso; ao plantar, o número cai para `0` e o botão **escurece** — o escurecimento some em sentido **anti-horário** (a parte clara cresce a partir do topo, para a esquerda) até a explosão, quando o botão volta a acender e o número sobe. Sem bombas prontas, o botão não planta outra (o `Espaço` também é ignorado).
+
+### Sons e música
+
+- Tudo fica em `sons/ogg/*.ogg` (18 arquivos: efeitos, jingles, UI e a música) e é decodificado uma única vez pelo WebAudio. O áudio só começa depois do primeiro toque/clique na página, por exigência dos navegadores.
+- A música `bombarena_partida.ogg` toca em loop durante a partida (fase jogando e intervalo entre rodadas) e para quando alguém vence ou quando você sai da sala/lobby.
+- No fim do jogo (`Fim de jogo`), quem venceu a partida ouve `jogo_vitoria.ogg` em **loop** (loop perfeito de 6 s); os demais ouvem `jogo_derrota.ogg` uma vez. No fim de cada rodada tocam `rodada_vitoria.ogg` ou `rodada_derrota.ogg`.
+- O botão 🔊/🔇 na barra superior silencia/restaura tudo e toca `som_ligar.ogg` / `som_desligar.ogg`; a preferência fica salva no navegador. `sons/LEIA-ME.md` tem a tabela completa de mapeamento e ganhos.
 
 ### Menu principal, salas e espectadores
 
 - Na primeira visita um modal pede o **seu nome** (não dá para pular); ele fica salvo no navegador e aparece na barra superior. Clique nele a qualquer momento para trocar — inclusive no meio da partida (o novo nome aparece para todos).
 - O menu tem só dois botões grandes:
-  - **➕ Criar Sala** — cria uma sala e leva ao lobby, onde você é o anfitrião.
-  - **🔍 Entrar em sala** — mostra o campo de **código** (para entrar direto pelo código ou link) e, ao lado, a **lista de salas**. Ela é recarregada automaticamente a cada **30 s** e tem o botão **🔄 Recarregar** para atualizar na hora.
+  - **➕ Criar Sala** — abre o modal **Configurações da sala** (visibilidade, espectadores e entrada de novos jogadores) e, ao confirmar, cria a sala e leva ao lobby, onde você é o anfitrião.
+  - **🔍 Entrar em sala** — mostra o campo de **código** (para entrar direto pelo código ou link) e, ao lado, a **lista de salas**. Ela é recarregada automaticamente a cada **30 s** e tem o botão **Recarregar** para atualizar na hora (só o ícone de recarga gira; o botão dá um brilho curto ao terminar).
 - Na lista aparecem as salas com etiqueta **🌐 PÚBLICA**, **🔗 CÓDIGO**, **🔒 PRIVADA** e **● EM JOGO**, na ordem: públicas com vaga (em ordem aleatória) → públicas cheias → públicas com entrada bloqueada → privadas. Salas com visibilidade **CÓDIGO** não aparecem na lista: só entram por código ou link.
 - Abaixo da lista, a seção **👁 Ao vivo** mostra partidas públicas em andamento que permitem espectadores, com o botão **Assistir**. Qualquer pessoa de fora pode assistir: fica vendo o mapa e o placar em tempo real, **sem ocupar vaga** e sem controles de jogo (para sair, use **Sair da transmissão** / **🚪 Sair**). Espectadores não plantam bombas, não andam e não mudam configurações.
-- No lobby, o anfitrião configura a sala:
+- No lobby, o anfitrião vê um resumo das configurações e abre o mesmo modal pelo botão **⚙ Configurações da sala**:
   - **🌐 Pública** — aparece na lista e qualquer pessoa entra;
   - **🔗 Código** — some da lista; só entra quem tem o código ou o link de convite;
   - **🔒 Privada** — some da lista e quem tenta entrar (ou assistir) vira um **pedido** que aparece na tela do anfitrião com **Aceitar** / **Recusar** (o pedido expira em 45 s). Recusado, o solicitante vê que não foi autorizado;
   - **👁 Podem assistir as partidas** — liga/desliga os espectadores; ao desligar, quem estiver assistindo é avisado e sai na hora;
   - **🚪 Permitir entrada de novos jogadores** — quando desligado, ninguém novo entra (quem já está na sala continua; reconectar com o mesmo navegador ainda funciona). A sala aparece como **bloqueada** na lista.
-  - Quem não é anfitrião vê essas configurações como etiquetas somente leitura.
+  - Quem não é anfitrião vê essas configurações como etiquetas somente leitura. O modal fecha por **Cancelar**, pelo **✕**, clicando fora ou com `Esc`.
 
 ### Tela cheia no celular
 
@@ -79,8 +87,8 @@ O botão de bomba mostra um **anel laranja**: com bomba pronta o anel fica cheio
 
 ### Jogando com um amigo
 
-1. Abra o site, digite seu nome no modal da primeira visita e clique em **➕ Criar Sala**. Você vira o **anfitrião**.
-2. Ajuste as configurações da sala se quiser (pública, por código, privada, espectadores, entrada) e clique em **🔗 Copiar link da sala** e mande o link para o amigo (ou só o código de 4 letras).
+1. Abra o site, digite seu nome no modal da primeira visita e clique em **➕ Criar Sala**. O modal **Configurações da sala** abre com as opções (pública, por código, privada, espectadores, entrada); escolha e clique em **Criar sala**. Você vira o **anfitrião** e cai no lobby.
+2. Confira as configurações no resumo do lobby, clique em **🔗 Copiar link da sala** e mande o link para o amigo (ou só o código de 4 letras). Se quiser mudar algo depois, use **⚙ Configurações da sala**.
 3. Seu amigo abre o link: a tela de convite já mostra o código da sala (sem campo de código nem card de criar sala), ele confirma o nome e clica em **Entrar na sala**. Os botões **← Voltar ao início** e **➕ Criar minha sala** levam ao menu completo, se ele preferir. Em sala privada, o pedido aparece para você **Aceitar** ou **Recusar**.
 4. Com 2 jogadores ou mais, o anfitrião clica em **▶ Iniciar partida**. Quem chegar com a partida em andamento entra na próxima rodada (ou pode assistir, se preferir).
 5. Quer treinar ou completar a sala? Use **🤖 Adicionar bot** (o anfitrião pode remover bots antes de começar).
@@ -113,7 +121,7 @@ Variáveis de ambiente:
 | `ARENA_SHRINK_START_MS` | `60000` | Tempo até a arena começar a fechar. |
 | `ARENA_SHRINK_STEP_MS` | `1600` | Intervalo entre cada faixa fechada (coluna/linha). |
 
-As variáveis `ARENA_*` são úteis para testes rápidos dos eventos (ex.: `ARENA_WALL_START_MS=150`).
+As variáveis `ARENA_*` são úteis para testes rápidos dos eventos (ex.: `ARENA_WALL_START_MS=150`). O aviso de tremor da parede é fixo em `WALL_WARN_MS = 1000` ms.
 
 Teste de fumaça (sobe um servidor na porta 3999, joga partidas de verdade via WebSocket, testa os eventos da arena em outro servidor na 3998 e derruba tudo no fim):
 
@@ -138,7 +146,7 @@ git commit -m "Descrição da alteração"
 git push
 ```
 
-**Versão a cada commit:** a marca no topo mostra a versão (`v1.2.0`) e o commit publicado. Antes de commitar uma alteração, rode `npm run bump` para incrementar o patch em `package.json`/`package-lock.json` e no fallback do HTML; o servidor lê a versão do `package.json` e a expõe em `/healthz` (`version`, `commit` do Render, `clientMove`, `pixelMove`, `rooms`, `players`, `spectators`), e o cliente usa o mesmo endpoint para preencher a versão e testar o servidor.
+**Versão a cada commit:** a marca no topo mostra a versão (`v1.2.3`) e o commit publicado. Antes de commitar uma alteração, rode `npm run bump` para incrementar o patch em `package.json`/`package-lock.json` e no fallback do HTML; o servidor lê a versão do `package.json` e a expõe em `/healthz` (`version`, `commit` do Render, `clientMove`, `pixelMove`, `rooms`, `players`, `spectators`), e o cliente usa o mesmo endpoint para preencher a versão e testar o servidor.
 
 ### 2. Deploy no Render — opção A: Blueprint (recomendado)
 
@@ -185,11 +193,15 @@ Não é preciso configurar nada para WebSocket: o servidor HTTP e o WebSocket us
 bomberman/
 ├── server.js          # servidor (HTTP + WebSocket + regras/validação + loop 20 Hz + IA dos bots)
 ├── public/
-│   ├── index.html     # topbar, modal de nome, menu (criar/entrar em sala), lobby com configurações, jogo, ajuda e overlay
+│   ├── index.html     # topbar, modais de nome e configurações da sala, menu, lobby, jogo, ajuda e overlay
 │   ├── style.css      # tema visual responsivo + HUD lateral no computador + controles de toque
-│   ├── game.js        # rede/reconexão, menu e lista de salas, movimento por pixel, render Canvas 2D, sons WebAudio, entrada, tela cheia
+│   ├── game.js        # rede/reconexão, menu e lista de salas, movimento por pixel (com diagonal), render Canvas 2D, áudio OGG (WebAudio), entrada, tela cheia
 │   ├── manifest.webmanifest  # PWA: display fullscreen + ícones (Adicionar à Tela de Início)
 │   └── icon-192.png, icon-512.png, apple-touch-icon.png
+├── sons/              # todo o áudio do jogo (servido em /sons/*.ogg a partir de sons/ogg)
+│   ├── ogg/           # 17 efeitos/jingles + bombarena_partida.ogg (OGG Vorbis 44,1 kHz)
+│   ├── fontes/        # gerar_sons.py + scores .song (inclui bombarena_partida.song)
+│   └── LEIA-ME.md     # tabela de mapeamento, ganhos, loop do jogo_vitoria e integração
 ├── scripts/
 │   └── bump-version.js # incrementa a versão a cada commit (npm run bump)
 ├── test/
@@ -199,14 +211,14 @@ bomberman/
 └── README.md
 ```
 
-- **Constantes do jogo** ficam em `server.js`: mapa 15×13 casas, `FUSE_MS = 2200`, `FLAME_MS = 480`, `MATCH_TARGET = 3`, intervalo de 5,2 s entre rodadas, carência de reconexão de 25 s (só fora do lobby) e os tempos dos eventos da arena (`WALL_OPEN_START_MS`, `WALL_OPEN_EVERY_MS`, `SHRINK_START_MS`, `SHRINK_STEP_MS`, alvo 5×5). O cliente recebe o necessário nos snapshots (inclusive o alvo de vitórias, o `nextIn` e o `event`).
-- **Movimento client-side por pixel (humanos):** cada cliente simula o próprio jogador a 60 fps em coordenadas contínuas (centro em px; casa = 48 px, meia caixa = 13 px) — a velocidade é a mesma da grade (`48 / stepMs` px/ms, 145 ms por casa no nível 0), avança em micro-passos de até 1,5 px com colisão contra paredes, tijolos e bombas usando o último snapshot, e ao soltar a direção (ou bater num obstáculo) para exatamente onde está, podendo ficar entre duas casas. O cliente envia `move {seq, x, y, dir}` a cada ~50 ms enquanto anda (e ao parar) e desenha o próprio jogador direto da simulação local. Os demais clientes suavizam a posição recebida (interpolação exponencial) e os bots continuam interpolados pela grade.
+- **Constantes do jogo** ficam em `server.js`: mapa 15×13 casas, `FUSE_MS = 2200`, `FLAME_MS = 480`, `MATCH_TARGET = 3`, intervalo de 5,2 s entre rodadas, carência de reconexão de 25 s (só fora do lobby) e os tempos dos eventos da arena (`WALL_OPEN_START_MS`, `WALL_OPEN_EVERY_MS`, `WALL_WARN_MS = 1000`, `SHRINK_START_MS`, `SHRINK_STEP_MS`, alvo 5×5). O cliente recebe o necessário nos snapshots (inclusive o alvo de vitórias, o `nextIn` e o `event`).
+- **Movimento client-side por pixel (humanos):** cada cliente simula o próprio jogador a 60 fps em coordenadas contínuas (centro em px; casa = 48 px, meia caixa = 13 px) — a velocidade é a mesma da grade (`48 / stepMs` px/ms, 145 ms por casa no nível 0). Teclado combina até duas direções num vetor unitário (diagonal normalizada, mesma velocidade total) e o joystick usa 8 setores; avança em micro-passos de até 1,5 px com colisão contra paredes, tijolos e bombas usando o último snapshot. Se um eixo está bloqueado, desliza no outro; no movimento cardinal há auto-alinhamento suave no corredor. Ao soltar (ou bater de frente) para exatamente onde está, podendo ficar entre duas casas. O cliente envia `move {seq, x, y, dir}` a cada ~50 ms e também na posição exata de cada curva (mudança entre andar reto/deslizar/auto-alinhar ou troca de direção), para o servidor validar o trajeto em linha reta sem cortar cantos; `dir` continua 1–4 para a direção do olhar. Os demais clientes suavizam a posição recebida (interpolação exponencial) e os bots continuam interpolados pela grade.
 - **Validação no servidor:** em `move`, o servidor exige `seq` inteiro crescente (o `seq` é ecoado no snapshot mesmo quando o relato é recusado, para o cliente reconciliar), posição dentro dos limites do mapa, distância percorrida compatível com o tempo desde o relato anterior (crédito em `moveTokens`, teto de ~260 ms de velocidade) e amostras a cada 6 px todas em casas ocupáveis (paredes, tijolos, bombas e limites), ignorando bombas sobre a própria posição de origem (dá para sair de cima da própria bomba). Relatos inválidos não mudam a posição; o cliente compara o `seq` do snapshot com o último relato enviado, ignora snapshots atrasados e, se o servidor recusou (diferença > 1,25 px), volta suavemente à posição autoritativa. A coleta de power-up acontece quando a casa do centro muda.
 - **Loop do servidor:** tick de 50 ms (20 Hz) por sala: aplica bombas, move os bots, explosões/chamas, mortes, power-ups, eventos da arena (`updateArenaEvents`), fim de rodada e contagem para a próxima. Os humanos não são movidos pelo loop.
 - **Salas, visibilidade e espectadores:** cada sala tem `settings {visibility: 'public'|'code'|'private', allowSpectators, allowJoin}` (só o anfitrião altera via `settings`). `join` em sala privada vira pedido pendente (`requestSent` para quem pediu, `joinRequest` + lista `requests` no `room` do anfitrião), resolvido por `joinDecision {id, accept}`; pedidos expiram em 45 s (`REQUEST_TIMEOUT`). `spectate` entra direto em salas públicas/por código com partida em andamento (`spectating` + snapshots, sem ocupar vaga), respeitando `allowSpectators` e o limite de espectadores; em sala privada vira pedido para o anfitrião. Espectador só pode `leave`; ao desligar espectadores, fechar a sala ou voltar ao lobby, ele recebe `kicked` e a conexão é fechada. `GET /api/rooms` devolve `{ok, now, rooms, live}` sem os códigos das salas: `rooms` na ordem públicas com vaga (embaralhadas) → públicas cheias → públicas bloqueadas → privadas; `live` só com partidas públicas em andamento que permitem espectadores.
 - **Perfil e nome:** o nome fica em `localStorage` (`bombarena_name`); o cliente envia `rename` ao trocar o nome dentro de uma sala (o servidor atualiza o jogador e reenvia `room`/`state`).
-- **Eventos da arena (servidor autoritativo):** `room.events` guarda o próximo horário de abertura de parede e de fechamento, a área atual (`bounds`) e o lado da vez. Antes de 60 s, `openFixedWall` sorteia um pilar interno ainda de pé dentro da área, vira casa vazia e emite `fx {k:'unwall', x, y}`. Depois, `nextShrinkStep` fecha uma coluna/linha inteira da borda (ciclo esquerda → direita → cima → baixo, pulando lados já no alvo 5×5), limpa bombas/chamas/power-ups das casas e mata quem estava nelas com `fx {k:'die', cause:'wall'}` + `fx {k:'shrink', cells}`. O fechamento continua até `ev.shrinkDone`.
-- **Snapshot:** `{ t:'state', phase, round, target, map, players, bombs, flames, powerups, winnerId, championId, nextIn, event, fx }`; `event` (só em `playing`) traz `{ shrinking, done, wallIn, shrinkIn, opened, w, h, targetW, targetH }`, usado pelo HUD para a contagem regressiva. Cada jogador traz `{ id, name, color, bot, conn, score, alive, inRound, cx, cy, nx, ny, prog, step, x, y, dir, seq, bombs, active, range, speed }` (com `x`/`y` contínuos em px e o último `seq` processado); cada bomba traz `left` (ms restantes), usado pelo anel do botão de bomba. Eventos pontuais (bomba plantada, explosão, tijolo, morte, power-up, `unwall`, `shrink` etc.) viajam em `fx` e são consumidos uma única vez pelo cliente para animações e sons.
+- **Eventos da arena (servidor autoritativo):** `room.events` guarda o próximo horário de abertura de parede e de fechamento, a área atual (`bounds`), o lado da vez e a parede avisada (`warnWall`). Antes de 60 s, 1 s antes de cada abertura o servidor escolhe um pilar interno ainda de pé dentro da área e o guarda em `warnWall`; no horário, `openFixedWall(room, cell)` abre exatamente essa parede, vira casa vazia e emite `fx {k:'unwall', x, y}`. Depois, `nextShrinkStep` usa `peekNextShrink` para fechar uma coluna/linha inteira da borda (ciclo esquerda → direita → cima → baixo, pulando lados já no alvo 5×5), limpa bombas/chamas/power-ups das casas e mata quem estava nelas com `fx {k:'die', cause:'wall'}` + `fx {k:'shrink', cells}`. O fechamento continua até `ev.shrinkDone`.
+- **Snapshot:** `{ t:'state', phase, round, target, map, players, bombs, flames, powerups, winnerId, championId, nextIn, event, fx }`; `event` (só em `playing`) traz `{ shrinking, done, wallIn, shrinkIn, opened, w, h, targetW, targetH, bounds, nextSide, openingWall, shrinkStartMs, shrinkStepMs, wallWarnMs }`. O HUD usa `wallIn`/`shrinkIn` para a contagem regressiva; o canvas usa `openingWall {x, y, in}` para o tremor/poeira da parede que vai sumir e `nextSide`/`bounds`/`shrinkIn` para desenhar a faixa que vai fechar, ficando cada vez mais vermelha. Cada jogador traz `{ id, name, color, bot, conn, score, alive, inRound, cx, cy, nx, ny, prog, step, x, y, dir, seq, bombs, active, range, speed }` (com `x`/`y` contínuos em px e o último `seq` processado); cada bomba traz `left` (ms restantes), usado pelo escurecimento do botão de bomba. Eventos pontuais (bomba plantada, explosão, tijolo, morte, power-up, `unwall`, `shrink` etc.) viajam em `fx` e são consumidos uma única vez pelo cliente para animações e sons.
 - **Fases da sala:** `lobby` → `playing` → `roundEnd` (5,2 s) → … → `matchEnd`; o anfitrião inicia (`start`), pede revanche (`rematch`) ou volta ao lobby (`toLobby`). **Desconexão no lobby** remove o jogador na hora (`removePlayer`), libera a vaga e passa o anfitrião para o próximo, se preciso; fora do lobby, `handleClose` mantém a vaga por até 25 s para reconexão pelo mesmo `pid`.
 - **IA dos bots:** mapa de perigo por casa (bombas + chamas ativas), busca em largura para achar rota de fuga antes de plantar bomba, navegação até power-ups, tijolos adjacentes e inimigos.
 
@@ -215,6 +227,8 @@ bomberman/
 Cliente → servidor: `create {name, pid, settings?}`, `join` (também usado para reconectar com o mesmo `pid`), `spectate`, `leave`, `addBot`, `removeBot`, `start`, `rematch`, `toLobby`, `move {seq, x, y, dir}`, `bomb`, `rename {name}`, `settings {settings:{visibility?, allowSpectators?, allowJoin?}}`, `joinDecision {id, accept}`, `ping`.
 
 Servidor → cliente: `joined`, `spectating`, `room`, `state`, `joinRequest`, `requestSent`, `kicked {code, msg}`, `left`, `pong`, `error {msg, code?}`.
+
+Áudio: os arquivos OGG ficam em `bomberman/sons/ogg/` e são servidos estaticamente em `/sons/*.ogg` (MIME `audio/ogg`, cache de 1 dia); `public/` não guarda cópia dos sons. O cliente decodifica todos uma vez com `fetch` + `AudioContext.decodeAudioData` (contexto criado suspenso e retomado no primeiro gesto); efeitos e jingles usam `AudioBufferSourceNode` com os ganhos relativos de `sons/LEIA-ME.md`, e música/vitória usam `loop = true` com fade curto ao parar.
 
 Direções: `1` cima, `2` baixo, `3` esquerda, `4` direita. Códigos de erro: `NO_ROOM`, `FULL`, `JOIN_BLOCKED`, `DENIED`, `REQUEST_TIMEOUT`, `WATCH_OFF`, `NOT_LIVE`, `WATCH_FULL`, `ROOM_CLOSED` (fatais para o cliente, que volta ao menu com a mensagem) e `kicked` com `WATCH_OFF`, `ROOM_CLOSED` ou `TO_LOBBY` para espectadores. Ao reconectar (`join` com `pid` existente) ou iniciar uma rodada, o servidor zera o `seq` do jogador (`p.moveSeq = 0`) para o cliente recomeçar a numeração.
 

@@ -1,0 +1,220 @@
+# BombArena - Tema da Partida
+# Arcade / synthwave de acao: 144 BPM, Re menor, 288 beats = 120.0 s (72 compassos)
+# Forma: intro(4) verso1(8) refrao1(8) verso2(8) refrao2(8) pausa(4)
+#        verso3(8) refrao3(8) ponte(4) final(8) outro(4)  = 72 compassos
+
+title: BombArena - Tema da Partida
+bpm: 144
+sample_rate: 44100
+time_signature: 4/4
+swing: 0
+key: D minor
+
+fade_in: 0.03
+fade_out: 1.6
+normalize: true
+peak_db: -1.2
+master_gain_db: -1.0
+
+# --- estrutura -----------------------------------------------------------------
+section intro   4 bars
+section verso   8 bars
+section refrao  8 bars
+section pausa   4 bars
+section ponte   4 bars
+section final   8 bars
+section outro   4 bars
+arrangement: intro verso refrao verso refrao pausa verso refrao ponte final outro
+
+# --- harmonia (1 token = 1 compasso) -------------------------------------------
+# a4 = Dm7 | Bb | F | C     b4 = Gm7 | Bb | F | C
+pattern ch_a4:      D3+F3+A3+C4:4  Bb2+D3+F3+Bb3:4  F3+A3+C4+F4:4  C3+E3+G3+C4:4
+pattern ch_b4:      G2+D3+G3+Bb3:4  Bb2+D3+F3+Bb3:4  F3+A3+C4+F4:4  C3+E3+G3+C4:4
+pattern ch_full8:   @ch_a4 @ch_b4
+pattern ch_bridge4: Bb2+D3+F3+Bb3:4  C3+E3+G3+C4:4  D3+F3+A3+C4:4  C3+E3+G3+C4:4
+pattern ch_outro4:  D3+F3+A3+C4:4  Bb2+D3+F3+Bb3:4  C3+E3+G3+C4:4  D3+F3+A3+C4:4
+
+# --- baixo: pulso de colcheias (verso) e semicolcheias (refrao) ----------------
+pattern bs8:        D2:0.5 D2:0.5 D3:0.5 D2:0.5 D2:0.5 D3:0.5 D2:0.5 D3:0.5
+pattern bs8_a4:     @bs8 @bs8-4 @bs8+3 @bs8-2
+pattern bs8_b4:     @bs8+5 @bs8-4 @bs8+3 @bs8-2
+pattern bs8_full8:  @bs8_a4 @bs8_b4
+pattern bs16:       D2:0.25 D2:0.25 D3:0.25 D2:0.25 D2:0.25 D3:0.25 D2:0.25 D3:0.25 D2:0.25 D2:0.25 D3:0.25 D2:0.25 D2:0.25 D3:0.25 D3:0.25 D2:0.25
+pattern bs16_a4:    @bs16 @bs16-4 @bs16+3 @bs16-2
+pattern bs16_b4:    @bs16+5 @bs16-4 @bs16+3 @bs16-2
+pattern bs16_full8: @bs16_a4 @bs16_b4
+pattern bs_bridge:  Bb1:2 Bb1:1 Bb1:1 C2:2 C2:1 C2:1 D2:2 D2:1 D2:1 C2:2 C2:1 C2:1
+pattern bs_outro:   @bs8 @bs8-4 @bs8-2 @bs8
+
+# --- sub-baixo (notas longas) --------------------------------------------------
+pattern sub_a4:    D2:4 Bb1:4 F2:4 C2:4
+pattern sub_b4:    G2:4 Bb1:4 F2:4 C2:4
+pattern sub_full8: @sub_a4 @sub_b4
+pattern sub_break: D2:2 D2:2 Bb1:2 Bb1:2 F2:2 F2:2 C2:2 C2:2
+pattern sub_bridge: Bb1:4 C2:4 D2:4 C2:4
+pattern sub_outro: D2:4 Bb1:4 C2:4 D2:4
+
+# --- arpejo (pluck) ------------------------------------------------------------
+pattern arp_dm:   arp:D4+F4+A4+C5:0.25:updown:0.7:4
+pattern arp_bb:   arp:D4+F4+Bb4+D5:0.25:updown:0.7:4
+pattern arp_f:    arp:C4+F4+A4+C5:0.25:updown:0.7:4
+pattern arp_c:    arp:E4+G4+C5+E5:0.25:updown:0.7:4
+pattern arp_gm:   arp:D4+G4+Bb4+D5:0.25:updown:0.7:4
+pattern arp_a4:   @arp_dm @arp_bb @arp_f @arp_c
+pattern arp_b4:   @arp_gm @arp_bb @arp_f @arp_c
+pattern arp_full8: @arp_a4 @arp_b4
+pattern arp8_dm:  arp:D4+F4+A4+C5:0.5:updown:0.6:4
+pattern arp8_bb:  arp:D4+F4+Bb4+D5:0.5:updown:0.6:4
+pattern arp8_f:   arp:C4+F4+A4+C5:0.5:updown:0.6:4
+pattern arp8_c:   arp:E4+G4+C5+E5:0.5:updown:0.6:4
+pattern arp8_a4:  @arp8_dm @arp8_bb @arp8_f @arp8_c
+pattern arp_bridge: @arp_bb @arp_c @arp_dm @arp_c
+
+# --- bateria (1 compasso = 4 beats; 16avo = 0.25) ------------------------------
+pattern hat_8:      hat:0.5 hat:0.5 hat:0.5 hat:0.5 hat:0.5 hat:0.5 hat:0.5 openhat:0.5
+pattern beat_intro: kick:0.5 hat:0.5 hat:0.5 hat:0.5 snare:0.5 hat:0.5 kick:0.5 openhat:0.5
+pattern beat_verse: kick:0.25 hat:0.25 r:0.25 hat:0.25 snare:0.25 r:0.25 hat:0.25 r:0.25 kick:0.25 kick:0.25 hat:0.25 hat:0.25 snare:0.25 r:0.25 hat:0.25 openhat:0.25
+pattern beat_chorus: kick:0.25 hat:0.25 openhat:0.25 hat:0.25 snare:0.25 hat:0.25 openhat:0.25 hat:0.25 kick:0.25 hat:0.25 openhat:0.25 hat:0.25 snare:0.25 hat:0.25 openhat:0.25 hat:0.25
+pattern beat_half:  kick:0.25 r:0.25 hat:0.25 r:0.25 hat:0.25 r:0.25 hat:0.25 r:0.25 snare:0.25 r:0.25 hat:0.25 r:0.25 kick:0.25 r:0.25 hat:0.25 openhat:0.25
+pattern fill_a:     snare:0.25 hat:0.25 snare:0.25 hat:0.25 snare:0.25 snare:0.25 tom:0.25 tom:0.25 tom:0.25 tom:0.25 snare:0.25 snare:0.25 snare:0.25 snare:0.25 snare:0.25 crash:0.25
+pattern fill_b:     kick:0.25 hat:0.25 snare:0.25 hat:0.25 kick:0.25 hat:0.25 snare:0.25 hat:0.25 snare:0.25 snare:0.25 snare:0.25 snare:0.25 tom:0.25 tom:0.25 snare:0.125 snare:0.125 snare:0.125 crash:0.125
+
+# --- melodias (8 colcheias por compasso) ---------------------------------------
+pattern mel_intro4: r:1 A4:0.5 D5:0.5 F5:0.5 E5:0.5 D5:1 | r:1 Bb4:0.5 D5:0.5 F5:0.5 G5:0.5 A5:1 | F5:0.5 A5:0.5 C6:0.5 A5:0.5 F5:1 r:1 | E5:0.5 G5:0.5 C6:1 r:2
+
+pattern mel_verse8: D5:0.5 r:0.5 D5:0.5 F5:0.5 E5:0.5 D5:0.5 A4:1 | Bb4:0.5 D5:0.5 F5:0.5 r:0.5 D5:0.5 F5:0.5 G5:1 | A5:0.5 r:0.5 G5:0.5 F5:0.5 C5:0.5 F5:0.5 A5:1 | G5:0.5 E5:0.5 G5:0.5 r:0.5 E5:0.5 D5:0.5 C5:1 | D5:0.5 G5:0.5 Bb5:0.5 A5:0.5 G5:0.5 D5:0.5 G5:1 | F5:0.5 A5:0.5 Bb5:0.5 A5:0.5 F5:0.5 D5:0.5 F5:1 | A5:0.5 C6:0.5 A5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:1 | E5:0.5 G5:0.5 C6:0.5 Bb5:0.5 A5:0.5 G5:0.5 E5:1
+
+pattern mel_chorus8: D5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:1 E5:0.5 D5:0.5 | F5:0.5 D5:0.5 Bb4:1 D5:0.5 F5:0.5 G5:0.5 A5:0.5 | A5:1 G5:0.5 F5:0.5 C5:0.5 F5:0.5 A5:0.5 C6:0.5 | G5:0.5 E5:0.5 G5:0.5 C6:0.5 Bb5:0.5 A5:0.5 G5:1 | D5:0.5 G5:0.5 Bb5:0.5 A5:0.5 G5:1 D5:1 | F5:0.5 G5:0.5 A5:0.5 F5:0.5 D5:1 F5:0.5 Bb5:0.5 | A5:0.5 C6:0.5 A5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:0.5 G5:0.5 | E5:0.5 G5:0.5 C6:1 Bb5:0.5 A5:0.5 G5:0.5 E5:0.5
+
+pattern mel_break4: A5:1 D5:1 F5:1 E5:1 | D5:1 r:0.5 A4:0.5 D5:1 r:1 | F5:1 D5:1 Bb4:1 D5:1 | E5:1 G5:1 C6:2
+
+pattern mel_bridge4: D5:0.5 F5:0.5 Bb5:0.5 A5:0.5 F5:0.5 D5:0.5 F5:1 | E5:0.5 G5:0.5 C6:0.5 Bb5:0.5 G5:0.5 E5:0.5 G5:1 | A5:0.5 D6:0.5 C6:0.5 A5:0.5 F5:0.5 A5:0.5 D6:1 | E5:0.5 G5:0.5 C6:0.5 Bb5:0.5 A5:0.5 G5:0.5 E5:1
+
+pattern mel_outro4: A4:0.5 D5:0.5 F5:0.5 E5:0.5 D5:2 | r:1 Bb4:0.5 D5:0.5 F5:0.5 A5:0.5 Bb5:1 | G5:0.5 E5:0.5 G5:0.5 C6:0.5 Bb5:0.5 A5:0.5 G5:1 | F5:0.5 E5:0.5 D5:3
+
+# --- instrumentos --------------------------------------------------------------
+instrument drums      preset=drums
+instrument chip       preset=chip_lead duty=0.25 cutoff=6200 vibrato_hz=6 vibrato_cents=10 vibrato_delay=0.18 release=0.1
+instrument lead       preset=synth_lead cutoff=3000 resonance=1.15 unison=3 detune_cents=10 vibrato_cents=10 release=0.24
+instrument bass_soft  preset=bass cutoff=520 resonance=1.2 cutoff_env_octaves=1.8 cutoff_env_time=0.12 release=0.05
+instrument bass_drive preset=bass cutoff=820 resonance=1.4 cutoff_env_octaves=2.2 cutoff_env_time=0.1 release=0.05
+instrument sub        preset=sub_bass
+instrument pluck      preset=pluck cutoff=2600 resonance=1.5 cutoff_env_octaves=1.5 cutoff_env_time=0.09 decay=0.17 sustain=0 release=0.16 noise=0.03
+instrument pad        preset=pad attack=0.3 decay=0.5 sustain=0.85 release=0.9 cutoff=1900
+instrument strings    preset=strings attack=0.18 cutoff=2600 release=0.5
+
+# --- bateria -------------------------------------------------------------------
+track drums instrument=drums gain_db=-3.5 pan=0 reverb=0.07 reverb_decay=1.2
+[intro]
+notes: @hat_8*2 @beat_intro*2
+[verso] instrument=drums gain_db=-3.5
+notes: @beat_verse*7 @fill_a
+[refrao] instrument=drums gain_db=-2.5
+notes: @beat_chorus*7 @fill_a
+[pausa] instrument=drums gain_db=-4
+notes: @beat_half*3 @fill_a
+[ponte] instrument=drums gain_db=-3
+notes: @beat_verse*2 @beat_chorus @fill_b
+[final] instrument=drums gain_db=-3.5
+notes: @beat_chorus*7 @fill_a
+[outro] instrument=drums gain_db=-3.5
+notes: @beat_intro*2 @hat_8 kick+crash:1 r:3
+
+# --- pad (acordes) -------------------------------------------------------------
+track pad instrument=pad gain_db=-13 pan=0 reverb=0.4 reverb_decay=2.4
+[intro] instrument=pad lowpass=1600 gain_db=-13
+notes: @ch_a4
+[verso] instrument=pad gain_db=-12.5
+notes: @ch_full8
+[refrao] instrument=pad lowpass=2600 gain_db=-10.5 reverb=0.45
+notes: @ch_full8
+[pausa] instrument=pad lowpass=1800 gain_db=-9.5 reverb=0.5 reverb_decay=3
+notes: @ch_a4
+[ponte] instrument=pad lowpass=2400 gain_db=-11
+notes: @ch_bridge4
+[final] instrument=pad lowpass=3000 gain_db=-11 reverb=0.45
+notes: @ch_full8
+[outro] instrument=pad gain_db=-13 reverb=0.5
+notes: @ch_outro4
+
+# --- cordas (levantam a ponte e o refrao final) --------------------------------
+track strings instrument=strings gain_db=-14 pan=0 reverb=0.45 reverb_decay=2.4
+[ponte] instrument=strings gain_db=-14
+notes: @ch_bridge4
+[final] instrument=strings gain_db=-13 octave=1
+notes: @ch_full8
+
+# --- baixo (ducking no bumbo) --------------------------------------------------
+track bass instrument=bass_soft gain_db=-8 pan=0 highpass=35 duck_source=drums duck_db=5 duck_attack=0.004 duck_release=0.12 duck_trigger=kick
+[intro] instrument=bass_soft gain_db=-9.5
+notes: r:8 @bs8+3 @bs8-2
+[verso] instrument=bass_soft gain_db=-8
+notes: @bs8_full8
+[refrao] instrument=bass_drive gain_db=-6.5
+notes: @bs16_full8
+[pausa] instrument=bass_soft gain_db=-8.5
+notes: @bs8_a4
+[ponte] instrument=bass_soft gain_db=-8
+notes: @bs_bridge
+[final] instrument=bass_drive gain_db=-6
+notes: @bs16_full8
+[outro] instrument=bass_soft gain_db=-8.5
+notes: @bs_outro
+
+# --- sub-baixo ----------------------------------------------------------------
+track sub instrument=sub_bass gain_db=-11 pan=0 duck_source=drums duck_db=6 duck_attack=0.004 duck_release=0.16 duck_trigger=kick
+[intro] instrument=sub_bass gain_db=-12
+notes: r:8 F2:2 F2:2 C2:2 C2:2
+[verso] instrument=sub_bass gain_db=-11
+notes: @sub_full8
+[refrao] instrument=sub_bass gain_db=-9
+notes: @sub_full8
+[pausa] instrument=sub_bass gain_db=-11
+notes: @sub_break
+[ponte] instrument=sub_bass gain_db=-10
+notes: @sub_bridge
+[final] instrument=sub_bass gain_db=-8.5
+notes: @sub_full8
+[outro] instrument=sub_bass gain_db=-11
+notes: @sub_outro
+
+# --- arpejo (pluck) ------------------------------------------------------------
+track arp instrument=pluck gain_db=-9.5 pan=-0.3 reverb=0.22 reverb_decay=2 delay=0.16 delay_beats=0.5 delay_feedback=0.28
+[intro] instrument=pluck gain_db=-10
+notes: @arp_a4
+[verso] instrument=pluck gain_db=-9.5
+notes: @arp_full8
+[refrao] instrument=pluck gain_db=-7.5 pan=-0.25
+notes: @arp_full8
+[pausa] instrument=pluck gain_db=-8.5
+notes: @arp8_a4
+[ponte] instrument=pluck gain_db=-7.5
+notes: @arp_bridge
+[final] instrument=pluck gain_db=-9 pan=0.3
+notes: @arp_full8
+[outro] instrument=pluck gain_db=-9.5
+notes: @arp_a4
+
+# --- chip lead: tema principal dos versos, pausa, ponte e outro ----------------
+track chip instrument=chip gain_db=-8.5 pan=0.18 reverb=0.24 reverb_decay=2 delay=0.14 delay_beats=0.75 delay_feedback=0.28
+[intro] instrument=chip gain_db=-10.5
+notes: @mel_intro4
+[verso] instrument=chip gain_db=-8.5
+notes: @mel_verse8
+[pausa] instrument=chip gain_db=-11.5 reverb=0.36
+notes: @mel_break4
+[ponte] instrument=chip gain_db=-10.5
+notes: @mel_bridge4
+[final] instrument=chip gain_db=-14
+notes: @mel_chorus8+12
+[outro] instrument=chip gain_db=-9.5
+notes: @mel_outro4
+
+# --- lead synth: tema dos refroes, ponte e refrao final ------------------------
+track lead instrument=lead gain_db=-6.5 pan=-0.12 reverb=0.26 reverb_decay=2.2 delay=0.14 delay_beats=0.75 delay_feedback=0.28
+[refrao] instrument=lead gain_db=-6.5
+notes: @mel_chorus8
+[ponte] instrument=lead gain_db=-8
+notes: @mel_bridge4
+[final] instrument=lead gain_db=-6 reverb=0.3
+notes: @mel_chorus8
