@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -40,7 +40,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.2.1</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.2.2</span>
         </div>
       </div>
       <div class="top-actions">
@@ -239,11 +239,14 @@
         <p class="hint keys-hint">Setas / WASD mover · Espaço plantar bomba</p>
 
         <div class="touch-controls" id="touchControls" aria-label="Controles de toque">
-          <div class="dpad">
-            <button class="dpad-btn up" data-dir="1" type="button" aria-label="Cima">▲</button>
-            <button class="dpad-btn left" data-dir="3" type="button" aria-label="Esquerda">◀</button>
-            <button class="dpad-btn right" data-dir="4" type="button" aria-label="Direita">▶</button>
-            <button class="dpad-btn down" data-dir="2" type="button" aria-label="Baixo">▼</button>
+          <div class="joystick" id="joystick" aria-label="Joystick de movimento">
+            <div class="joy-base" id="joyBase">
+              <span class="joy-arrow up" aria-hidden="true">▲</span>
+              <span class="joy-arrow down" aria-hidden="true">▼</span>
+              <span class="joy-arrow left" aria-hidden="true">◀</span>
+              <span class="joy-arrow right" aria-hidden="true">▶</span>
+              <div class="joy-knob" id="joyKnob" aria-hidden="true"></div>
+            </div>
           </div>
           <button class="bomb-btn" id="touchBomb" type="button" aria-label="Plantar bomba">
             <span class="bomb-ring" aria-hidden="true"></span>
@@ -285,7 +288,7 @@
       <h2 id="helpTitle">Como jogar</h2>
       <div class="help-grid">
         <div class="help-item"><b>🎯 Objetivo</b><span>Seja o último de pé em cada rodada. Cada vitória vale 1 ponto; quem chegar a 3 pontos primeiro vence a partida.</span></div>
-        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel). <kbd>Espaço</kbd>, <kbd>Enter</kbd> ou o botão de bomba para plantar. No celular, use o direcional na tela.</span></div>
+        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel). <kbd>Espaço</kbd>, <kbd>Enter</kbd> ou o botão de bomba para plantar. No celular, arraste o <b>joystick</b> na tela: quanto mais para o lado, na direção escolhida, o personagem anda; solte para parar.</span></div>
         <div class="help-item"><b>💣 Bombas</b><span>A bomba explode após ~2 segundos e solta chamas em cruz. O fogo para em paredes de pedra, destrói tijolos e é bloqueado por eles. Você pode sair de cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba. O botão de bomba mostra o número de bombas prontas e o anel esvazia até a próxima ficar disponível.</span></div>
         <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> (pode plantar mais de uma), <b>+alcance</b> (chamas mais longas) e <b>+velocidade</b> (anda mais rápido). Chamas posteriores queimam power-ups não coletados.</span></div>
         <div class="help-item"><b>🧱 Eventos da arena</b><span>Depois de 30 s, paredes fixas começam a sumir sozinhas a cada 2,5 s. A partir de 60 s a arena fecha pelas bordas até sobrar um quadrado central de 5×5 — quem for pego pela parede é esmagado.</span></div>
@@ -299,6 +302,6 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="game.js?v=6"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

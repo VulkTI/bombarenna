@@ -1160,6 +1160,7 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   min-width: 0;
 }
 .chip-status { white-space: nowrap; }
+.chip-score { display: none; white-space: nowrap; color: #ffd98f; font-weight: 900; }
 .chip-stats { display: inline-flex; gap: 5px; white-space: nowrap; color: #aeb8de; margin-left: auto; }
 .chip.me { border-color: rgba(255, 176, 32, 0.6); box-shadow: 0 0 0 2px rgba(255, 176, 32, 0.12); }
 .chip.out { opacity: 0.45; }
@@ -1209,9 +1210,9 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: 11px;
+    gap: 8px;
     width: 100%;
-    padding: 12px;
+    padding: 12px 10px 12px 12px;
     border-radius: 18px;
     background: rgba(9, 13, 30, 0.62);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1239,8 +1240,8 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
     display: grid;
     place-items: center;
     flex: none;
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     font-family: var(--font-title);
     font-weight: 800;
@@ -1259,11 +1260,16 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
     flex: 1;
     min-width: 0;
   }
-  body:not(.touch) .game-side .chip-line { gap: 6px; width: 100%; }
-  body:not(.touch) .game-side .chip .dot { width: 10px; height: 10px; }
-  body:not(.touch) .game-side .chip .chip-name { max-width: none; flex: 1; font-size: 1.08rem; font-weight: 800; }
-  body:not(.touch) .game-side .pips { margin-left: auto; gap: 4px; }
-  body:not(.touch) .game-side .pips i { width: 10px; height: 10px; }
+  body:not(.touch) .game-side .chip-line { gap: 4px; width: 100%; }
+  body:not(.touch) .game-side .chip .dot { width: 9px; height: 9px; }
+  body:not(.touch) .game-side .chip .chip-name { max-width: none; flex: 1 1 auto; min-width: 0; font-size: 1.02rem; font-weight: 800; }
+  body:not(.touch) .game-side .chip-tags { gap: 2px; }
+  /* Na coluna o selo "Você" sai (o card já é dourado e o nome fica na cor de
+     destaque); assim o nome do jogador aparece inteiro. */
+  body:not(.touch) .game-side .chip .tag.you { display: none; }
+  body:not(.touch) .game-side .chip.me .chip-name { color: #ffd98f; }
+  body:not(.touch) .game-side .pips { margin-left: auto; gap: 3px; }
+  body:not(.touch) .game-side .pips i { width: 8px; height: 8px; }
   body:not(.touch) .game-side .chip-sub {
     width: auto;
     padding-left: 0;
@@ -1546,38 +1552,103 @@ body.touch #screen-game.active .touch-controls {
 body.touch .keys-hint { display: none; }
 body.touch .arena-shell { width: min(100%, 800px); }
 
-.dpad {
-  display: grid;
-  grid-template-columns: repeat(3, 58px);
-  grid-template-rows: repeat(3, 58px);
-  gap: 5px;
+/* Joystick analógico: base circular fixa + bolinha que segue o dedo (limitada
+   ao raio). A direção segue o eixo dominante; soltar centraliza e para. */
+.joystick {
+  --joy-size: 170px;
   flex: none;
-}
-.dpad-btn {
-  width: 58px;
-  height: 58px;
-  border-radius: 17px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(32, 40, 80, 0.92);
-  color: #e3e9ff;
-  font-size: 1.1rem;
+  width: var(--joy-size);
+  height: var(--joy-size);
   display: grid;
   place-items: center;
   touch-action: none;
-  cursor: pointer;
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  transition: background 0.08s ease, transform 0.08s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
-.dpad-btn.up { grid-area: 1 / 2; }
-.dpad-btn.left { grid-area: 2 / 1; }
-.dpad-btn.right { grid-area: 2 / 3; }
-.dpad-btn.down { grid-area: 3 / 2; }
-.dpad-btn.pressed {
-  background: linear-gradient(180deg, #ffc554, #ff9c21);
-  color: #2b1700;
-  border-color: rgba(255, 255, 255, 0.4);
-  transform: translateY(3px);
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+.joy-base {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 34%, rgba(96, 114, 205, 0.42), rgba(20, 27, 62, 0.92) 60%, rgba(8, 11, 28, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 10px 24px rgba(0, 0, 0, 0.55),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.06),
+    0 14px 30px -12px rgba(0, 0, 0, 0.85);
+  cursor: grab;
+  touch-action: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.joy-base::before {
+  content: '';
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.joy-base.active {
+  cursor: grabbing;
+  border-color: rgba(255, 176, 32, 0.55);
+  box-shadow:
+    inset 0 10px 24px rgba(0, 0, 0, 0.55),
+    0 0 0 4px rgba(255, 176, 32, 0.14),
+    0 14px 30px -12px rgba(0, 0, 0, 0.85);
+}
+.joy-arrow {
+  position: absolute;
+  color: rgba(196, 208, 250, 0.55);
+  font-size: 0.8rem;
+  line-height: 1;
+  pointer-events: none;
+  transition: color 0.08s ease, text-shadow 0.08s ease, transform 0.08s ease;
+}
+.joy-arrow.up { top: 8%; left: 50%; transform: translateX(-50%); }
+.joy-arrow.down { bottom: 8%; left: 50%; transform: translateX(-50%); }
+.joy-arrow.left { left: 8%; top: 50%; transform: translateY(-50%); }
+.joy-arrow.right { right: 8%; top: 50%; transform: translateY(-50%); }
+.joy-base.dir-up .joy-arrow.up,
+.joy-base.dir-down .joy-arrow.down,
+.joy-base.dir-left .joy-arrow.left,
+.joy-base.dir-right .joy-arrow.right {
+  color: #ffcf5c;
+  text-shadow: 0 0 10px rgba(255, 176, 32, 0.9);
+}
+.joy-base.dir-up .joy-arrow.up { transform: translate(-50%, -2px); }
+.joy-base.dir-down .joy-arrow.down { transform: translate(-50%, 2px); }
+.joy-base.dir-left .joy-arrow.left { transform: translate(-2px, -50%); }
+.joy-base.dir-right .joy-arrow.right { transform: translate(2px, -50%); }
+.joy-knob {
+  --jx: 0px;
+  --jy: 0px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 42%;
+  height: 42%;
+  border-radius: 50%;
+  transform: translate(calc(-50% + var(--jx)), calc(-50% + var(--jy)));
+  background: radial-gradient(circle at 36% 30%, #ffe7b0, #ffbd45 40%, #ff8a1f 74%, #d9650b 100%);
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  box-shadow:
+    0 8px 18px -6px rgba(0, 0, 0, 0.8),
+    inset 0 -4px 8px rgba(140, 60, 0, 0.45),
+    0 0 24px -6px rgba(255, 138, 31, 0.8);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 0.16s cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+.joy-base.active .joy-knob { transition: none; }
+.joy-knob::after {
+  content: '';
+  position: absolute;
+  inset: 31%;
+  border-radius: 50%;
+  background: rgba(52, 26, 0, 0.55);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 .bomb-btn {
   --p: 1;
@@ -1850,8 +1921,15 @@ kbd {
   .round-badge, .event-badge { padding: 6px 10px; }
   .chip { padding: 6px 8px; gap: 5px; font-size: 0.82rem; }
   .chip .dot { width: 8px; height: 8px; }
-  .chip .chip-name { max-width: 84px; }
-  .chip-sub { font-size: 0.65rem; padding-left: 13px; gap: 4px; }
+  .chip-line { gap: 4px; }
+  /* No HUD compacto o nome tem prioridade: o selo "Você" vira destaque na cor
+     (o card já tem borda dourada), sobrando espaço para o nome inteiro. */
+  .chip .chip-name { max-width: 110px; flex: 1 1 auto; min-width: 0; }
+  .chip-tags { gap: 2px; }
+  .chip .tag.you { display: none; }
+  .chip.me .chip-name { color: #ffd98f; }
+  .chip-sub { font-size: 0.65rem; padding-left: 13px; gap: 4px; flex-wrap: wrap; row-gap: 1px; }
+  .chip-stats { gap: 4px; }
   body.touch .arena-shell { width: 100%; }
   .overlay-card { padding: 16px 14px; border-radius: 18px; }
   .overlay-emoji { font-size: 2rem; }
@@ -1861,6 +1939,13 @@ kbd {
   .spec-banner { font-size: 0.74rem; padding: 6px 12px; top: 6px; }
   .modal-card { padding: 22px 16px 16px; border-radius: 20px; }
   .req-panel { right: 10px; bottom: 10px; }
+}
+
+/* Celular em pé: o placar vira texto (0/3) na linha de status e os pontinhos
+   saem da linha do nome — assim o nome do jogador aparece inteiro. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .chip-line .pips { display: none; }
+  .chip-score { display: inline-flex; }
 }
 
 /* Telas estreitas: durante o jogo a topbar fica só com o logo, nome, Sair, som e
@@ -1878,11 +1963,12 @@ kbd {
   .brand-text { font-size: 1.05rem; }
   .name-chip-ico { display: none; }
   .name-chip-text { max-width: 64px; }
-  .dpad { grid-template-columns: repeat(3, 50px); grid-template-rows: repeat(3, 50px); gap: 4px; }
-  .dpad-btn { width: 50px; height: 50px; border-radius: 14px; }
+  .joystick { --joy-size: 150px; }
+  .joy-arrow { font-size: 0.72rem; }
   .bomb-btn { --bomb-size: 84px; }
   .touch-controls { gap: 14px; }
-  .chip .chip-name { max-width: 70px; }
+  .chip .chip-name { max-width: none; }
+  .chip-sub { font-size: 0.62rem; padding-left: 11px; gap: 3px; flex-wrap: nowrap; }
   .chip-stats { gap: 3px; }
   .leave-game-btn { padding: 0 10px; }
   .req-btns { flex-direction: column; }
@@ -1942,12 +2028,15 @@ kbd {
   .chip { flex: 1 1 0; min-width: 0; padding: 4px 7px; gap: 4px; font-size: 0.8rem; border-radius: 11px; }
   .chip-main { flex-wrap: nowrap; }
   .chip-sub { display: none; }
-  .chip .chip-name { max-width: none; flex: 1; }
+  .chip .chip-name { max-width: none; flex: 1 1 auto; min-width: 0; }
+  .chip-line { gap: 3px; }
+  .chip .pips { gap: 2px; margin-left: 0; }
+  .chip .pips i { width: 6px; height: 6px; }
   .chip-tags { display: none; }
   .round-badge, .event-badge { padding: 5px 8px; font-size: 0.74rem; }
   body.touch #screen-game.active .touch-controls { top: 56%; }
-  body.touch .dpad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; }
-  body.touch .dpad-btn { width: 46px; height: 46px; border-radius: 13px; font-size: 0.95rem; }
+  body.touch .joystick { --joy-size: 132px; }
+  body.touch .joy-arrow { font-size: 0.64rem; }
   body.touch .bomb-btn { --bomb-size: 76px; }
   body.touch .bomb-count { min-width: 26px; height: 26px; font-size: 0.88rem; }
   .touch-controls { gap: 10px; }

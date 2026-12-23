@@ -68,6 +68,7 @@
     remote: new Map(), // id → { x, y, walk, moving } suavização dos demais jogadores
     keys: [],
     touchPointers: new Map(),
+    joy: { pointerId: null, dir: 0 },
     soundOn: true,
     overlaySig: '',
     overlayKind: '',
@@ -691,6 +692,7 @@
     S.floaters.length = 0;
     S.shake = 0;
     S.touchPointers.clear();
+    joyReset();
     S.keys.length = 0;
     hideOverlay();
     $('deadBanner').classList.add('hidden');
@@ -1448,7 +1450,7 @@
           <span class="chip-tags">${tags.join('')}</span>
           <span class="pips" aria-label="${p.score} de ${target} vitórias">${pips}</span>
         </span>
-        ${opts.playing ? `<span class="chip-sub"><span class="chip-status">${status}</span>${stats}</span>` : ''}
+        ${opts.playing ? `<span class="chip-sub"><span class="chip-status">${status}</span><span class="chip-score" title="${p.score} de ${target} vitórias">${p.score}/${target}</span>${stats}</span>` : ''}
       </span>
     </div>`;
   }
@@ -1693,12 +1695,92 @@
     sendMsg({ t: 'bomb' });
   }
 
+  function joyReset() {
+    const base = $('joyBase');
+    const knob = $('joyKnob');
+    S.joy.pointerId = null;
+    S.joy.dir = 0;
+    S.touchPointers.delete('joy');
+    if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    if (knob) {
+      knob.style.setProperty('--jx', '0px');
+      knob.style.setProperty('--jy', '0px');
+    }
+  }
+
   function releaseAllInputs() {
     S.keys.length = 0;
     S.touchPointers.clear();
+    joyReset();
     S.local.tapDir = 0;
     S.local.tapUntil = 0;
-    document.querySelectorAll('.dpad-btn.pressed, .bomb-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+    document.querySelectorAll('.bomb-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+  }
+
+  // Joystick analógico: a bolinha segue o dedo (limitada ao raio útil) e a
+  // direção segue o eixo dominante, com zona morta no centro. O estado entra
+  // no mesmo mapa dos antigos botões (S.touchPointers), então heldDir() e o
+  // movimento por pixel continuam iguais.
+  function setupJoystick() {
+    const base = $('joyBase');
+    const knob = $('joyKnob');
+    if (!base || !knob) return;
+    const update = (e) => {
+      const r = base.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const maxR = r.width * 0.31;
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      knob.style.setProperty('--jx', dx.toFixed(1) + 'px');
+      knob.style.setProperty('--jy', dy.toFixed(1) + 'px');
+      const dead = maxR * 0.28;
+      let dir = 0;
+      if (dist >= dead) {
+        if (Math.abs(dx) >= Math.abs(dy)) dir = dx > 0 ? 4 : 3;
+        else dir = dy > 0 ? 2 : 1;
+      }
+      S.joy.dir = dir;
+      if (dir) S.touchPointers.set('joy', dir);
+      else S.touchPointers.delete('joy');
+      base.classList.toggle('dir-up', dir === 1);
+      base.classList.toggle('dir-down', dir === 2);
+      base.classList.toggle('dir-left', dir === 3);
+      base.classList.toggle('dir-right', dir === 4);
+      if (dir) rememberTap(dir);
+    };
+    const release = (e) => {
+      if (S.joy.pointerId == null) return;
+      if (e && e.pointerId != null && e.pointerId !== S.joy.pointerId) return;
+      joyReset();
+    };
+    base.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      soundUnlock();
+      if (S.joy.pointerId != null && S.joy.pointerId !== e.pointerId) return;
+      S.joy.pointerId = e.pointerId;
+      try {
+        base.setPointerCapture(e.pointerId);
+      } catch (_) {
+        /* ignora */
+      }
+      base.classList.add('active');
+      update(e);
+    });
+    base.addEventListener('pointermove', (e) => {
+      if (S.joy.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      update(e);
+    });
+    base.addEventListener('pointerup', release);
+    base.addEventListener('pointercancel', release);
+    base.addEventListener('lostpointercapture', release);
+    base.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   // =========================================================================
@@ -3103,33 +3185,8 @@
       }
     });
 
-    // direcional (toque)
-    document.querySelectorAll('.dpad-btn').forEach((btn) => {
-      const dir = Number(btn.getAttribute('data-dir'));
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        soundUnlock();
-        try {
-          btn.setPointerCapture(e.pointerId);
-        } catch (_) {
-          /* ignora */
-        }
-        S.touchPointers.delete(e.pointerId);
-        S.touchPointers.set(e.pointerId, dir);
-        btn.classList.add('pressed');
-        rememberTap(dir);
-      });
-      const release = (e) => {
-        if (S.touchPointers.has(e.pointerId)) S.touchPointers.delete(e.pointerId);
-        let stillHeld = false;
-        for (const d of S.touchPointers.values()) if (d === dir) stillHeld = true;
-        if (!stillHeld) btn.classList.remove('pressed');
-      };
-      btn.addEventListener('pointerup', release);
-      btn.addEventListener('pointercancel', release);
-      btn.addEventListener('lostpointercapture', release);
-      btn.addEventListener('contextmenu', (e) => e.preventDefault());
-    });
+    // joystick (toque)
+    setupJoystick();
 
     // botão de bomba: o mesmo desenho/comportamento no computador e no toque
     for (const id of ['touchBomb', 'bombBtn']) {

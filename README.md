@@ -16,7 +16,7 @@ Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria um
 - **Sair da partida** a qualquer momento pelo botão **🚪 Sair** na barra superior.
 - **Botão de bomba também no computador**: o mesmo círculo grande do celular fica ao lado da arena (ou tecla `Espaço`), com um **anel que se desfaz em sentido anti-horário** até a bomba ficar pronta de novo e um **número no canto inferior direito** com quantas bombas estão prontas (0 quando nenhuma).
 - **Tela cheia**: botão **⛶** na barra superior; no celular o jogo abre em tela cheia sozinho ao criar/entrar numa sala (Android e navegadores de desktop com Fullscreen API). No iPhone, o `manifest.webmanifest` + “Adicionar à Tela de Início” abrem sem a barra do Safari.
-- **Computador**: os cards dos jogadores ficam numa coluna à esquerda, altos e com avatar, nome, vitórias, status e poderes; no celular o HUD fica compacto no topo e o direcional e o botão de bomba ficam embaixo (ou nas laterais, em paisagem).
+- **Computador**: os cards dos jogadores ficam numa coluna à esquerda, altos e com avatar, nome, vitórias, status e poderes; no celular o HUD fica compacto no topo (o nome do jogador sempre inteiro, o selo “Você” vira destaque dourado e o placar vira `0/3` na linha de status) e o **joystick analógico** e o botão de bomba ficam embaixo (ou nas laterais, em paisagem).
 - **Versão visível**: a marca no topo mostra `vX.Y.Z · commit` (lido de `/healthz`), atualizada a cada commit.
 
 ---
@@ -45,12 +45,12 @@ Um Bomberman **multiplayer online** que roda inteiro no navegador: você cria um
 
 | Ação | Teclado | Celular |
 | --- | --- | --- |
-| Andar | Setas ou `W` `A` `S` `D` | Direcional na tela |
+| Andar | Setas ou `W` `A` `S` `D` | Joystick analógico na tela (arraste; solte para parar) |
 | Plantar bomba | `Espaço`, `Enter`, `E` ou o botão circular ao lado da arena | Botão 💣 com anel e contador |
 | Trocar o nome | Clique no seu nome na barra superior | Toque no seu nome na barra superior |
 | Fechar ajuda | `Esc` | Botão ✕ |
 
-O movimento é **por pixel**: segurando uma direção o personagem anda continuamente (uma direção por vez) e, ao soltar, para onde estiver, inclusive entre duas casas; ao encostar numa parede ou numa curva, ele se alinha sozinho com o corredor. Um toque rápido na direção dá um passo curto.
+O movimento é **por pixel**: segurando uma direção o personagem anda continuamente (uma direção por vez) e, ao soltar, para onde estiver, inclusive entre duas casas; ao encostar numa parede ou numa curva, ele se alinha sozinho com o corredor. Um toque rápido na direção dá um passo curto. No celular, o joystick funciona do mesmo jeito: a bolinha acompanha o dedo (limitada ao raio da base), a direção segue o eixo dominante com uma pequena zona morta no centro e as setas da base acendem na direção ativa.
 
 O botão de bomba mostra um **anel laranja**: com bomba pronta o anel fica cheio e o número no canto inferior direito indica quantas estão disponíveis (ex.: `1`, ou `2` com o power-up 💣). Ao plantar, o número cai para `0` e o anel se desfaz em sentido **anti-horário** até a explosão; quando a bomba some, o anel volta a encher e o número volta a subir. Sem bombas prontas, o botão não planta outra (o `Espaço` também é ignorado).
 
