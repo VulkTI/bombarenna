@@ -36,6 +36,17 @@ const MAX_RANGE = 6;
 const MAX_BOMBS = 6;
 const POWERUP_CHANCE = 0.36;
 
+// Movimento contínuo (por pixel): cada jogador tem uma caixa de colisão
+// quadrada centrada em (x, y). A velocidade percebida é a mesma de antes:
+// uma casa (TILE px) a cada stepMsFor(speed) ms.
+const TILE = 48;
+const HALF = 13;                 // meia largura da caixa de colisão (px)
+const MAP_W = COLS * TILE;
+const MAP_H = ROWS * TILE;
+const MOVE_ALLOW_MS = 260;       // folga na validação de velocidade (jitter/rajadas)
+const MAX_SPECTATORS = 20;
+const REQUEST_TTL_MS = 45000;    // tempo para o anfitrião responder um pedido de entrada
+
 function envNumber(name, def) {
   const raw = process.env[name];
   if (raw == null || raw === '') return def;
@@ -78,9 +89,36 @@ const NAME_MAX = 14;
 // ---------------------------------------------------------------------------
 const rooms = new Map();
 let botSeq = 0;
+let specSeq = 0;
+let reqSeq = 0;
 
 function stepMsFor(speed) {
   return Math.round(STEP_BASE * Math.pow(STEP_FACTOR, speed));
+}
+
+function speedPxPerMs(speed) {
+  return TILE / stepMsFor(speed);
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function cleanVisibility(v) {
+  return v === 'code' || v === 'private' ? v : 'public';
+}
+
+function makeSettings(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    visibility: cleanVisibility(s.visibility),
+    allowSpectators: s.allowSpectators !== false,
+    allowJoin: s.allowJoin !== false,
+  };
 }
 
 function dirDelta(d) {
@@ -161,17 +199,29 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/healthz') {
     let players = 0;
-    for (const r of rooms.values()) players += r.players.size;
+    let spectators = 0;
+    for (const r of rooms.values()) {
+      players += r.players.size;
+      spectators += r.spectators.size;
+    }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       ok: true,
       rooms: rooms.size,
       players,
+      spectators,
       version: APP_VERSION,
       // Ajuda a confirmar qual commit está publicado no Render (env automática RENDER_GIT_COMMIT).
       commit: process.env.RENDER_GIT_COMMIT || null,
       clientMove: true,
+      pixelMove: true,
     }));
+    return;
+  }
+
+  if (url.pathname === '/api/rooms') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(roomsApiPayload()));
     return;
   }
 
@@ -209,10 +259,13 @@ const server = http.createServer((req, res) => {
 // ---------------------------------------------------------------------------
 // Salas e jogadores
 // ---------------------------------------------------------------------------
-function createRoom(code) {
+function createRoom(code, rawSettings) {
   const room = {
     code,
     players: new Map(),
+    spectators: new Map(),
+    joinRequests: new Map(),
+    settings: makeSettings(rawSettings),
     hostId: null,
     phase: 'lobby', // lobby | playing | roundEnd | matchEnd
     map: null,
@@ -230,6 +283,67 @@ function createRoom(code) {
   };
   rooms.set(code, room);
   return room;
+}
+
+// Resumo das salas para o menu "Entrar em sala" e para a seção "Ao vivo".
+// Salas com visibilidade 'code' nunca aparecem aqui. Ordem: públicas com vaga
+// (ordem aleatória a cada consulta) → públicas cheias → públicas bloqueadas →
+// privadas. "live" traz as partidas públicas que qualquer um pode assistir.
+function roomsApiPayload() {
+  const now = Date.now();
+  const open = [];
+  const full = [];
+  const blocked = [];
+  const priv = [];
+  const live = [];
+  for (const room of rooms.values()) {
+    if (room.settings.visibility === 'code') continue;
+    const players = room.players.size;
+    const inGame = room.phase !== 'lobby';
+    const host = room.hostId ? room.players.get(room.hostId) : null;
+    const item = {
+      code: room.code,
+      visibility: room.settings.visibility,
+      phase: room.phase,
+      inGame,
+      players,
+      max: MAX_PLAYERS,
+      full: players >= MAX_PLAYERS,
+      allowJoin: room.settings.allowJoin,
+      allowSpectators: room.settings.allowSpectators,
+      hostName: host ? host.name : '',
+      spectators: room.spectators.size,
+      round: room.round,
+      target: MATCH_TARGET,
+      createdAt: room.createdAt,
+    };
+    if (room.settings.visibility === 'public') {
+      if (!room.settings.allowJoin) blocked.push(item);
+      else if (item.full) full.push(item);
+      else open.push(item);
+      if (room.settings.allowSpectators && (room.phase === 'playing' || room.phase === 'roundEnd')) {
+        const alive = [...room.players.values()].filter((p) => p.inRound && p.alive).length;
+        live.push({
+          code: room.code,
+          phase: room.phase,
+          round: room.round,
+          target: MATCH_TARGET,
+          alive,
+          players,
+          max: MAX_PLAYERS,
+          spectators: room.spectators.size,
+          hostName: item.hostName,
+          createdAt: room.createdAt,
+        });
+      }
+    } else if (room.settings.visibility === 'private') {
+      priv.push(item);
+    }
+  }
+  shuffle(open);
+  shuffle(priv);
+  live.sort((a, b) => b.players - a.players || b.spectators - a.spectators || a.createdAt - b.createdAt);
+  return { ok: true, now, rooms: [...open, ...full, ...blocked, ...priv], live };
 }
 
 function freeSlot(room) {
@@ -261,6 +375,12 @@ function makePlayer(room, { id, name, slot, isBot, ws }) {
     ny: sp.y,
     prog: 0,
     stepMs: STEP_BASE,
+    // posição contínua em pixels (centro do jogador) — usada pelos humanos
+    x: (sp.x + 0.5) * TILE,
+    y: (sp.y + 0.5) * TILE,
+    lastMoveAt: 0,
+    moveTokens: 0,
+    moveTokenAt: 0,
     dir: 0,
     inputDir: 0, // usado pelos bots (IA)
     moveSeq: 0,  // último seq de 'move' processado (movimento do cliente)
@@ -305,12 +425,18 @@ function sortedPlayers(room) {
   return [...room.players.values()].sort((a, b) => a.slot - b.slot);
 }
 
-function roomInfo(room) {
-  return {
+function requestsList(room) {
+  return [...room.joinRequests.values()].map((r) => ({ id: r.id, pid: r.pid, name: r.name, as: r.as, at: r.createdAt }));
+}
+
+function roomInfo(room, opts) {
+  const info = {
     code: room.code,
     phase: room.phase,
     hostId: room.hostId,
     target: MATCH_TARGET,
+    settings: { ...room.settings },
+    spectators: room.spectators.size,
     players: sortedPlayers(room).map((p) => ({
       id: p.id,
       name: p.name,
@@ -321,14 +447,73 @@ function roomInfo(room) {
       score: p.score,
     })),
   };
+  if (opts && opts.forHost) info.requests = requestsList(room);
+  return info;
 }
 
 function broadcastRoom(room) {
-  const data = JSON.stringify({ t: 'room', ...roomInfo(room) });
+  if (!rooms.has(room.code)) return;
+  const base = { t: 'room', ...roomInfo(room) };
+  const baseStr = JSON.stringify(base);
+  let hostStr = null;
+  if (room.joinRequests.size) {
+    const host = room.hostId ? room.players.get(room.hostId) : null;
+    if (host) hostStr = JSON.stringify({ ...base, requests: requestsList(room) });
+  }
+  // O anfitrião sempre recebe a lista de pedidos (vazia quando não há nenhum),
+  // para o painel de aprovação sumir assim que o último pedido é resolvido.
+  const hostId = room.hostId;
   for (const p of room.players.values()) {
-    if (!p.isBot && p.ws && p.ws.readyState === 1) {
-      try { p.ws.send(data); } catch (_) { /* ignora */ }
+    if (p.isBot || !p.ws || p.ws.readyState !== 1) continue;
+    let data = baseStr;
+    if (p.id === hostId) data = hostStr || JSON.stringify({ ...base, requests: [] });
+    try { p.ws.send(data); } catch (_) { /* ignora */ }
+  }
+  for (const sp of room.spectators.values()) {
+    if (sp.ws && sp.ws.readyState === 1) {
+      try { sp.ws.send(baseStr); } catch (_) { /* ignora */ }
     }
+  }
+}
+
+// Espectadores: assistem à partida sem ocupar vaga nem poder agir.
+function canWatchDirect(room) {
+  return !!room.settings.allowSpectators && room.phase !== 'lobby' && room.settings.visibility !== 'private';
+}
+
+function addSpectator(room, ws, name) {
+  const id = 'spec-' + (++specSeq);
+  const sp = { id, name: cleanName(name), ws, joinedAt: Date.now() };
+  ws.role = 'spectator';
+  ws.roomCode = room.code;
+  ws.pid = null;
+  ws.pendingPid = null;
+  ws.pendingReq = null;
+  ws.pendingRoom = null;
+  room.spectators.set(ws, sp);
+  send(ws, { t: 'spectating', you: { id, spectator: true }, ...roomInfo(room) });
+  if (room.map) sendStateTo(ws, room, Date.now());
+  broadcastRoom(room);
+  return sp;
+}
+
+function detachSpectator(ws) {
+  if (ws.roomCode) {
+    const room = rooms.get(ws.roomCode);
+    if (room) room.spectators.delete(ws);
+  }
+  if (ws.role === 'spectator') ws.role = null;
+  ws.roomCode = null;
+}
+
+function kickAllSpectators(room, code, msg) {
+  const list = [...room.spectators.keys()];
+  room.spectators.clear();
+  for (const ws of list) {
+    if (ws.roomCode === room.code) ws.roomCode = null;
+    if (ws.role === 'spectator') ws.role = null;
+    send(ws, { t: 'kicked', code, msg });
+    try { ws.close(4002, 'Transmissão encerrada'); } catch (_) { /* ignora */ }
   }
 }
 
@@ -395,6 +580,11 @@ function startRound(room, now) {
     p.ny = sp.y;
     p.prog = 0;
     p.stepMs = STEP_BASE;
+    p.x = (sp.x + 0.5) * TILE;
+    p.y = (sp.y + 0.5) * TILE;
+    p.lastMoveAt = now;
+    p.moveTokens = speedPxPerMs(0) * MOVE_ALLOW_MS + 2;
+    p.moveTokenAt = now;
     p.dir = 0;
     p.inputDir = 0;
     p.moveSeq = 0;
@@ -425,6 +615,7 @@ function abortToLobby(room) {
   room.championId = null;
   room.nextRoundAt = null;
   room.events = null;
+  kickAllSpectators(room, 'TO_LOBBY', 'A partida terminou e a sala voltou para a espera.');
   for (const p of room.players.values()) {
     p.inRound = false;
     p.waiting = false;
@@ -468,7 +659,7 @@ function tryStartMove(room, p, d) {
   return true;
 }
 
-function onArrive(room, p, now) {
+function collectPowerup(room, p, now) {
   const idx = room.powerups.findIndex((u) => u.x === p.cx && u.y === p.cy);
   if (idx === -1) return;
   const u = room.powerups[idx];
@@ -482,58 +673,114 @@ function onArrive(room, p, now) {
   room.fx.push({ k: 'pickup', x: p.cx, y: p.cy, kind: u.k, id: p.id });
 }
 
-// Movimento autoritativo do cliente: o jogador local simula os passos (60 fps)
-// e envia o estado (casa atual, casa alvo, progresso e direção). O servidor
-// confere continuidade e regras (paredes, tijolos, bombas) antes de aplicar.
+// Posição (centro, em px) de qualquer jogador: humanos usam x/y contínuos;
+// bots derivam da interpolação casa atual → casa alvo (prog/stepMs).
+function playerPos(p) {
+  if (p.isBot) {
+    const t = isMoving(p) ? Math.max(0, Math.min(1, p.prog / p.stepMs)) : 0;
+    return {
+      x: (p.cx + (p.nx - p.cx) * t + 0.5) * TILE,
+      y: (p.cy + (p.ny - p.cy) * t + 0.5) * TILE,
+    };
+  }
+  return { x: p.x, y: p.y };
+}
+
+function boxCells(x, y) {
+  return {
+    l: Math.floor((x - HALF) / TILE),
+    r: Math.floor((x + HALF - 0.001) / TILE),
+    t: Math.floor((y - HALF) / TILE),
+    b: Math.floor((y + HALF - 0.001) / TILE),
+  };
+}
+
+// Chaves das casas com bomba que a caixa do jogador já ocupa na posição atual
+// (inclui a bomba que ele acabou de plantar na própria casa): essas não o bloqueiam.
+function bombsOverlapping(room, x, y) {
+  const out = new Set();
+  const c = boxCells(x, y);
+  for (const b of room.bombs) {
+    if (b.x >= c.l && b.x <= c.r && b.y >= c.t && b.y <= c.b) out.add(key(b.x, b.y));
+  }
+  return out;
+}
+
+// A caixa do jogador só pode ocupar casas vazias (paredes/tijolos bloqueiam) e
+// sem bombas, exceto as já ignoradas (a bomba sob o jogador ao sair dela).
+function canOccupy(room, x, y, ignoreBombs) {
+  if (x < HALF || y < HALF || x > MAP_W - HALF || y > MAP_H - HALF) return false;
+  const c = boxCells(x, y);
+  for (let cy = c.t; cy <= c.b; cy++) {
+    for (let cx = c.l; cx <= c.r; cx++) {
+      if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
+      if (room.map[cy][cx] !== T_EMPTY) return false;
+      if (bombAt(room, cx, cy) && !(ignoreBombs && ignoreBombs.has(key(cx, cy)))) return false;
+    }
+  }
+  return true;
+}
+
+// A caixa do jogador toca alguma casa do conjunto? (chamas, paredes fechadas)
+function boxHitsSet(room, p, set) {
+  const pos = playerPos(p);
+  const c = boxCells(pos.x, pos.y);
+  for (let cy = c.t; cy <= c.b; cy++) {
+    for (let cx = c.l; cx <= c.r; cx++) if (set.has(key(cx, cy))) return true;
+  }
+  return false;
+}
+
+// Crédito de movimento (px): reabastece na velocidade máxima permitida pelo
+// nível de velocidade do jogador, com um pequeno acúmulo para rajadas/atraso.
+function refillMoveTokens(p, now) {
+  const v = speedPxPerMs(p.speed);
+  const cap = v * MOVE_ALLOW_MS + 2;
+  const dt = Math.max(0, now - (p.moveTokenAt || now));
+  if (p.moveTokens == null) p.moveTokens = cap;
+  p.moveTokens = Math.min(cap, p.moveTokens + v * dt);
+  p.moveTokenAt = now;
+  return cap;
+}
+
+// Movimento autoritativo do cliente (por pixel): o jogador local simula a
+// posição contínua (60 fps) e envia (x, y) em px. O servidor confere velocidade
+// máxima (crédito de movimento), limites, colisão em amostras do trajeto
+// (paredes, tijolos e bombas) e aplica a posição, coletando power-ups.
 function applyClientMove(room, p, msg, now) {
   const seq = Number(msg.seq);
   if (!Number.isInteger(seq) || seq <= 0 || seq <= p.moveSeq) return false;
   p.moveSeq = seq;
 
-  const cx = msg.cx, cy = msg.cy, nx = msg.nx, ny = msg.ny;
-  if (![cx, cy, nx, ny].every(Number.isInteger)) return false;
-  if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
-  if (room.map[cy][cx] !== T_EMPTY) return false;
+  const x = Number(msg.x), y = Number(msg.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x < HALF || y < HALF || x > MAP_W - HALF || y > MAP_H - HALF) return false;
 
-  // Continuidade: precisa estar na casa atual do servidor ou ter chegado ao alvo anterior.
-  const atCurrent = cx === p.cx && cy === p.cy;
-  const atTarget = cx === p.nx && cy === p.ny;
-  if (!atCurrent && !atTarget) return false;
+  refillMoveTokens(p, now);
+  const dist = Math.hypot(x - p.x, y - p.y);
+  if (dist > p.moveTokens + 0.5) return false;
+
+  const ignore = bombsOverlapping(room, p.x, p.y);
+  const steps = Math.max(1, Math.ceil(dist / 6));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (!canOccupy(room, p.x + (x - p.x) * t, p.y + (y - p.y) * t, ignore)) return false;
+  }
 
   const dir = Number(msg.dir) | 0;
-  const stationary = nx === cx && ny === cy;
-  if (!stationary) {
-    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) return false;
-    if (Math.abs(nx - cx) + Math.abs(ny - cy) !== 1) return false;
-    if (dir < 1 || dir > 4) return false;
-    const [dx, dy] = dirDelta(dir);
-    if (cx + dx !== nx || cy + dy !== ny) return false;
-    if (room.map[ny][nx] !== T_EMPTY) return false;
-    if (bombAt(room, nx, ny)) return false;
-  }
-
-  // Chegou a uma nova casa: coleta power-up e assume a posição informada.
-  if (cx !== p.cx || cy !== p.cy) {
-    p.cx = cx;
-    p.cy = cy;
-    p.nx = cx;
-    p.ny = cy;
-    p.prog = 0;
-    onArrive(room, p, now);
-  }
-
-  p.stepMs = stepMsFor(p.speed);
+  const prevCx = p.cx, prevCy = p.cy;
+  p.moveTokens -= dist;
+  p.lastMoveAt = now;
+  p.x = x;
+  p.y = y;
   if (dir >= 1 && dir <= 4) p.dir = dir;
-  if (stationary) {
-    p.nx = cx;
-    p.ny = cy;
-    p.prog = 0;
-  } else {
-    p.nx = nx;
-    p.ny = ny;
-    const raw = Number(msg.prog);
-    p.prog = Math.max(0, Math.min(p.stepMs - 1, Number.isFinite(raw) ? raw : 0));
-  }
+  const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+  p.cx = tx;
+  p.cy = ty;
+  p.nx = tx;
+  p.ny = ty;
+  p.prog = 0;
+  if (tx !== prevCx || ty !== prevCy) collectPowerup(room, p, now);
   return true;
 }
 
@@ -553,7 +800,7 @@ function updateMovement(room, p, now, dt) {
       p.cx = p.nx;
       p.cy = p.ny;
       p.prog = 0;
-      onArrive(room, p, now);
+      collectPowerup(room, p, now);
       if (p.isBot) botChoose(room, p, now);
       const d = movementDir(p, now);
       if (d && tryStartMove(room, p, d)) {
@@ -681,11 +928,13 @@ function sealCells(room, cells) {
     if (!p.inRound || !p.alive) continue;
     const here = sealed.has(key(p.cx, p.cy));
     const target = (p.nx !== p.cx || p.ny !== p.cy) && sealed.has(key(p.nx, p.ny));
-    if (!here && !target) continue;
+    if (!here && !target && !boxHitsSet(room, p, sealed)) continue;
     p.alive = false;
     p.inputDir = 0;
+    const pos = playerPos(p);
+    const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
     stopPlayer(p);
-    room.fx.push({ k: 'die', x: p.cx, y: p.cy, color: p.color, id: p.id, cause: 'wall' });
+    room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id, cause: 'wall' });
   }
 }
 
@@ -820,13 +1069,13 @@ function killCheck(room, now) {
     const flameSet = new Set(active.map((f) => key(f.x, f.y)));
     for (const p of room.players.values()) {
       if (!p.inRound || !p.alive) continue;
-      const hitCurrent = flameSet.has(key(p.cx, p.cy));
-      const hitTarget = isMoving(p) && flameSet.has(key(p.nx, p.ny));
-      if (hitCurrent || hitTarget) {
+      if (boxHitsSet(room, p, flameSet)) {
         p.alive = false;
         p.inputDir = 0;
+        const pos = playerPos(p);
+        const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
         stopPlayer(p);
-        room.fx.push({ k: 'die', x: p.cx, y: p.cy, color: p.color, id: p.id });
+        room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id });
       }
     }
     room.powerups = room.powerups.filter((u) => {
@@ -849,28 +1098,34 @@ function snapshot(room, now) {
     target: MATCH_TARGET,
     now,
     map: mapStr,
-    players: sortedPlayers(room).map((p) => ({
-      id: p.id,
-      name: p.name,
-      color: p.color,
-      bot: p.isBot,
-      conn: p.connected,
-      score: p.score,
-      alive: p.alive,
-      inRound: p.inRound,
-      cx: p.cx,
-      cy: p.cy,
-      nx: p.nx,
-      ny: p.ny,
-      prog: p.prog,
-      step: p.stepMs,
-      dir: p.dir,
-      seq: p.moveSeq,
-      bombs: p.bombsMax,
-      active: p.activeBombs,
-      range: p.range,
-      speed: p.speed,
-    })),
+    players: sortedPlayers(room).map((p) => {
+      const pos = playerPos(p);
+      return {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        bot: p.isBot,
+        conn: p.connected,
+        score: p.score,
+        alive: p.alive,
+        inRound: p.inRound,
+        cx: p.cx,
+        cy: p.cy,
+        nx: p.nx,
+        ny: p.ny,
+        prog: p.prog,
+        step: p.stepMs,
+        // posição contínua em px (centro) — humanos andam por pixel; bots derivam da grade
+        x: Math.round(pos.x * 100) / 100,
+        y: Math.round(pos.y * 100) / 100,
+        dir: p.dir,
+        seq: p.moveSeq,
+        bombs: p.bombsMax,
+        active: p.activeBombs,
+        range: p.range,
+        speed: p.speed,
+      };
+    }),
     bombs: room.bombs.map((b) => ({
       x: b.x,
       y: b.y,
@@ -896,6 +1151,11 @@ function broadcastState(room, now) {
   for (const p of room.players.values()) {
     if (!p.isBot && p.ws && p.ws.readyState === 1) {
       try { p.ws.send(data); } catch (_) { /* ignora */ }
+    }
+  }
+  for (const sp of room.spectators.values()) {
+    if (sp.ws && sp.ws.readyState === 1) {
+      try { sp.ws.send(data); } catch (_) { /* ignora */ }
     }
   }
 }
@@ -1211,10 +1471,104 @@ const wss = new WebSocketServer({ server, maxPayload: 4096 });
 function attachWs(ws, room, p) {
   ws.roomCode = room.code;
   ws.pid = p.id;
+  ws.role = 'player';
+  ws.pendingReq = null;
+  ws.pendingRoom = null;
 }
 
 function joinedPayload(room, p) {
-  return { t: 'joined', you: { id: p.id, host: room.hostId === p.id }, ...roomInfo(room) };
+  const isHost = room.hostId === p.id;
+  return {
+    t: 'joined',
+    you: { id: p.id, host: isHost },
+    ...roomInfo(room, isHost ? { forHost: true } : undefined),
+  };
+}
+
+function normalizeCode(raw) {
+  return typeof raw === 'string' ? raw.trim().toUpperCase().slice(0, 8) : '';
+}
+
+function watchBlockReason(room) {
+  if (!room.settings.allowSpectators) {
+    return { code: 'WATCH_OFF', msg: 'Esta sala não permite espectadores.' };
+  }
+  if (room.phase === 'lobby') {
+    return { code: 'NOT_LIVE', msg: 'A partida ainda não começou nesta sala.' };
+  }
+  if (room.spectators.size >= MAX_SPECTATORS) {
+    return { code: 'WATCH_FULL', msg: 'Limite de espectadores atingido nesta sala.' };
+  }
+  return null;
+}
+
+function notifyHostOfRequest(room, req) {
+  const host = room.hostId ? room.players.get(room.hostId) : null;
+  if (!host || host.isBot || !host.ws) return;
+  send(host.ws, {
+    t: 'joinRequest',
+    id: req.id,
+    pid: req.pid,
+    name: req.name,
+    as: req.as,
+    at: req.createdAt,
+  });
+}
+
+// Pedido de entrada (jogar ou assistir) em sala privada: fica pendente até o
+// anfitrião responder com 'joinDecision'.
+function addJoinRequest(room, ws, pid, name, as, now) {
+  const req = { id: 'req-' + (++reqSeq), pid, name, ws, as, createdAt: now };
+  ws.pendingReq = req.id;
+  ws.pendingRoom = room.code;
+  room.joinRequests.set(req.id, req);
+  send(ws, { t: 'requestSent', id: req.id, code: room.code, as });
+  notifyHostOfRequest(room, req);
+  broadcastRoom(room);
+  return req;
+}
+
+function cancelPendingForWs(ws, notifyMsg) {
+  const code = ws.pendingRoom;
+  const id = ws.pendingReq;
+  ws.pendingReq = null;
+  ws.pendingRoom = null;
+  if (!code || !id) return;
+  const room = rooms.get(code);
+  if (!room) return;
+  const req = room.joinRequests.get(id);
+  if (!req || req.ws !== ws) return;
+  room.joinRequests.delete(id);
+  if (notifyMsg) send(ws, notifyMsg);
+  broadcastRoom(room);
+}
+
+function cancelRoomRequests(room, notifyMsg) {
+  const list = [...room.joinRequests.values()];
+  room.joinRequests.clear();
+  for (const req of list) {
+    if (!req.ws) continue;
+    if (req.ws.pendingReq === req.id) {
+      req.ws.pendingReq = null;
+      req.ws.pendingRoom = null;
+    }
+    if (notifyMsg) send(req.ws, notifyMsg);
+  }
+}
+
+function attachNewPlayer(room, ws, pid, name, now) {
+  const p = addHuman(room, pid, name, ws);
+  if (!p) return null;
+  if (room.phase !== 'lobby') {
+    p.waiting = true;
+    p.inRound = false;
+    p.alive = false;
+  }
+  attachWs(ws, room, p);
+  send(ws, joinedPayload(room, p));
+  broadcastRoom(room);
+  if (room.phase !== 'lobby') sendStateTo(ws, room, now);
+  return p;
 }
 
 function removePlayer(room, p) {
@@ -1228,6 +1582,8 @@ function removePlayer(room, p) {
   const anyHuman = [...room.players.values()].some((q) => !q.isBot);
   if (!anyHuman) {
     rooms.delete(room.code);
+    kickAllSpectators(room, 'ROOM_CLOSED', 'A sala foi encerrada.');
+    cancelRoomRequests(room, { t: 'error', code: 'ROOM_CLOSED', msg: 'A sala foi encerrada.' });
     return;
   }
   if (room.phase !== 'lobby' && room.players.size < 2) {
@@ -1243,7 +1599,7 @@ function handleMessage(ws, msg, now) {
       if (ws.roomCode) return;
       const pid = cleanPid(msg.pid) || newPid();
       const name = cleanName(msg.name);
-      const room = createRoom(makeCode());
+      const room = createRoom(makeCode(), msg.settings);
       const p = addHuman(room, pid, name, ws);
       attachWs(ws, room, p);
       send(ws, joinedPayload(room, p));
@@ -1253,7 +1609,7 @@ function handleMessage(ws, msg, now) {
 
     case 'join': {
       if (ws.roomCode) return;
-      const code = typeof msg.room === 'string' ? msg.room.trim().toUpperCase() : '';
+      const code = normalizeCode(msg.room);
       const room = rooms.get(code);
       if (!room) {
         send(ws, { t: 'error', code: 'NO_ROOM', msg: 'Sala não encontrada. Confira o código ou crie uma nova sala.' });
@@ -1279,26 +1635,43 @@ function handleMessage(ws, msg, now) {
         return;
       }
 
-      if (room.players.size >= MAX_PLAYERS) {
-        send(ws, { t: 'error', code: 'FULL', msg: 'Sala cheia (máximo 4 jogadores).' });
+      if (!room.settings.allowJoin) {
+        send(ws, { t: 'error', code: 'JOIN_BLOCKED', msg: 'A entrada de novos jogadores está bloqueada nesta sala.' });
         return;
       }
-      const slot = freeSlot(room);
-      if (slot === -1) {
+      if (room.players.size >= MAX_PLAYERS || freeSlot(room) === -1) {
         send(ws, { t: 'error', code: 'FULL', msg: 'Sala cheia (máximo 4 jogadores).' });
         return;
       }
       const name = cleanName(msg.name);
-      p = addHuman(room, pid, name, ws);
-      if (room.phase !== 'lobby') {
-        p.waiting = true;
-        p.inRound = false;
-        p.alive = false;
+      if (room.settings.visibility === 'private') {
+        if (ws.pendingReq) cancelPendingForWs(ws, null);
+        addJoinRequest(room, ws, pid, name, 'player', now);
+        return;
       }
-      attachWs(ws, room, p);
-      send(ws, joinedPayload(room, p));
-      broadcastRoom(room);
-      if (room.phase !== 'lobby') sendStateTo(ws, room, now);
+      attachNewPlayer(room, ws, pid, name, now);
+      return;
+    }
+
+    case 'spectate': {
+      if (ws.roomCode) return;
+      const code = normalizeCode(msg.room);
+      const room = rooms.get(code);
+      if (!room) {
+        send(ws, { t: 'error', code: 'NO_ROOM', msg: 'Sala não encontrada.' });
+        return;
+      }
+      const why = watchBlockReason(room);
+      if (why) {
+        send(ws, { t: 'error', code: why.code, msg: why.msg });
+        return;
+      }
+      if (room.settings.visibility === 'private') {
+        if (ws.pendingReq) cancelPendingForWs(ws, null);
+        addJoinRequest(room, ws, null, cleanName(msg.name), 'spectator', now);
+        return;
+      }
+      addSpectator(room, ws, msg.name);
       return;
     }
   }
@@ -1306,6 +1679,17 @@ function handleMessage(ws, msg, now) {
   // Demais mensagens exigem um jogador já conectado a uma sala.
   const room = ws.roomCode ? rooms.get(ws.roomCode) : null;
   if (!room) return;
+
+  // Espectador só pode sair.
+  if (ws.role === 'spectator') {
+    if (msg.t === 'leave') {
+      detachSpectator(ws);
+      broadcastRoom(room);
+      send(ws, { t: 'left' });
+    }
+    return;
+  }
+
   const p = room.players.get(ws.pid);
   if (!p || p.isBot || p.ws !== ws) return;
 
@@ -1377,6 +1761,84 @@ function handleMessage(ws, msg, now) {
       return;
     }
 
+    case 'settings': {
+      if (room.hostId !== p.id) return;
+      const raw = msg.settings && typeof msg.settings === 'object' ? msg.settings : msg;
+      const next = { ...room.settings };
+      if (raw.visibility !== undefined) next.visibility = cleanVisibility(raw.visibility);
+      if (raw.allowSpectators !== undefined) next.allowSpectators = raw.allowSpectators !== false;
+      if (raw.allowJoin !== undefined) next.allowJoin = raw.allowJoin !== false;
+      const turnedOff = room.settings.allowSpectators && !next.allowSpectators;
+      room.settings = next;
+      if (turnedOff) {
+        kickAllSpectators(room, 'WATCH_OFF', 'O anfitrião desativou os espectadores nesta sala.');
+      }
+      broadcastRoom(room);
+      return;
+    }
+
+    case 'joinDecision': {
+      if (room.hostId !== p.id) return;
+      const req = room.joinRequests.get(String(msg.id));
+      if (!req) return;
+      room.joinRequests.delete(req.id);
+      const rws = req.ws;
+      if (rws) {
+        if (rws.pendingReq === req.id) {
+          rws.pendingReq = null;
+          rws.pendingRoom = null;
+        }
+        if (rws.readyState !== 1) {
+          broadcastRoom(room);
+          return;
+        }
+      }
+      const accept = msg.accept === true;
+      if (!accept) {
+        send(rws, {
+          t: 'error',
+          code: 'DENIED',
+          msg: req.as === 'spectator'
+            ? 'O anfitrião não autorizou a transmissão.'
+            : 'O anfitrião não autorizou sua entrada na sala.',
+        });
+        broadcastRoom(room);
+        return;
+      }
+      if (req.as === 'spectator') {
+        const why = rws.roomCode ? { code: 'DENIED', msg: 'Não foi possível assistir agora.' } : watchBlockReason(room);
+        if (why) {
+          if (rws) send(rws, { t: 'error', code: why.code, msg: why.msg });
+        } else {
+          addSpectator(room, rws, req.name);
+        }
+        broadcastRoom(room);
+        return;
+      }
+      if (rws.roomCode) {
+        // já está em outra sala; apenas ignora
+      } else if (!room.settings.allowJoin) {
+        send(rws, { t: 'error', code: 'JOIN_BLOCKED', msg: 'A entrada de novos jogadores está bloqueada nesta sala.' });
+      } else if (room.players.size >= MAX_PLAYERS || freeSlot(room) === -1) {
+        send(rws, { t: 'error', code: 'FULL', msg: 'Sala cheia (máximo 4 jogadores).' });
+      } else if (room.players.has(req.pid)) {
+        send(rws, { t: 'error', code: 'DENIED', msg: 'Este nome de jogador já está em uso na sala.' });
+      } else {
+        attachNewPlayer(room, rws, req.pid, req.name, now);
+      }
+      broadcastRoom(room);
+      return;
+    }
+
+    case 'rename': {
+      const name = cleanName(msg.name);
+      if (name === p.name) return;
+      p.name = name;
+      broadcastRoom(room);
+      if (room.phase === 'playing' || room.phase === 'roundEnd') broadcastState(room, now);
+      return;
+    }
+
     case 'ping': {
       send(ws, { t: 'pong' });
       return;
@@ -1385,6 +1847,14 @@ function handleMessage(ws, msg, now) {
 }
 
 function handleClose(ws) {
+  if (ws.role === 'spectator') {
+    const code = ws.roomCode;
+    detachSpectator(ws);
+    const r = code ? rooms.get(code) : null;
+    if (r) broadcastRoom(r);
+    return;
+  }
+  cancelPendingForWs(ws, null);
   const room = ws.roomCode ? rooms.get(ws.roomCode) : null;
   const pid = ws.pid;
   ws.roomCode = null;
@@ -1413,6 +1883,9 @@ wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.roomCode = null;
   ws.pid = null;
+  ws.role = null;
+  ws.pendingReq = null;
+  ws.pendingRoom = null;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('message', (data) => {
     if (!data || data.length > 4096) return;
@@ -1454,6 +1927,19 @@ setInterval(() => {
   const now = Date.now();
   for (const room of [...rooms.values()]) {
     let changed = false;
+    for (const [id, req] of [...room.joinRequests]) {
+      if (now - req.createdAt > REQUEST_TTL_MS) {
+        room.joinRequests.delete(id);
+        if (req.ws) {
+          if (req.ws.pendingReq === id) {
+            req.ws.pendingReq = null;
+            req.ws.pendingRoom = null;
+          }
+          send(req.ws, { t: 'error', code: 'REQUEST_TIMEOUT', msg: 'O anfitrião não respondeu ao pedido de entrada.' });
+        }
+        changed = true;
+      }
+    }
     for (const p of [...room.players.values()]) {
       if (p.isBot) continue;
       if (!p.connected && p.dcAt && now - p.dcAt > GRACE_MS) {
@@ -1464,6 +1950,8 @@ setInterval(() => {
     const humans = [...room.players.values()].filter((p) => !p.isBot);
     if (humans.length === 0 || room.players.size === 0) {
       rooms.delete(room.code);
+      kickAllSpectators(room, 'ROOM_CLOSED', 'A sala foi encerrada.');
+      cancelRoomRequests(room, { t: 'error', code: 'ROOM_CLOSED', msg: 'A sala foi encerrada.' });
       continue;
     }
     if (!room.hostId || !room.players.has(room.hostId) || room.players.get(room.hostId).isBot) {

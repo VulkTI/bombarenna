@@ -16,8 +16,13 @@
   const T_WALL = 1;
   const T_BRICK = 2;
   const STEP_BASE = 145; // ms por casa no nível de velocidade 0 (o servidor manda o valor real)
-  const TAP_GRACE_MS = 160; // janela para um toque rápido virar um passo
-  const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de progresso do passo
+  const HALF = 13; // meia largura da caixa de colisão do jogador (px) — igual ao servidor
+  const TAP_GRACE_MS = 160; // janela para um toque rápido virar um pequeno deslocamento
+  const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de posição
+  const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
+  const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
+  const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
+  const DEFAULT_SETTINGS = { visibility: 'public', allowSpectators: true, allowJoin: true };
   const DIR_DELTA = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
 
   const $ = (id) => document.getElementById(id);
@@ -29,32 +34,38 @@
   // =========================================================================
   const S = {
     screen: 'menu',
-    room: null, // { code, phase, hostId, target, players }
+    room: null, // { code, phase, hostId, target, players, settings, spectators, requests }
     you: null, // { id, host }
-    session: null, // { code, pid, name }
+    session: null, // { code, pid, name, spectator? }
+    spectator: false,
     snap: null,
     snapAt: 0,
     lastRound: -1,
     inviteCode: '', // código do convite (?sala=XXXX) quando o menu está no modo convite
     eventSig: '',
-    // Simulação local do jogador controlado neste cliente (movimento client-side).
+    profile: { name: '' },
+    nameForced: false,
+    // Simulação local do jogador controlado neste cliente (movimento contínuo em px).
     // seq é monotônico por sessão da página; o servidor devolve o último seq
     // processado em cada jogador do snapshot para reconciliação.
     local: {
       active: false,
       id: null,
       round: -1,
-      cx: 0, cy: 0, nx: 0, ny: 0,
-      prog: 0,
+      x: 0, y: 0, // centro do jogador em px
       stepMs: STEP_BASE,
       dir: 0,
       seq: 0,
       lastSendAt: 0,
       sentValid: false,
-      sentCx: 0, sentCy: 0, sentNx: 0, sentNy: 0,
+      sentX: 0, sentY: 0,
+      history: [], // [{ seq, x, y }] para conferir a posição aceita pelo servidor
+      moving: false,
+      walk: 0,
       tapDir: 0,
       tapUntil: 0,
     },
+    remote: new Map(), // id → { x, y, walk, moving } suavização dos demais jogadores
     keys: [],
     touchPointers: new Map(),
     soundOn: true,
@@ -64,6 +75,12 @@
     lastCountSec: -1,
     lobbySig: '',
     hudSig: '',
+    reqSig: '',
+    roomsData: null,
+    roomsAt: 0,
+    roomsLoading: false,
+    roomsTimer: null,
+    roomsTick: null,
     particles: [],
     rings: [],
     floaters: [],
@@ -259,21 +276,37 @@
   // HUD (que podem quebrar em duas linhas conforme o nº de jogadores/tela) e
   // injeta o "--arena-chrome" usado no cálculo da largura/altura da arena.
   let arenaChrome = '';
+  function isDesktopLayout() {
+    return window.matchMedia('(min-width: 981px)').matches && !document.body.classList.contains('touch');
+  }
   function fitArena() {
     if (S.screen !== 'game') return;
     const shell = document.querySelector('.arena-shell');
     const topbar = document.querySelector('.topbar');
-    const gameTop = document.querySelector('.game-top');
+    const side = $('gameSide');
+    const main = $('gameMain');
+    const dock = $('bombDock');
+    const hint = document.querySelector('.keys-hint');
     const screenEl = $('screen-game');
-    if (!shell || !topbar || !gameTop || !screenEl) return;
-    const gs = getComputedStyle(gameTop);
+    if (!shell || !topbar || !side || !main || !screenEl) return;
     const ss = getComputedStyle(screenEl);
-    const used =
+    const ms = getComputedStyle(main);
+    let used =
       topbar.offsetHeight +
-      gameTop.offsetHeight +
-      (parseFloat(gs.marginBottom) || 0) +
+      (parseFloat(ms.paddingTop) || 0) +
+      (parseFloat(ms.paddingBottom) || 0) +
       (parseFloat(ss.paddingBottom) || 0) +
-      4;
+      8;
+    if (!isDesktopLayout()) {
+      const sideStyle = getComputedStyle(side);
+      used += side.offsetHeight + (parseFloat(sideStyle.marginBottom) || 0) + 8;
+      if (!document.body.classList.contains('touch')) {
+        if (dock && getComputedStyle(dock).display !== 'none') used += dock.offsetHeight + 8;
+        if (hint && getComputedStyle(hint).display !== 'none') used += hint.offsetHeight + 2;
+      }
+    }
+    // Espectador: faixa "ASSISTINDO" acima da arena (padding-top de .arena-shell)
+    if (document.body.classList.contains('spectating')) used += 46;
     const val = Math.max(60, Math.ceil(used)) + 'px';
     if (val === arenaChrome) return;
     arenaChrome = val;
@@ -302,9 +335,11 @@
   }
 
   function setMenuBusy(busy, text) {
-    $('btnCreate').disabled = busy;
-    $('btnJoin').disabled = busy;
-    if (busy) setMenuMsg(text || 'Conectando…', true);
+    for (const id of ['btnMenuCreate', 'btnMenuJoin', 'btnJoin', 'btnInviteEnter', 'btnRefreshRooms']) {
+      const el = $(id);
+      if (el) el.disabled = busy;
+    }
+    if (busy && text) setMenuMsg(text, true);
   }
 
   function setLobbyMsg(text, info = false) {
@@ -327,17 +362,19 @@
     }
   }
 
-  // Modo convite do menu: aberto por ?sala=XXXX. Esconde o card de criar sala
-  // e o campo de código (o código já veio no link), deixando só apelido + entrar.
+  // Modo convite do menu: aberto por ?sala=XXXX. Mostra só o convite (o código
+  // já veio no link) e os botões de voltar ao início ou criar a própria sala.
   function enterInviteMode(code) {
     S.inviteCode = code;
+    closeJoinPanel();
     const menu = $('screen-menu');
     if (menu) menu.classList.add('invite-mode');
     if ($('inviteCodeBig')) $('inviteCodeBig').textContent = code;
     if ($('inputCode')) $('inputCode').value = code;
+    if ($('inviteName')) $('inviteName').textContent = profileName();
     if ($('joinBadge')) $('joinBadge').textContent = 'CONVITE RECEBIDO';
     if ($('joinTitle')) $('joinTitle').textContent = 'Entrar pelo convite';
-    if ($('joinSub')) $('joinSub').textContent = 'Confirme seu apelido para entrar na sala do seu amigo.';
+    if ($('joinSub')) $('joinSub').textContent = 'Entre na sala do seu amigo com o nome do seu perfil.';
   }
 
   function exitInviteMode(opts) {
@@ -346,10 +383,72 @@
     const menu = $('screen-menu');
     if (menu) menu.classList.remove('invite-mode');
     if ($('inputCode')) $('inputCode').value = '';
-    if ($('joinBadge')) $('joinBadge').textContent = 'ENTRAR';
-    if ($('joinTitle')) $('joinTitle').textContent = 'Entrar em uma sala';
-    if ($('joinSub')) $('joinSub').textContent = 'Recebeu um link ou código? Digite seu apelido e entre.';
     if (!keepUrl) clearRoomUrl();
+  }
+
+  // -------------------------------------------------------------------------
+  // Perfil (nome salvo no navegador)
+  // -------------------------------------------------------------------------
+  function profileName() {
+    return validName(S.profile.name);
+  }
+
+  function updateNameChip() {
+    const btn = $('btnName');
+    const txt = $('nameChipText');
+    if (!btn || !txt) return;
+    const saved = storeGet('bombarena_name');
+    const name = validName(S.profile.name || '');
+    const has = !!(saved || (S.profile.name && S.profile.name.trim()));
+    txt.textContent = has ? name : 'Definir nome';
+    btn.classList.toggle('empty', !has);
+    btn.title = has ? `Você é ${name} — clique para trocar de nome` : 'Definir seu nome';
+    if ($('inviteName')) $('inviteName').textContent = has ? name : 'Jogador';
+  }
+
+  function openNameModal(force) {
+    S.nameForced = !!force;
+    const modal = $('nameModal');
+    const input = $('inputName');
+    input.value = S.profile.name || '';
+    $('nameMsg').textContent = '';
+    $('btnNameCancel').classList.toggle('hidden', !!force);
+    $('btnNameSave').textContent = force ? 'Salvar e continuar' : 'Salvar nome';
+    modal.classList.remove('hidden');
+    setTimeout(() => {
+      try {
+        input.focus();
+        input.select();
+      } catch (_) {
+        /* ignora */
+      }
+    }, 40);
+  }
+
+  function closeNameModal() {
+    if (S.nameForced) return;
+    $('nameModal').classList.add('hidden');
+  }
+
+  function saveName(raw) {
+    const clean = String(raw || '').replace(/[<>]/g, '').trim().slice(0, 14);
+    if (!clean) {
+      $('nameMsg').textContent = 'Digite um nome para continuar.';
+      $('inputName').focus();
+      return;
+    }
+    const name = clean;
+    S.profile.name = name;
+    S.nameForced = false;
+    storeSet('bombarena_name', name);
+    $('nameModal').classList.add('hidden');
+    updateNameChip();
+    if (S.session) {
+      S.session.name = name;
+      if (!S.session.spectator) sendMsg({ t: 'rename', name });
+    }
+    if (S.inviteCode && $('inviteName')) $('inviteName').textContent = name;
+    toast(`Nome salvo: ${name}`, 1800);
   }
 
   function updateSoundBtn() {
@@ -398,12 +497,141 @@
   }
 
   // =========================================================================
+  // Menu: "Entrar em sala" (código + lista de salas via /api/rooms)
+  // =========================================================================
+  function openJoinPanel() {
+    if (S.inviteCode) return;
+    closeNameModal();
+    $('menuHome').classList.add('hidden');
+    $('joinPanel').classList.remove('hidden');
+    setMenuMsg('');
+    fetchRooms();
+    clearInterval(S.roomsTimer);
+    clearInterval(S.roomsTick);
+    S.roomsTimer = setInterval(() => {
+      if (!$('joinPanel').classList.contains('hidden')) fetchRooms();
+    }, ROOMS_REFRESH_MS);
+    S.roomsTick = setInterval(updateRoomsAge, 1000);
+  }
+
+  function closeJoinPanel() {
+    const panel = $('joinPanel');
+    if (panel) panel.classList.add('hidden');
+    const home = $('menuHome');
+    if (home) home.classList.remove('hidden');
+    clearInterval(S.roomsTimer);
+    clearInterval(S.roomsTick);
+    S.roomsTimer = null;
+    S.roomsTick = null;
+  }
+
+  function updateRoomsAge() {
+    const el = $('roomListUpdated');
+    if (!el) return;
+    if (!S.roomsAt) {
+      el.textContent = 'A lista atualiza sozinha a cada 30 s';
+      return;
+    }
+    const elapsed = Date.now() - S.roomsAt;
+    const next = Math.max(0, Math.ceil((ROOMS_REFRESH_MS - elapsed) / 1000));
+    const time = new Date(S.roomsAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    el.textContent = `Atualizada às ${time} · recarrega em ${next}s`;
+  }
+
+  async function fetchRooms(manual) {
+    if (S.roomsLoading) return;
+    S.roomsLoading = true;
+    const btn = $('btnRefreshRooms');
+    if (btn) btn.classList.add('spinning');
+    try {
+      const res = await fetch('/api/rooms', { cache: 'no-store' });
+      if (!res.ok) throw new Error('http ' + res.status);
+      const data = await res.json();
+      S.roomsData = data;
+      S.roomsAt = Date.now();
+    } catch (_) {
+      if (!S.roomsData && $('roomList')) {
+        $('roomList').innerHTML = '<p class="room-empty">Não foi possível carregar as salas agora. Toque em “Recarregar”.</p>';
+      }
+      if (manual) setMenuMsg('Não foi possível atualizar a lista de salas.');
+    } finally {
+      S.roomsLoading = false;
+      if (btn) btn.classList.remove('spinning');
+      renderRoomList();
+      updateRoomsAge();
+    }
+  }
+
+  function stateBadgeHtml(r, forceLive) {
+    const vis = r.visibility === 'code' ? 'code' : r.visibility === 'private' ? 'private' : 'public';
+    let html = `<span class="state-badge vis-${vis}">${VIS_ICON[vis]} ${VIS_LABEL[vis]}</span>`;
+    if (r.inGame || forceLive) html += '<span class="state-badge live">● EM JOGO</span>';
+    return html;
+  }
+
+  function roomActionsHtml(r, live) {
+    const btns = [];
+    if (live) {
+      btns.push(`<button class="btn primary small" type="button" data-watch="${esc(r.code)}">👁 Assistir</button>`);
+      return btns.join('');
+    }
+    const priv = r.visibility === 'private';
+    const canEnter = r.allowJoin && !r.full;
+    const canWatch = r.allowSpectators && r.inGame;
+    if (r.allowJoin) {
+      if (r.full) btns.push('<button class="btn small" type="button" disabled>Sala cheia</button>');
+      else btns.push(`<button class="btn primary small" type="button" data-enter="${esc(r.code)}">${priv ? '🔒 Pedir para entrar' : 'Entrar'}</button>`);
+    } else {
+      btns.push('<span class="room-locked">🚪 Entrada bloqueada</span>');
+    }
+    if (canWatch) {
+      btns.push(`<button class="btn ${canEnter ? 'ghost' : 'primary'} small" type="button" data-watch="${esc(r.code)}">${priv ? '👁 Pedir para assistir' : '👁 Assistir'}</button>`);
+    }
+    return btns.join('');
+  }
+
+  function roomCardHtml(r, live) {
+    const host = r.hostName ? esc(r.hostName) : 'Anônimo';
+    const specHtml = r.spectators ? `<span class="room-meta-item" title="Espectadores assistindo">👁 ${r.spectators}</span>` : '';
+    const badges = stateBadgeHtml(r, live);
+    return `<div class="room-item ${r.inGame ? 'in-game' : ''} ${r.visibility === 'private' ? 'private' : ''}">
+      <div class="room-item-main">
+        <div class="room-badges">${badges}</div>
+        <div class="room-host">${live ? `Sala <b>${esc(r.code)}</b> · ` : ''}Anfitrião <b>${host}</b></div>
+        <div class="room-meta">
+          <span class="room-meta-item" title="Jogadores">👥 ${r.players}/${r.max}</span>
+          ${live && r.alive != null ? `<span class="room-meta-item" title="Jogadores vivos">❤ ${r.alive} vivos</span>` : ''}
+          ${live && r.round ? `<span class="room-meta-item">Rodada ${r.round}</span>` : ''}
+          ${specHtml}
+        </div>
+      </div>
+      <div class="room-actions">${roomActionsHtml(r, live)}</div>
+    </div>`;
+  }
+
+  function renderRoomList() {
+    const data = S.roomsData;
+    const list = $('roomList');
+    if (!list || !data) return;
+    const rooms = data.rooms || [];
+    list.innerHTML = rooms.length
+      ? rooms.map((r) => roomCardHtml(r, false)).join('')
+      : '<p class="room-empty">Nenhuma sala aberta agora. Crie uma sala ou entre com um código.</p>';
+    const live = data.live || [];
+    const liveWrap = $('liveWrap');
+    if (liveWrap) liveWrap.classList.toggle('hidden', !live.length);
+    const liveList = $('liveList');
+    if (liveList) liveList.innerHTML = live.map((r) => roomCardHtml(r, true)).join('');
+  }
+
+  // =========================================================================
   // Rede: conexão, reconexão e mensagens
   // =========================================================================
   const Net = {
     ws: null,
     joined: false,
-    pending: null, // payload de create/join vindo do menu
+    pending: null, // payload de create/join/spectate vindo do menu
+    awaiting: false, // pedido de entrada/transmissão aguardando o anfitrião de sala privada
     attempts: 0,
     retryTimer: null,
     guard: null,
@@ -443,12 +671,14 @@
     S.snap = null;
     S.lastRound = -1;
     deactivateLocal();
+    S.remote.clear();
     S.overlaySig = '';
     S.overlayKind = '';
     S.overlayDeadline = 0;
     S.lastCountSec = -1;
     S.lobbySig = '';
     S.hudSig = '';
+    S.reqSig = null;
     S.eventSig = '';
     S.particles.length = 0;
     S.rings.length = 0;
@@ -465,12 +695,20 @@
     return String(raw || '').replace(/[<>]/g, '').trim().slice(0, 14) || 'Jogador';
   }
 
-  function submitCreate() {
+  // Garante que há um nome salvo antes de qualquer ação de rede.
+  function ensureName(force) {
+    if (storeGet('bombarena_name') || (S.profile.name && S.profile.name.trim())) return profileName();
+    openNameModal(force !== false);
+    return '';
+  }
+
+  function startCreate() {
     soundUnlock();
-    const name = validName($('inputNameCreate').value);
-    storeSet('bombarena_name', name);
+    const name = ensureName(true);
+    if (!name) return;
     hardCloseSocket();
     S.session = null;
+    S.spectator = false;
     Net.pending = { t: 'create', name, pid: randomPid() };
     Net.attempts = 0;
     Net.wantOpen = true;
@@ -478,24 +716,56 @@
     openSocket();
   }
 
-  function submitJoin() {
+  function startJoin(code) {
     soundUnlock();
-    const name = validName($('inputNameJoin').value);
-    const code = S.inviteCode || $('inputCode').value.trim().toUpperCase();
+    const name = ensureName(true);
+    if (!name) return;
+    code = String(code || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(code)) {
       setMenuMsg('Digite o código de 4 caracteres da sala.');
       $('inputCode').focus();
       return;
     }
-    storeSet('bombarena_name', name);
     hardCloseSocket();
     S.session = null;
+    S.spectator = false;
     const pid = storeGet('bombarena_pid_' + code) || randomPid();
     Net.pending = { t: 'join', room: code, name, pid };
     Net.attempts = 0;
     Net.wantOpen = true;
     setMenuMsg('');
     openSocket();
+  }
+
+  function startSpectate(code) {
+    soundUnlock();
+    const name = ensureName(true);
+    if (!name) return;
+    code = String(code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(code)) return;
+    hardCloseSocket();
+    S.session = null;
+    S.spectator = false;
+    Net.pending = { t: 'spectate', room: code, name };
+    Net.attempts = 0;
+    Net.wantOpen = true;
+    setMenuMsg('');
+    openSocket();
+  }
+
+  function submitJoin() {
+    startJoin(S.inviteCode || $('inputCode').value);
+  }
+
+  function submitCreate() {
+    startCreate();
+  }
+
+  function pendingLabel(p) {
+    if (!p) return 'Conectando…';
+    if (p.t === 'create') return 'Criando sala…';
+    if (p.t === 'spectate') return 'Entrando para assistir…';
+    return 'Entrando na sala…';
   }
 
   function openSocket() {
@@ -508,12 +778,9 @@
 
     if (Net.pending) {
       if (S.screen !== 'menu') showScreen('menu');
-      setMenuBusy(true);
-      if (Net.pending.t === 'create') {
-        setMenuMsg(isRetry ? `Acordando o servidor… tentativa ${Net.attempts} (o 1º acesso ao plano grátis pode levar até 1 min)` : 'Criando sala…', true);
-      } else {
-        setMenuMsg(isRetry ? `Acordando o servidor… tentativa ${Net.attempts} (o 1º acesso ao plano grátis pode levar até 1 min)` : 'Entrando na sala…', true);
-      }
+      setMenuBusy(true, isRetry
+        ? `Acordando o servidor… tentativa ${Net.attempts} (o 1º acesso ao plano grátis pode levar até 1 min)`
+        : pendingLabel(Net.pending));
     } else if (S.session) {
       setConnBanner(
         true,
@@ -532,9 +799,10 @@
     }
     Net.ws = ws;
     Net.joined = false;
+    Net.awaiting = false;
 
     Net.guard = setTimeout(() => {
-      if (Net.ws === ws && !Net.joined) {
+      if (Net.ws === ws && !Net.joined && !Net.awaiting) {
         try {
           ws.close();
         } catch (_) {
@@ -553,7 +821,11 @@
         }
       } else if (S.session) {
         try {
-          ws.send(JSON.stringify({ t: 'join', room: S.session.code, name: S.session.name, pid: S.session.pid }));
+          if (S.session.spectator) {
+            ws.send(JSON.stringify({ t: 'spectate', room: S.session.code, name: S.session.name }));
+          } else {
+            ws.send(JSON.stringify({ t: 'join', room: S.session.code, name: S.session.name, pid: S.session.pid }));
+          }
         } catch (_) {
           /* ignora */
         }
@@ -572,11 +844,33 @@
         clearTimeout(Net.guard);
         Net.joined = true;
         Net.attempts = 0;
+        Net.awaiting = false;
         Net.pending = null;
         setConnBanner(false);
         setMenuBusy(false);
         setMenuMsg('');
         handleJoined(msg);
+        return;
+      }
+      if (msg.t === 'spectating') {
+        clearTimeout(Net.guard);
+        Net.joined = true;
+        Net.attempts = 0;
+        Net.awaiting = false;
+        Net.pending = null;
+        setConnBanner(false);
+        setMenuBusy(false);
+        setMenuMsg('');
+        handleSpectating(msg);
+        return;
+      }
+      if (msg.t === 'requestSent') {
+        // Sala privada: o pedido fica aguardando o anfitrião aceitar (sem timeout curto).
+        clearTimeout(Net.guard);
+        Net.awaiting = true;
+        setMenuBusy(true, msg.as === 'spectator'
+          ? 'Pedido para assistir enviado. Aguardando o anfitrião autorizar…'
+          : 'Pedido de entrada enviado. Aguardando o anfitrião autorizar…');
         return;
       }
       if (msg.t === 'error') {
@@ -591,6 +885,7 @@
       clearTimeout(Net.guard);
       Net.ws = null;
       Net.joined = false;
+      Net.awaiting = false;
       if (Net.pending) {
         // Não conseguiu nem entrar: provavelmente servidor gratuito acordando.
         if (Net.attempts >= 20) {
@@ -599,8 +894,14 @@
           setMenuBusy(false);
           setMenuMsg('Não foi possível conectar ao servidor. Tente novamente em alguns instantes.');
         } else {
+          setMenuBusy(true);
           scheduleReconnect();
         }
+      } else if (Net.awaiting) {
+        // A conexão caiu antes de o anfitrião responder ao pedido.
+        Net.awaiting = false;
+        setMenuBusy(false);
+        setMenuMsg('A conexão caiu antes de o anfitrião responder. Tente novamente.');
       } else if (S.session) {
         scheduleReconnect();
       }
@@ -618,14 +919,10 @@
     }, delay);
   }
 
-  function handleServerError(msg) {
-    const text = msg.msg || 'Algo deu errado.';
-    const fatal = msg.code === 'NO_ROOM' || msg.code === 'FULL' || !!Net.pending || !Net.joined;
-    if (!fatal) {
-      toast(text);
-      return;
-    }
+  // Volta ao menu inicial encerrando qualquer sessão/pedido em andamento.
+  function abandonToMenu(text, info) {
     Net.pending = null;
+    Net.awaiting = false;
     Net.wantOpen = false;
     clearTimeout(Net.retryTimer);
     clearTimeout(Net.guard);
@@ -642,38 +939,86 @@
     S.session = null;
     S.room = null;
     S.you = null;
+    S.spectator = false;
+    document.body.classList.remove('spectating');
     resetRoomView();
+    resetLobbyView();
+    renderRequestPanel();
     setConnBanner(false);
     setMenuBusy(false);
-    exitInviteMode({ keepUrl: true });
-    clearRoomUrl();
-    showScreen('menu');
-    setMenuMsg(text);
+    setMenuMsg(text || '', !!info);
+    if ($('joinPanel') && !$('joinPanel').classList.contains('hidden')) {
+      // permanece na lista de salas para tentar outra
+      showScreen('menu');
+      S.inviteCode = '';
+      $('screen-menu').classList.remove('invite-mode');
+    } else {
+      exitInviteMode({ keepUrl: true });
+      clearRoomUrl();
+      showScreen('menu');
+    }
+    fetchRooms();
   }
 
-  function handleJoined(msg) {
-    const prevCode = S.room && S.room.code;
-    deactivateLocal();
-    S.you = { id: msg.you.id, host: !!msg.you.host };
-    S.room = {
+  function handleServerError(msg) {
+    const text = msg.msg || 'Algo deu errado.';
+    const joinErrors = ['NO_ROOM', 'FULL', 'JOIN_BLOCKED', 'DENIED', 'WATCH_OFF', 'NOT_LIVE', 'WATCH_FULL', 'REQUEST_TIMEOUT', 'ROOM_CLOSED'];
+    const fatal = joinErrors.includes(msg.code) || !!Net.pending || !Net.joined;
+    if (!fatal) {
+      toast(text);
+      return;
+    }
+    abandonToMenu(text, false);
+  }
+
+  function readSettings(raw) {
+    const s = raw && typeof raw === 'object' ? raw : {};
+    return {
+      visibility: s.visibility === 'code' || s.visibility === 'private' ? s.visibility : 'public',
+      allowSpectators: s.allowSpectators !== false,
+      allowJoin: s.allowJoin !== false,
+    };
+  }
+
+  function roomFromMsg(msg) {
+    return {
       code: msg.code,
       phase: msg.phase,
       hostId: msg.hostId,
       target: msg.target || TARGET,
       players: msg.players || [],
+      settings: readSettings(msg.settings),
+      spectators: msg.spectators || 0,
+      requests: msg.requests || [],
     };
+  }
+
+  function handleJoined(msg) {
+    const prevCode = S.room && S.room.code;
+    deactivateLocal();
+    S.spectator = false;
+    document.body.classList.remove('spectating');
+    S.you = { id: msg.you.id, host: !!msg.you.host };
+    S.room = roomFromMsg(msg);
     const me = S.room.players.find((p) => p.id === msg.you.id);
-    const name = me ? me.name : storeGet('bombarena_name') || 'Jogador';
+    const name = me ? me.name : profileName();
     S.session = { code: msg.code, pid: msg.you.id, name };
     Net.wantOpen = true;
     storeSet('bombarena_pid_' + msg.code, msg.you.id);
     storeSet('bombarena_name', name);
+    S.profile.name = name;
+    updateNameChip();
     try {
       window.history.replaceState(null, '', window.location.pathname + '?sala=' + msg.code);
     } catch (_) {
       /* ignora */
     }
-    if (prevCode !== msg.code) resetRoomView();
+    if (prevCode !== msg.code) {
+      resetRoomView();
+      S.hudSig = '';
+      S.remote.clear();
+    }
+    renderRequestPanel();
 
     if (msg.phase === 'lobby') {
       S.snap = null;
@@ -685,7 +1030,35 @@
       showScreen('game');
       resetRoomViewKeepSnap();
       if (!S.snap) renderRoomHud();
+      renderGameBadges();
     }
+  }
+
+  // Espectador: assiste à partida sem ocupar vaga, sem controles e sem agir.
+  function handleSpectating(msg) {
+    deactivateLocal();
+    S.spectator = true;
+    S.you = null;
+    S.room = roomFromMsg(msg);
+    S.room.requests = [];
+    S.session = { code: msg.code, pid: null, name: profileName(), spectator: true };
+    Net.wantOpen = true;
+    S.hudSig = '';
+    S.remote.clear();
+    resetRoomView();
+    resetLobbyView();
+    S.room = roomFromMsg(msg);
+    S.room.requests = [];
+    document.body.classList.add('spectating');
+    renderRequestPanel();
+    showScreen('game');
+    updateSpecBanner();
+    renderRoomHud();
+    renderGameBadges();
+    renderRoomHud();
+    arenaChrome = '';
+    fitArena();
+    toast('👁 Você está assistindo. Boa diversão!', 2200);
   }
 
   // Ao reconectar no meio de uma partida mantemos o último snapshot na tela até o novo chegar.
@@ -694,16 +1067,30 @@
     S.overlaySig = '';
   }
 
+  function updateSpecBanner() {
+    const el = $('specBanner');
+    if (!el) return;
+    if (!S.spectator || !S.room) {
+      el.classList.add('hidden');
+      return;
+    }
+    const n = S.room.spectators || 0;
+    el.textContent = `👁 ASSISTINDO · Sala ${S.room.code}${n ? ` · ${n} espectador${n > 1 ? 'es' : ''}` : ''}`;
+    el.classList.remove('hidden');
+  }
+
   function handleRoom(msg) {
     if (!S.room || msg.code !== S.room.code) return;
-    S.room = {
-      code: msg.code,
-      phase: msg.phase,
-      hostId: msg.hostId,
-      target: msg.target || TARGET,
-      players: msg.players || [],
-    };
+    S.room = roomFromMsg(msg);
+    // Para não-anfitrião / espectador a lista de pedidos não vem no payload.
+    if (!(S.you && S.room.hostId === S.you.id)) S.room.requests = [];
     if (S.you) S.you.host = msg.hostId === S.you.id;
+    renderRequestPanel();
+    if (S.spectator) {
+      updateSpecBanner();
+      renderGameBadges();
+      return;
+    }
 
     if (msg.phase === 'lobby') {
       if (S.screen !== 'lobby') {
@@ -720,6 +1107,7 @@
     } else if (S.screen === 'game' && S.snap) {
       renderHud(S.snap);
     }
+    renderGameBadges();
   }
 
   function handleState(snap) {
@@ -735,6 +1123,7 @@
       S.rings.length = 0;
       S.floaters.length = 0;
       S.shake = 0;
+      S.remote.clear();
     }
 
     syncLocal(snap);
@@ -745,14 +1134,24 @@
     updateEventBadge(now);
   }
 
+  function handleKicked(msg) {
+    abandonToMenu(msg.msg || 'Você saiu da sala.', true);
+  }
+
   function onMessage(msg) {
     if (msg.t === 'room') handleRoom(msg);
     else if (msg.t === 'state') handleState(msg);
+    else if (msg.t === 'joinRequest') {
+      Sound.tick();
+      setTimeout(() => Sound.tick(), 130);
+      toast(`${msg.name} quer ${msg.as === 'spectator' ? 'assistir à partida' : 'entrar na sala'} — responda no aviso.`, 3400);
+      renderRequestPanel();
+    } else if (msg.t === 'kicked') handleKicked(msg);
     else if (msg.t === 'error') handleServerError(msg);
   }
 
   function leaveRoom() {
-    if (S.session) storeDel('bombarena_pid_' + S.session.code);
+    if (S.session && !S.session.spectator) storeDel('bombarena_pid_' + S.session.code);
     if (Net.ws && Net.ws.readyState === 1) {
       try {
         Net.ws.send(JSON.stringify({ t: 'leave' }));
@@ -763,6 +1162,7 @@
     const ws = Net.ws;
     Net.wantOpen = false;
     Net.pending = null;
+    Net.awaiting = false;
     Net.joined = false;
     Net.ws = null;
     clearTimeout(Net.retryTimer);
@@ -779,10 +1179,14 @@
     S.session = null;
     S.room = null;
     S.you = null;
+    S.spectator = false;
+    document.body.classList.remove('spectating');
     resetRoomView();
     resetLobbyView();
+    renderRequestPanel();
     setConnBanner(false);
     setMenuBusy(false);
+    closeJoinPanel();
     exitInviteMode({ keepUrl: true });
     setMenuMsg('');
     clearRoomUrl();
@@ -796,6 +1200,7 @@
     const pid = storeGet('bombarena_pid_' + raw);
     const name = storeGet('bombarena_name');
     if (pid && name) {
+      S.profile.name = name;
       Net.pending = { t: 'join', room: raw, name, pid };
       Net.attempts = 0;
       Net.wantOpen = true;
@@ -810,9 +1215,52 @@
   // =========================================================================
   function resetLobbyView() {
     S.lobbySig = '';
-    $('lobbySlots').innerHTML = '';
-    $('lobbyCode').textContent = '----';
+    const slots = $('lobbySlots');
+    if (slots) slots.innerHTML = '';
+    if ($('lobbyCode')) $('lobbyCode').textContent = '----';
+    if ($('lobbySettings')) $('lobbySettings').innerHTML = '';
     setLobbyMsg('');
+  }
+
+  function lobbySettingsHtml(room, isHost) {
+    const s = readSettings(room.settings);
+    if (!isHost) {
+      return `<div class="settings-head">
+          <span class="eyebrow">CONFIGURAÇÕES DA SALA</span>
+          <h3>${VIS_ICON[s.visibility]} ${s.visibility === 'public' ? 'Sala pública' : s.visibility === 'code' ? 'Sala por código' : 'Sala privada'}</h3>
+        </div>
+        <div class="badge-row">
+          <span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>
+          <span class="state-badge ${s.allowSpectators ? 'on' : 'off'}">${s.allowSpectators ? '👁 Espectadores permitidos' : '🚫 Sem espectadores'}</span>
+          <span class="state-badge ${s.allowJoin ? 'on' : 'off'}">${s.allowJoin ? '🚪 Entrada aberta' : '🔒 Entrada bloqueada'}</span>
+        </div>
+        <p class="muted settings-note">Só o anfitrião pode mudar estas configurações.</p>`;
+    }
+    const opt = (v, ico, title, sub) =>
+      `<button type="button" class="vis-opt ${s.visibility === v ? 'active' : ''}" data-vis="${v}" aria-pressed="${s.visibility === v}">
+        <span class="vis-ico" aria-hidden="true">${ico}</span>
+        <b>${title}</b>
+        <small>${sub}</small>
+      </button>`;
+    return `<div class="settings-head">
+        <span class="eyebrow">CONFIGURAÇÕES DA SALA</span>
+        <h3>Quem pode entrar e assistir</h3>
+      </div>
+      <div class="vis-picker" role="group" aria-label="Visibilidade da sala">
+        ${opt('public', '🌐', 'Pública', 'Qualquer um vê na lista e entra')}
+        ${opt('code', '🔗', 'Código', 'Só por link ou código')}
+        ${opt('private', '🔒', 'Privada', 'Só entra com sua autorização')}
+      </div>
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <span class="toggle-info"><b>👁 Podem assistir as partidas</b><small>Espectadores acompanham sem jogar nem ocupar vaga</small></span>
+          <input type="checkbox" class="switch" data-setting="allowSpectators" ${s.allowSpectators ? 'checked' : ''} aria-label="Permitir espectadores">
+        </label>
+        <label class="toggle-row">
+          <span class="toggle-info"><b>🚪 Permitir entrada de novos jogadores</b><small>Desligue para trancar a sala para novos jogadores</small></span>
+          <input type="checkbox" class="switch" data-setting="allowJoin" ${s.allowJoin ? 'checked' : ''} aria-label="Permitir entrada de novos jogadores">
+        </label>
+      </div>`;
   }
 
   function renderLobby() {
@@ -820,18 +1268,39 @@
     const you = S.you;
     if (!room || !you) return;
     const players = [...room.players].sort((a, b) => a.slot - b.slot);
+    const s = readSettings(room.settings);
     const sig = JSON.stringify([
       room.code,
       room.phase,
       room.hostId,
       you.id,
       players.map((p) => [p.id, p.name, p.slot, p.isBot, p.connected]),
+      s,
+      room.spectators || 0,
     ]);
     if (sig === S.lobbySig) return;
     S.lobbySig = sig;
 
     $('lobbyCode').textContent = room.code;
+    const badge = $('lobbyStateBadge');
+    if (badge) {
+      badge.className = 'state-badge vis-' + s.visibility;
+      badge.textContent = `${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}`;
+    }
     const isHost = room.hostId === you.id;
+    let hint =
+      s.visibility === 'public'
+        ? 'Sala pública: aparece na lista “Entrar em sala” para qualquer pessoa entrar.'
+        : s.visibility === 'code'
+          ? 'Sala por código: não aparece na lista — só entra quem receber o link ou o código.'
+          : isHost
+            ? 'Sala privada: quem quiser entrar ou assistir cai aqui como pedido para você aceitar ou recusar.'
+            : 'Sala privada: quem quiser entrar ou assistir precisa da autorização do anfitrião.';
+    if (!s.allowJoin) hint += ' Entrada de novos jogadores bloqueada.';
+    else if (s.visibility !== 'private') hint += ' Quem chegar com a partida em andamento entra na próxima rodada.';
+    if ($('lobbyHint')) $('lobbyHint').textContent = hint;
+    if ($('btnCopyLink')) $('btnCopyLink').textContent = s.visibility === 'code' ? '🔗 Copiar link do convite' : '🔗 Copiar link da sala';
+
     const bySlot = new Map(players.map((p) => [p.slot, p]));
     let html = '';
     for (let slot = 0; slot < 4; slot++) {
@@ -857,6 +1326,7 @@
       </div>`;
     }
     $('lobbySlots').innerHTML = html;
+    if ($('lobbySettings')) $('lobbySettings').innerHTML = lobbySettingsHtml(room, isHost);
 
     const n = players.length;
     const addBotBtn = $('btnAddBot');
@@ -868,8 +1338,14 @@
       startBtn.classList.remove('hidden');
       startBtn.disabled = n < 2;
       startBtn.textContent = n < 2 ? '⏳ Aguardando mais um jogador…' : '▶ Iniciar partida';
-      if (n < 2) setLobbyMsg('Compartilhe o link ou adicione um bot para jogar sozinho.', true);
-      else if (n >= 4) setLobbyMsg('Sala cheia! Tudo pronto para começar.', true);
+      if (n < 2) {
+        setLobbyMsg(
+          s.allowJoin
+            ? 'Compartilhe o link ou adicione um bot para jogar sozinho.'
+            : 'Entrada bloqueada: reabra a entrada nas configurações, compartilhe o link ou adicione um bot.',
+          true
+        );
+      } else if (n >= 4) setLobbyMsg('Sala cheia! Tudo pronto para começar.', true);
       else setLobbyMsg('');
     } else {
       addBotBtn.classList.add('hidden');
@@ -880,6 +1356,44 @@
         true
       );
     }
+    renderRequestPanel();
+  }
+
+  // =========================================================================
+  // Aviso de pedidos de entrada/transmissão para o anfitrião (sala privada)
+  // =========================================================================
+  function renderRequestPanel() {
+    const panel = $('reqPanel');
+    if (!panel) return;
+    const room = S.room;
+    const isHost = !!(room && S.you && !S.spectator && room.hostId === S.you.id);
+    const reqs = isHost && Array.isArray(room.requests) ? room.requests : [];
+    const sig = isHost ? room.code + '|' + reqs.map((r) => [r.id, r.name, r.as].join(':')).join(',') : '';
+    if (sig === S.reqSig) return;
+    S.reqSig = sig;
+    if (!reqs.length) {
+      panel.classList.add('hidden');
+      panel.innerHTML = '';
+      return;
+    }
+    panel.innerHTML =
+      `<div class="req-head">🔔 Pedidos para <b>${esc(room.code)}</b></div>` +
+      reqs
+        .map(
+          (r) => `<div class="req-item" data-req="${esc(r.id)}">
+        <span class="req-ico" aria-hidden="true">${r.as === 'spectator' ? '👁' : '👤'}</span>
+        <div class="req-info">
+          <b>${esc(r.name)}</b>
+          <small>${r.as === 'spectator' ? 'quer assistir à partida' : 'quer entrar na sala'}</small>
+        </div>
+        <div class="req-btns">
+          <button class="btn primary small" type="button" data-req-accept="${esc(r.id)}">Aceitar</button>
+          <button class="btn ghost small" type="button" data-req-deny="${esc(r.id)}">Recusar</button>
+        </div>
+      </div>`
+        )
+        .join('');
+    panel.classList.remove('hidden');
   }
 
   // =========================================================================
@@ -893,45 +1407,90 @@
     if (me) cls.push('me');
     if (opts.out) cls.push('out');
     if (!p.conn && p.conn !== undefined) cls.push('off');
-    const name = (p.id === hostId ? '👑 ' : '') + esc(p.name);
-    const tag = p.bot ? '<em>bot</em>' : '';
+    if (p.bot) cls.push('bot');
     const target = opts.target || TARGET;
     const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
+    const tags = [];
+    if (p.id === hostId) tags.push('<span class="tag host">👑</span>');
+    if (me) tags.push('<span class="tag you">Você</span>');
+    if (p.conn === false) tags.push('<span class="tag off">off</span>');
+    let status = '';
+    if (opts.playing) {
+      if (!p.inRound) status = '⏳ Aguardando';
+      else if (p.alive) status = '🟢 Vivo';
+      else status = '💥 Eliminado';
+    }
+    let stats = '';
+    if (opts.playing && p.inRound) {
+      stats = `<span class="chip-stats">
+        <span title="Bombas por vez">💣 ${p.bombs != null ? p.bombs : 1}</span>
+        <span title="Alcance das chamas">🔥 ${p.range != null ? p.range : 1}</span>
+        <span title="Velocidade">⚡ ${p.speed != null ? p.speed : 0}</span>
+      </span>`;
+    }
+    const letter = p.bot ? '🤖' : esc((p.name || '?').trim().charAt(0).toUpperCase() || '?');
     const title = `${p.name}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
     return `<div class="${cls.join(' ')}" style="--c:${esc(p.color)}" title="${esc(title)}">
-      <span class="dot"></span><span class="chip-name">${name}</span>${tag}<span class="pips" aria-label="${p.score} de ${target} vitórias">${pips}</span>
+      <span class="chip-avatar" aria-hidden="true">${letter}</span>
+      <span class="chip-main">
+        <span class="chip-line">
+          <span class="dot"></span>
+          <span class="chip-name">${esc(p.name)}</span>
+          <span class="chip-tags">${tags.join('')}</span>
+          <span class="pips" aria-label="${p.score} de ${target} vitórias">${pips}</span>
+        </span>
+        ${opts.playing ? `<span class="chip-sub"><span class="chip-status">${status}</span>${stats}</span>` : ''}
+      </span>
     </div>`;
+  }
+
+  function renderGameBadges() {
+    const el = $('gameRoomBadge');
+    if (!el || !S.room) return;
+    const s = readSettings(S.room.settings);
+    let html = `<span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>`;
+    if (S.room.phase !== 'lobby') html += '<span class="state-badge live">● EM JOGO</span>';
+    el.innerHTML = html;
   }
 
   function renderRoomHud() {
     if (!S.room) return;
     const players = [...S.room.players].sort((a, b) => a.slot - b.slot);
     $('scoreStrip').innerHTML = players
-      .map((p) => chipHtml({ ...p, conn: p.connected }, { hostId: S.room.hostId, target: S.room.target }))
+      .map((p) => chipHtml({ ...p, bot: p.isBot, conn: p.connected }, { hostId: S.room.hostId, target: S.room.target }))
       .join('');
     $('roundLabel').textContent = 'Preparando…';
+    updateSpecBanner();
+    renderGameBadges();
+    S.hudSig = '';
   }
 
   function renderHud(snap) {
     const hostId = S.room && S.room.hostId;
+    const vis = S.room ? readSettings(S.room.settings).visibility : 'public';
     const sig =
-      snap.players.map((p) => [p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.color].join(':')).join('|') +
+      snap.players
+        .map((p) => [p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.color, p.bombs, p.range, p.speed].join(':'))
+        .join('|') +
       '|' +
-      [snap.phase, snap.round, snap.target, hostId, S.you && S.you.id].join(':');
+      [snap.phase, snap.round, snap.target, hostId, S.you && S.you.id, S.spectator ? 1 : 0, vis].join(':');
     if (sig !== S.hudSig) {
       S.hudSig = sig;
       const target = snap.target || TARGET;
+      const playing = snap.phase === 'playing';
       $('scoreStrip').innerHTML = snap.players
-        .map((p) => chipHtml(p, { hostId, target, out: snap.phase === 'playing' && p.inRound && !p.alive }))
+        .map((p) => chipHtml(p, { hostId, target, playing, out: playing && p.inRound && !p.alive }))
         .join('');
       $('roundLabel').textContent =
         snap.phase === 'matchEnd' ? 'Fim de jogo' : snap.phase === 'roundEnd' ? 'Fim da rodada' : `Rodada ${snap.round}`;
+      renderGameBadges();
     }
     const me = S.you && snap.players.find((p) => p.id === S.you.id);
     const dead = snap.phase === 'playing' && me && me.inRound && !me.alive;
     const waiting = snap.phase === 'playing' && me && !me.inRound;
     $('deadBanner').classList.toggle('hidden', !dead);
     $('waitBanner').classList.toggle('hidden', !waiting);
+    updateSpecBanner();
   }
 
   // =========================================================================
@@ -960,7 +1519,7 @@
     const champion = snap.championId ? snap.players.find((p) => p.id === snap.championId) : null;
     const me = you && snap.players.find((p) => p.id === you.id);
     const scoresSig = snap.players.map((p) => p.id + ':' + p.score + ':' + p.conn).join(',');
-    const sig = [snap.phase, snap.round, snap.winnerId, snap.championId, host, target, S.room && S.room.hostId, scoresSig].join('|');
+    const sig = [snap.phase, snap.round, snap.winnerId, snap.championId, host, target, S.room && S.room.hostId, scoresSig, S.spectator ? 1 : 0].join('|');
     if (sig === S.overlaySig && !ov.classList.contains('hidden')) return;
     S.overlaySig = sig;
     S.overlayKind = snap.phase;
@@ -991,6 +1550,7 @@
         title = `${champion ? champion.name : 'Alguém'} é o${champion && champion.name.endsWith('a') ? ' campeã' : ' campeão'}!`;
       }
       if (host) sub = 'Escolha “Jogar de novo” para a revanche ou volte ao lobby.';
+      else if (S.spectator) sub = 'Você está assistindo. O anfitrião decide se haverá revanche.';
       else if (me && me.inRound === false) sub = 'Você entra na próxima partida. Aguardando o anfitrião…';
       else sub = 'Aguardando o anfitrião iniciar a revanche…';
       S.overlayDeadline = 0;
@@ -1022,7 +1582,7 @@
       btnRematch.disabled = false;
       btnRematch.textContent = '🔁 Jogar de novo';
       btnBack.classList.remove('hidden');
-      btnBack.textContent = host ? 'Voltar ao lobby' : 'Sair da sala';
+      btnBack.textContent = host ? 'Voltar ao lobby' : S.spectator ? 'Sair da transmissão' : 'Sair da sala';
     } else {
       btnRematch.classList.add('hidden');
       btnBack.classList.add('hidden');
@@ -1116,7 +1676,11 @@
 
   function sendBomb() {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
-    sendLocalMove(true); // o servidor decide a casa da bomba com o progresso mais recente
+    if (S.spectator || !S.you || !S.local.active) return;
+    const me = S.snap.players.find((p) => p.id === S.you.id);
+    if (!me || !me.alive || !me.inRound) return;
+    if ((me.bombs || 1) - (me.active || 0) <= 0) return; // nenhuma bomba pronta
+    sendLocalMove(true); // o servidor decide a casa da bomba com a posição mais recente
     sendMsg({ t: 'bomb' });
   }
 
@@ -1129,17 +1693,18 @@
   }
 
   // =========================================================================
-  // Movimento client-side do jogador local
-  // O cliente simula os passos a 60 fps (timing, colisão com mapa/bombas) e
-  // envia o estado ao servidor, que valida e distribui aos demais jogadores.
+  // Movimento client-side do jogador local (contínuo, por pixel)
+  // O cliente simula a posição a 60 fps com caixa de colisão (paredes, tijolos,
+  // bombas) e envia (x, y) ao servidor, que valida e distribui aos demais.
   // =========================================================================
   function deactivateLocal() {
     const L = S.local;
     L.active = false;
     L.id = null;
     L.round = -1;
-    L.prog = 0;
+    L.moving = false;
     L.sentValid = false;
+    L.history.length = 0;
     L.tapDir = 0;
     L.tapUntil = 0;
   }
@@ -1149,23 +1714,23 @@
     L.active = true;
     L.id = me.id;
     L.round = round;
-    L.cx = me.cx;
-    L.cy = me.cy;
-    L.nx = me.nx;
-    L.ny = me.ny;
-    L.prog = me.prog || 0;
+    L.x = Number.isFinite(me.x) ? me.x : (me.cx + 0.5) * TILE;
+    L.y = Number.isFinite(me.y) ? me.y : (me.cy + 0.5) * TILE;
     L.stepMs = me.step || STEP_BASE;
     L.dir = me.dir || 0;
     L.sentValid = true;
-    L.sentCx = L.cx;
-    L.sentCy = L.cy;
-    L.sentNx = L.nx;
-    L.sentNy = L.ny;
+    L.sentX = L.x;
+    L.sentY = L.y;
+    L.history.length = 0;
     L.tapDir = 0;
     L.tapUntil = 0;
+    L.moving = false;
+    L.walk = 0;
   }
 
-  // Reconcilia a simulação local com o snapshot do servidor.
+  // Reconcilia a simulação local com o snapshot do servidor: quando o servidor
+  // já processou o nosso último seq, confere se a posição aceita bate com a que
+  // simulamos; se não (movimento recusado/corrigido), volta para a dele.
   function syncLocal(snap) {
     const L = S.local;
     const me = S.you ? snap.players.find((p) => p.id === S.you.id) : null;
@@ -1177,137 +1742,172 @@
       adoptLocal(me, snap.round);
       return;
     }
-    // Ganho de velocidade vindo do servidor: mantém a fração do passo atual.
-    if (me.step && me.step !== L.stepMs) {
-      const ratio = me.step / (L.stepMs || me.step);
-      L.prog = Math.max(0, Math.min(me.step - 1, L.prog * ratio));
-      L.stepMs = me.step;
-    }
-    // Só reconcilia posição quando o servidor já processou tudo que enviamos.
-    if ((me.seq || 0) >= L.seq) {
-      const same =
-        L.sentValid && L.sentCx === me.cx && L.sentCy === me.cy && L.sentNx === me.nx && L.sentNy === me.ny;
-      if (!same) {
-        // O servidor recusou/corrigiu (parede, tijolo, bomba...): volta à posição dele.
-        L.cx = me.cx;
-        L.cy = me.cy;
-        L.nx = me.nx;
-        L.ny = me.ny;
-        L.prog = me.prog || 0;
-        if (me.dir) L.dir = me.dir;
-        L.sentValid = true;
-        L.sentCx = L.cx;
-        L.sentCy = L.cy;
-        L.sentNx = L.nx;
-        L.sentNy = L.ny;
+    if (me.step && me.step !== L.stepMs) L.stepMs = me.step;
+    const ack = me.seq || 0;
+    if (ack > 0 && ack <= L.seq) {
+      const h = L.history.find((e) => e.seq === ack);
+      if (h && Math.hypot(h.x - me.x, h.y - me.y) > 1.25) {
+        // O servidor recusou/corrigiu (parede, tijolo, bomba, velocidade...).
+        L.x = me.x;
+        L.y = me.y;
+        L.sentValid = false;
+        L.tapDir = 0;
+        L.tapUntil = 0;
       }
+      if (ack >= L.seq) L.history.length = 0;
+      else L.history = L.history.filter((e) => e.seq > ack);
     }
   }
 
-  // Tenta iniciar um passo para a direção d a partir da casa atual local.
-  function localStep(snap, L, d) {
-    const delta = DIR_DELTA[d];
-    if (!delta) return false;
-    const tx = L.cx + delta[0];
-    const ty = L.cy + delta[1];
-    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return false;
-    if (snap.map.charCodeAt(ty * COLS + tx) !== 48) return false; // '0' = casa livre
+  function bombAtLocal(snap, cx, cy) {
     for (let i = 0; i < snap.bombs.length; i++) {
       const b = snap.bombs[i];
-      if (b.x === tx && b.y === ty) return false;
+      if (b.x === cx && b.y === cy) return true;
     }
-    L.nx = tx;
-    L.ny = ty;
-    L.prog = 0;
-    L.dir = d;
+    return false;
+  }
+
+  function boxCells(x, y) {
+    return {
+      l: Math.floor((x - HALF) / TILE),
+      r: Math.floor((x + HALF - 0.001) / TILE),
+      t: Math.floor((y - HALF) / TILE),
+      b: Math.floor((y + HALF - 0.001) / TILE),
+    };
+  }
+
+  // Bombas que a caixa do jogador já ocupa na posição atual: podem ser deixadas
+  // (a bomba plantada sob ele), mas não bloqueiam a saída.
+  function bombsOverlappingLocal(snap, x, y) {
+    const out = new Set();
+    const c = boxCells(x, y);
+    for (let i = 0; i < snap.bombs.length; i++) {
+      const b = snap.bombs[i];
+      if (b.x >= c.l && b.x <= c.r && b.y >= c.t && b.y <= c.b) out.add(b.x + ',' + b.y);
+    }
+    return out;
+  }
+
+  // A caixa do jogador só pode ocupar casas livres (paredes/tijolos bloqueiam) e
+  // sem bombas, exceto as já ignoradas (a bomba de onde ele está saindo).
+  function canOccupyLocal(snap, x, y, ignore) {
+    if (x < HALF || y < HALF || x > W - HALF || y > H - HALF) return false;
+    const c = boxCells(x, y);
+    for (let cy = c.t; cy <= c.b; cy++) {
+      for (let cx = c.l; cx <= c.r; cx++) {
+        if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
+        if (snap.map.charCodeAt(cy * COLS + cx) !== 48) return false; // '0' = casa livre
+        if (bombAtLocal(snap, cx, cy) && !ignore.has(cx + ',' + cy)) return false;
+      }
+    }
     return true;
+  }
+
+  // Move a simulação local na direção d por até `dist` px, em micro-passos, com
+  // auto-alinhamento suave no eixo perpendicular (para encaixar nos corredores).
+  // Retorna quantos px foram realmente andados.
+  function stepLocal(snap, L, d, dist) {
+    const delta = DIR_DELTA[d];
+    if (!delta) return 0;
+    const horiz = delta[0] !== 0;
+    let remaining = dist;
+    let movedTotal = 0;
+    let guard = 0;
+    while (remaining > 0.0001 && guard++ < 64) {
+      const s = Math.min(remaining, 1.5);
+      remaining -= s;
+      const ignore = bombsOverlappingLocal(snap, L.x, L.y);
+      // centro da casa onde está o centro do jogador (eixo perpendicular)
+      const rowCenterY = (Math.floor(L.y / TILE) + 0.5) * TILE;
+      const colCenterX = (Math.floor(L.x / TILE) + 0.5) * TILE;
+      const wx = L.x + delta[0] * s;
+      const wy = L.y + delta[1] * s;
+      const ay = horiz ? Math.max(-s, Math.min(s, rowCenterY - wy)) : 0;
+      const ax = horiz ? 0 : Math.max(-s, Math.min(s, colCenterX - wx));
+      // 1) anda e alinha junto
+      if ((ax || ay) && canOccupyLocal(snap, wx + ax, wy + ay, ignore)) {
+        L.x = wx + ax;
+        L.y = wy + ay;
+        movedTotal += s;
+        continue;
+      }
+      // 2) anda sem alinhar
+      if (canOccupyLocal(snap, wx, wy, ignore)) {
+        L.x = wx;
+        L.y = wy;
+        movedTotal += s;
+        continue;
+      }
+      // 3) só alinha (destrava cantos antes de continuar)
+      if ((ax || ay) && canOccupyLocal(snap, L.x + ax, L.y + ay, ignore)) {
+        L.x += ax;
+        L.y += ay;
+        movedTotal += s * 0.5;
+        continue;
+      }
+      break;
+    }
+    return movedTotal;
   }
 
   // Avança a simulação local um quadro (dtMs em milissegundos).
   function updateLocalMovement(dtMs, snap, now) {
     const L = S.local;
     if (!L.active || S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
-    const moving = L.nx !== L.cx || L.ny !== L.cy;
-    let held = heldDir();
+    const held = heldDir();
     if (held) {
       // Segurando: movimento contínuo; o buffer de toque não é necessário.
       L.tapDir = 0;
       L.tapUntil = 0;
     }
-    if (moving) {
-      L.prog += dtMs;
-      if (L.prog < L.stepMs) return;
-      const overflow = L.prog - L.stepMs;
-      L.cx = L.nx;
-      L.cy = L.ny; // chegou ao alvo
-      L.prog = 0;
-      held = heldDir();
-      if (held) {
-        L.tapDir = 0;
-        L.tapUntil = 0;
-      }
-      const d = held || (L.tapDir && now <= L.tapUntil ? L.tapDir : 0);
-      if (!d) {
-        L.tapDir = 0;
-        L.tapUntil = 0;
-        return;
-      }
-      if (localStep(snap, L, d)) {
-        L.prog = Math.max(0, Math.min(overflow, L.stepMs - 1));
-        if (!held) {
-          L.tapDir = 0;
-          L.tapUntil = 0;
-        }
-      } else if (!held) {
+    const d = held || (L.tapDir && now <= L.tapUntil ? L.tapDir : 0);
+    if (!d) {
+      L.moving = false;
+      if (L.tapDir && now > L.tapUntil) {
         L.tapDir = 0;
         L.tapUntil = 0;
       }
       return;
     }
-    if (!held && !(L.tapDir && now <= L.tapUntil)) {
-      L.tapDir = 0;
-      L.tapUntil = 0;
-      return;
-    }
-    const d = held || L.tapDir;
-    if (localStep(snap, L, d)) {
+    const v = TILE / (L.stepMs || STEP_BASE); // px por ms (mesma velocidade percebida de antes)
+    const dist = v * Math.min(dtMs, 60);
+    const moved = stepLocal(snap, L, d, dist);
+    if (moved > 0.02) {
+      L.dir = d;
+      L.moving = true;
+      L.walk += moved;
+    } else {
+      L.moving = false;
       if (!held) {
+        // Toque rápido bloqueado (parede/bomba): consome para não repetir.
         L.tapDir = 0;
         L.tapUntil = 0;
       }
-    } else if (!held) {
-      // Toque rápido bloqueado (parede/bomba): consome para não repetir.
-      L.tapDir = 0;
-      L.tapUntil = 0;
     }
   }
 
-  // Envia o estado local ao servidor: imediato quando muda de casa/alvo e a
-  // cada ~50 ms durante o passo (para os outros clientes interpolarem).
+  // Envia a posição local ao servidor (no máximo a cada ~50 ms; imediato quando
+  // forçado, ex.: ao plantar bomba). Guarda o histórico por seq para reconciliar.
   function sendLocalMove(force) {
     const L = S.local;
-    if (!L.active) return;
+    if (!L.active || S.spectator) return;
     if (!Net.ws || Net.ws.readyState !== 1) return;
     const now = performance.now();
-    const moving = L.nx !== L.cx || L.ny !== L.cy;
-    const cellsChanged =
-      !L.sentValid || L.cx !== L.sentCx || L.cy !== L.sentCy || L.nx !== L.sentNx || L.ny !== L.sentNy;
-    if (!force && !cellsChanged && (!moving || now - L.lastSendAt < MOVE_SEND_MS)) return;
+    const changed = !L.sentValid || Math.abs(L.x - L.sentX) > 0.01 || Math.abs(L.y - L.sentY) > 0.01;
+    if (!force && !changed) return;
+    if (!force && now - L.lastSendAt < MOVE_SEND_MS) return;
     L.seq += 1;
-    L.sentValid = true;
-    L.sentCx = L.cx;
-    L.sentCy = L.cy;
-    L.sentNx = L.nx;
-    L.sentNy = L.ny;
     L.lastSendAt = now;
+    L.sentValid = true;
+    L.sentX = L.x;
+    L.sentY = L.y;
+    L.history.push({ seq: L.seq, x: L.x, y: L.y });
+    if (L.history.length > 80) L.history.shift();
     sendMsg({
       t: 'move',
       seq: L.seq,
-      cx: L.cx,
-      cy: L.cy,
-      nx: L.nx,
-      ny: L.ny,
-      prog: Math.round(L.prog),
+      x: Math.round(L.x * 100) / 100,
+      y: Math.round(L.y * 100) / 100,
       dir: L.dir,
     });
   }
@@ -1782,27 +2382,57 @@
   // -------------------------------------------------------------------------
   // Personagens, chamas e partículas
   // -------------------------------------------------------------------------
-  function drawPlayers(snap, now) {
+  function drawPlayers(snap, now, dtMs) {
     const elapsed = now - S.snapAt;
     const L = S.local;
+    const k = 1 - Math.exp(-Math.max(1, dtMs) / 38);
+    const alive = new Set();
     for (const p of snap.players) {
-      if (!p.inRound || !p.alive) continue;
-      // Jogador controlado aqui: desenha direto da simulação local (sem esperar o servidor).
-      if (L.active && S.you && p.id === S.you.id) {
-        const movingLocal = L.nx !== L.cx || L.ny !== L.cy;
-        const t = movingLocal ? Math.min(1, Math.max(0, L.prog / L.stepMs)) : 0;
-        const lx = (L.cx + (L.nx - L.cx) * t + 0.5) * TILE;
-        const ly = (L.cy + (L.ny - L.cy) * t + 0.5) * TILE;
-        drawPlayer(p, lx, ly, movingLocal, movingLocal ? t : 0, now, L.dir || p.dir);
+      if (!p.inRound || !p.alive) {
+        S.remote.delete(p.id);
         continue;
       }
-      // Demais jogadores (outros humanos e bots): interpolação a partir do snapshot.
-      const moving = p.nx !== p.cx || p.ny !== p.cy;
-      let t = 0;
-      if (moving) t = Math.min(1, Math.max(0, (p.prog + elapsed) / p.step));
-      const x = (p.cx + (p.nx - p.cx) * t + 0.5) * TILE;
-      const y = (p.cy + (p.ny - p.cy) * t + 0.5) * TILE;
-      drawPlayer(p, x, y, moving, moving ? t : 0, now);
+      alive.add(p.id);
+      // Jogador controlado aqui: desenha direto da simulação local (sem esperar o servidor).
+      if (L.active && S.you && p.id === S.you.id) {
+        drawPlayer(p, L.x, L.y, L.moving, L.walk / TILE, now, L.dir || p.dir);
+        continue;
+      }
+      // Demais jogadores (outros humanos e bots): alvo do snapshot + suavização.
+      let tx;
+      let ty;
+      const gridMoving = p.nx !== p.cx || p.ny !== p.cy;
+      if (p.bot) {
+        const t = gridMoving ? Math.min(1, Math.max(0, (p.prog + elapsed) / (p.step || STEP_BASE))) : 0;
+        tx = (p.cx + (p.nx - p.cx) * t + 0.5) * TILE;
+        ty = (p.cy + (p.ny - p.cy) * t + 0.5) * TILE;
+      } else {
+        tx = Number.isFinite(p.x) ? p.x : (p.cx + 0.5) * TILE;
+        ty = Number.isFinite(p.y) ? p.y : (p.cy + 0.5) * TILE;
+      }
+      let r = S.remote.get(p.id);
+      if (!r) {
+        r = { x: tx, y: ty, walk: 0, moving: false };
+        S.remote.set(p.id, r);
+      }
+      const px = r.x;
+      const py = r.y;
+      const distT = Math.hypot(tx - r.x, ty - r.y);
+      if (distT > 130) {
+        r.x = tx;
+        r.y = ty;
+      } else {
+        r.x += (tx - r.x) * k;
+        r.y += (ty - r.y) * k;
+      }
+      const moved = Math.hypot(r.x - px, r.y - py);
+      if (moved > 0.05) r.walk += moved;
+      const moving = moved > 0.05 || (p.bot && gridMoving);
+      r.moving = moving;
+      drawPlayer(p, r.x, r.y, moving, r.walk / TILE, now);
+    }
+    for (const id of [...S.remote.keys()]) {
+      if (!alive.has(id)) S.remote.delete(id);
     }
   }
 
@@ -2044,7 +2674,7 @@
   // -------------------------------------------------------------------------
   // Frame completo
   // -------------------------------------------------------------------------
-  function draw(now) {
+  function draw(now, dtMs) {
     const snap = S.snap;
     if (!snap || !snap.map) return;
     const mapStr = snap.map;
@@ -2076,7 +2706,7 @@
 
     drawPowerups(snap, now);
     drawBombs(snap, now);
-    drawPlayers(snap, now);
+    drawPlayers(snap, now, dtMs);
     drawFlames(snap, now);
     drawParticles();
     ctx.restore();
@@ -2087,19 +2717,74 @@
   // =========================================================================
   let lastFrame = performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+    const dtMs = Math.min(60, Math.max(1, now - lastFrame));
     lastFrame = now;
-    updateFx(dt);
+    updateFx(dtMs / 1000);
     updateOverlayCountdown();
     if (S.screen === 'game' && S.snap && S.snap.map) {
       if (S.snap.phase === 'playing') {
-        updateLocalMovement(dt * 1000, S.snap, now);
+        updateLocalMovement(dtMs, S.snap, now);
         sendLocalMove(false);
       }
       updateEventBadge(now);
-      draw(now);
+      draw(now, dtMs);
     }
+    updateBombUi(now);
     window.requestAnimationFrame(frame);
+  }
+
+  // =========================================================================
+  // Botão de bomba (desktop + toque)
+  // Anel cheio quando há bomba pronta; sem bombas prontas, o anel se desfaz em
+  // sentido anti-horário até a próxima bomba ficar disponível. O número no canto
+  // inferior direito indica quantas bombas estão prontas (0 se nenhuma).
+  // =========================================================================
+  const bombUi = { btns: [], lastSig: '' };
+
+  function initBombUi() {
+    bombUi.btns = [
+      { el: $('bombBtn'), count: $('bombBtnCount') },
+      { el: $('touchBomb'), count: $('touchBombCount') },
+    ].filter((b) => b.el && b.count);
+  }
+
+  function updateBombUi(now) {
+    const snap = S.snap;
+    const me = S.you && !S.spectator && snap ? snap.players.find((p) => p.id === S.you.id) : null;
+    const canPlay = S.screen === 'game' && !!snap && snap.phase === 'playing' && !!me && me.inRound && !!me.alive;
+    const ready = canPlay ? Math.max(0, (me.bombs || 1) - (me.active || 0)) : 0;
+    let p = 1;
+    let cooling = false;
+    if (canPlay && ready === 0) {
+      let minLeft = null;
+      for (const b of snap.bombs) {
+        if (b.owner !== me.id) continue;
+        if (minLeft == null || b.left < minLeft) minLeft = b.left;
+      }
+      const remaining = minLeft == null ? 0 : Math.max(0, minLeft - Math.max(0, now - S.snapAt));
+      p = Math.max(0, Math.min(1, remaining / FUSE_MS));
+      cooling = true;
+    }
+    const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, p.toFixed(3)].join('|');
+    if (sig === bombUi.lastSig) return;
+    bombUi.lastSig = sig;
+    const dock = $('bombDock');
+    if (dock) dock.classList.toggle('hidden', !canPlay);
+    const touchControls = $('touchControls');
+    if (touchControls) touchControls.classList.toggle('no-bomb', !canPlay);
+    for (const b of bombUi.btns) {
+      b.el.classList.toggle('cooling', cooling);
+      b.el.classList.toggle('has-ready', canPlay && ready > 0);
+      b.el.style.setProperty('--p', p.toFixed(3));
+      b.el.setAttribute('aria-disabled', !canPlay || ready === 0 ? 'true' : 'false');
+      b.el.title = canPlay
+        ? ready > 0
+          ? `Plantar bomba (${ready} pronta${ready > 1 ? 's' : ''})`
+          : 'Recarregando bomba…'
+        : 'Plantar bomba';
+      const txt = String(ready);
+      if (b.count.textContent !== txt) b.count.textContent = txt;
+    }
   }
 
   // =========================================================================
@@ -2108,12 +2793,14 @@
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       if (!$('helpModal').classList.contains('hidden')) closeHelp();
+      if (!$('nameModal').classList.contains('hidden') && !S.nameForced) closeNameModal();
       return;
     }
     soundUnlock();
     if (S.screen !== 'game') return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (S.spectator) return; // espectador não controla nada
 
     if (KEY_DIR[e.code]) {
       e.preventDefault();
@@ -2144,10 +2831,11 @@
   // =========================================================================
   function init() {
     const savedName = storeGet('bombarena_name') || '';
-    $('inputNameCreate').value = savedName;
-    $('inputNameJoin').value = savedName;
+    S.profile.name = savedName;
     S.soundOn = storeGet('bombarena_sound') !== '0';
     updateSoundBtn();
+    updateNameChip();
+    initBombUi();
 
     // dispositivos de toque
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -2156,15 +2844,27 @@
     // ?sala=ABCD
     const params = new URLSearchParams(window.location.search);
     const code = (params.get('sala') || '').trim().toUpperCase();
-    if (/^[A-Z0-9]{4}$/.test(code)) {
-      enterInviteMode(code);
-      if (!savedName) setTimeout(() => $('inputNameJoin').focus(), 80);
-    }
+    if (/^[A-Z0-9]{4}$/.test(code)) enterInviteMode(code);
+
+    // Primeira visita: pede o nome antes de usar o menu.
+    if (!savedName) openNameModal(true);
 
     // desbloqueia áudio no primeiro gesto
     window.addEventListener('pointerdown', soundUnlock, { passive: true });
 
-    // topo
+    // topo: nome, som, ajuda
+    $('btnName').addEventListener('click', () => openNameModal(false));
+    $('formName').addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveName($('inputName').value);
+    });
+    $('inputName').addEventListener('input', () => {
+      $('nameMsg').textContent = '';
+    });
+    $('btnNameCancel').addEventListener('click', closeNameModal);
+    $('nameModal').addEventListener('click', (e) => {
+      if (e.target === $('nameModal')) closeNameModal();
+    });
     $('btnSound').addEventListener('click', () => {
       S.soundOn = !S.soundOn;
       storeSet('bombarena_sound', S.soundOn ? '1' : '0');
@@ -2180,10 +2880,13 @@
       if (e.target === $('helpModal')) closeHelp();
     });
 
-    // menu
-    $('formCreate').addEventListener('submit', (e) => {
-      e.preventDefault();
-      submitCreate();
+    // menu principal: só os dois botões grandes
+    $('btnMenuCreate').addEventListener('click', startCreate);
+    $('btnMenuJoin').addEventListener('click', openJoinPanel);
+    $('btnJoinBack').addEventListener('click', () => {
+      closeJoinPanel();
+      setMenuMsg('');
+      window.scrollTo(0, 0);
     });
     $('formJoin').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -2193,22 +2896,38 @@
       const el = $('inputCode');
       el.value = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     });
-    // navegação do modo convite: voltar ao menu inicial (com criar sala/código)
+    $('btnRefreshRooms').addEventListener('click', () => {
+      soundUnlock();
+      fetchRooms(true);
+    });
+    $('joinPanel').addEventListener('click', (e) => {
+      const enter = e.target.closest && e.target.closest('[data-enter]');
+      if (enter) {
+        startJoin(enter.getAttribute('data-enter'));
+        return;
+      }
+      const watch = e.target.closest && e.target.closest('[data-watch]');
+      if (watch) startSpectate(watch.getAttribute('data-watch'));
+    });
+
+    // modo convite (?sala=XXXX)
     $('btnInviteHome').addEventListener('click', () => {
       exitInviteMode();
+      closeJoinPanel();
       setMenuMsg('');
       window.scrollTo(0, 0);
     });
     $('btnInviteCreate').addEventListener('click', () => {
-      const name = $('inputNameJoin').value;
       exitInviteMode();
       setMenuMsg('');
-      if (name && !$('inputNameCreate').value) $('inputNameCreate').value = name;
-      window.scrollTo(0, 0);
-      $('inputNameCreate').focus();
+      startCreate();
+    });
+    $('formInvite').addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitJoin();
     });
 
-    // sair durante a partida
+    // sair durante a partida / transmissão
     $('btnLeaveGame').addEventListener('click', leaveRoom);
 
     // lobby
@@ -2222,6 +2941,29 @@
     $('lobbySlots').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-remove]');
       if (btn) sendMsg({ t: 'removeBot', id: btn.getAttribute('data-remove') });
+    });
+    $('lobbySettings').addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-vis]');
+      if (!btn) return;
+      soundUnlock();
+      sendMsg({ t: 'settings', settings: { visibility: btn.getAttribute('data-vis') } });
+    });
+    $('lobbySettings').addEventListener('change', (e) => {
+      const input = e.target && e.target.closest && e.target.closest('input[data-setting]');
+      if (!input) return;
+      sendMsg({ t: 'settings', settings: { [input.getAttribute('data-setting')]: input.checked } });
+    });
+
+    // pedidos de entrada/transmissão (anfitrião de sala privada)
+    $('reqPanel').addEventListener('click', (e) => {
+      const accept = e.target.closest && e.target.closest('[data-req-accept]');
+      const deny = e.target.closest && e.target.closest('[data-req-deny]');
+      const btn = accept || deny;
+      if (!btn) return;
+      const row = btn.closest('.req-item');
+      if (row) row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      const id = accept ? accept.getAttribute('data-req-accept') : deny.getAttribute('data-req-deny');
+      sendMsg({ t: 'joinDecision', id, accept: !!accept });
     });
 
     // overlay de fim de rodada / partida
@@ -2250,7 +2992,7 @@
       }
     });
 
-    // direcional e botão de bomba (toque)
+    // direcional (toque)
     document.querySelectorAll('.dpad-btn').forEach((btn) => {
       const dir = Number(btn.getAttribute('data-dir'));
       btn.addEventListener('pointerdown', (e) => {
@@ -2278,18 +3020,22 @@
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     });
 
-    const bombBtn = $('touchBomb');
-    bombBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      soundUnlock();
-      bombBtn.classList.add('pressed');
-      sendBomb();
-    });
-    const bombUp = () => bombBtn.classList.remove('pressed');
-    bombBtn.addEventListener('pointerup', bombUp);
-    bombBtn.addEventListener('pointercancel', bombUp);
-    bombBtn.addEventListener('pointerleave', bombUp);
-    bombBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    // botão de bomba: o mesmo desenho/comportamento no computador e no toque
+    for (const id of ['touchBomb', 'bombBtn']) {
+      const btn = $(id);
+      if (!btn) continue;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        soundUnlock();
+        btn.classList.add('pressed');
+        sendBomb();
+      });
+      const bombUp = () => btn.classList.remove('pressed');
+      btn.addEventListener('pointerup', bombUp);
+      btn.addEventListener('pointercancel', bombUp);
+      btn.addEventListener('pointerleave', bombUp);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
 
     // nitidez ao mudar de tela/monitor
     window.addEventListener('resize', () => {
@@ -2299,6 +3045,10 @@
         arenaChrome = '';
         fitArena();
       }
+    });
+    window.addEventListener('orientationchange', () => {
+      arenaChrome = '';
+      fitArena();
     });
 
     window.requestAnimationFrame(frame);

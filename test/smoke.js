@@ -13,6 +13,8 @@ const WebSocket = require('ws');
 const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WS_URL = `ws://127.0.0.1:${PORT}`;
+const TILE = 48;
+const SPEED0 = TILE / 145; // px/ms no nível de velocidade 0 (mesma conta do servidor)
 
 let passed = 0;
 
@@ -26,12 +28,17 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
 class TestClient {
   constructor(ws) {
     this.ws = ws;
     this.queue = [];
     this.waiters = [];
     this.lastState = null;
+    this.lastRoom = null;
     this.closed = false;
     ws.on('message', (data) => {
       let msg;
@@ -41,6 +48,7 @@ class TestClient {
         return;
       }
       if (msg.t === 'state') this.lastState = msg;
+      if (msg.t === 'room') this.lastRoom = msg;
       this.queue.push(msg);
       this.flush();
     });
@@ -96,7 +104,7 @@ class TestClient {
     this.ws.send(JSON.stringify(obj));
   }
 
-  // Relato de movimento client-side (como o game.js envia): seq incremental.
+  // Relato de movimento client-side por pixel (como o game.js envia): seq incremental.
   move(state) {
     this.moveSeq = (this.moveSeq || 0) + 1;
     this.send({ t: 'move', seq: this.moveSeq, ...state });
@@ -158,8 +166,33 @@ async function waitHealth(base = BASE, timeoutMs = 10000) {
   throw new Error('servidor não respondeu ao healthz');
 }
 
+async function apiRooms(base = BASE) {
+  const res = await fetch(base + '/api/rooms', { cache: 'no-store' });
+  if (!res.ok) throw new Error('/api/rooms respondeu ' + res.status);
+  return res.json();
+}
+
+// Anda por pixel na velocidade normal (nível 0), enviando posições parciais a
+// cada ~50 ms como o cliente faz. O crédito de movimento do servidor acompanha.
+async function walkPx(client, from, to, opts = {}) {
+  const stepMs = opts.stepMs || 50;
+  const chunk = opts.chunk != null ? opts.chunk : SPEED0 * stepMs;
+  const [fx, fy] = from;
+  const [tx, ty] = to;
+  const total = Math.hypot(tx - fx, ty - fy);
+  if (total < 0.01) return;
+  const dir = tx !== fx ? (tx > fx ? 4 : 3) : (ty > fy ? 2 : 1);
+  let travelled = 0;
+  while (travelled < total - 0.01) {
+    travelled = Math.min(total, travelled + chunk);
+    const t = travelled / total;
+    client.move({ x: round2(fx + (tx - fx) * t), y: round2(fy + (ty - fy) * t), dir });
+    if (travelled < total - 0.01) await sleep(stepMs);
+  }
+}
+
 async function testRoomWithBots() {
-  console.log('\n[1] Sala com 2 humanos + 2 bots');
+  console.log('\n[1] Sala com 2 humanos + 2 bots (movimento por pixel)');
   const a = await TestClient.connect();
   a.send({ t: 'create', name: 'Ana', pid: 'ana123456' });
   const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana');
@@ -192,99 +225,109 @@ async function testRoomWithBots() {
   const ana = s0.players.find((p) => p.id === 'ana123456');
   const bia = s0.players.find((p) => p.id === 'bia123456');
   assert(ana.cx === 1 && ana.cy === 1, 'Ana nasce em (1,1)');
+  assert(ana.x === 72 && ana.y === 72, 'Ana nasce no centro da casa em px (72, 72)');
   assert(bia.cx === 13 && bia.cy === 11, 'Bia nasce em (13,11)');
+  assert(bia.x === 648 && bia.y === 552, 'Bia nasce no centro da casa em px (648, 552)');
   assert(s0.map[1 * 15 + 2] === '0' && s0.map[2 * 15 + 1] === '0', 'saídas do spawn estão livres');
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(typeof s0.event.wallIn === 'number' && typeof s0.event.shrinkIn === 'number', 'snapshot traz contagem dos eventos');
 
-  // Movimento client-side: Bia sobe um passo (início -> progresso -> chegada/parada)
+  // Movimento contínuo por pixel: Bia sobe 24 px (metade de uma casa) e para entre casas.
+  const BIA = 'bia123456';
+  const ANA = 'ana123456';
+  const biaOf = (m) => m.players.find((q) => q.id === BIA);
+  const anaOf = (m) => m.players.find((q) => q.id === ANA);
   b.drain();
-  b.move({ cx: 13, cy: 11, nx: 13, ny: 10, prog: 0, dir: 1 });
-  const sMove = await b.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'bia123456');
-    return p && p.cx === 13 && p.cy === 11 && p.nx === 13 && p.ny === 10;
-  }, 2000, 'Bia iniciou o passo para (13,10)');
-  assert(
-    sMove.players.find((p) => p.id === 'bia123456').ny === 10,
-    'servidor aceita o passo enviado pelo cliente'
-  );
-  b.move({ cx: 13, cy: 11, nx: 13, ny: 10, prog: 60, dir: 1 });
-  const sProg = await b.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'bia123456');
-    return p && p.nx === 13 && p.ny === 10 && p.prog === 60;
-  }, 2000, 'progresso do passo de Bia');
-  assert(sProg.players.find((q) => q.id === 'bia123456').prog === 60, 'servidor aceita o progresso do passo');
-  b.move({ cx: 13, cy: 10, nx: 13, ny: 10, prog: 0, dir: 1 });
-  const sStop = await b.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'bia123456');
-    return p && p.cx === 13 && p.cy === 10 && p.nx === 13 && p.ny === 10;
-  }, 1500, 'Bia parada em (13,10)');
-  const stopPos = sStop.players.find((p) => p.id === 'bia123456');
-  assert(stopPos.cx === 13 && stopPos.cy === 10, 'Bia chegou e parou na coluna 13 acima do spawn');
+  b.move({ x: 648, y: 528, dir: 1 });
+  const sHalf = await b.waitState((m) => {
+    const p = biaOf(m);
+    return p && p.y === 528 && p.cy === 11 && p.cx === 13;
+  }, 2000, 'Bia entre as casas');
+  const pHalf = biaOf(sHalf);
+  assert(pHalf.y === 528 && pHalf.x === 648, 'servidor aceita posição intermediária por pixel (meia casa)');
+  assert(pHalf.cy === 11 && pHalf.cx === 13, 'casa do centro continua (13,11) enquanto anda entre casas');
   await sleep(350);
-  const laterPos = b.lastState.players.find((p) => p.id === 'bia123456');
-  assert(
-    laterPos.cx === 13 && laterPos.cy === 10 && laterPos.nx === 13 && laterPos.ny === 10,
-    'Bia permanece parada sem novos relatos de movimento'
-  );
+  const pStill = biaOf(b.lastState);
+  assert(pStill.y === 528 && pStill.cy === 11, 'jogador para entre as casas e permanece lá sem novos relatos');
 
-  // Validação no servidor: parede e teleporte são recusados sem mudar a posição
-  const seqWall = b.move({ cx: 13, cy: 10, nx: 14, ny: 10, prog: 0, dir: 4 });
+  // Retoma depois de reabastecer o crédito de movimento e chega ao centro da casa (13,10)
+  await sleep(150);
+  b.move({ x: 648, y: 504, dir: 1 });
+  const sCell = await b.waitState((m) => {
+    const p = biaOf(m);
+    return p && p.y === 504 && p.cy === 10;
+  }, 2000, 'Bia na casa (13,10)');
+  assert(biaOf(sCell).cx === 13 && biaOf(sCell).cy === 10, 'Bia chega ao centro da casa (13,10) andando por pixel');
+
+  // Validação no servidor: parede (borda direita) e teleporte são recusados sem mudar a posição
+  await sleep(80);
+  const seqWall = b.move({ x: 678, y: 504, dir: 4 });
   const sWall = await b.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'bia123456');
+    const p = biaOf(m);
     return p && p.seq === seqWall;
-  }, 1500, 'processamento do passo contra a parede');
-  const wallPos = sWall.players.find((q) => q.id === 'bia123456');
-  assert(wallPos.cx === 13 && wallPos.cy === 10 && wallPos.nx === 13 && wallPos.ny === 10, 'servidor recusa passo contra a parede');
-  const seqTp = b.move({ cx: 7, cy: 7, nx: 7, ny: 7, prog: 0, dir: 1 });
+  }, 1500, 'processamento do movimento contra a parede');
+  const wallPos = biaOf(sWall);
+  assert(wallPos.x === 648 && wallPos.y === 504 && wallPos.cy === 10, 'servidor recusa movimento contra a parede');
+  const seqTp = b.move({ x: 360, y: 360, dir: 1 });
   const sTp = await b.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'bia123456');
+    const p = biaOf(m);
     return p && p.seq === seqTp;
   }, 1500, 'processamento do teleporte');
-  const tpPos = sTp.players.find((q) => q.id === 'bia123456');
-  assert(tpPos.cx === 13 && tpPos.cy === 10 && tpPos.nx === 13 && tpPos.ny === 10, 'servidor recusa teleporte');
-  b.move({ cx: 13, cy: 10, nx: 13, ny: 11, prog: 0, dir: 2 });
-  b.move({ cx: 13, cy: 11, nx: 13, ny: 11, prog: 0, dir: 2 });
-  await b.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'bia123456');
-    return p && p.cx === 13 && p.cy === 11 && p.nx === 13 && p.ny === 11;
-  }, 1500, 'Bia voltou ao spawn');
-  assert(true, 'Bia volta a andar normalmente após relatos recusados');
+  const tpPos = biaOf(sTp);
+  assert(tpPos.x === 648 && tpPos.y === 504 && tpPos.cy === 10, 'servidor recusa teleporte/salto acima da velocidade');
 
-  // Passo único: Ana desce exatamente uma casa (cliente simula o toque rápido) e volta
+  // Volta ao spawn e testa movimento horizontal por pixel até a casa (12,11)
+  await sleep(150);
+  b.move({ x: 648, y: 552, dir: 2 });
+  await b.waitState((m) => {
+    const p = biaOf(m);
+    return p && p.y === 552 && p.cx === 13 && p.cy === 11;
+  }, 2000, 'Bia de volta ao spawn');
+  assert(true, 'Bia volta a andar normalmente após relatos recusados');
+  await sleep(150);
+  b.move({ x: 600, y: 552, dir: 3 });
+  const sLeft = await b.waitState((m) => {
+    const p = biaOf(m);
+    return p && p.x === 600 && p.cx === 12 && p.cy === 11;
+  }, 2000, 'Bia na casa (12,11)');
+  assert(biaOf(sLeft).cx === 12 && biaOf(sLeft).x === 600, 'movimento horizontal por pixel entra na casa (12,11)');
+  await sleep(150);
+  b.move({ x: 648, y: 552, dir: 4 });
+  await b.waitState((m) => {
+    const p = biaOf(m);
+    return p && p.x === 648 && p.cx === 13 && p.cy === 11;
+  }, 2000, 'Bia de volta ao spawn (2)');
+  assert(true, 'Bia retorna ao spawn andando para a direita');
+
+  // Toque rápido: Ana desce ~53 px (um toque curto), para e depois volta ao spawn
   a.drain();
-  a.move({ cx: 1, cy: 1, nx: 1, ny: 2, prog: 0, dir: 2 });
-  await a.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'ana123456');
-    return p && p.cx === 1 && p.cy === 1 && p.nx === 1 && p.ny === 2;
-  }, 1500, 'Ana iniciou o passo para (1,2)');
-  await sleep(160);
-  a.move({ cx: 1, cy: 2, nx: 1, ny: 2, prog: 0, dir: 2 });
-  await a.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'ana123456');
-    return p && p.cx === 1 && p.cy === 2 && p.cx === p.nx && p.cy === p.ny;
-  }, 1500, 'Ana desceu uma casa');
-  assert(true, 'passo único desce exatamente uma casa');
+  a.move({ x: 72, y: 125, dir: 2 });
+  const sTap = await a.waitState((m) => {
+    const p = anaOf(m);
+    return p && p.y === 125 && p.cy === 2;
+  }, 1500, 'toque curto de Ana');
+  assert(anaOf(sTap).cy === 2 && anaOf(sTap).y === 125, 'toque curto desce cerca de uma casa e para');
   await sleep(300);
-  const tapLater = a.lastState.players.find((q) => q.id === 'ana123456');
-  assert(tapLater.cx === 1 && tapLater.cy === 2 && tapLater.nx === 1 && tapLater.ny === 2, 'Ana para após o passo único');
-  a.move({ cx: 1, cy: 2, nx: 1, ny: 1, prog: 0, dir: 1 });
-  await sleep(60);
-  a.move({ cx: 1, cy: 1, nx: 1, ny: 1, prog: 0, dir: 1 });
+  const tapLater = anaOf(a.lastState);
+  assert(tapLater.y === 125 && tapLater.cy === 2, 'Ana permanece parada após o toque curto');
+  await sleep(200);
+  a.move({ x: 72, y: 72, dir: 1 });
   await a.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'ana123456');
-    return p && p.cx === 1 && p.cy === 1 && p.cx === p.nx && p.cy === p.ny;
+    const p = anaOf(m);
+    return p && p.y === 72 && p.cy === 1 && p.cx === 1;
   }, 1500, 'Ana voltou ao spawn');
-  assert(true, 'segundo passo único volta ao spawn');
+  assert(true, 'segundo toque curto volta ao spawn');
 
   // Bomba da Ana no próprio spawn -> Ana morre
   a.send({ t: 'bomb' });
   const sBomb = await a.waitFor(
-    (m) => m.t === 'state' && m.bombs.some((bm) => bm.x === 1 && bm.y === 1 && bm.owner === 'ana123456'),
+    (m) => m.t === 'state' && m.bombs.some((bm) => bm.x === 1 && bm.y === 1 && bm.owner === ANA),
     1500,
     'bomba em (1,1)'
   );
-  assert(sBomb.bombs.some((bm) => bm.x === 1 && bm.y === 1 && bm.owner === 'ana123456'), 'bomba colocada no próprio spawn');
+  assert(sBomb.bombs.some((bm) => bm.x === 1 && bm.y === 1 && bm.owner === ANA), 'bomba colocada no próprio spawn');
+  const bombInfo = sBomb.bombs.find((bm) => bm.x === 1 && bm.y === 1);
+  assert(typeof bombInfo.left === 'number' && bombInfo.left > 0, 'snapshot da bomba traz o tempo restante (para o anel do botão)');
 
   const sBoom = await a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.x === 1 && f.y === 1), 4000, 'explosão');
   assert(sBoom.flames.length > 0, 'explosão gerou chamas');
@@ -297,7 +340,7 @@ async function testRoomWithBots() {
   );
 
   const sDead = await a.waitState((m) => {
-    const p = m.players.find((q) => q.id === 'ana123456');
+    const p = anaOf(m);
     return p && p.alive === false;
   }, 1500, 'Ana eliminada');
   const sawDieFx = [...(sBoom.fx || []), ...(sDead.fx || [])].some((f) => f.k === 'die');
@@ -316,7 +359,14 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(typeof health.version === 'string' && /^\d+\.\d+\.\d+$/.test(health.version), 'healthz informa a versão do jogo');
-  assert(health.clientMove === true, 'healthz indica movimento validado no cliente');
+  assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
+  assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
+
+  // Limpeza: sair encerra a sala (sem ficar em carência)
+  a.send({ t: 'leave' });
+  await sleep(80);
+  b.send({ t: 'leave' });
+  await sleep(120);
   a.close();
   b.close();
   await sleep(200);
@@ -387,6 +437,11 @@ async function testTwoHumansFullMatch() {
   const err = await e.waitFor((m) => m.t === 'error', 2000, 'erro de sala inexistente');
   assert(/não encontrada/i.test(err.msg), 'sala inexistente retorna erro amigável');
 
+  // Limpeza: os dois saem e a sala é encerrada
+  c.send({ t: 'leave' });
+  await sleep(100);
+  d2.send({ t: 'leave' });
+  await sleep(150);
   c.close();
   d2.close();
   e.close();
@@ -436,6 +491,13 @@ async function testRoomFullAndLeave() {
   const s3 = await c3.waitState((m) => m.players.some((p) => p.id === 'humano5555'), 1500, 'Cinco no estado de c3');
   assert(s3.players.find((p) => p.id === 'humano5555').inRound === false, 'os demais veem o recém-chegado como espera');
 
+  // Limpeza: todos saem (a sala é encerrada quando não sobra humano)
+  c5.send({ t: 'leave' });
+  await sleep(70);
+  c1.send({ t: 'leave' });
+  await sleep(70);
+  c3.send({ t: 'leave' });
+  await sleep(120);
   c5.close();
   c1.close();
   c3.close();
@@ -487,6 +549,9 @@ async function testLobbyDisconnectFreesSlot() {
       started.players.filter((p) => p.bot).length === 2,
     'nova anfitriã inicia a partida com a vaga recém-liberada'
   );
+  // Limpeza: sair encerra a sala (só restariam bots)
+  d.send({ t: 'leave' });
+  await sleep(150);
   d.close();
   await sleep(250);
 }
@@ -495,16 +560,17 @@ async function testArenaEvents() {
   console.log('\n[5] Eventos da arena: paredes somem, área fecha até 5x5 e esmaga quem fica');
   const PORT2 = 3998;
   const BASE2 = `http://127.0.0.1:${PORT2}`;
+  // Tempos acelerados, mas com folga para os humanos andarem por pixel até o centro.
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     cwd: path.join(__dirname, '..'),
     env: {
       ...process.env,
       PORT: String(PORT2),
       ARENA_BRICK_CHANCE: '0',
-      ARENA_WALL_START_MS: '150',
-      ARENA_WALL_EVERY_MS: '90',
-      ARENA_SHRINK_START_MS: '900',
-      ARENA_SHRINK_STEP_MS: '70',
+      ARENA_WALL_START_MS: '500',
+      ARENA_WALL_EVERY_MS: '100',
+      ARENA_SHRINK_START_MS: '4000',
+      ARENA_SHRINK_STEP_MS: '40',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -525,37 +591,25 @@ async function testArenaEvents() {
     c.send({ t: 'join', room: code, name: 'Caio', pid: 'evtcaio1234' });
     await c.waitFor((m) => m.t === 'joined', 3000, 'joined Caio');
 
+    a.drain();
     a.send({ t: 'start' });
     const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início da rodada');
     const fixed0 = s0.map.split('').filter((ch) => ch === '1').length;
 
-    const dirOf = (cx, cy, nx, ny) => (nx === cx ? (ny < cy ? 1 : 2) : (nx < cx ? 3 : 4));
-    const walk = (client, start, cells) => {
-      let cur = start;
-      for (const next of cells) {
-        client.move({ cx: cur[0], cy: cur[1], nx: next[0], ny: next[1], prog: 0, dir: dirOf(cur[0], cur[1], next[0], next[1]) });
-        cur = next;
-      }
-      client.move({ cx: cur[0], cy: cur[1], nx: cur[0], ny: cur[1], prog: 0, dir: 1 });
-    };
-    // Sem tijolos no mapa de teste: Ana e Bia correm para o centro (casas que
-    // sobrevivem ao fechamento) e Caio fica parado no canto, onde será esmagado.
-    walk(a, [1, 1], [[1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [7, 7]]);
-    walk(b, [13, 11], [[13, 10], [13, 9], [13, 8], [13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7], [7, 7], [6, 7]]);
-    const placed = await a.waitState((m) => {
-      const pa = m.players.find((p) => p.id === 'evtana12345');
-      const pb = m.players.find((p) => p.id === 'evtbia12345');
-      return pa && pb && pa.cx === 7 && pa.cy === 7 && pb.cx === 6 && pb.cy === 7;
-    }, 1500, 'Ana e Bia no centro');
-    assert(placed.phase === 'playing', 'jogadores chegam ao centro antes do fechamento');
+    // Sem tijolos no mapa de teste: Ana e Bia correm por pixel até o miolo
+    // (colunas 1 e 13 e linha 7 são corredores sem paredes fixas). Caio fica
+    // parado no canto (13,1), onde será esmagado pelo fechamento.
+    const walkA = walkPx(a, [72, 72], [72, 360]).then(() => walkPx(a, [72, 360], [360, 360]));
+    const walkB = walkPx(b, [648, 552], [648, 360]).then(() => walkPx(b, [648, 360], [312, 360]));
 
     let firstUnwall = null;
     let firstShrink = null;
     let crushed = null;
+    let placed = null;
     let done = null;
     const t0 = Date.now();
-    while (Date.now() - t0 < 5000) {
-      const s = await a.waitState(() => true, 1500, 'estado dos eventos');
+    while (Date.now() - t0 < 11000) {
+      const s = await a.waitState(() => true, 3000, 'estado dos eventos');
       const fx = s.fx || [];
       const unwall = fx.find((f) => f.k === 'unwall');
       if (unwall && !firstUnwall) {
@@ -583,11 +637,26 @@ async function testArenaEvents() {
           dieWall: fx.some((f) => f.k === 'die' && f.id === 'evtcaio1234' && f.cause === 'wall'),
         };
       }
+      if (!placed) {
+        const pa = s.players.find((p) => p.id === 'evtana12345');
+        const pb = s.players.find((p) => p.id === 'evtbia12345');
+        if (pa && pb && pa.cx === 7 && pa.cy === 7 && pb.cx === 6 && pb.cy === 7) {
+          placed = { phase: s.phase, ax: pa.x, ay: pa.y, bx: pb.x, by: pb.y };
+        }
+      }
       if (s.event && s.event.done) {
         done = s;
         break;
       }
     }
+    await Promise.all([walkA, walkB]);
+    assert(placed && placed.phase === 'playing', 'jogadores chegam ao centro antes do fechamento');
+    const doneAna = done && done.players.find((p) => p.id === 'evtana12345');
+    const doneBia = done && done.players.find((p) => p.id === 'evtbia12345');
+    assert(
+      doneAna && doneAna.x === 360 && doneAna.y === 360 && doneBia && doneBia.x === 312 && doneBia.y === 360,
+      'chegaram andando por pixel até o centro exato'
+    );
     assert(firstUnwall && firstUnwall.tile === '0', 'evento removeu uma parede fixa (casa virou livre)');
     assert(firstUnwall && firstUnwall.fixed < fixed0 && firstUnwall.opened >= 1, 'contagem de paredes fixas diminuiu');
     assert(firstShrink && firstShrink.shrinking && firstShrink.allWalls && firstShrink.count > 0, 'faixa do fechamento virou parede no mapa');
@@ -616,6 +685,350 @@ async function testArenaEvents() {
   }
 }
 
+async function testSettingsAndPrivateRoom() {
+  console.log('\n[6] Configurações da sala, visibilidade e aprovação do anfitrião');
+  const a = await TestClient.connect();
+  const ja = await hostAndJoin(null).create(a, 'Ana', 'setana12345');
+  const code = ja.code;
+  assert(
+    ja.settings && ja.settings.visibility === 'public' && ja.settings.allowSpectators === true && ja.settings.allowJoin === true,
+    'sala nasce pública, com espectadores e entrada liberados'
+  );
+  assert(Array.isArray(ja.requests) && ja.requests.length === 0, 'anfitrião recebe a lista de pedidos (vazia)');
+
+  const b = await TestClient.connect();
+  const jb = await hostAndJoin(code).create(b, 'Bia', 'setbia12345');
+  assert(jb.settings.visibility === 'public' && jb.requests === undefined, 'convidado não recebe pedidos nem poderes de anfitrião');
+
+  // Não-anfitrião não muda configurações
+  b.send({ t: 'settings', settings: { visibility: 'private', allowJoin: false } });
+  await sleep(150);
+  assert(
+    a.lastRoom && a.lastRoom.settings.visibility === 'public' && a.lastRoom.settings.allowJoin === true,
+    'apenas o anfitrião altera as configurações'
+  );
+
+  // Anfitrião muda para privada; todos recebem
+  b.drain();
+  a.send({ t: 'settings', settings: { visibility: 'private' } });
+  const roomPriv = await b.waitFor((m) => m.t === 'room' && m.settings.visibility === 'private', 2000, 'sala virou privada');
+  assert(roomPriv.settings.visibility === 'private', 'anfitrião muda a sala para privada e todos são avisados');
+
+  // C pede para entrar: não entra direto, vira pedido para o anfitrião
+  const c = await TestClient.connect();
+  a.drain();
+  c.send({ t: 'join', room: code, name: 'Caio', pid: 'setcaio1234' });
+  const reqSent = await c.waitFor((m) => m.t === 'requestSent', 2000, 'requestSent Caio');
+  assert(reqSent.as === 'player' && reqSent.code === code, 'sala privada: entrar vira pedido pendente');
+  const reqHost = await a.waitFor((m) => m.t === 'joinRequest' && m.name === 'Caio', 2000, 'joinRequest no anfitrião');
+  assert(reqHost.as === 'player' && reqHost.id === reqSent.id, 'anfitrião recebe o pedido com id e tipo');
+  const roomReq = await a.waitFor((m) => m.t === 'room' && Array.isArray(m.requests) && m.requests.length === 1, 2000, 'room com pedido');
+  assert(roomReq.requests[0].name === 'Caio' && roomReq.requests[0].as === 'player', 'lista de pedidos aparece só para o anfitrião');
+  assert(roomReq.requests[0].id === reqHost.id, 'pedido na lista traz o id para o anfitrião aprovar/recusar pela tela');
+  assert(roomReq.players.length === 2, 'quem pediu ainda não ocupa vaga');
+  await sleep(120);
+  assert(!c.lastState || c.lastState.players.length === 2, 'solicitante não recebe estado da sala antes de ser aceito');
+
+  // Anfitrião recusa
+  a.drain();
+  a.send({ t: 'joinDecision', id: reqHost.id, accept: false });
+  const denied = await c.waitFor((m) => m.t === 'error', 2000, 'erro ao recusar');
+  assert(denied.code === 'DENIED', 'pedido recusado retorna DENIED');
+  const roomNoReq = await a.waitFor((m) => m.t === 'room' && Array.isArray(m.requests) && m.requests.length === 0, 2000, 'pedido removido');
+  assert(roomNoReq.players.length === 2, 'pedido recusado não coloca ninguém na sala');
+
+  // C pede de novo e é aceito
+  a.drain();
+  c.drain();
+  c.send({ t: 'join', room: code, name: 'Caio', pid: 'setcaio1234' });
+  await c.waitFor((m) => m.t === 'requestSent', 2000, 'segundo pedido');
+  const reqHost2 = await a.waitFor((m) => m.t === 'joinRequest' && m.name === 'Caio', 2000, 'segundo joinRequest');
+  a.send({ t: 'joinDecision', id: reqHost2.id, accept: true });
+  const jc = await c.waitFor((m) => m.t === 'joined', 2000, 'Caio aceito');
+  assert(jc.you.id === 'setcaio1234' && jc.players.length === 3, 'pedido aceito coloca o jogador na sala');
+  assert(jc.settings.visibility === 'private', 'aceito entra com as configurações atuais');
+
+  // Bloquear a entrada de novos jogadores
+  b.drain();
+  a.send({ t: 'settings', settings: { allowJoin: false } });
+  const roomBlocked = await b.waitFor((m) => m.t === 'room' && m.settings.allowJoin === false, 2000, 'entrada bloqueada');
+  assert(roomBlocked.settings.allowJoin === false && roomBlocked.settings.visibility === 'private', 'bloquear entrada mantém a visibilidade');
+  const d = await TestClient.connect();
+  d.send({ t: 'join', room: code, name: 'Duda', pid: 'setduda1234' });
+  const blockedErr = await d.waitFor((m) => m.t === 'error', 2000, 'erro de entrada bloqueada');
+  assert(blockedErr.code === 'JOIN_BLOCKED', 'quem tenta entrar com a entrada bloqueada recebe JOIN_BLOCKED');
+
+  // Renomear
+  a.drain();
+  b.send({ t: 'rename', name: 'Beatriz' });
+  const roomRenamed = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === 'setbia12345' && p.name === 'Beatriz'), 2000, 'nome atualizado');
+  assert(roomRenamed.players.find((p) => p.id === 'setbia12345').name === 'Beatriz', 'jogador troca de nome na sala');
+
+  // Voltar para pública e liberar entrada: próxima pessoa entra direto
+  a.drain();
+  a.send({ t: 'settings', settings: { visibility: 'public', allowJoin: true } });
+  await a.waitFor((m) => m.t === 'room' && m.settings.visibility === 'public' && m.settings.allowJoin === true, 2000, 'sala pública de novo');
+  d.drain();
+  d.send({ t: 'join', room: code, name: 'Duda', pid: 'setduda1234' });
+  const jd = await d.waitFor((m) => m.t === 'joined', 2000, 'Duda entrou direto');
+  assert(jd.players.length === 4, 'sala pública com vaga aceita entrada direta');
+
+  a.close();
+  b.close();
+  c.close();
+  d.close();
+  await sleep(200);
+}
+
+async function testSpectators() {
+  console.log('\n[7] Espectadores: assistir sem ocupar vaga, bloqueios e remoção');
+  const a = await TestClient.connect();
+  const ja = await hostAndJoin(null).create(a, 'Ana', 'specana12345');
+  const code = ja.code;
+  a.send({ t: 'addBot' });
+  await a.waitFor((m) => m.t === 'room' && m.players.length === 2, 2000, 'sala com bot');
+
+  // Ainda no lobby: não há transmissão
+  const w0 = await TestClient.connect();
+  w0.send({ t: 'spectate', room: code, name: 'Curioso' });
+  const errLobby = await w0.waitFor((m) => m.t === 'error', 2000, 'erro NOT_LIVE');
+  assert(errLobby.code === 'NOT_LIVE', 'não dá para assistir antes de a partida começar');
+
+  a.drain();
+  a.send({ t: 'start' });
+  await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'partida começou');
+
+  // w1 assiste à partida pública em andamento
+  const w1 = await TestClient.connect();
+  w1.send({ t: 'spectate', room: code, name: 'Olho' });
+  const sp1 = await w1.waitFor((m) => m.t === 'spectating', 2000, 'spectating');
+  assert(sp1.you.spectator === true && /^spec-/.test(sp1.you.id), 'espectador recebe id próprio (spec-N)');
+  assert(sp1.phase === 'playing' && sp1.players.length === 2, 'espectador recebe o resumo da partida');
+  const ws1 = await w1.waitState((m) => m.phase === 'playing' && m.players.length === 2, 2000, 'estado para o espectador');
+  assert(Array.isArray(ws1.bombs) && ws1.players.some((p) => p.id === 'specana12345'), 'espectador recebe o estado em tempo real');
+  const roomW = await a.waitFor((m) => m.t === 'room' && m.spectators === 1, 2000, 'espectador contabilizado');
+  assert(roomW.players.length === 2, 'espectador não ocupa vaga de jogador');
+  assert(roomW.players.every((p) => p.id !== sp1.you.id), 'espectador não aparece como jogador');
+
+  // Espectador não age: bomba, movimento e configurações são ignorados
+  w1.send({ t: 'bomb' });
+  w1.send({ t: 'move', seq: 1, x: 360, y: 360, dir: 1 });
+  w1.send({ t: 'settings', settings: { allowSpectators: false } });
+  await sleep(220);
+  assert(a.lastState.players.length === 2, 'espectador não vira jogador nem mexe na sala');
+  const pa1 = a.lastState.players.find((p) => p.id === 'specana12345');
+  assert(pa1.x === 72 && pa1.y === 72, 'ações do espectador não movem ninguém');
+  assert(a.lastState.bombs.every((bm) => bm.owner !== sp1.you.id), 'ações do espectador não plantam bombas');
+  assert(a.lastRoom.settings.allowSpectators === true, 'espectador não altera configurações');
+
+  // Sai da transmissão
+  w1.drain();
+  w1.send({ t: 'leave' });
+  await w1.waitFor((m) => m.t === 'left', 1500, 'left do espectador');
+  await a.waitFor((m) => m.t === 'room' && m.spectators === 0, 2000, 'espectador removido');
+  assert(true, 'espectador sai e a contagem volta a zero');
+
+  // Sala privada: assistir vira pedido para o anfitrião
+  a.drain();
+  a.send({ t: 'settings', settings: { visibility: 'private' } });
+  await a.waitFor((m) => m.t === 'room' && m.settings.visibility === 'private', 2000, 'sala privada');
+  const w2 = await TestClient.connect();
+  w2.send({ t: 'spectate', room: code, name: 'Penetra' });
+  const reqSp = await w2.waitFor((m) => m.t === 'requestSent', 2000, 'pedido para assistir');
+  assert(reqSp.as === 'spectator', 'assistir sala privada exige pedido');
+  const reqHost = await a.waitFor((m) => m.t === 'joinRequest' && m.as === 'spectator', 2000, 'joinRequest spectator');
+  assert(reqHost.name === 'Penetra', 'anfitrião vê quem quer assistir');
+  const roomWithReq = await a.waitFor((m) => m.t === 'room' && Array.isArray(m.requests) && m.requests.length === 1, 2000, 'pedido no room do anfitrião');
+  assert(roomWithReq.requests[0].as === 'spectator' && roomWithReq.requests[0].name === 'Penetra', 'pedido de transmissão aparece para o anfitrião');
+  assert(roomWithReq.requests[0].id === reqHost.id, 'pedido de transmissão na lista traz o id');
+  assert(roomWithReq.spectators === 0, 'quem só pediu ainda não assiste');
+
+  // Recusa
+  a.drain();
+  a.send({ t: 'joinDecision', id: reqHost.id, accept: false });
+  const errDeny = await w2.waitFor((m) => m.t === 'error', 2000, 'transmissão recusada');
+  assert(errDeny.code === 'DENIED', 'anfitrião recusa quem quer assistir');
+  const roomNoReq = await a.waitFor((m) => m.t === 'room' && Array.isArray(m.requests) && m.requests.length === 0, 2000, 'pedido de transmissão removido');
+  assert(roomNoReq.spectators === 0, 'pedido recusado não libera a transmissão');
+
+  // w3 pede e é aceito
+  const w3 = await TestClient.connect();
+  w3.send({ t: 'spectate', room: code, name: 'Amiga' });
+  await w3.waitFor((m) => m.t === 'requestSent', 2000, 'pedido da Amiga');
+  const reqHost3 = await a.waitFor((m) => m.t === 'joinRequest' && m.name === 'Amiga', 2000, 'joinRequest Amiga');
+  a.drain();
+  a.send({ t: 'joinDecision', id: reqHost3.id, accept: true });
+  const sp3 = await w3.waitFor((m) => m.t === 'spectating', 2000, 'Amiga assistindo');
+  assert(sp3.you && sp3.you.spectator === true && sp3.phase === 'playing', 'pedido aceito libera a transmissão');
+  const roomSp3 = await a.waitFor((m) => m.t === 'room' && m.spectators === 1, 2000, 'Amiga contabilizada');
+  assert(roomSp3.requests.length === 0, 'pedido aceito sai da lista do anfitrião');
+
+  // Anfitrião desliga espectadores: quem está assistindo é removido
+  w3.drain();
+  a.drain();
+  a.send({ t: 'settings', settings: { allowSpectators: false } });
+  const kicked = await w3.waitFor((m) => m.t === 'kicked', 2000, 'kicked WATCH_OFF');
+  assert(kicked.code === 'WATCH_OFF', 'desligar espectadores encerra a transmissão de quem estava assistindo');
+  await a.waitFor((m) => m.t === 'room' && m.settings.allowSpectators === false && m.spectators === 0, 2000, 'sala sem espectadores');
+  await sleep(80);
+  assert(w3.closed === true, 'conexão do espectador removido é fechada');
+  const w4 = await TestClient.connect();
+  w4.send({ t: 'spectate', room: code, name: 'Tarde' });
+  const errOff = await w4.waitFor((m) => m.t === 'error', 2000, 'erro WATCH_OFF');
+  assert(errOff.code === 'WATCH_OFF', 'sala sem espectadores recusa novos pedidos');
+
+  // Religar espectadores em sala pública: w5 assiste e é avisado quando a sala acaba
+  a.drain();
+  a.send({ t: 'settings', settings: { allowSpectators: true, visibility: 'public' } });
+  await a.waitFor((m) => m.t === 'room' && m.settings.allowSpectators === true && m.settings.visibility === 'public', 2000, 'espectadores religados');
+  const w5 = await TestClient.connect();
+  w5.send({ t: 'spectate', room: code, name: 'Última' });
+  await w5.waitFor((m) => m.t === 'spectating', 2000, 'w5 assistindo');
+  w5.drain();
+  // Ana sai da sala (só resta o bot) -> sala é encerrada e o espectador é avisado
+  a.send({ t: 'leave' });
+  const kickedRoom = await w5.waitFor((m) => m.t === 'kicked', 2000, 'kicked ROOM_CLOSED');
+  assert(kickedRoom.code === 'ROOM_CLOSED', 'quando a sala acaba o espectador é avisado e removido');
+
+  const health = await waitHealth();
+  assert(health.spectators === 0, 'healthz zera espectadores após as remoções');
+  a.close();
+  w0.close();
+  w1.close();
+  w2.close();
+  w3.close();
+  w4.close();
+  w5.close();
+  await sleep(200);
+}
+
+async function testRoomsApi() {
+  console.log('\n[8] /api/rooms: lista de salas, ordem, códigos ocultos e transmissões ao vivo');
+  const clients = [];
+  const track = (c) => {
+    clients.push(c);
+    return c;
+  };
+  const mk = async (name, pid, settings) => {
+    const c = track(await TestClient.connect());
+    c.send(settings ? { t: 'create', name, pid, settings } : { t: 'create', name, pid });
+    const j = await c.waitFor((m) => m.t === 'joined', 3000, 'joined ' + name);
+    return { c, j, code: j.code };
+  };
+  const addBots = async (c, n) => {
+    for (let i = 0; i < n; i++) {
+      c.send({ t: 'addBot' });
+      await c.waitFor((m) => m.t === 'room' && m.players.length === 2 + i, 2000, 'bot ' + (i + 1));
+    }
+  };
+  const startWithBot = async (c) => {
+    c.send({ t: 'addBot' });
+    await c.waitFor((m) => m.t === 'room' && m.players.length === 2, 2000, 'bot');
+    c.drain();
+    c.send({ t: 'start' });
+    await c.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'rodada 1');
+  };
+
+  const rPub = await mk('Pub', 'api-pub-0001');
+  const rPub2 = await mk('Pub2', 'api-pub-0002');
+  const rCode = await mk('Code', 'api-code-0001', { visibility: 'code' });
+  const rPriv = await mk('Priv', 'api-priv-0001', { visibility: 'private' });
+  const rFull = await mk('Full', 'api-full-0001');
+  await addBots(rFull.c, 3);
+  const rBlocked = await mk('Block', 'api-block-0001');
+  rBlocked.c.send({ t: 'settings', settings: { allowJoin: false } });
+  await rBlocked.c.waitFor((m) => m.t === 'room' && m.settings.allowJoin === false, 2000, 'entrada bloqueada');
+
+  // Salas em jogo
+  const rLive = await mk('Live', 'api-live-0001');
+  await startWithBot(rLive.c);
+  const rNoWatch = await mk('NoWatch', 'api-nowatch1', { allowSpectators: false });
+  await startWithBot(rNoWatch.c);
+  const rCodeGame = await mk('CodeGame', 'api-codegame', { visibility: 'code' });
+  await startWithBot(rCodeGame.c);
+  const rPrivGame = await mk('PrivGame', 'api-privgame', { visibility: 'private' });
+  await startWithBot(rPrivGame.c);
+
+  const data = await apiRooms();
+  assert(data.ok === true && Array.isArray(data.rooms) && Array.isArray(data.live), '/api/rooms responde com salas e transmissões');
+  const codes = data.rooms.map((r) => r.code);
+  assert(!codes.includes(rCode.code) && !codes.includes(rCodeGame.code), 'salas com visibilidade CÓDIGO não aparecem na lista');
+  const idx = (c) => codes.indexOf(c);
+  assert(
+    idx(rPub.code) >= 0 && idx(rPub2.code) >= 0 && idx(rPriv.code) >= 0 && idx(rFull.code) >= 0 &&
+      idx(rBlocked.code) >= 0 && idx(rLive.code) >= 0 && idx(rPrivGame.code) >= 0,
+    'salas públicas e privadas aparecem na lista'
+  );
+
+  // Ordem: públicas com vaga (aleatórias) → públicas cheias → públicas bloqueadas → privadas
+  const groupOf = (r) => (r.visibility === 'private' ? 3 : !r.allowJoin ? 2 : r.full ? 1 : 0);
+  const groups = data.rooms.map(groupOf);
+  assert(groups.every((g, i) => i === 0 || g >= groups[i - 1]), 'ordem: públicas com vaga → públicas cheias → públicas bloqueadas → privadas');
+  const byCode = (c) => data.rooms.find((r) => r.code === c);
+  assert(
+    groupOf(byCode(rPub.code)) === 0 && groupOf(byCode(rFull.code)) === 1 &&
+      groupOf(byCode(rBlocked.code)) === 2 && groupOf(byCode(rPriv.code)) === 3 &&
+      groupOf(byCode(rLive.code)) === 0 && groupOf(byCode(rPrivGame.code)) === 3,
+    'cada sala cai no grupo certo'
+  );
+  const openOnes = data.rooms.filter((r) => groupOf(r) === 0);
+  assert(
+    openOnes.length >= 3 && openOnes.every((r) => r.visibility === 'public' && r.allowJoin && !r.full && r.players < r.max),
+    'públicas com vaga têm visibilidade pública, entrada liberada e lugares livres'
+  );
+  const firstNonOpen = groups.findIndex((g) => g !== 0);
+  assert(firstNonOpen === -1 || groups.slice(0, firstNonOpen).every((g) => g === 0), 'todas as públicas com vaga vêm antes das demais');
+
+  // Transmissões ao vivo
+  const liveCodes = data.live.map((r) => r.code);
+  assert(liveCodes.includes(rLive.code), 'partida pública em andamento com espectadores aparece em “Ao vivo”');
+  assert(!liveCodes.includes(rNoWatch.code), 'partida com espectadores desligados não aparece em “Ao vivo”');
+  assert(!liveCodes.includes(rCodeGame.code), 'partida de sala CÓDIGO não aparece em “Ao vivo”');
+  assert(!liveCodes.includes(rPrivGame.code), 'partida de sala privada não aparece em “Ao vivo”');
+  assert(!liveCodes.includes(rPub.code) && !liveCodes.includes(rFull.code) && !liveCodes.includes(rBlocked.code), 'salas no lobby não aparecem em “Ao vivo”');
+  const liveItem = data.live.find((r) => r.code === rLive.code);
+  assert(
+    liveItem.phase === 'playing' && liveItem.players === 2 && liveItem.max === 4 &&
+      liveItem.target === 3 && typeof liveItem.alive === 'number' && liveItem.hostName === 'Live' && liveItem.round === 1,
+    'item ao vivo traz fase, rodada, jogadores, vivos e anfitrião'
+  );
+  const pubItem = byCode(rPub.code);
+  assert(
+    pubItem.visibility === 'public' && pubItem.phase === 'lobby' && pubItem.inGame === false &&
+      pubItem.players === 1 && pubItem.max === 4 && pubItem.full === false && pubItem.allowJoin === true &&
+      pubItem.allowSpectators === true && pubItem.hostName === 'Pub' && typeof pubItem.spectators === 'number',
+    'item da lista traz os campos esperados'
+  );
+  const liveRoomItem = byCode(rLive.code);
+  assert(liveRoomItem.inGame === true && liveRoomItem.phase === 'playing', 'sala em jogo é marcada com inGame');
+  const privItem = byCode(rPriv.code);
+  assert(privItem.visibility === 'private' && privItem.inGame === false && privItem.allowJoin === true, 'sala privada aparece marcada como privada');
+
+  // Públicas com vaga em ordem aleatória a cada consulta
+  const openOrder = (d) => d.rooms.filter((r) => groupOf(r) === 0).map((r) => r.code).join(',');
+  const orders = new Set();
+  for (let i = 0; i < 24; i++) orders.add(openOrder(await apiRooms()));
+  assert(orders.size >= 2, 'públicas com vaga aparecem em ordem aleatória a cada consulta');
+
+  // Limpeza: sair encerra as salas (mesmo em jogo, quando só restam bots)
+  for (const cl of clients) {
+    try {
+      cl.send({ t: 'leave' });
+    } catch (_) {
+      /* ignora */
+    }
+  }
+  await sleep(200);
+  const after = await apiRooms();
+  assert(
+    !after.rooms.some((r) => [rPub.code, rPub2.code, rCode.code, rPriv.code, rFull.code, rBlocked.code, rLive.code, rNoWatch.code, rCodeGame.code, rPrivGame.code].includes(r.code)) &&
+      !after.live.some((r) => r.code === rLive.code),
+    'salas encerradas somem da lista e das transmissões'
+  );
+  for (const cl of clients) cl.close();
+  await sleep(200);
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -639,6 +1052,9 @@ async function main() {
     await testRoomFullAndLeave();
     await testLobbyDisconnectFreesSlot();
     await testArenaEvents();
+    await testSettingsAndPrivateRoom();
+    await testSpectators();
+    await testRoomsApi();
 
     assert(!exited, 'servidor não caiu durante os testes');
     console.log(`\nTodos os ${passed} testes passaram.`);
