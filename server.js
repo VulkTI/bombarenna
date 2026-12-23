@@ -894,12 +894,13 @@ function nearestCell(p) {
   return [p.cx, p.cy];
 }
 
-function placeBomb(room, p, now) {
+function placeBomb(room, p, now, req) {
   if (!p.alive || !p.inRound) return false;
   if (p.activeBombs >= p.bombsMax) return false;
   const [x, y] = nearestCell(p);
   if (room.map[y][x] !== T_EMPTY) return false;
   if (bombAt(room, x, y)) return false;
+  const rid = Number.isInteger(req) && req > 0 ? req : null;
   room.bombs.push({
     x,
     y,
@@ -910,9 +911,10 @@ function placeBomb(room, p, now) {
     explodeAt: now + FUSE_MS,
     exploding: false,
     queued: false,
+    req: rid,
   });
   p.activeBombs += 1;
-  room.fx.push({ k: 'drop', x, y, id: p.id });
+  room.fx.push({ k: 'drop', x, y, id: p.id, req: rid });
   return true;
 }
 
@@ -1244,6 +1246,7 @@ function snapshot(room, now) {
       left: Math.max(0, b.explodeAt - now),
       range: b.range,
       owner: b.ownerId,
+      req: b.req != null ? b.req : undefined,
     })),
     flames: room.flames.map((f) => ({ x: f.x, y: f.y, left: Math.max(0, f.until - now) })),
     powerups: room.powerups.map((u) => ({ x: u.x, y: u.y, k: u.k })),
@@ -1285,34 +1288,22 @@ function tickRoom(room, now) {
   room.lastTick = now;
 
   if (room.phase === 'playing') {
-    // 1) pedidos de bomba (humanos)
-    for (const p of room.players.values()) {
-      if (!p.inRound || !p.alive) {
-        p.bombPressed = false;
-        continue;
-      }
-      if (p.bombPressed) {
-        placeBomb(room, p, now);
-        p.bombPressed = false;
-      }
-    }
-
-    // 2) movimento: humanos são simulados no próprio cliente (mensagem 'move'); bots aqui
+    // 1) movimento: humanos são simulados no próprio cliente (mensagem 'move'); bots aqui
     for (const p of room.players.values()) {
       if (p.isBot && p.inRound && p.alive) updateMovement(room, p, now, dt);
     }
 
-    // 3) chamas expiradas + explosões
+    // 2) chamas expiradas + explosões
     room.flames = room.flames.filter((f) => f.until > now);
     processExplosions(room, now);
 
-    // 4) mortes e powerups queimados
+    // 3) mortes e powerups queimados
     killCheck(room, now);
 
-    // 4.5) eventos da arena: paredes fixas somem e a área fecha até 5x5
+    // 3.5) eventos da arena: paredes fixas somem e a área fecha até 5x5
     updateArenaEvents(room, now);
 
-    // 5) fim de rodada?
+    // 4) fim de rodada?
     const alive = [];
     for (const p of room.players.values()) if (p.inRound && p.alive) alive.push(p);
     if (alive.length <= 1) {
@@ -1894,8 +1885,19 @@ function handleMessage(ws, msg, now) {
     }
 
     case 'bomb': {
-      if (room.phase !== 'playing' || !p.inRound || !p.alive) return;
-      p.bombPressed = true;
+      const req = Number.isInteger(msg.req) && msg.req > 0 ? msg.req : null;
+      const deny = () => {
+        if (req != null) send(p.ws, { t: 'bombDenied', req });
+      };
+      if (room.phase !== 'playing' || !p.inRound || !p.alive) {
+        deny();
+        return;
+      }
+      // O servidor é a autoridade: valida a bomba e a explosão. A bomba é
+      // validada/plantada na hora (sem esperar o próximo tick) e confirmada no
+      // snapshot imediato; o cliente a antecipa localmente (render + cooldown).
+      if (placeBomb(room, p, now, req)) broadcastState(room, now);
+      else deny();
       return;
     }
 

@@ -463,6 +463,44 @@ async function testBotLevels() {
   await sleep(200);
 }
 
+// v1.3.1: a bomba é validada e plantada pelo servidor na hora (sem esperar o
+// tick), com req ecoado no snapshot e bombDenied {req} quando recusada; o
+// cliente antecipa render/som/cooldown localmente e reconcilia pelo req.
+async function testBombPredictionAck() {
+  console.log('\n[1c] Bomba: confirmação imediata do servidor, req e recusa');
+  const a = await TestClient.connect();
+  a.send({ t: 'create', name: 'Pipa', pid: 'pipahost01' });
+  const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Pipa');
+  const code = ja.code;
+  a.send({ t: 'addBot' });
+  await a.waitFor((m) => m.t === 'room' && m.players.length === 2, 3000, 'sala com bot');
+  a.send({ t: 'start' });
+  await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'partida começou');
+  a.drain();
+  const t0 = Date.now();
+  a.send({ t: 'bomb', req: 7001 });
+  const sAck = await a.waitState(
+    (m) =>
+      m.bombs.some((b) => b.owner === 'pipahost01' && b.req === 7001) &&
+      (m.fx || []).some((f) => f.k === 'drop' && f.req === 7001),
+    1500,
+    'confirmação imediata da bomba'
+  );
+  const dt = Date.now() - t0;
+  const b1 = sAck.bombs.find((b) => b.req === 7001);
+  assert(b1 && b1.x === 1 && b1.y === 1 && b1.left > 2100, 'bomba é validada/plantada na hora e volta no snapshot com req e left cheio');
+  assert(dt < 150, `confirmação chega sem esperar o próximo tick (${dt} ms)`);
+  a.send({ t: 'bomb', req: 7002 });
+  const denied = await a.waitFor((m) => m.t === 'bombDenied' && m.req === 7002, 1500, 'bombDenied');
+  assert(denied.req === 7002, 'bomba sem estoque é recusada com bombDenied {req}');
+  assert(a.lastState.bombs.filter((b) => b.owner === 'pipahost01').length === 1, 'recusa não cria bomba extra');
+
+  a.send({ t: 'leave' });
+  await sleep(100);
+  a.close();
+  await sleep(150);
+}
+
 function hostAndJoin(code) {
   return {
     async create(c, name, pid) {
@@ -1167,10 +1205,10 @@ async function main() {
     assert(html.ok, 'GET / responde 200');
     const htmlText = await html.text();
     assert(/rel="manifest" href="manifest\.webmanifest"/.test(htmlText), 'HTML aponta para o manifest (tela cheia ao adicionar à tela de início)');
-    assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa');
-    assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
+    assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
+    assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=11/.test(htmlText) && /game\.js\?v=11/.test(htmlText), 'assets do HTML usam cache-busting ?v=11');
+    assert(/style\.css\?v=12/.test(htmlText) && /game\.js\?v=12/.test(htmlText), 'assets do HTML usam cache-busting ?v=12');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(/id="leaveModal"/.test(htmlText) && /id="btnLeaveConfirm"/.test(htmlText), 'HTML tem o modal de confirmação de saída');
     assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
@@ -1181,12 +1219,21 @@ async function main() {
     const coverRes = await fetch(BASE + '/og/bombarena.png');
     const coverBody = await coverRes.arrayBuffer();
     assert(coverRes.ok && /image\/png/.test(coverRes.headers.get('content-type') || '') && coverBody.byteLength > 100000, 'capa original PNG fica organizada em /og/bombarena.png');
+    const coverBytes = Buffer.from(coverBody);
+    assert(
+      coverBytes.slice(1, 4).toString() === 'PNG' && coverBytes.readUInt32BE(16) === 1672 && coverBytes.readUInt32BE(20) === 941,
+      'capa em /og/bombarena.png é a nova arte 1672×941'
+    );
     for (const lv of ['facil', 'medio', 'dificil']) {
       const artRes = await fetch(BASE + `/bots/bot-${lv}.svg`);
       assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || ''), `arte do bot ${lv} é servida como SVG`);
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
+    assert(
+      /reconcileLocalBombs/.test(gameJsText) && /bombDenied/.test(gameJsText) && /mergeBombsForLocal/.test(gameJsText),
+      'cliente prevê bomba localmente (render/som/cooldown) e reconcilia por confirmação ou bombDenied'
+    );
     assert(!/BOMB_KEYS = new Set\(\[[^\]]*KeyE/.test(gameJsText), 'tecla E removida dos atalhos de plantar bomba');
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
@@ -1228,6 +1275,7 @@ async function main() {
 
     await testRoomWithBots();
     await testBotLevels();
+    await testBombPredictionAck();
     await testTwoHumansFullMatch();
     await testRoomFullAndLeave();
     await testLobbyDisconnectFreesSlot();

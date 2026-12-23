@@ -76,6 +76,10 @@
       lastMoveKind: 0, // 1 reto, 2 deslizando na parede
       lastVecX: 0,
       lastVecY: 0,
+      // Bombas previstas localmente (render, som e cooldown imediatos; o servidor
+      // confirma ou recusa): [{ req, x, y, range, placedAt, explodeAt, state }]
+      bombs: [],
+      bombReq: 0,
     },
     remote: new Map(), // id → { x, y, walk, moving } suavização dos demais jogadores
     keys: [],
@@ -1615,6 +1619,7 @@
     }
 
     syncLocal(snap);
+    reconcileLocalBombs(snap, now);
     syncMatchAudio(snap);
     processFx(snap, now);
     renderHud(snap);
@@ -1636,7 +1641,15 @@
       toast(`${msg.name} quer ${msg.as === 'spectator' ? 'assistir à partida' : 'entrar na sala'} — responda no aviso.`, 3400);
       renderRequestPanel();
     } else if (msg.t === 'kicked') handleKicked(msg);
+    else if (msg.t === 'bombDenied') handleBombDenied(msg);
     else if (msg.t === 'error') handleServerError(msg);
+  }
+
+  function handleBombDenied(msg) {
+    if (!msg || msg.req == null) return;
+    const now = performance.now();
+    reconcileLocalBombs(S.snap, now, Number(msg.req));
+    if (S.screen === 'game') updateBombUi(now);
   }
 
   function leaveRoom() {
@@ -2215,11 +2228,43 @@
   function sendBomb() {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
     if (S.spectator || !S.you || !S.local.active) return;
+    if (!Net.ws || Net.ws.readyState !== 1) return;
     const me = S.snap.players.find((p) => p.id === S.you.id);
     if (!me || !me.alive || !me.inRound) return;
-    if ((me.bombs || 1) - (me.active || 0) <= 0) return; // nenhuma bomba pronta
+    const now = performance.now();
+    reconcileLocalBombs(S.snap, now);
+    const st = localBombStatus(S.snap, me, now);
+    if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
+    const L = S.local;
+    // Mesma casa que o servidor usa: o chão sob o centro do jogador.
+    const cx = Math.floor(L.x / TILE);
+    const cy = Math.floor(L.y / TILE);
+    if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return;
+    if (S.snap.map.charCodeAt(cy * COLS + cx) !== 48) return; // '0' = casa livre
+    if (bombAtLocal(S.snap, cx, cy)) return;
+    L.bombReq += 1;
+    const req = L.bombReq;
+    const range = me.range || 1;
+    L.bombs.push({
+      req,
+      x: cx,
+      y: cy,
+      range,
+      placedAt: now,
+      explodeAt: now + FUSE_MS,
+      state: 'pending',
+    });
+    // Previsão local imediata (bomba desenhada, som e cooldown contando já).
+    // O servidor valida e manda explodir; se recusar, bombDenied desfaz.
+    Sound.drop();
+    S.rings.push({
+      x: (cx + 0.5) * TILE, y: (cy + 0.5) * TILE + 10, r: 6, maxR: 20,
+      life: 0, maxLife: 0.22, color: '200, 210, 235', width: 2.5,
+    });
+    bombUi.lastSig = '';
+    updateBombUi(now);
     sendLocalMove(true); // o servidor decide a casa da bomba com a posição mais recente
-    sendMsg({ t: 'bomb' });
+    sendMsg({ t: 'bomb', req });
   }
 
   function joyReset() {
@@ -2337,6 +2382,7 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.bombs.length = 0;
   }
 
   function adoptLocal(me, round) {
@@ -2360,6 +2406,7 @@
     L.lastMoveKind = 0;
     L.lastVecX = 0;
     L.lastVecY = 0;
+    L.bombs.length = 0;
   }
 
   // Reconcilia a simulação local com o snapshot do servidor: quando o servidor
@@ -2394,10 +2441,154 @@
     }
   }
 
+  // Confere se a bomba prevista localmente é a mesma que o servidor confirmou:
+  // pelo req (ecoado no snapshot) ou, sem req, pela casa e pelo dono.
+  function isSamePredictedBomb(lb, sb, ownerId) {
+    if (!sb || sb.owner !== ownerId) return false;
+    if (lb.req != null && sb.req != null) return lb.req === sb.req;
+    return sb.x === lb.x && sb.y === lb.y;
+  }
+
+  // As bombas previstas só existem para antecipar a experiência local (render,
+  // som e cooldown). O snapshot do servidor é quem confirma e quem remove
+  // (explosão, fechamento da arena etc.); uma recusa chega em bombDenied.
+  function reconcileLocalBombs(snap, now, deniedReq) {
+    const L = S.local;
+    let changed = false;
+    if (deniedReq != null) {
+      const before = L.bombs.length;
+      L.bombs = L.bombs.filter((b) => b.req !== deniedReq);
+      if (L.bombs.length !== before) changed = true;
+    }
+    if (!L.bombs.length) {
+      if (changed) bombUi.lastSig = '';
+      return;
+    }
+    if (!L.active || !snap || !Array.isArray(snap.bombs)) {
+      L.bombs.length = 0;
+      bombUi.lastSig = '';
+      return;
+    }
+    const serverBombs = snap.bombs;
+    for (let i = L.bombs.length - 1; i >= 0; i--) {
+      const lb = L.bombs[i];
+      let sb = null;
+      for (let j = 0; j < serverBombs.length; j++) {
+        if (isSamePredictedBomb(lb, serverBombs[j], L.id)) {
+          sb = serverBombs[j];
+          break;
+        }
+      }
+      if (lb.state === 'confirmed') {
+        if (!sb) {
+          // Explodiu (ou foi fechada pela arena): o snapshot manda.
+          L.bombs.splice(i, 1);
+          changed = true;
+        } else if (lb.x !== sb.x || lb.y !== sb.y || lb.range !== sb.range) {
+          lb.x = sb.x;
+          lb.y = sb.y;
+          lb.range = sb.range;
+          changed = true;
+        }
+      } else if (sb) {
+        lb.state = 'confirmed';
+        lb.x = sb.x;
+        lb.y = sb.y;
+        lb.range = sb.range;
+        changed = true;
+      } else if (now - lb.placedAt > 8000) {
+        // Sem confirmação nem recusa (rede muito ruim): desiste da previsão.
+        L.bombs.splice(i, 1);
+        changed = true;
+      }
+    }
+    if (changed) bombUi.lastSig = '';
+  }
+
+  // Lista única de bombas para desenhar e calcular o cooldown: as do snapshot
+  // (com o tempo andando entre snapshots) mais as previstas ainda não confirmadas.
+  // Nas bombas que este cliente plantou, usa o relógio local para o cooldown e o
+  // desenho não "pularem para trás" quando o snapshot de confirmação chega.
+  function mergeBombsForLocal(snap, now) {
+    const L = S.local;
+    const local = L.active && L.bombs.length ? L.bombs : [];
+    const used = new Set();
+    const out = [];
+    const elapsed = Math.max(0, now - S.snapAt);
+    const list = (snap && snap.bombs) || [];
+    for (let i = 0; i < list.length; i++) {
+      const sb = list[i];
+      let lb = null;
+      if (sb.owner === L.id && local.length) {
+        for (let j = 0; j < local.length; j++) {
+          const cand = local[j];
+          if (used.has(cand)) continue;
+          if (isSamePredictedBomb(cand, sb, L.id)) {
+            lb = cand;
+            break;
+          }
+        }
+      }
+      if (lb) {
+        used.add(lb);
+        out.push({
+          x: sb.x, y: sb.y, owner: sb.owner, range: sb.range, mine: true,
+          left: Math.max(0, lb.explodeAt - now), predicted: true, pending: false,
+        });
+      } else {
+        out.push({
+          x: sb.x, y: sb.y, owner: sb.owner, range: sb.range, mine: sb.owner === L.id,
+          left: Math.max(0, sb.left - elapsed), predicted: false, pending: false,
+        });
+      }
+    }
+    for (let j = 0; j < local.length; j++) {
+      const lb = local[j];
+      if (used.has(lb) || lb.state !== 'pending') continue;
+      out.push({
+        x: lb.x, y: lb.y, owner: L.id, range: lb.range, mine: true,
+        left: Math.max(0, lb.explodeAt - now), predicted: true, pending: true,
+      });
+    }
+    return out;
+  }
+
+  // Bombas prontas e cooldown. `active` do servidor já inclui as confirmadas;
+  // as previstas ainda pendentes descontam do total para não plantar além do
+  // limite antes do snapshot chegar.
+  function localBombStatus(snap, me, now) {
+    const bombs = mergeBombsForLocal(snap, now);
+    const max = Math.max(1, me.bombs || 1);
+    let pending = 0;
+    if (S.local.active) {
+      for (let i = 0; i < S.local.bombs.length; i++) {
+        if (S.local.bombs[i].state === 'pending') pending++;
+      }
+    }
+    const ready = Math.max(0, max - (me.active || 0) - pending);
+    let remaining = null;
+    if (ready === 0) {
+      for (let i = 0; i < bombs.length; i++) {
+        const b = bombs[i];
+        if (!b.mine) continue;
+        if (remaining == null || b.left < remaining) remaining = b.left;
+      }
+    }
+    return { ready, cooling: ready === 0, remaining, bombs };
+  }
+
   function bombAtLocal(snap, cx, cy) {
-    for (let i = 0; i < snap.bombs.length; i++) {
-      const b = snap.bombs[i];
+    const list = (snap && snap.bombs) || [];
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
       if (b.x === cx && b.y === cy) return true;
+    }
+    const L = S.local;
+    if (L.active) {
+      for (let i = 0; i < L.bombs.length; i++) {
+        const b = L.bombs[i];
+        if (b.x === cx && b.y === cy) return true;
+      }
     }
     return false;
   }
@@ -2416,9 +2607,14 @@
   function bombsOverlappingLocal(snap, x, y) {
     const out = new Set();
     const c = boxCells(x, y);
-    for (let i = 0; i < snap.bombs.length; i++) {
-      const b = snap.bombs[i];
+    const add = (b) => {
       if (b.x >= c.l && b.x <= c.r && b.y >= c.t && b.y <= c.b) out.add(b.x + ',' + b.y);
+    };
+    const list = (snap && snap.bombs) || [];
+    for (let i = 0; i < list.length; i++) add(list[i]);
+    const L = S.local;
+    if (L.active) {
+      for (let i = 0; i < L.bombs.length; i++) add(L.bombs[i]);
     }
     return out;
   }
@@ -2685,8 +2881,12 @@
           shape: 'circle', speedMin: 15, speedMax: 50, up: 40, gravity: -70, lifeMin: 0.35, lifeMax: 0.6, sizeMin: 4, sizeMax: 8,
         });
       } else if (f.k === 'drop') {
-        Sound.drop();
-        S.rings.push({ x: cx, y: cy + 10, r: 6, maxR: 20, life: 0, maxLife: 0.22, color: '200, 210, 235', width: 2.5 });
+        // A própria bomba prevista já tocou o som/anel no instante do toque.
+        const minePredicted = f.req != null && S.local.active && S.local.bombs.some((b) => b.req === f.req);
+        if (!minePredicted) {
+          Sound.drop();
+          S.rings.push({ x: cx, y: cy + 10, r: 6, maxR: 20, life: 0, maxLife: 0.22, color: '200, 210, 235', width: 2.5 });
+        }
       } else if (f.k === 'roundEnd') {
         if (snap.phase === 'matchEnd') {
           // jogo_vitoria em loop só para o campeão; os demais ouvem jogo_derrota.
@@ -3160,7 +3360,8 @@
   }
 
   function drawBombs(snap, now) {
-    for (const b of snap.bombs) {
+    // Inclui as bombas previstas localmente que o snapshot ainda não confirmou.
+    for (const b of mergeBombsForLocal(snap, now)) {
       const cx = (b.x + 0.5) * TILE;
       const cy = (b.y + 0.5) * TILE;
       const left = Math.max(0, b.left);
@@ -3651,18 +3852,18 @@
     const snap = S.snap;
     const me = S.you && !S.spectator && snap ? snap.players.find((p) => p.id === S.you.id) : null;
     const canPlay = S.screen === 'game' && !!snap && snap.phase === 'playing' && !!me && me.inRound && !!me.alive;
-    const ready = canPlay ? Math.max(0, (me.bombs || 1) - (me.active || 0)) : 0;
+    let ready = 0;
     let p = 1;
     let cooling = false;
-    if (canPlay && ready === 0) {
-      let minLeft = null;
-      for (const b of snap.bombs) {
-        if (b.owner !== me.id) continue;
-        if (minLeft == null || b.left < minLeft) minLeft = b.left;
+    if (canPlay) {
+      const st = localBombStatus(snap, me, now);
+      ready = st.ready;
+      if (ready === 0) {
+        // Cooldown local: começa cheio no instante em que a bomba é solta e
+        // esvazia com o relógio local (não espera o snapshot de confirmação).
+        p = st.remaining == null ? 0 : Math.max(0, Math.min(1, st.remaining / FUSE_MS));
+        cooling = true;
       }
-      const remaining = minLeft == null ? 0 : Math.max(0, minLeft - Math.max(0, now - S.snapAt));
-      p = Math.max(0, Math.min(1, remaining / FUSE_MS));
-      cooling = true;
     }
     const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, p.toFixed(3)].join('|');
     if (sig === bombUi.lastSig) return;
