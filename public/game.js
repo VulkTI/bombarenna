@@ -65,7 +65,7 @@
       tapX: 0,
       tapY: 0,
       tapUntil: 0,
-      lastMoveKind: 0, // 1 reto, 2 deslizando na parede, 3/4 auto-alinhamento
+      lastMoveKind: 0, // 1 reto, 2 deslizando na parede
       lastVecX: 0,
       lastVecY: 0,
     },
@@ -159,7 +159,9 @@
     pickup_f: 0.55, pickup_b: 0.55, pickup_s: 0.55, burn: 0.5,
     die: 0.65, unwall: 0.6, seal: 0.75, tick: 1.0,
     roundWin: 0.65, roundLose: 0.5, champion: 0.8, loseGame: 0.7,
-    soundOn: 0.65, soundOff: 0.65, music: 0.42,
+    // A música da partida é contínua e com pico cheio; fica bem abaixo dos
+    // efeitos para não abafar explosões, bombas e avisos.
+    soundOn: 0.65, soundOff: 0.65, music: 0.15,
   };
   const MASTER_GAIN = 0.85;
 
@@ -2187,8 +2189,8 @@
 
   // O servidor confere o trajeto em linha reta entre dois relatos. Quando o
   // caminho faz uma curva (deslizar na parede e depois voltar à diagonal, ou
-  // auto-alinhar num canto), avisamos a posição da curva antes de seguir para
-  // que a reta conferida pelo servidor não corte o canto.
+  // trocar de direção), avisamos a posição da curva antes de seguir para que a
+  // reta conferida pelo servidor não corte o canto.
   function flushMoveBend(L) {
     if (!L.sentValid) return;
     if (Math.abs(L.x - L.sentX) <= 0.01 && Math.abs(L.y - L.sentY) <= 0.01) return;
@@ -2198,11 +2200,12 @@
   // Move a simulação local no vetor unitário (vx, vy) por até `dist` px, em
   // micro-passos. Aceita cardeais e diagonais (a diagonal é normalizada, então
   // a velocidade é a mesma); se um obstáculo bloquear um eixo, desliza no
-  // outro. No movimento cardinal mantém o auto-alinhamento suave no corredor.
+  // outro e para no eixo bloqueado. Não há auto-alinhamento: o personagem
+  // permanece exatamente onde está (inclusive entre duas casas) até o jogador
+  // mandar; encostar numa parede de frente só interrompe o movimento.
   // Retorna quantos px foram realmente andados.
   function stepLocal(snap, L, vx, vy, dist) {
     if (!vx && !vy) return 0;
-    const diag = Math.abs(vx) > 0.001 && Math.abs(vy) > 0.001;
     let remaining = dist;
     let movedTotal = 0;
     let guard = 0;
@@ -2233,27 +2236,6 @@
           ny += dy;
           moved += s * Math.abs(vy);
           kind = 2;
-        }
-        // 3) auto-alinhamento cardinal: encaixa no centro do corredor antes de seguir
-        if (!kind && !diag) {
-          const horiz = Math.abs(vx) > Math.abs(vy);
-          const rowCenterY = (Math.floor(L.y / TILE) + 0.5) * TILE;
-          const colCenterX = (Math.floor(L.x / TILE) + 0.5) * TILE;
-          const wx = L.x + dx;
-          const wy = L.y + dy;
-          const ay = horiz ? Math.max(-s, Math.min(s, rowCenterY - wy)) : 0;
-          const ax = horiz ? 0 : Math.max(-s, Math.min(s, colCenterX - wx));
-          if ((ax || ay) && canOccupyLocal(snap, wx + ax, wy + ay, ignore)) {
-            kind = 3;
-            nx = wx + ax;
-            ny = wy + ay;
-            moved = s;
-          } else if ((ax || ay) && canOccupyLocal(snap, L.x + ax, L.y + ay, ignore)) {
-            kind = 4;
-            nx = L.x + ax;
-            ny = L.y + ay;
-            moved = s * 0.5;
-          }
         }
       }
       if (!kind) break;
@@ -2673,22 +2655,27 @@
     }
   }
 
-  // Marcador antecipado da faixa que a arena vai fechar: preenchimento vermelho
-  // com faixas de perigo e contorno pulsante; fica mais vermelho e mais forte
-  // conforme o fechamento se aproxima (usando o relógio local entre snapshots).
+  // Marcador antecipado da área que a arena vai fechar (o próximo anel: 1 bloco
+  // de cada lado): preenchimento vermelho com faixas de perigo e contorno
+  // pulsante. Só aparece nos 10 s antes do fechamento e fica mais vermelho e
+  // mais forte conforme ele se aproxima (usando o relógio local entre snapshots).
   function shrinkPreviewCells(ev) {
-    if (!ev || ev.done || !ev.nextSide || !ev.bounds) return null;
+    if (!ev || ev.done || !ev.bounds || ev.shrinkIn == null) return null;
     const b = ev.bounds;
+    const sides = Array.isArray(ev.nextSides) ? ev.nextSides : (ev.nextSide ? [ev.nextSide] : []);
+    if (!sides.length) return null;
+    const seen = new Set();
     const cells = [];
-    if (ev.nextSide === 'l') {
-      for (let y = b.t; y <= b.b; y++) cells.push([b.l, y]);
-    } else if (ev.nextSide === 'r') {
-      for (let y = b.t; y <= b.b; y++) cells.push([b.r, y]);
-    } else if (ev.nextSide === 't') {
-      for (let x = b.l; x <= b.r; x++) cells.push([x, b.t]);
-    } else if (ev.nextSide === 'b') {
-      for (let x = b.l; x <= b.r; x++) cells.push([x, b.b]);
-    }
+    const add = (x, y) => {
+      const k = x + ',' + y;
+      if (seen.has(k)) return;
+      seen.add(k);
+      cells.push([x, y]);
+    };
+    if (sides.includes('l')) for (let y = b.t; y <= b.b; y++) add(b.l, y);
+    if (sides.includes('r')) for (let y = b.t; y <= b.b; y++) add(b.r, y);
+    if (sides.includes('t')) for (let x = b.l; x <= b.r; x++) add(x, b.t);
+    if (sides.includes('b')) for (let x = b.l; x <= b.r; x++) add(x, b.b);
     return cells.length ? cells : null;
   }
 
@@ -2699,7 +2686,10 @@
     if (!cells) return;
     const elapsed = Math.max(0, now - S.snapAt);
     const remaining = Math.max(0, (ev.shrinkIn != null ? ev.shrinkIn : 0) - elapsed);
-    const windowMs = ev.shrinking ? (ev.shrinkStepMs || 1600) : (ev.shrinkStartMs || 60000);
+    const previewMs = ev.shrinkPreviewMs || 10000;
+    // O aviso só aparece nos 10 s que antecedem o fechamento daquela área.
+    if (remaining > previewMs + 60) return;
+    const windowMs = previewMs;
     const progress = Math.max(0, Math.min(1, 1 - remaining / Math.max(1, windowMs)));
     const pulse = 0.5 + 0.5 * Math.sin(now * (0.004 + 0.014 * progress));
     const fillA = 0.10 + 0.32 * progress + 0.05 * pulse * progress;

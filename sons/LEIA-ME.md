@@ -103,6 +103,11 @@ mais ou menos o balanço do WebAudio antigo:
 | `parede_sumir` | 0,6 | `tick` | 1,0 (já está mais baixo) |
 | `tijolo_quebrar` | 0,5 | `som_ligar` / `som_desligar` | 0,65 |
 | `powerup_*` | 0,55 | `powerup_queimar` | 0,5 |
+| `bombarena_partida` (música) | **0,15** | | |
+
+A música da partida usa ganho **0,15** em `SOUND_GAIN` (bem abaixo dos efeitos), porque é
+contínua e com pico cheio: assim explosões, bombas, power-ups e avisos ficam audíveis por cima
+dela. Os demais ganhos da tabela são relativos entre si.
 
 ## Como foi gerado / como regerar
 
@@ -135,7 +140,8 @@ O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
   com `fetch` + `decodeAudioData`, retomando o contexto no primeiro gesto (`pointerdown`, teclas
   e botões);
 - toca efeitos e jingles com `AudioBufferSourceNode` e os ganhos relativos da tabela de níveis
-  (`SOUND_GAIN`), com um compressor no caminho principal; o botão 🔊/🔇 controla o ganho master
+  (`SOUND_GAIN`; a música da partida fica em `music: 0.15` para não abafar os efeitos), com um
+  compressor no caminho principal; o botão 🔊/🔇 controla o ganho master
   (`MASTER_GAIN`) e os sons de UI tocam num barramento próprio, então `som_ligar`/`som_desligar`
   soam mesmo com o som desligado;
 - usa `loop = true` para `bombarena_partida` e `jogo_vitoria`, com fade curto ao parar; os

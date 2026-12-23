@@ -62,7 +62,10 @@ const WALL_OPEN_START_MS = envNumber('ARENA_WALL_START_MS', 30000);
 const WALL_OPEN_EVERY_MS = envNumber('ARENA_WALL_EVERY_MS', 2500);
 const WALL_WARN_MS = 1000;       // parede avisa (chacoalha) 1 s antes de sumir
 const SHRINK_START_MS = envNumber('ARENA_SHRINK_START_MS', 60000);
-const SHRINK_STEP_MS = envNumber('ARENA_SHRINK_STEP_MS', 1600);
+// Cada passo fecha 1 bloco de cada lado (um anel). O intervalo padrão é igual à
+// janela de aviso: a área vermelha aparece exatamente 10 s antes de fechar.
+const SHRINK_STEP_MS = envNumber('ARENA_SHRINK_STEP_MS', 10000);
+const SHRINK_PREVIEW_MS = 10000; // aviso vermelho só nos 10 s antes de cada fechamento
 const SHRINK_W = 5;
 const SHRINK_H = 5;
 const SHRINK_BOUNDS = {
@@ -577,7 +580,6 @@ function startRound(room, now) {
     shrinking: false,
     shrinkDone: false,
     wallsOpened: 0,
-    side: 0,
     bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
     warnWall: null, // { x, y } da parede escolhida que vai sumir (aviso de 1 s)
   };
@@ -962,38 +964,41 @@ function sealCells(room, cells) {
   }
 }
 
-// Próxima faixa que o fechamento vai virar parede (sem alterar o estado).
-// Usada tanto para executar o passo quanto para o cliente desenhar o aviso
-// antecipado da área que vai diminuir.
+// Próximo anel que o fechamento vai virar parede (sem alterar o estado): fecha
+// exatamente 1 bloco de cada lado que ainda pode diminuir (esquerda, direita,
+// cima e baixo), sem repetir as quinas. Usado tanto para executar o passo
+// quanto para o cliente desenhar o aviso antecipado da área que vai diminuir.
 function peekNextShrink(room) {
   const ev = room.events;
   if (!ev || !ev.bounds) return null;
   const b = ev.bounds;
   const target = SHRINK_BOUNDS;
-  const sides = ['l', 'r', 't', 'b'];
-  let cursor = ev.side % 4;
-  for (let i = 0; i < 4; i++) {
-    const s = sides[cursor];
-    cursor = (cursor + 1) % 4;
-    const cells = [];
-    if (s === 'l' && b.l < target.l) {
-      for (let y = b.t; y <= b.b; y++) cells.push([b.l, y]);
-      return { side: 'l', cells, cursor };
-    }
-    if (s === 'r' && b.r > target.r) {
-      for (let y = b.t; y <= b.b; y++) cells.push([b.r, y]);
-      return { side: 'r', cells, cursor };
-    }
-    if (s === 't' && b.t < target.t) {
-      for (let x = b.l; x <= b.r; x++) cells.push([x, b.t]);
-      return { side: 't', cells, cursor };
-    }
-    if (s === 'b' && b.b > target.b) {
-      for (let x = b.l; x <= b.r; x++) cells.push([x, b.b]);
-      return { side: 'b', cells, cursor };
-    }
+  const sides = [];
+  const cells = [];
+  const seen = new Set();
+  const add = (x, y) => {
+    const k = key(x, y);
+    if (seen.has(k)) return;
+    seen.add(k);
+    cells.push([x, y]);
+  };
+  if (b.l < target.l) {
+    sides.push('l');
+    for (let y = b.t; y <= b.b; y++) add(b.l, y);
   }
-  return null;
+  if (b.r > target.r) {
+    sides.push('r');
+    for (let y = b.t; y <= b.b; y++) add(b.r, y);
+  }
+  if (b.t < target.t) {
+    sides.push('t');
+    for (let x = b.l; x <= b.r; x++) add(x, b.t);
+  }
+  if (b.b > target.b) {
+    sides.push('b');
+    for (let x = b.l; x <= b.r; x++) add(x, b.b);
+  }
+  return cells.length ? { sides, cells } : null;
 }
 
 function nextShrinkStep(room) {
@@ -1006,15 +1011,13 @@ function nextShrinkStep(room) {
     ev.nextShrinkAt = null;
     return false;
   }
-  ev.side = next.cursor;
-  const pick = next.side;
-  const cells = next.cells;
-  if (pick === 'l') b.l += 1;
-  else if (pick === 'r') b.r -= 1;
-  else if (pick === 't') b.t += 1;
-  else b.b -= 1;
-  sealCells(room, cells);
-  room.fx.push({ k: 'shrink', cells, side: pick, w: b.r - b.l + 1, h: b.b - b.t + 1 });
+  const sides = next.sides;
+  if (sides.includes('l')) b.l += 1;
+  if (sides.includes('r')) b.r -= 1;
+  if (sides.includes('t')) b.t += 1;
+  if (sides.includes('b')) b.b -= 1;
+  sealCells(room, next.cells);
+  room.fx.push({ k: 'shrink', cells: next.cells, sides, w: b.r - b.l + 1, h: b.b - b.t + 1 });
 
   if (b.l >= target.l && b.r <= target.r && b.t >= target.t && b.b <= target.b) {
     ev.shrinkDone = true;
@@ -1087,10 +1090,11 @@ function arenaEventInfo(room, now) {
     // Aviso antecipado para o cliente: área que vai diminuir, parede que vai
     // sumir e janelas de tempo para a intensidade do aviso.
     bounds: { l: b.l, r: b.r, t: b.t, b: b.b },
-    nextSide: preview ? preview.side : null,
+    nextSides: preview ? preview.sides : null,
     openingWall: opening,
     shrinkStartMs: SHRINK_START_MS,
     shrinkStepMs: SHRINK_STEP_MS,
+    shrinkPreviewMs: SHRINK_PREVIEW_MS,
     wallWarnMs: WALL_WARN_MS,
   };
 }

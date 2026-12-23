@@ -233,9 +233,14 @@ async function testRoomWithBots() {
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(typeof s0.event.wallIn === 'number' && typeof s0.event.shrinkIn === 'number', 'snapshot traz contagem dos eventos');
   assert(
-    s0.event.nextSide === 'l' && s0.event.bounds && s0.event.bounds.l === 1 && s0.event.bounds.r === 13 &&
-      s0.event.bounds.t === 1 && s0.event.bounds.b === 11 && s0.event.shrinkStepMs > 0 && s0.event.wallWarnMs === 1000,
-    'snapshot traz o aviso antecipado da área que vai fechar'
+    Array.isArray(s0.event.nextSides) && s0.event.nextSides.join(',') === 'l,r,t,b' && s0.event.bounds &&
+      s0.event.bounds.l === 1 && s0.event.bounds.r === 13 && s0.event.bounds.t === 1 && s0.event.bounds.b === 11 &&
+      s0.event.wallWarnMs === 1000,
+    'snapshot traz o aviso antecipado da área que vai fechar (1 bloco de cada lado)'
+  );
+  assert(
+    s0.event.shrinkPreviewMs === 10000 && s0.event.shrinkStepMs === 10000 && s0.event.shrinkIn > 10000,
+    'aviso da área só aparece nos 10 s antes do fechamento (e cada anel fecha 10 s depois do anterior)'
   );
 
   // Movimento contínuo por pixel: Bia sobe 24 px (metade de uma casa) e para entre casas.
@@ -333,7 +338,7 @@ async function testRoomWithBots() {
   );
   assert(sBomb.bombs.some((bm) => bm.x === 1 && bm.y === 1 && bm.owner === ANA), 'bomba colocada no próprio spawn');
   const bombInfo = sBomb.bombs.find((bm) => bm.x === 1 && bm.y === 1);
-  assert(typeof bombInfo.left === 'number' && bombInfo.left > 0, 'snapshot da bomba traz o tempo restante (para o anel do botão)');
+  assert(typeof bombInfo.left === 'number' && bombInfo.left > 0, 'snapshot da bomba traz o tempo restante (para o escurecimento do botão)');
 
   const sBoom = await a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.x === 1 && f.y === 1), 4000, 'explosão');
   assert(sBoom.flames.length > 0, 'explosão gerou chamas');
@@ -624,7 +629,7 @@ async function testArenaEvents() {
           x: s.event.openingWall.x,
           y: s.event.openingWall.y,
           in: s.event.openingWall.in,
-          nextSide: s.event.nextSide,
+          nextSides: s.event.nextSides,
           bounds: s.event.bounds,
         };
         if (!firstWarn) firstWarn = pendingWarn;
@@ -646,6 +651,7 @@ async function testArenaEvents() {
         firstShrink = {
           allWalls: shrink.cells.every(([x, y]) => s.map[y * 15 + x] === '1'),
           count: shrink.cells.length,
+          sides: Array.isArray(shrink.sides) ? shrink.sides.join(',') : '',
           shrinking: !!(s.event && s.event.shrinking),
         };
       }
@@ -684,16 +690,20 @@ async function testArenaEvents() {
       'a parede avisada (chacoalha 1 s antes) é exatamente a que some'
     );
     assert(
-      firstWarn && firstWarn.nextSide === 'l' && firstWarn.in > 0 && firstWarn.in <= 1000 && firstWarn.bounds &&
-        firstWarn.bounds.l === 1 && firstWarn.bounds.r === 13,
-      'aviso antecipado traz parede, tempo restante e faixa que vai fechar'
+      firstWarn && Array.isArray(firstWarn.nextSides) && firstWarn.nextSides.join(',') === 'l,r,t,b' &&
+        firstWarn.in > 0 && firstWarn.in <= 1000 && firstWarn.bounds && firstWarn.bounds.l === 1 && firstWarn.bounds.r === 13,
+      'aviso antecipado traz parede, tempo restante e a área que vai fechar'
     );
     assert(firstShrink && firstShrink.shrinking && firstShrink.allWalls && firstShrink.count > 0, 'faixa do fechamento virou parede no mapa');
+    assert(
+      firstShrink && firstShrink.sides === 'l,r,t,b' && firstShrink.count === 2 * (13 + 11) - 4,
+      'cada fechamento vira um anel de 1 bloco em cada lado (sem repetir as quinas)'
+    );
     assert(crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall, 'quem ficou na casa fechada foi esmagado pela parede');
     assert(done, 'fechamento termina durante a rodada');
     assert(done.phase === 'playing', 'rodada continua com os sobreviventes no centro');
     assert(done.event.w === 5 && done.event.h === 5, 'área final do jogo tem 5x5');
-    assert(done.event.shrinkIn === null && done.event.wallIn === null, 'eventos encerrados após chegar a 5x5');
+    assert(done.event.shrinkIn === null && done.event.wallIn === null && done.event.nextSides === null, 'eventos encerrados após chegar a 5x5');
     let outsideAllWalls = true;
     for (let y = 0; y < 13; y++) {
       for (let x = 0; x < 15; x++) {
