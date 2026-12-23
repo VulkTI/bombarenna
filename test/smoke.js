@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.4.2.5',
-    'healthz informa a versão do jogo (hotfix v1.4.2.5)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.4.2.6',
+    'healthz informa a versão do jogo (v1.4.2.6)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -412,7 +412,7 @@ async function testRoomWithBots() {
     health.rangeBuffMs === 10000 && health.speedBuffMs === 7000,
     'healthz (padrão) informa +alcance 10 s e +velocidade 7 s'
   );
-  assert(typeof health.freezeMs === 'number' && health.freezeMs === 3000 && health.pushMs === 500, 'healthz (padrão) informa congelar 3 s e empurrar a cada 0,5 s (v1.4.2)');
+  assert(typeof health.freezeMs === 'number' && health.freezeMs === 3000 && health.pushMs === 750, 'healthz (padrão) informa congelar 3 s e empurrar a cada 0,75 s (v1.4.2.6)');
 
   // Limpeza: sair encerra a sala (sem ficar em carência)
   a.send({ t: 'leave' });
@@ -467,6 +467,35 @@ async function testBotLevels() {
   b.send({ t: 'addBot', slot: 0, difficulty: 'easy' });
   await sleep(180);
   assert(!b.queue.some((m) => m.t === 'room' && m.players.some((p) => p.slot === 0 && p.isBot)), 'não-anfitrião não adiciona bot');
+
+  // v1.4.2.6: clicar no ícone do bot troca a dificuldade dele (sem remover/recriar)
+  a.drain();
+  a.send({ t: 'setBotLevel', id: hard.id, difficulty: 'medium' });
+  const roomLv1 = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === hard.id && p.botLevel === 'medium'), 3000, 'setBotLevel hard→medium');
+  assert(
+    roomLv1.players.some((p) => p.id === hard.id && p.botLevel === 'medium' && p.slot === 3) && roomLv1.players.length === 4,
+    'anfitrião troca a dificuldade do bot existente mantendo id e vaga (Difícil → Médio)'
+  );
+  b.drain();
+  b.send({ t: 'setBotLevel', id: hard.id, difficulty: 'hard' });
+  const roomLv2 = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === hard.id && p.botLevel === 'hard'), 3000, 'setBotLevel medium→hard (convidado)');
+  assert(
+    roomLv2.players.some((p) => p.id === hard.id && p.botLevel === 'hard' && p.slot === 3),
+    'convidado no lobby também troca a dificuldade do bot existente (Médio → Difícil)'
+  );
+  a.send({ t: 'setBotLevel', id: easy.id, difficulty: 'turbo' });
+  const roomLv3 = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === easy.id && p.botLevel === 'medium'), 3000, 'setBotLevel inválido');
+  assert(roomLv3.players.some((p) => p.id === easy.id && p.botLevel === 'medium'), 'dificuldade inválida no setBotLevel vira Médio');
+  a.send({ t: 'setBotLevel', id: easy.id, difficulty: 'easy' });
+  await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.id === easy.id && p.botLevel === 'easy'), 3000, 'setBotLevel de volta para Fácil');
+  a.send({ t: 'setBotLevel', id: 'bot-inexistente', difficulty: 'hard' });
+  a.send({ t: 'setBotLevel', id: 'donahost01', difficulty: 'hard' });
+  await sleep(60);
+  assert(
+    a.lastRoom.players.find((p) => p.id === hard.id).botLevel === 'hard' &&
+      a.lastRoom.players.find((p) => p.id === 'donahost01').botLevel == null,
+    'setBotLevel ignora id inexistente e jogador humano'
+  );
 
   // Partida: snapshot traz botLevel e cada nível tem seu ritmo (Fácil 154 ms, Médio 145, Difícil 131)
   a.drain();
@@ -1605,7 +1634,7 @@ async function testCharactersAndAbilities() {
     );
     assert(P(sPush1, NEVE).x === 637 && P(sPush1, NEVE).cx === 13, 'o empurrão não move o Boneco de Neve para a casa da bomba (ele continua encostado)');
     // Anda até encostar de novo (centro x=589 = borda da casa 11 + 13) e tenta
-    // empurrar de novo. A cadência é pushMs (140 ms no teste; 0,5 s no jogo).
+    // empurrar de novo. A cadência é pushMs (140 ms no teste; 0,75 s no jogo).
     const p1Wall = Date.now();
     B.move({ x: 589, y: 552, dir: 3 });
     await sleep(15);
@@ -1624,7 +1653,7 @@ async function testCharactersAndAbilities() {
     const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 10), 1000, 'segundo empurrão manual');
     const pushed2 = sPush2.bombs.find((b) => b.id === bombB.id);
     assert(pushed2 && pushed2.x === 10 && pushed2.y === 11, 'segundo empurrão manual move a bomba congelada mais 1 bloco (11,11 → 10,11)');
-    assert(sPush2.now - sPush1.now >= 140, 'empurrões manuais respeitam a cadência (pushMs; 0,5 s no jogo v1.4.2)');
+    assert(sPush2.now - sPush1.now >= 140, 'empurrões manuais respeitam a cadência (pushMs; 0,75 s no jogo v1.4.2.6)');
     // A bomba saiu de alcance/encosto: ficar parado não a move mais.
     await sleep(150);
     assert(
@@ -1743,6 +1772,81 @@ async function testCharactersAndAbilities() {
     }
     await sleep(150);
     for (const cl of [A, B, C, D]) cl.close();
+    await sleep(200);
+  });
+}
+
+// [10c] v1.4.2.6: Boneco de Neve empurra bomba congelada travada numa quina
+// para o lado livre conforme o encosto lateral (e cadência padrão de 0,75 s).
+async function testNeveCornerPush() {
+  console.log('\n[10c] Boneco de Neve v1.4.2.6: empurrão desviado numa quina');
+  await withTestServer(3994, {
+    ARENA_BRICK_CHANCE: '0',
+    ARENA_FUSE_MS: '2500',
+    ARENA_FREEZE_MS: '3000',
+    ARENA_PUSH_MS: '140',
+    ARENA_NEVE_CD_MS: '1000',
+    ARENA_WALL_START_MS: '60000',
+    ARENA_SHRINK_START_MS: '120000',
+  }, async ({ url, health }) => {
+    assert(health.pushMs === 140, 'servidor de teste da quina usa cadência encurtada (140 ms)');
+    const A = await TestClient.connect(url);
+    A.send({ t: 'create', name: 'Neve', pid: 'nevequina001', char: 'neve' });
+    const ja = await A.waitFor((m) => m.t === 'joined', 3000, 'joined Neve quina');
+    const B = await TestClient.connect(url);
+    B.send({ t: 'join', room: ja.code, name: 'Parado', pid: 'parado000001' });
+    await B.waitFor((m) => m.t === 'joined', 3000, 'joined parado');
+    A.send({ t: 'start' });
+    await A.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início teste quina');
+    const P = (m, id) => m.players.find((p) => p.id === id);
+    const NEVE = 'nevequina001';
+
+    // A nasce no slot 0, casa (1,1) — canto superior esquerdo (paredes em cima
+    // e à esquerda; casa (2,1) à direita está livre).
+    A.drain();
+    A.send({ t: 'bomb', req: 1 });
+    const sDrop = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === 1), 2000, 'bomba na quina');
+    const bomb = sDrop.bombs.find((b) => b.owner === NEVE);
+    assert(bomb && bomb.x === 1 && bomb.y === 1, 'bomba nasce na casa do canto superior esquerdo (1,1)');
+    await walkPx(A, [72, 72], [72, 112], { stepMs: 50 });
+    await sleep(40);
+    A.drain();
+    A.send({ t: 'ability', dir: 1 });
+    const sFrozen = await A.waitState((m) => m.fx && m.fx.some((f) => f.k === 'freeze' && f.id === bomb.id), 2000, 'congelar bomba na quina');
+    const fz = sFrozen.bombs.find((b) => b.id === bomb.id);
+    assert(fz && fz.frozen === true && fz.x === 1 && fz.y === 1, 'bomba da quina congelada em (1,1)');
+    // Centralizado embaixo da bomba (x=72 = centro): alvo de cima é parede e não
+    // há deslocamento lateral para escolher o lado → não empurra.
+    A.move({ x: 72, y: 112, dir: 1 });
+    await sleep(20);
+    A.drain();
+    A.move({ x: 72, y: 112, dir: 1, bump: 1 });
+    await sleep(45);
+    assert(
+      !A.queue.some((m) => m.t === 'state' && m.fx && m.fx.some((f) => f.k === 'push')) &&
+        A.lastState.bombs.some((b) => b.id === bomb.id && b.x === 1 && b.y === 1),
+      'centralizado embaixo da bomba na quina não empurra (sem lado escolhido)'
+    );
+    // Mais pra esquerda que pra direita (x=64 < centro 72): empurrar de baixo
+    // para cima contra a parede de cima desvia para a direita (2,1).
+    await walkPx(A, [72, 112], [64, 112], { stepMs: 50 });
+    await sleep(20);
+    A.drain();
+    A.move({ x: 64, y: 112, dir: 1, bump: 1 });
+    const sPush = await A.waitState((m) => m.t === 'state' && m.fx && m.fx.some((f) => f.k === 'push' && f.id === bomb.id), 1500, 'empurrão desviado na quina');
+    const pushed = sPush.bombs.find((b) => b.id === bomb.id);
+    const fxPush = sPush.fx.find((f) => f.k === 'push' && f.id === bomb.id);
+    assert(
+      pushed && pushed.x === 2 && pushed.y === 1 && pushed.frozen === true &&
+        fxPush && fxPush.x === 1 && fxPush.y === 1 && fxPush.tx === 2 && fxPush.ty === 1,
+      'v1.4.2.6: bomba travada na quina sup. esquerda, Neve embaixo e à esquerda do centro → empurra para a direita (1,1 → 2,1)'
+    );
+    assert(P(sPush, NEVE).y === 112 && P(sPush, NEVE).cy === 2, 'o empurrão desviado não move o Boneco de Neve para a casa da bomba');
+    for (const cl of [A, B]) {
+      try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
+    }
+    await sleep(150);
+    for (const cl of [A, B]) cl.close();
     await sleep(200);
   });
 }
@@ -1993,8 +2097,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=16/.test(htmlText) && /game\.js\?v=16/.test(htmlText), 'assets do HTML usam cache-busting ?v=16 (hotfix v1.4.2.5)');
-    assert(/id="versionTag"[^>]*>v1\.4\.2\.5<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.4.2.5');
+    assert(/style\.css\?v=17/.test(htmlText) && /game\.js\?v=17/.test(htmlText), 'assets do HTML usam cache-busting ?v=17 (v1.4.2.6)');
+    assert(/id="versionTag"[^>]*>v1\.4\.2\.6<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.4.2.6');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
@@ -2005,9 +2109,17 @@ async function main() {
     assert(/absorve <b>1 explosão<\/b>/.test(htmlText) && /a recarga de 5 s só começa quando a bomba congelada explode/.test(htmlText), 'ajuda da v1.4.1 explica o escudo de 1 explosão e a recarga do congelamento');
     assert(/personagem aleatório/.test(htmlText) && /arrastar/i.test(htmlText) && /cartola/.test(htmlText), 'ajuda da v1.4.1 cita personagem aleatório dos bots, arrastar cards e a cartola do Boneco de Neve');
     assert(
-      /só empurra a bomba congelada quando você anda contra ela/.test(htmlText) && /1 casa a cada 0,5 s/.test(htmlText) &&
+      /para trocar a dificuldade de um bot que já está no lobby, clique no ícone dele no card/.test(htmlText),
+      'ajuda da v1.4.2.6 explica que clicar no ícone do bot no card troca a dificuldade'
+    );
+    assert(
+      /só empurra a bomba congelada quando você anda contra ela/.test(htmlText) && /1 casa a cada 0,75 s/.test(htmlText) &&
         /ficar parado ao lado ou só olhar para ela não empurra/.test(htmlText),
-      'ajuda da v1.4.2 explica que o Boneco de Neve só empurra a bomba congelada andando contra ela, a cada 0,5 s'
+      'ajuda explica que o Boneco de Neve só empurra a bomba congelada andando contra ela, a cada 0,75 s (v1.4.2.6)'
+    );
+    assert(
+      /se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme o lado em que você encosta/.test(htmlText),
+      'ajuda da v1.4.2.6 explica o empurrão desviado quando a bomba congelada está travada numa quina'
     );
     assert(
       /Não existe mais botão de troca/.test(htmlText) && /arraste o card/.test(htmlText) && /o ícone ⠿ é sempre o último à direita do card/.test(htmlText) &&
@@ -2051,6 +2163,7 @@ async function main() {
       if (ch === 'neve') assert(/id="hat"/.test(body) && /url\(#hat\)/.test(body), 'arte do Boneco de Neve ganha cartola (v1.4.1)');
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
+    const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
     assert(
       /reconcileLocalBombs/.test(gameJsText) && /bombDenied/.test(gameJsText) && /mergeBombsForLocal/.test(gameJsText),
@@ -2080,9 +2193,33 @@ async function main() {
       'v1.4.2.5: cards do lobby seguem os cantos do mapa (0=sup. esq., 2=sup. dir., 3=inf. esq., 1=inf. dir.) em vez da ordem 0,1,2,3'
     );
     assert(
-      /const SPAWNS = \[[\s\S]*?\{ x: 1, y: 1,[\s\S]*?\{ x: 13, y: 11,[\s\S]*?\{ x: 13, y: 1,[\s\S]*?\{ x: 1, y: 11,/.test(
-        fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')
-      ),
+      /slot-bot-icon[\s\S]*?data-bot-edit=/.test(gameJsText) && /function openBotEditModal\(/.test(gameJsText) &&
+        /t: 'setBotLevel', id: botId, difficulty: lv/.test(gameJsText) && /data-bot-edit/.test(gameJsText) &&
+        /'\[data-remove\], \[data-bot-edit\]'/.test(gameJsText),
+      'v1.4.2.6: ícone do bot no card é clicável (abre modal para trocar a dificuldade via setBotLevel) e não inicia arraste'
+    );
+    assert(
+      /pickBotLevel[\s\S]*?sendMsg\(\{ t: 'setBotLevel'/.test(gameJsText) && /setBotModalMode\(true, cur\)/.test(gameJsText),
+      'v1.4.2.6: modal de bot em modo edição envia setBotLevel e marca a dificuldade atual'
+    );
+    assert(
+      /tag host crown/.test(gameJsText) && /const CROWN_SVG =/.test(gameJsText) && /crown-ico/.test(gameJsText) &&
+        !/Anfitrião<\/span>/.test(gameJsText) && !/>Você<\/span>/.test(gameJsText) &&
+        !/tag char c-\$\{esc\(ci\.id\)\}">\$\{ci\.icon\} \$\{esc\(ci\.name\)\}/.test(gameJsText) &&
+        /title="\$\{esc\(ci\.name\)\}"/.test(gameJsText),
+      'v1.4.2.6: cards do lobby sem os textos "Anfitrião", "Você" e nome do personagem; anfitrião com ícone de coroa SVG'
+    );
+    assert(
+      /const CORNER_SIDE_EPS = 1/.test(serverSource) && /function frozenPushTargetFree/.test(serverSource) &&
+        /frozenPushTargetFree\(room, bx \+ pdx, by \+ pdy\)/.test(serverSource),
+      'v1.4.2.6: servidor desvia o empurrão para o lado livre quando a bomba congelada está travada numa quina'
+    );
+    assert(
+      /abilityDesc: '[^']*0,75 s[^']*quina/.test(gameJsText) && /pushMs: 750/.test(gameJsText),
+      'v1.4.2.6: cliente descreve a cadência de 0,75 s e o desvio na quina (pushMs 750)'
+    );
+    assert(
+      /const SPAWNS = \[[\s\S]*?\{ x: 1, y: 1,[\s\S]*?\{ x: 13, y: 11,[\s\S]*?\{ x: 13, y: 1,[\s\S]*?\{ x: 1, y: 11,/.test(serverSource),
       'v1.4.2.5: SPAWNS do servidor confirmam 0=sup. esq., 1=inf. dir., 2=sup. dir., 3=inf. esq. (base da ordem visual do lobby)'
     );
     assert(
@@ -2127,6 +2264,10 @@ async function main() {
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
     assert(/\.char-options\s*\{/.test(cssTextMain) && /\.slot\.filled\.drop-hover\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) && /\.swap-card\s*\{/.test(cssTextMain), 'CSS estiliza seletor de personagem, card ocupado como alvo de troca, habilidade e modal de troca');
+    assert(
+      /\.bot-pick\.active/.test(cssTextMain) && /button\.slot-bot-icon/.test(cssTextMain) && /button\.slot-bot-icon:hover/.test(cssTextMain),
+      'v1.4.2.6: CSS estiliza o ícone do bot clicável e a dificuldade atual no seletor'
+    );
     assert(
       /\.slot\.draggable\s*\{/.test(cssTextMain) && /\.slot-drag-ghost\s*\{/.test(cssTextMain) && /\.slot\.empty\.drop-hover\s*\{/.test(cssTextMain) &&
         /\.slot\.filled\.drop-ready\s*\{/.test(cssTextMain) && !/\.slot\.swap-target\s*\{/.test(cssTextMain) && !/\.slot-swap-ico\s*\{/.test(cssTextMain),
@@ -2210,6 +2351,7 @@ async function main() {
     await testRoomsApi();
     await testLobbySwapAndChars();
     await testCharactersAndAbilities();
+    await testNeveCornerPush();
     await testBotRandomCharAndSwap();
     await testTemporaryPowerups();
 

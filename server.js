@@ -85,7 +85,7 @@ const CHARS = {
     id: 'neve',
     ability: 'freeze',
     freezeMs: Math.max(200, envNumber('ARENA_FREEZE_MS', 3000)),
-    pushMs: Math.max(40, envNumber('ARENA_PUSH_MS', 500)),
+    pushMs: Math.max(40, envNumber('ARENA_PUSH_MS', 750)),
     cooldownMs: Math.max(0, envNumber('ARENA_NEVE_CD_MS', 5000)),
   },
   maga: {
@@ -1642,7 +1642,7 @@ function killCheck(room, now) {
 // Habilidades ativas dos personagens (v1.4.0)
 // - Robô: Campo de força (imune a explosões por 2,5 s; recarga de 9 s).
 // - Boneco de Neve: congela uma bomba próxima por 3 s (ela explode ao fim do
-//   prazo) e, andando contra ela, empurra a bomba congelada 1 casa a cada 0,5 s.
+//   prazo) e, andando contra ela, empurra a bomba congelada 1 casa a cada 0,75 s.
 // - Maga: teleporta até 3 casas na direção do olhar, atravessando paredes,
 //   tijolos e bombas (recarga de 4,5 s).
 // ---------------------------------------------------------------------------
@@ -1683,9 +1683,19 @@ function nearbyBomb(room, p, dir, needFrozen, now) {
 // quando o Boneco de Neve está literalmente andando contra ela: a caixa do
 // jogador encostada na casa da bomba e o movimento apontando para essa casa
 // (o cliente manda `move` com bump: 1; ficar parado ao lado ou só olhar para
-// ela não empurra). Cada empurrão anda 1 bloco e respeita a recarga de 0,5 s
+// ela não empurra). Cada empurrão anda 1 bloco e respeita a recarga de 0,75 s
 // (pushMs). O Boneco de Neve não entra na casa da bomba nesse instante: no
 // próximo quadro ele caminha para a casa que a bomba liberou.
+// v1.4.2.6: se a bomba está travada numa quina (casa de destino bloqueada),
+// o empurrão desvia para o lado livre conforme o encosto do Boneco de Neve:
+// ex. bomba no canto sup. esquerdo, Neve embaixo e mais à esquerda do centro
+// da bomba → empurra para a direita.
+const CORNER_SIDE_EPS = 1; // px de deslocamento lateral para escolher o lado na quina
+function frozenPushTargetFree(room, tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return false;
+  if (room.map[ty][tx] !== T_EMPTY) return false;
+  return !bombAt(room, tx, ty);
+}
 function tryPushFrozenBomb(room, p, dir, now) {
   if (cleanChar(p.char) !== 'neve') return { ok: false, quiet: true };
   if (dir < 1 || dir > 4) return { ok: false, quiet: true };
@@ -1704,15 +1714,30 @@ function tryPushFrozenBomb(room, p, dir, now) {
     p.y - HALF <= (by + 1) * TILE + 3;
   if (!touching) return { ok: false, quiet: true };
   if (now < (bomb.nextPushAt || 0)) return { ok: false, quiet: true };
-  const tx = bx + dx;
-  const ty = by + dy;
-  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return { ok: false, quiet: true };
-  if (room.map[ty][tx] !== T_EMPTY) return { ok: false, quiet: true };
-  if (bombAt(room, tx, ty)) return { ok: false, quiet: true };
+  let pdx = dx;
+  let pdy = dy;
+  if (!frozenPushTargetFree(room, bx + pdx, by + pdy)) {
+    // Quina: escolhe o lado perpendicular oposto ao deslocamento lateral do
+    // Boneco de Neve em relação ao centro da bomba (esquerda → direita etc.).
+    if (dx === 0) {
+      const off = p.x - (bx + 0.5) * TILE;
+      if (off < -CORNER_SIDE_EPS) { pdx = 1; pdy = 0; }
+      else if (off > CORNER_SIDE_EPS) { pdx = -1; pdy = 0; }
+      else return { ok: false, quiet: true };
+    } else {
+      const off = p.y - (by + 0.5) * TILE;
+      if (off < -CORNER_SIDE_EPS) { pdx = 0; pdy = 1; }
+      else if (off > CORNER_SIDE_EPS) { pdx = 0; pdy = -1; }
+      else return { ok: false, quiet: true };
+    }
+    if (!frozenPushTargetFree(room, bx + pdx, by + pdy)) return { ok: false, quiet: true };
+  }
+  const tx = bx + pdx;
+  const ty = by + pdy;
   bomb.x = tx;
   bomb.y = ty;
   bomb.nextPushAt = now + cfg.pushMs;
-  p.dir = dir;
+  p.dir = pdx > 0 ? 4 : pdx < 0 ? 3 : pdy > 0 ? 2 : 1;
   room.fx.push({ k: 'push', x: bx, y: by, tx, ty, id: bomb.id, owner: p.id, char: 'neve' });
   return { ok: true, changed: true };
 }
@@ -2502,6 +2527,19 @@ function handleMessage(ws, msg, now) {
         room.players.delete(bot.id);
         broadcastRoom(room);
       }
+      return;
+    }
+
+    case 'setBotLevel': {
+      // v1.4.2.6: clicar no ícone do bot (no card) troca a dificuldade dele sem
+      // remover/recriar; qualquer jogador do lobby pode fazer isso.
+      if (room.phase !== 'lobby') return;
+      const bot = room.players.get(String(msg.id));
+      if (!bot || !bot.isBot) return;
+      const level = cleanBotLevel(msg.difficulty || msg.level);
+      if (bot.botLevel === level) return;
+      bot.botLevel = level;
+      broadcastRoom(room);
       return;
     }
 

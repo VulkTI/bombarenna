@@ -19,7 +19,7 @@
   const HALF = 13; // meia largura da caixa de colisão do jogador (px) — igual ao servidor
   const TAP_GRACE_MS = 160; // janela para um toque rápido virar um pequeno deslocamento
   const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de posição
-  const BUMP_SEND_MS = 110; // intervalo entre pedidos de empurrão da bomba congelada (o servidor cobra 0,5 s)
+  const BUMP_SEND_MS = 110; // intervalo entre pedidos de empurrão da bomba congelada (o servidor cobra 0,75 s)
   const JOY_DEAD = 0.16; // zona morta do joystick (fração do raio útil) — pequena para responder logo
   const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
@@ -31,6 +31,14 @@
   // (13,11), 2 = sup. direito (13,1), 3 = inf. esquerdo (1,11). Sem isso a
   // vaga 2 aparecia em cima e a vaga 3 embaixo trocadas em relação ao spawn.
   const LOBBY_SLOT_ORDER = [0, 2, 3, 1];
+  // v1.4.2.6: ícone de coroa do anfitrião (SVG inline; substitui o texto
+  // "Anfitrião" e o emoji 👑 nos cards do lobby e no HUD da partida).
+  const CROWN_SVG =
+    '<svg class="crown-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="M3 8.5l4.6 3.4L12 5l4.4 6.9L21 8.5l-1.9 10.2H4.9L3 8.5z" fill="currentColor"/>' +
+    '<circle cx="3" cy="7" r="1.7" fill="currentColor"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/>' +
+    '<circle cx="21" cy="7" r="1.7" fill="currentColor"/>' +
+    '<rect x="5" y="19.4" width="14" height="2.2" rx="1.1" fill="currentColor"/></svg>';
   // Dificuldades dos bots: rótulo e arte personalizada de cada nível (public/bots).
   const BOT_LEVELS = {
     easy: { label: 'Fácil', art: 'bots/bot-facil.svg' },
@@ -54,8 +62,8 @@
       id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg',
       ability: 'freeze', abilityName: 'Toque Congelante', abilityIcon: '❄',
       abilityShort: 'Congela uma bomba por 3 s; andando contra ela, empurra.',
-      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Andando contra a bomba congelada, ela é empurrada 1 casa a cada 0,5 s (ficar parado ou só olhar não empurra). A recarga de 5 s só começa quando ela explode.',
-      cooldownMs: 5000, activeMs: 3000, pushMs: 500,
+      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Andando contra a bomba congelada, ela é empurrada 1 casa a cada 0,75 s (ficar parado ou só olhar não empurra); se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme você encosta. A recarga de 5 s só começa quando ela explode.',
+      cooldownMs: 5000, activeMs: 3000, pushMs: 750,
     },
     maga: {
       id: 'maga', name: 'Maga', icon: '🧙', art: 'chars/maga.svg',
@@ -760,13 +768,26 @@
   // =========================================================================
   // Bots: escolher a vaga livre e a dificuldade (Fácil / Médio / Difícil)
   // =========================================================================
-  const BotPick = { slot: null };
+  const BotPick = { slot: null, botId: null };
 
   function firstFreeSlot(room) {
     if (!room) return -1;
     const used = new Set((room.players || []).map((p) => p.slot));
     for (let s = 0; s < 4; s++) if (!used.has(s)) return s;
     return -1;
+  }
+
+  // v1.4.2.6: o modal serve para colocar um bot numa vaga livre e também para
+  // trocar a dificuldade de um bot existente clicando no ícone dele no card.
+  function setBotModalMode(editing, currentLevel) {
+    document.querySelectorAll('#botPicks .bot-pick').forEach((btn) => {
+      const lv = btn.getAttribute('data-bot-level');
+      const isCurrent = editing && lv === currentLevel;
+      btn.classList.toggle('active', isCurrent);
+      btn.setAttribute('aria-pressed', editing ? (isCurrent ? 'true' : 'false') : 'false');
+      const cta = btn.querySelector('.bot-pick-cta');
+      if (cta) cta.textContent = editing ? (isCurrent ? 'Dificuldade atual' : 'Trocar para esta') : 'Colocar na vaga';
+    });
   }
 
   function openBotModal(slot) {
@@ -776,20 +797,44 @@
     if (wanted < 0 || wanted > 3) return;
     if ((room.players || []).some((p) => p.slot === wanted)) return;
     BotPick.slot = wanted;
+    BotPick.botId = null;
     if ($('botEyebrow')) $('botEyebrow').textContent = `VAGA ${wanted + 1} DE 4 · VAGA LIVRE`;
+    if ($('botTitle')) $('botTitle').textContent = 'Escolha o bot';
+    setBotModalMode(false, null);
+    const modal = $('botModal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function openBotEditModal(id) {
+    const room = S.room;
+    if (!room || room.phase !== 'lobby' || !S.you || S.spectator) return;
+    const bot = (room.players || []).find((p) => p.id === String(id) && p.isBot);
+    if (!bot) return;
+    const cur = BOT_LEVELS[bot.botLevel] ? bot.botLevel : 'medium';
+    BotPick.slot = null;
+    BotPick.botId = bot.id;
+    if ($('botEyebrow')) $('botEyebrow').textContent = `VAGA ${bot.slot + 1} DE 4 · BOT ${botLevelInfo(cur).label.toUpperCase()}`;
+    if ($('botTitle')) $('botTitle').textContent = `Dificuldade de ${bot.name}`;
+    setBotModalMode(true, cur);
     const modal = $('botModal');
     if (modal) modal.classList.remove('hidden');
   }
 
   function closeBotModal() {
     BotPick.slot = null;
+    BotPick.botId = null;
     if ($('botModal')) $('botModal').classList.add('hidden');
   }
 
   function pickBotLevel(level) {
     const lv = BOT_LEVELS[level] ? level : 'medium';
     const slot = BotPick.slot;
+    const botId = BotPick.botId;
     closeBotModal();
+    if (botId) {
+      sendMsg({ t: 'setBotLevel', id: botId, difficulty: lv });
+      return;
+    }
     if (slot == null) return;
     sendMsg({ t: 'addBot', slot, difficulty: lv });
   }
@@ -2151,18 +2196,26 @@
       const dragAttr = canDrag
         ? ` data-drag-id="${esc(p.id)}" data-drag-slot="${p.slot}" title="${isHost ? 'Arraste para uma vaga livre ou sobre outro card para trocar de lugar' : 'Arraste sobre outro card para trocar de lugar'}"`
         : '';
+      // v1.4.2.6: os cards não mostram mais os textos "Anfitrião", "Você" nem o
+      // nome do personagem — o anfitrião ganha um ícone de coroa (SVG) e o
+      // personagem fica só com o ícone (nome no title/acessibilidade).
       const tags = [];
-      if (p.id === room.hostId) tags.push('<span class="tag host">👑 Anfitrião</span>');
-      if (isSelf) tags.push('<span class="tag you">Você</span>');
+      if (p.id === room.hostId) {
+        tags.push(`<span class="tag host crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>`);
+      }
       if (p.isBot) {
         const bl = botLevelInfo(p.botLevel);
         tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">🤖 ${esc(bl.label)}</span>`);
       }
       const ci = charInfo(p.char);
-      tags.push(`<span class="tag char c-${esc(ci.id)}">${ci.icon} ${esc(ci.name)}</span>`);
+      tags.push(`<span class="tag char c-${esc(ci.id)}" title="${esc(ci.name)}" aria-label="${esc(ci.name)}">${ci.icon}</span>`);
       if (!p.connected) tags.push('<span class="tag off">Desconectado</span>');
       const art = p.isBot && ci.id === 'robo' ? botArtUrl(p.botLevel) : charArtUrl(p.char);
-      const avatar = `<img src="${esc(art)}" alt="" width="46" height="46" draggable="false">`;
+      const avatarImg = `<img src="${esc(art)}" alt="" width="46" height="46" draggable="false">`;
+      // v1.4.2.6: clicar no ícone do bot abre o seletor para trocar a dificuldade.
+      const avatar = p.isBot
+        ? `<button class="avatar has-art slot-bot-icon" type="button" data-bot-edit="${esc(p.id)}" title="Trocar dificuldade do bot" aria-label="Trocar dificuldade de ${esc(p.name)}">${avatarImg}</button>`
+        : `<div class="avatar has-art" aria-hidden="true">${avatarImg}</div>`;
       const removeBtn =
         isHost && p.isBot
           ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" title="Remover bot" aria-label="Remover ${esc(p.name)}">✕</button>`
@@ -2171,7 +2224,7 @@
       // (depois do botão de remover bot, quando existe).
       const dragIco = canDrag ? '<span class="slot-drag-ico" aria-hidden="true" title="Arraste para mover ou trocar de lugar">⠿</span>' : '';
       html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canDrag ? 'draggable' : ''}" data-slot="${p.slot}" style="--c:${esc(p.color)}"${dragAttr}>
-        <div class="avatar has-art" aria-hidden="true">${avatar}</div>
+        ${avatar}
         <div class="slot-info"><div class="slot-name">${esc(p.name)}</div><div class="slot-tags">${tags.join('')}</div></div>
         ${removeBtn}${dragIco}
       </div>`;
@@ -2260,8 +2313,9 @@
     const ci = charInfo(p.char);
     const secs = (ms) => Math.max(0, Math.ceil((ms || 0) / 1000));
     const tags = [];
-    if (p.id === hostId) tags.push('<span class="tag host">👑</span>');
-    if (me) tags.push('<span class="tag you">Você</span>');
+    if (p.id === hostId) {
+      tags.push(`<span class="tag host crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>`);
+    }
     if (p.conn === false) tags.push('<span class="tag off">off</span>');
     const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
     let status = '';
@@ -2287,7 +2341,7 @@
       ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="40" height="40">`
       : `<img src="${esc(charArtUrl(p.char))}" alt="" width="40" height="40">`;
     const who = p.bot ? ` (bot ${botLevelInfo(p.botLevel).label} · ${ci.name})` : ` (${ci.name})`;
-    const title = `${p.name}${who}${me ? ' (você)' : ''} — ${p.score} de ${target} vitórias`;
+    const title = `${p.name}${who} — ${p.score} de ${target} vitórias`;
     return `<div class="${cls.join(' ')}" style="--c:${esc(p.color)}" title="${esc(title)}">
       <span class="chip-avatar has-art" aria-hidden="true">${letter}</span>
       <span class="chip-main">
@@ -3315,7 +3369,8 @@
     }
     L.moving = false;
     // Boneco de Neve: bloqueado por uma bomba congelada e empurrando contra
-    // ela → pede o empurrão ao servidor (ele cobra a cadência de 0,5 s).
+    // ela → pede o empurrão ao servidor (ele cobra a cadência de 0,75 s e
+    // desvia para o lado livre quando a bomba está travada numa quina).
     if (L.char === 'neve') {
       const bdir = frozenBombBlocking(snap, L, ux, uy);
       if (bdir) {
@@ -5803,6 +5858,12 @@
         sendMsg({ t: 'removeBot', id: remove.getAttribute('data-remove') });
         return;
       }
+      const botEdit = e.target.closest && e.target.closest('[data-bot-edit]');
+      if (botEdit) {
+        soundUnlock();
+        openBotEditModal(botEdit.getAttribute('data-bot-edit'));
+        return;
+      }
       const slotBtn = e.target.closest && e.target.closest('[data-bot-slot]');
       if (slotBtn) {
         soundUnlock();
@@ -5816,7 +5877,7 @@
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const room = S.room;
       if (!room || room.phase !== 'lobby' || !S.you || S.spectator) return;
-      if (e.target.closest && e.target.closest('[data-remove]')) return;
+      if (e.target.closest && e.target.closest('[data-remove], [data-bot-edit]')) return;
       const card = e.target.closest && e.target.closest('[data-drag-id]');
       if (!card) return;
       const id = card.getAttribute('data-drag-id');

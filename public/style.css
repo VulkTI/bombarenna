@@ -1006,6 +1006,20 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
   border-color: rgba(255, 255, 255, 0.22);
 }
 .avatar.has-art img { width: 100%; height: 100%; display: block; }
+/* v1.4.2.6: ícone do bot no card é clicável para trocar a dificuldade */
+button.slot-bot-icon {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+button.slot-bot-icon:hover, button.slot-bot-icon:focus-visible {
+  transform: translateY(-1px) scale(1.05);
+  border-color: #ffcf70;
+  box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.26), 0 0 20px -4px var(--c);
+  outline: none;
+}
 .tag.bot.lv-easy { background: rgba(78, 224, 200, 0.17); color: #8df3dc; }
 .tag.bot.lv-medium { background: rgba(255, 176, 32, 0.17); color: #ffcf70; }
 .tag.bot.lv-hard { background: rgba(255, 93, 108, 0.2); color: #ff9aa4; }
@@ -1047,7 +1061,18 @@ button.slot.empty:hover .slot-empty-txt small { color: #ffcf70; }
   line-height: 1.25;
 }
 .tag.host { background: rgba(255, 176, 32, 0.18); color: #ffc861; }
-.tag.you { background: rgba(78, 224, 122, 0.15); color: #7ff0a1; }
+/* v1.4.2.6: anfitrião só com ícone de coroa (sem o texto "Anfitrião") */
+.tag.host.crown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  background: rgba(255, 176, 32, 0.2);
+  color: #ffd166;
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.28);
+}
+.tag.host.crown .crown-ico { width: 14px; height: 14px; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }
+.tag.char { gap: 0; padding: 2px 7px; }
 .tag.off { background: rgba(255, 93, 108, 0.18); color: #ff929c; }
 .tag.bot { background: rgba(74, 168, 255, 0.16); color: #93ccff; }
 .tag.char.c-robo { background: rgba(106, 184, 255, 0.16); color: #9fd6ff; }
@@ -1539,7 +1564,6 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   body:not(.touch) .game-side .chip-tags { gap: 2px; }
   /* Na coluna o selo "Você" sai (o card já é dourado e o nome fica na cor de
      destaque); assim o nome do jogador aparece inteiro. */
-  body:not(.touch) .game-side .chip .tag.you { display: none; }
   body:not(.touch) .game-side .chip.me .chip-name { color: #ffd98f; }
   body:not(.touch) .game-side .pips { margin-left: auto; gap: 3px; }
   body:not(.touch) .game-side .pips i { width: 8px; height: 8px; }
@@ -2305,6 +2329,13 @@ body.touch .arena-shell {
 }
 .bot-pick:hover .bot-pick-art, .bot-pick:focus-visible .bot-pick-art { transform: scale(1.07) rotate(-3deg); }
 .bot-pick:active { transform: translateY(0) scale(0.98); }
+.bot-pick.active {
+  border-color: var(--bot-c);
+  background: linear-gradient(170deg, rgba(48, 60, 116, 0.82), rgba(14, 19, 44, 0.96));
+  box-shadow: 0 0 0 2px var(--bot-c), 0 18px 40px -18px var(--bot-c);
+}
+.bot-pick.active .bot-pick-art { transform: scale(1.05); }
+.bot-pick.active .bot-pick-cta { background: var(--bot-c); color: #101425; }
 
 /* Aviso de saída (botão Sair, voltar do celular / voltar do navegador) */
 .leave-card { width: min(100%, 440px); text-align: center; }
@@ -2506,7 +2537,6 @@ kbd {
      (o card já tem borda dourada), sobrando espaço para o nome inteiro. */
   .chip .chip-name { max-width: 110px; flex: 1 1 auto; min-width: 0; }
   .chip-tags { gap: 2px; }
-  .chip .tag.you { display: none; }
   .chip.me .chip-name { color: #ffd98f; }
   .chip-sub { font-size: 0.65rem; padding-left: 13px; gap: 4px; flex-wrap: wrap; row-gap: 1px; }
   .chip-stats { gap: 4px; }
