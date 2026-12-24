@@ -1048,11 +1048,32 @@ button.slot-bot-icon:hover, button.slot-bot-icon:focus-visible {
 .slot.offline .avatar { filter: grayscale(0.85); opacity: 0.6; }
 .slot-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
 .slot-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-weight: 800;
   font-size: 1.02rem;
   white-space: nowrap;
+}
+.slot-name-txt {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* v1.5.1: coroa do anfitrião inline, colada ao nome (ícone, não etiqueta) */
+.slot-crown {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffd166;
+}
+.slot-crown .crown-ico {
+  width: 16px;
+  height: 16px;
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 .slot-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .tag {
@@ -1067,17 +1088,6 @@ button.slot-bot-icon:hover, button.slot-bot-icon:focus-visible {
   line-height: 1.25;
 }
 .tag.host { background: rgba(255, 176, 32, 0.18); color: #ffc861; }
-/* v1.4.2.6: anfitrião só com ícone de coroa (sem o texto "Anfitrião") */
-.tag.host.crown {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 6px;
-  background: rgba(255, 176, 32, 0.2);
-  color: #ffd166;
-  box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.28);
-}
-.tag.host.crown .crown-ico { width: 14px; height: 14px; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }
 .tag.char { gap: 0; padding: 2px 7px; }
 .tag.off { background: rgba(255, 93, 108, 0.18); color: #ff929c; }
 .tag.bot { background: rgba(74, 168, 255, 0.16); color: #93ccff; }
@@ -2571,16 +2581,73 @@ body.touch .arena-shell {
 .leave-actions .btn { flex: 1 1 140px; }
 .leave-actions .btn.ghost { flex: 1 1 110px; }
 
-/* Pedido de troca de vaga (recebido de outro jogador no lobby) */
-.swap-card { width: min(100%, 470px); text-align: center; }
-.swap-card .eyebrow { color: #9fd8ff; }
-.swap-card h2 { padding: 0 10px; }
-.swap-card .muted { font-size: 0.92rem; line-height: 1.5; margin: 0; }
-.swap-card .leave-ico {
+/* v1.5.1: pedido de troca de vaga entre jogadores vira uma notificação
+   flutuante no canto superior direito (não bloqueia o lobby, sem fundo
+   escurecido e sem moldura de modal). */
+.swap-notice {
+  position: fixed;
+  top: 74px;
+  right: 16px;
+  z-index: 68;
+  width: min(340px, calc(100vw - 24px));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 34px 12px 13px;
+  border-radius: 16px;
+  background: rgba(14, 18, 40, 0.97);
+  border: 1px solid rgba(150, 220, 255, 0.34);
+  box-shadow: 0 22px 54px -16px #000, 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  animation: swapNoticeIn 0.28s ease both;
+}
+.swap-notice.hidden { display: none; }
+.swap-notice-ico {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   background: rgba(110, 190, 255, 0.14);
-  border-color: rgba(150, 220, 255, 0.38);
+  border: 1px solid rgba(150, 220, 255, 0.38);
   color: #d4f1ff;
-  box-shadow: 0 14px 34px -16px rgba(90, 170, 255, 0.75);
+  font-size: 1rem;
+  font-weight: 900;
+}
+.swap-notice-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.swap-notice-eyebrow {
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #9fd8ff;
+}
+.swap-notice-title { font-family: var(--font-title); font-size: 1rem; line-height: 1.2; color: #fff; }
+.swap-notice-text { margin: 0; font-size: 0.8rem; line-height: 1.38; color: #c3cbea; }
+.swap-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.swap-notice-actions .btn { flex: 1 1 auto; }
+.swap-notice-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #9aa4c9;
+  font-size: 0.78rem;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.swap-notice-close:hover, .swap-notice-close:focus-visible { background: rgba(255, 255, 255, 0.09); color: #fff; outline: none; }
+@keyframes swapNoticeIn {
+  from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .room-cfg-card .eyebrow { color: #ffcf70; margin-bottom: 6px; }
 .room-cfg-card h2 { margin-bottom: 8px; padding-right: 40px; }
@@ -3212,6 +3279,12 @@ body.touch[data-screen="game"] .name-chip-text { max-width: 66px; }
   body.touch #screen-game.active .touch-controls { margin: 0; padding-bottom: 0; }
   body.touch #screen-game .game-layout { gap: 2px; }
 }
+
+/* v1.5.1: notificação de troca de vaga encosta no canto no celular */
+@media (max-width: 720px) {
+  .swap-notice { top: 58px; right: 10px; width: min(330px, calc(100vw - 20px)); }
+}
+body.touch .swap-notice { top: 54px; right: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

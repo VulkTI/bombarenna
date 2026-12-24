@@ -1,0 +1,23 @@
+# BombArena - alerta de pedido de troca de lugar (UI, v1.5.1): duas notinhas suaves
+# e ascendentes (D5 -> A5), como um toque leve de "quer trocar de lugar?", bem mais
+# discreto que o bipe duplo antigo (tick). Sem caráter agressivo: triangle abafado
+# + halo sine quase imperceptivel; pico baixo (-7 dBFS) para soar gentil no lobby.
+# MIDI: D5=74, A5=81, D6=86
+title: BombArena - Alerta de troca de lugar
+bpm: 150
+sample_rate: 44100
+time_signature: 4/4
+fade_in: 0.004
+fade_out: 0.06
+normalize: true
+peak_db: -7.0
+duration_beats: 1.25
+
+instrument soft preset=triangle attack=0.01 decay=0.14 sustain=0.2 release=0.2 cutoff=2600
+instrument halo preset=sine attack=0.016 decay=0.2 sustain=0.1 release=0.26 cutoff=2000
+
+track soft instrument=soft gain_db=-4 pan=0 reverb=0.2 reverb_decay=1.2 lowpass=2200
+notes: 74:0.26 81:0.6
+
+track halo instrument=halo gain_db=-15 pan=0.1 reverb=0.24 reverb_decay=1.2
+notes: r:0.24 86:0.58

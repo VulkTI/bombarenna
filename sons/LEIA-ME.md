@@ -40,12 +40,13 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `jogo_derrota` | `Sound.loseGame()` | **Derrota do jogo (melhor de 3)**: `phase === 'matchEnd'` e outro jogador é o campeão | tema melancólico em Ré menor (D‑C‑Bb‑A‑G‑F‑E‑D) com pad, sino grave e baixo descendentes | 5,00 s | estéreo |
 | `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 ao **ligar** o som | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
 | `som_desligar` | `Sound.ui('soundOff')` | botão 🔇 ao **desligar** o som | espelho descendente D6‑A5‑F#5‑D5, abafado | 0,60 s | estéreo |
-| `selecao_personagem` | `Sound.charSelect()` | clique em um personagem no seletor do lobby (também ao ver outro jogador mudar de vaga) | duas notas suaves E5→B5 com halo E6 (triangle + sine, reverb curto); pico −9 dBFS | 0,52 s | estéreo |
+| `selecao_personagem` | `Sound.charSelect()` | clique em um personagem no seletor do lobby (também ao ver outro jogador mudar de vaga e, na v1.5.1, ao concluir uma troca de lugar com vaga ocupada — bot ou outro jogador) | duas notas suaves E5→B5 com halo E6 (triangle + sine, reverb curto); pico −9 dBFS | 0,52 s | estéreo |
+| `alerta_troca` | `Sound.swapAlert()` | `msg.t === 'swapRequest'` (outro jogador pede para trocar de lugar com você no lobby — substitui o bipe duplo antigo de `tick`) | duas notinhas suaves e ascendentes D5→A5 com halo D6 quase imperceptível (triangle abafado + sine, reverb curto); pico −7 dBFS | 0,50 s | estéreo |
 | `bombarena_partida` | `Sound.startMusic()` (loop) | música da partida: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema em Ré menor, 144 BPM | ~120 s (loop) | estéreo |
 
 Cobertura: todos os métodos do objeto `Sound` (`drop`, `boom`, `brick`, `pickup`, `burn`,
 `die`, `roundWin`, `roundLose`, `startVictory`/`stopVictory`, `loseGame`, `tick`, `unwall`,
-`seal`, `ui`, `charSelect`, `shieldBreak`, `shieldEnd`) + a música da partida
+`seal`, `ui`, `charSelect`, `shieldBreak`, `shieldEnd`, `swapAlert`) + a música da partida
 (`startMusic`/`stopMusic`). `pickup` tem três sons distintos (um por power-up).
 
 ### Fim de rodada x fim de jogo
@@ -93,9 +94,10 @@ O `jogo_vitoria` pode ficar repetindo (`loop = true`) sem costura audível:
 
 ## Níveis
 
-Todos estão normalizados com pico em −1 dBFS, exceto três casos propositais: `tick` fica em
+Todos estão normalizados com pico em −1 dBFS, exceto quatro casos propositais: `tick` fica em
 −8 dBFS por ser um bipe curto e repetitivo; `selecao_personagem` em −9 dBFS por ser um clique
-de UI bem suave; e `escudo_expirar` em −4 dBFS para soar mais discreto que o estilhaço do
+de UI bem suave; `alerta_troca` em −7 dBFS por ser um aviso de lobby que não deve assustar
+quem está jogando; e `escudo_expirar` em −4 dBFS para soar mais discreto que o estilhaço do
 escudo. Se for tocar tudo com o mesmo volume, estes ganhos relativos reproduzem mais ou menos
 o balanço do WebAudio antigo:
 
@@ -110,6 +112,7 @@ o balanço do WebAudio antigo:
 | `powerup_*` | 0,55 | `powerup_queimar` | 0,5 |
 | `selecao_personagem` | 0,38 | `escudo_quebrar` | 0,8 |
 | `escudo_expirar` | 0,62 | `bombarena_partida` (música) | **0,25** |
+| `alerta_troca` | 0,5 (pico −7 dBFS) | | |
 
 A música da partida usa ganho **0,25** em `SOUND_GAIN` (bem abaixo dos efeitos), porque é
 contínua e com pico cheio: assim explosões, bombas, power-ups e avisos ficam audíveis por cima
@@ -122,9 +125,13 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
 
 - Receitas procedurais + camadas (mixagem em numpy): definidas em `fontes/gerar_sons.py`.
 - Jingles/UI (`som_ligar`, `som_desligar`, `rodada_derrota`, `jogo_derrota`,
-  `selecao_personagem`): scores `.song` em `fontes/` (o antigo `campeao` de 3,00 s foi
-  substituído pelo `jogo_vitoria`). `selecao_personagem.song` é só o par de notas suaves
-  E5→B5 (estéreo, pico −9 dBFS) e vai direto para o OGG via `keep`.
+  `selecao_personagem`, `alerta_troca`): scores `.song` em `fontes/` (o antigo `campeao` de
+  3,00 s foi substituído pelo `jogo_vitoria`). `selecao_personagem.song` é só o par de notas
+  suaves E5→B5 (estéreo, pico −9 dBFS) e vai direto para o OGG via `keep`.
+- `alerta_troca`: score `fontes/alerta_troca.song` (150 BPM, 1,25 beat = 0,50 s; duas notas
+  suaves D5→A5 em triangle abafado + halo sine D6 bem abaixo, reverb curto; estéreo, pico
+  −7 dBFS), renderizado e copiado direto para o OGG via `keep` — o mesmo esquema do
+  `selecao_personagem`. Não usa nenhuma receita procedural nem camada de mixagem.
 - `escudo_expirar`: score `fontes/escudo_expirar.song` (sino descendente F#5→D5→A4 + sine
   grave A3, renderizado em estéreo) somado em mono ao chirp procedural `teleport`
   (`base=640, dur=0.46, --pitch -10`) bem abaixo na mixagem (`layer`, pico −4 dBFS).
@@ -148,9 +155,9 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
 
 ## Integração (feita)
 
-Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 20 efeitos/jingles/UI +
-`bombarena_partida.ogg` = 21 OGGs; o score da música fica em `sons/fontes/bombarena_partida.song`,
-e há também os scores `selecao_personagem.song` e `escudo_expirar.song`).
+Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 21 efeitos/jingles/UI +
+`bombarena_partida.ogg` = 22 OGGs; o score da música fica em `sons/fontes/bombarena_partida.song`,
+e há também os scores `selecao_personagem.song`, `alerta_troca.song` e `escudo_expirar.song`).
 O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
 `Content-Type: audio/ogg` e cache de 1 dia. No cliente (`public/game.js`), o objeto `Sound`:
 

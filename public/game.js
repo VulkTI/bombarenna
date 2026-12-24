@@ -227,6 +227,7 @@
     charSelect: 'sons/selecao_personagem.ogg',
     shieldBreak: 'sons/escudo_quebrar.ogg',
     shieldEnd: 'sons/escudo_expirar.ogg',
+    swapAlert: 'sons/alerta_troca.ogg',
     music: 'sons/bombarena_partida.ogg',
   };
   // Ganhos relativos sugeridos em sons/LEIA-ME.md
@@ -240,6 +241,8 @@
     soundOn: 0.65, soundOff: 0.65,
     // v1.4.1: seleção de personagem bem suave; escudo estilhaçando / expirando
     charSelect: 0.38, shieldBreak: 0.8, shieldEnd: 0.62,
+    // v1.5.1: alerta suave de pedido de troca de lugar (pico -7 dBFS já é discreto)
+    swapAlert: 0.5,
     music: 0.25,
   };
   const MASTER_GAIN = 0.85;
@@ -605,6 +608,7 @@
     charSelect() { this.play('charSelect'); },
     shieldBreak() { this.play('shieldBreak'); },
     shieldEnd() { this.play('shieldEnd'); },
+    swapAlert() { this.play('swapAlert'); },
   };
 
   function soundUnlock() {
@@ -1149,7 +1153,9 @@
     }
   }
 
-  function openSwapModal(msg) {
+  // v1.5.1: o pedido de troca entre jogadores deixa de abrir um modal e vira
+  // uma notificação flutuante no canto superior direito (não bloqueia o lobby).
+  function openSwapNotice(msg) {
     S.swapReq = {
       id: msg.id,
       fromId: msg.fromId,
@@ -1160,29 +1166,23 @@
     if (text) {
       text.textContent = `${S.swapReq.fromName} quer trocar de lugar com você: vaga ${(msg.fromSlot || 0) + 1} ⇄ vaga ${(msg.toSlot || 0) + 1}.`;
     }
-    const modal = $('swapModal');
-    if (modal) {
-      modal.classList.remove('hidden');
-      fitModalToViewport(modal);
-    }
+    const notice = $('swapNotice');
+    if (notice) notice.classList.remove('hidden');
   }
 
-  function closeSwapModal(accept) {
+  function closeSwapNotice(accept) {
     const req = S.swapReq;
     S.swapReq = null;
-    const modal = $('swapModal');
-    if (modal) {
-      resetModalViewport(modal);
-      modal.classList.add('hidden');
-    }
+    const notice = $('swapNotice');
+    if (notice) notice.classList.add('hidden');
     if (req && accept != null) sendMsg({ t: 'swapDecision', id: req.id, accept: !!accept });
   }
 
   function clearSwapState() {
     if (S.swapReq) {
       S.swapReq = null;
-      const modal = $('swapModal');
-      if (modal) modal.classList.add('hidden');
+      const notice = $('swapNotice');
+      if (notice) notice.classList.add('hidden');
     }
     S.swapSentId = null;
   }
@@ -2093,7 +2093,7 @@
       renderLobby();
       return;
     }
-    if (S.swapReq) closeSwapModal(null);
+    if (S.swapReq) closeSwapNotice(null);
     if (S.screen === 'lobby') {
       showScreen('game');
       if (!S.snap) renderRoomHud();
@@ -2146,16 +2146,17 @@
     else if (msg.t === 'bombDenied') handleBombDenied(msg);
     else if (msg.t === 'abilityDenied') handleAbilityDenied(msg);
     else if (msg.t === 'swapRequest') {
-      Sound.tick();
-      setTimeout(() => Sound.tick(), 130);
-      openSwapModal(msg);
+      Sound.swapAlert();
+      openSwapNotice(msg);
     } else if (msg.t === 'swapSent') {
       S.swapSentId = msg.id;
       toast(`Pedido de troca enviado para ${msg.toName}. Aguardando resposta…`, 2800);
     } else if (msg.t === 'swapDone') {
       S.swapSentId = null;
-      if (S.swapReq && S.swapReq.id === msg.id) closeSwapModal(null);
-      Sound.ui('soundOn');
+      if (S.swapReq && S.swapReq.id === msg.id) closeSwapNotice(null);
+      // v1.5.1: troca com vaga ocupada (bot na hora ou outro jogador aceitando)
+      // usa o som de troca de personagem.
+      Sound.charSelect();
       const youId = S.you && S.you.id;
       const partner = youId && msg.fromId === youId ? msg.toName : youId && msg.toId === youId ? msg.fromName : null;
       if (partner) toast(`Você trocou de lugar com ${partner}!`, 2400);
@@ -2167,7 +2168,7 @@
       toast(`${msg.toName} recusou a troca de lugar.`, 2600);
     } else if (msg.t === 'swapCancelled') {
       if (S.swapSentId === msg.id) S.swapSentId = null;
-      if (S.swapReq && S.swapReq.id === msg.id) closeSwapModal(null);
+      if (S.swapReq && S.swapReq.id === msg.id) closeSwapNotice(null);
       toast(msg.toName ? `${msg.toName} saiu — pedido de troca cancelado.` : 'Pedido de troca cancelado.', 2600);
     } else if (msg.t === 'slotMoved') {
       Sound.charSelect();
@@ -2378,19 +2379,20 @@
         ? ` data-drag-id="${esc(p.id)}" data-drag-slot="${p.slot}" title="${isHost ? 'Arraste para uma vaga livre ou sobre outro card para trocar de lugar' : 'Arraste sobre outro card para trocar de lugar'}"`
         : '';
       // v1.4.2.6: os cards não mostram mais os textos "Anfitrião", "Você" nem o
-      // nome do personagem — o anfitrião ganha um ícone de coroa (SVG) e o
-      // personagem fica só com o ícone (nome no title/acessibilidade).
+      // nome do personagem. v1.5.1: a coroa do anfitrião fica inline, colada
+      // ao lado do nome (ícone, não etiqueta/botão), e o ícone de personagem
+      // que ficava ao lado dela sai do card (o avatar já mostra o personagem).
       const tags = [];
-      if (p.id === room.hostId) {
-        tags.push(`<span class="tag host crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>`);
-      }
       if (p.isBot) {
         const bl = botLevelInfo(p.botLevel);
         tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">🤖 ${esc(bl.label)}</span>`);
       }
       const ci = charInfo(p.char);
-      tags.push(`<span class="tag char c-${esc(ci.id)}" title="${esc(ci.name)}" aria-label="${esc(ci.name)}">${ci.icon}</span>`);
       if (!p.connected) tags.push('<span class="tag off">Desconectado</span>');
+      const crownIco =
+        p.id === room.hostId
+          ? `<span class="slot-crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>`
+          : '';
       const art = p.isBot && ci.id === 'robo' ? botArtUrl(p.botLevel) : charArtUrl(p.char);
       const avatarImg = `<img src="${esc(art)}" alt="" width="46" height="46" draggable="false">`;
       // v1.4.2.6: clicar no ícone do bot abre o seletor para trocar a dificuldade.
@@ -2406,7 +2408,7 @@
       const dragIco = canDrag ? '<span class="slot-drag-ico" aria-hidden="true" title="Arraste para mover ou trocar de lugar">⠿</span>' : '';
       html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canDrag ? 'draggable' : ''}" data-slot="${p.slot}" style="--c:${esc(p.color)}"${dragAttr}>
         ${avatar}
-        <div class="slot-info"><div class="slot-name">${esc(p.name)}</div><div class="slot-tags">${tags.join('')}</div></div>
+        <div class="slot-info"><div class="slot-name"><span class="slot-name-txt">${esc(p.name)}</span>${crownIco}</div>${tags.length ? `<div class="slot-tags">${tags.join('')}</div>` : ''}</div>
         ${removeBtn}${dragIco}
       </div>`;
     }
@@ -3461,20 +3463,13 @@
   // bloqueado; se existir, anda nessa direção perpendicular até contornar o
   // obstáculo. É isso que deixa o jogador "mudar de direção e continuar
   // andando" ao bater de quina numa parede/tijolo/bomba, sem atravessar nada.
-  // v1.5: o auxílio de "andar para o lado" (contornar quina) só é ativado
-  // quando o jogador está perto da borda da arena E a casa que bloqueia o
-  // passo NÃO é uma bomba (inclui bomba congelada) — assim ninguém é puxado
-  // para o lado ao esbarrar numa bomba no meio do mapa.
-  const CORNER_EDGE_MARGIN = TILE * 2;
-  function nearArenaEdge(x, y) {
-    return (
-      x - HALF <= CORNER_EDGE_MARGIN ||
-      y - HALF <= CORNER_EDGE_MARGIN ||
-      W - (x + HALF) <= CORNER_EDGE_MARGIN ||
-      H - (y + HALF) <= CORNER_EDGE_MARGIN
-    );
-  }
-  function cornerBlockedByBomb(snap, x, y, vx, vy) {
+  // v1.5.1: o contorno vale para qualquer borda de bloco do mapa (não só perto
+  // da borda da arena) e sonda pixel a pixel, então nem um desalinhamento de
+  // 1 px deixa o jogador preso: o cliente encosta e desliza sozinho até a
+  // folga. A única exceção é a bomba congelada pelo Toque Congelante, que
+  // continua sendo um obstáculo "de frente" (o Boneco de Neve empurra, os
+  // demais param) — ninguém contorna a bomba congelada automaticamente.
+  function cornerBlockedByFrozenBomb(snap, x, y, vx, vy) {
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
     const horizontal = ax >= ay;
@@ -3482,20 +3477,21 @@
     const px = x + (horizontal ? (vx >= 0 ? lead : -lead) : 0);
     const py = y + (!horizontal ? (vy >= 0 ? lead : -lead) : 0);
     const c = boxCells(px, py);
-    for (let cy = c.t; cy <= c.b; cy++) {
-      for (let cx = c.l; cx <= c.r; cx++) {
-        if (bombAtLocal(snap, cx, cy)) return true;
-      }
+    const list = (snap && snap.bombs) || [];
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (!b.frozen) continue;
+      if (b.x >= c.l && b.x <= c.r && b.y >= c.t && b.y <= c.b) return true;
     }
     return false;
   }
   function cornerSlideLocal(snap, x, y, vx, vy, s, ignore) {
-    if (!nearArenaEdge(x, y) || cornerBlockedByBomb(snap, x, y, vx, vy)) return null;
+    if (cornerBlockedByFrozenBomb(snap, x, y, vx, vy)) return null;
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
     const horizontal = ax >= ay;
     const maxProbe = TILE + HALF + 1;
-    const probeStep = 3;
+    const probeStep = 1;
     let best = null;
     if (horizontal) {
       const signD = vx >= 0 ? 1 : -1;
@@ -6109,7 +6105,7 @@
   // =========================================================================
   function onKeyDown(e) {
     if (e.key === 'Escape') {
-      if ($('swapModal') && !$('swapModal').classList.contains('hidden')) closeSwapModal(false);
+      if ($('swapNotice') && !$('swapNotice').classList.contains('hidden')) closeSwapNotice(false);
       if (!$('helpModal').classList.contains('hidden')) closeHelp();
       if ($('audioModal') && !$('audioModal').classList.contains('hidden')) closeAudioModal();
       if ($('botModal') && !$('botModal').classList.contains('hidden')) closeBotModal();
@@ -6458,22 +6454,19 @@
       selectChar(opt.getAttribute('data-char'));
     });
     // troca de vaga: aceitar/recusar o pedido recebido de outro jogador
+    // (v1.5.1: notificação flutuante no canto superior direito, sem modal)
     $('btnSwapAccept').addEventListener('click', () => {
       soundUnlock();
-      Sound.ui('soundOn');
-      closeSwapModal(true);
+      closeSwapNotice(true);
     });
     $('btnSwapDecline').addEventListener('click', () => {
       soundUnlock();
       Sound.synth('deny');
-      closeSwapModal(false);
+      closeSwapNotice(false);
     });
     $('btnSwapClose').addEventListener('click', () => {
       soundUnlock();
-      closeSwapModal(false);
-    });
-    $('swapModal').addEventListener('click', (e) => {
-      if (e.target === $('swapModal')) closeSwapModal(false);
+      closeSwapNotice(false);
     });
     $('btnStart').addEventListener('click', () => {
       soundUnlock();

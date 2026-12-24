@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.0',
-    'healthz informa a versão do jogo (v1.5.0)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.1',
+    'healthz informa a versão do jogo (v1.5.1)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -2555,11 +2555,15 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=18/.test(htmlText) && /game\.js\?v=18/.test(htmlText), 'assets do HTML usam cache-busting ?v=18 (v1.5.0)');
-    assert(/id="versionTag"[^>]*>v1\.5\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.0');
+    assert(/style\.css\?v=19/.test(htmlText) && /game\.js\?v=19/.test(htmlText), 'assets do HTML usam cache-busting ?v=19 (v1.5.1)');
+    assert(/id="versionTag"[^>]*>v1\.5\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
-    assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
+    assert(
+      /id="charPicker"/.test(htmlText) && /id="swapNotice"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText) &&
+        /class="swap-notice hidden" id="swapNotice"[^>]*role="dialog"[^>]*aria-modal="false"/.test(htmlText) && !/id="swapModal"/.test(htmlText),
+      'HTML tem seletor de personagem e notificação (sem modal) de troca de vaga'
+    );
     assert(/id="abilityBtn"/.test(htmlText) && /id="touchAbility"/.test(htmlText) && /id="abilityIcon"/.test(htmlText), 'HTML tem botão de habilidade no desktop e no toque');
     assert(/id="leaveModal"/.test(htmlText) && /id="btnLeaveConfirm"/.test(htmlText), 'HTML tem o modal de confirmação de saída');
     assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
@@ -2690,11 +2694,15 @@ async function main() {
       'v1.4.2.6: modal de bot em modo edição envia setBotLevel e marca a dificuldade atual'
     );
     assert(
-      /tag host crown/.test(gameJsText) && /const CROWN_SVG =/.test(gameJsText) && /crown-ico/.test(gameJsText) &&
+      /const CROWN_SVG =/.test(gameJsText) && /crown-ico/.test(gameJsText) &&
         !/Anfitrião<\/span>/.test(gameJsText) && !/>Você<\/span>/.test(gameJsText) &&
-        !/tag char c-\$\{esc\(ci\.id\)\}">\$\{ci\.icon\} \$\{esc\(ci\.name\)\}/.test(gameJsText) &&
-        /title="\$\{esc\(ci\.name\)\}"/.test(gameJsText),
-      'v1.4.2.6: cards do lobby sem os textos "Anfitrião", "Você" e nome do personagem; anfitrião com ícone de coroa SVG'
+        !/tag host crown/.test(gameJsText) && !/tag char c-\$\{esc\(ci\.id\)\}/.test(gameJsText),
+      'v1.5.1: cards do lobby sem os textos "Anfitrião", "Você" nem o ícone de personagem; coroa do anfitrião não é mais etiqueta'
+    );
+    assert(
+      /<div class="slot-name"><span class="slot-name-txt">\$\{esc\(p\.name\)\}<\/span>\$\{crownIco\}<\/div>/.test(gameJsText) &&
+        /<span class="slot-crown" title="Anfitrião" aria-label="Anfitrião">\$\{CROWN_SVG\}<\/span>/.test(gameJsText),
+      'v1.5.1: a coroa do anfitrião fica inline, concatenada ao nome como ícone (slot-name + slot-crown)'
     );
     assert(
       /const CORNER_SIDE_EPS = 1/.test(serverSource) && /function frozenPushTargetFree/.test(serverSource) &&
@@ -2779,11 +2787,47 @@ async function main() {
         /AudioState\.load\(\);\s*\n\s*updateSoundBtn\(\);\s*\n\s*Sound\.init\(\)/.test(gameJsText),
       'v1.5.0: áudio carrega o estado salvo antes de iniciar o som, com barramentos de efeitos/música/UI e modal de volumes'
     );
-    // v1.5.0: VFX de buffs no personagem e auxílio de quina só perto da borda e sem bomba
+    // v1.5.1: VFX de buffs e contorno automático de qualquer borda de bloco
+    // (sem a restrição de "só perto da borda da arena"), pixel a pixel, com
+    // exceção para a bomba congelada pelo Toque Congelante.
     assert(
-      /drawPlayerBuffs/.test(gameJsText) && /nearArenaEdge/.test(gameJsText) && /cornerBlockedByBomb/.test(gameJsText) &&
-        /CORNER_EDGE_MARGIN = TILE \* 2/.test(gameJsText),
-      'v1.5.0: VFX de buffs no personagem e auxílio de quina só perto da borda e sem bomba bloqueando'
+      /drawPlayerBuffs/.test(gameJsText) && /function cornerSlideLocal/.test(gameJsText) &&
+        !/nearArenaEdge/.test(gameJsText) && !/CORNER_EDGE_MARGIN/.test(gameJsText) && !/cornerBlockedByBomb/.test(gameJsText) &&
+        /function cornerBlockedByFrozenBomb/.test(gameJsText) &&
+        /if \(cornerBlockedByFrozenBomb\(snap, x, y, vx, vy\)\) return null/.test(gameJsText) &&
+        /if \(!b\.frozen\) continue/.test(gameJsText) && /const probeStep = 1/.test(gameJsText),
+      'v1.5.1: VFX de buffs no personagem e cliente contorna a borda de qualquer bloco (sonda 1 px) exceto bomba congelada'
+    );
+    // v1.5.1: troca de lugar — alerta suave próprio no pedido, som de troca de
+    // personagem ao concluir e notificação em vez de modal
+    assert(
+      /swapAlert: 'sons\/alerta_troca\.ogg'/.test(gameJsText) && /swapAlert: 0\.5/.test(gameJsText) &&
+        /swapAlert\(\) \{ this\.play\('swapAlert'\); \}/.test(gameJsText) &&
+        /else if \(msg\.t === 'swapRequest'\) \{\s*Sound\.swapAlert\(\);\s*openSwapNotice\(msg\);/.test(gameJsText) &&
+        !/else if \(msg\.t === 'swapRequest'\) \{[\s\S]{0,120}?Sound\.tick\(\)/.test(gameJsText) &&
+        /Sound\.tick\(\)/.test(gameJsText),
+      'v1.5.1: swapRequest toca o alerta suave alerta_troca.ogg (sem o bipe duplo do tick) e abre a notificação; tick segue nos outros avisos'
+    );
+    assert(
+      /else if \(msg\.t === 'swapDone'\) \{[\s\S]*?closeSwapNotice\(null\);\s*\/\/ v1\.5\.1:[\s\S]*?Sound\.charSelect\(\);/.test(gameJsText) &&
+        /else if \(msg\.t === 'slotMoved'\) \{\s*Sound\.charSelect\(\);/.test(gameJsText),
+      'v1.5.1: troca de lugar com vaga ocupada (bot/outro jogador) concluída toca o som de troca de personagem'
+    );
+    assert(
+      /function openSwapNotice\(msg\)/.test(gameJsText) && /function closeSwapNotice\(accept\)/.test(gameJsText) &&
+        /const notice = \$\('swapNotice'\);\s*\n\s*if \(notice\) notice\.classList\.remove\('hidden'\);/.test(gameJsText) &&
+        !/swapModal/.test(gameJsText) && !/fitModalToViewport\(notice\)/.test(gameJsText) &&
+        /\$\('btnSwapAccept'\)\.addEventListener\('click',[\s\S]{0,140}?closeSwapNotice\(true\)/.test(gameJsText) &&
+        /\$\('btnSwapDecline'\)\.addEventListener\('click',[\s\S]{0,140}?closeSwapNotice\(false\)/.test(gameJsText) &&
+        /\$\('btnSwapClose'\)\.addEventListener\('click',[\s\S]{0,100}?closeSwapNotice\(false\)/.test(gameJsText),
+      'v1.5.1: pedido de troca usa a notificação flutuante (swapNotice) sem modal de bloqueio, com Aceitar/Recusar/Fechar'
+    );
+    const swapAlertRes = await fetch(BASE + '/sons/alerta_troca.ogg');
+    const swapAlertBody = await swapAlertRes.arrayBuffer();
+    assert(
+      swapAlertRes.ok && /audio\/ogg/.test(swapAlertRes.headers.get('content-type') || '') && swapAlertBody.byteLength > 3000 &&
+        Buffer.from(swapAlertBody).slice(0, 4).toString() === 'OggS',
+      'v1.5.1: servidor entrega o novo som de alerta sons/alerta_troca.ogg (OGG Vorbis)'
     );
     // v1.5.0: coleta do NUKE reaproveita o som de pickup de +bomba
     assert(
@@ -2792,7 +2836,19 @@ async function main() {
     );
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
-    assert(/\.char-options\s*\{/.test(cssTextMain) && /\.slot\.filled\.drop-hover\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) && /\.swap-card\s*\{/.test(cssTextMain), 'CSS estiliza seletor de personagem, card ocupado como alvo de troca, habilidade e modal de troca');
+    assert(
+      /\.char-options\s*\{/.test(cssTextMain) && /\.slot\.filled\.drop-hover\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) &&
+        /\.swap-notice\s*\{[^}]*position:\s*fixed[^}]*top:\s*74px[^}]*right:\s*16px[^}]*z-index:\s*68/.test(cssTextMain) &&
+        /\.swap-notice\.hidden\s*\{[^}]*display:\s*none/.test(cssTextMain) && /\.swap-notice-actions/.test(cssTextMain) &&
+        !/\.swap-card/.test(cssTextMain) && !/\.swap-ico/.test(cssTextMain),
+      'v1.5.1: CSS estiliza seletor de personagem, card ocupado, habilidade e a notificação flutuante de troca no canto superior direito (sem modal)'
+    );
+    assert(
+      /\.slot-name\s*\{[^}]*display:\s*flex/.test(cssTextMain) && /\.slot-name-txt\s*\{[^}]*text-overflow:\s*ellipsis/.test(cssTextMain) &&
+        /\.slot-crown\s*\{[^}]*display:\s*inline-flex/.test(cssTextMain) && /\.slot-crown \.crown-ico\s*\{[^}]*width:\s*16px/.test(cssTextMain) &&
+        !/\.tag\.host\.crown/.test(cssTextMain),
+      'v1.5.1: CSS da coroa inline ao lado do nome (slot-name flex + slot-name-txt com ellipsis + slot-crown), sem etiqueta de coroa'
+    );
     assert(
       /\.bot-pick\.active/.test(cssTextMain) && /button\.slot-bot-icon/.test(cssTextMain) && /button\.slot-bot-icon:hover/.test(cssTextMain),
       'v1.4.2.6: CSS estiliza o ícone do bot clicável e a dificuldade atual no seletor'
@@ -2884,13 +2940,13 @@ async function main() {
     );
     const sonsDir = path.join(__dirname, '..', 'sons', 'ogg');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
-    let sonsOk = sonFiles.length === 21;
+    let sonsOk = sonFiles.length === 22 && sonFiles.includes('alerta_troca.ogg');
     for (const f of sonFiles) {
       const r = await fetch(BASE + '/sons/' + encodeURIComponent(f));
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 21 OGG de sons/ogg ficam disponíveis em /sons/*.ogg');
+    assert(sonsOk, 'os 22 OGG de sons/ogg (com alerta_troca.ogg) ficam disponíveis em /sons/*.ogg');
     const traversal = await fetch(BASE + '/sons/%2e%2e/%2e%2e/server.js');
     assert(traversal.status === 403 || traversal.status === 404, 'rota /sons não escapa de sons/ogg');
     const cssText = await (await fetch(BASE + '/style.css')).text();

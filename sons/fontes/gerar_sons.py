@@ -163,6 +163,8 @@ sfx("escudo_expirar_chirp", "teleport", "--set", "base=640,dur=0.46", "--pitch",
 render("som_ligar", "som_ligar.song")
 render("som_desligar", "som_desligar.song")
 render("selecao_personagem", "selecao_personagem.song")
+# v1.5.1: alerta suave de pedido de troca de lugar (D5 -> A5, pico -7 dBFS) no lugar do bipe duplo
+render("alerta_troca", "alerta_troca.song")
 render("escudo_expirar_chime", "escudo_expirar.song")
 render("rodada_derrota", "rodada_derrota.song")
 render("jogo_derrota", "jogo_derrota.song")   # derrota no jogo (melhor de 3) ~5 s
@@ -197,7 +199,7 @@ layer_loop("jogo_vitoria", loop_seconds=14 * 60.0 / 140.0, peak_db=-1.0)
 # saidas que ja saem prontas da skill
 for n in ("powerup_velocidade", "bomba_explodir", "jogador_morrer",
           "rodada_vitoria", "tick", "som_ligar", "som_desligar", "rodada_derrota",
-          "jogo_derrota", "selecao_personagem"):
+          "jogo_derrota", "selecao_personagem", "alerta_troca"):
     keep(n)
 
 # =============================================================================
@@ -211,7 +213,7 @@ ORDER = [
     "tick", "rodada_vitoria", "rodada_derrota",
     "jogo_vitoria", "jogo_derrota",
     "som_ligar", "som_desligar",
-    "selecao_personagem", "escudo_quebrar", "escudo_expirar",
+    "selecao_personagem", "escudo_quebrar", "escudo_expirar", "alerta_troca",
 ]
 assert sorted(ORDER) == sorted(p.stem for p in FINAL.glob("*.wav")), "lista ORDER desatualizada"
 
