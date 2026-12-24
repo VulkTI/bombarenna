@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ícone do Boneco de Neve — bot Difícil">
+  <defs>
+    <radialGradient id="ind-bg" cx="34%" cy="24%" r="86%">
+      <stop offset="0" stop-color="#ff8f9d"/>
+      <stop offset="0.48" stop-color="#d81f4b"/>
+      <stop offset="1" stop-color="#3a0618"/>
+    </radialGradient>
+    <radialGradient id="ind-snow" cx="38%" cy="30%" r="78%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#ffe9ec"/>
+      <stop offset="1" stop-color="#d7a9b4"/>
+    </radialGradient>
+    <linearGradient id="ind-hat" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#47122a"/>
+      <stop offset="0.5" stop-color="#260915"/>
+      <stop offset="1" stop-color="#0d0308"/>
+    </linearGradient>
+    <linearGradient id="ind-scarf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff4d67"/>
+      <stop offset="1" stop-color="#7d0c27"/>
+    </linearGradient>
+    <clipPath id="ind-clip"><circle cx="32" cy="32" r="30"/></clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#ind-bg)"/>
+  <g clip-path="url(#ind-clip)">
+    <!-- braços em garra -->
+    <g fill="none" stroke="#6e4525" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 46 L9 38 M11.5 39.5 L6.5 37 M11.2 40.2 L8.5 34.5 M10.8 41 L11.5 45.5"/>
+      <path d="M45 46 L55 38 M52.5 39.5 L57.5 37 M52.8 40.2 L55.5 34.5 M53.2 41 L52.5 45.5"/>
+    </g>
+    <!-- corpo -->
+    <circle cx="32" cy="52" r="15" fill="url(#ind-snow)" stroke="#7a2238" stroke-width="2.6"/>
+    <circle cx="32" cy="48.5" r="2" fill="#ffd166"/>
+    <circle cx="32" cy="55.5" r="2" fill="#ffd166"/>
+    <!-- cachecol esvoaçante -->
+    <path d="M19 37.5 Q32 45.5 45 37.5 L46 43 Q32 51 18 43 Z" fill="url(#ind-scarf)" stroke="#4d0617" stroke-width="1.2"/>
+    <path d="M42.5 43.5 L50.5 44.5 L52 53 L43.5 50.5 Z" fill="#a8143a" stroke="#4d0617" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M46 47 L50.5 47.6 M45.8 49.8 L50 50.5" fill="none" stroke="#ffd166" stroke-width="1.2" stroke-linecap="round"/>
+    <!-- cabeça -->
+    <circle cx="32" cy="27" r="14.5" fill="url(#ind-snow)" stroke="#7a2238" stroke-width="2.6"/>
+    <!-- sobrancelhas bravas -->
+    <path d="M22.6 23.2 L29.8 26.2 M41.4 23.2 L34.2 26.2" fill="none" stroke="#1b1118" stroke-width="2.2" stroke-linecap="round"/>
+    <!-- olhos com brilho vermelho -->
+    <circle cx="26.8" cy="28.6" r="3" fill="#d81f4b" opacity="0.35"/>
+    <circle cx="37.2" cy="28.6" r="3" fill="#d81f4b" opacity="0.35"/>
+    <circle cx="26.5" cy="28.6" r="2.1" fill="#1b1118"/>
+    <circle cx="37.5" cy="28.6" r="2.1" fill="#1b1118"/>
+    <circle cx="26.5" cy="28.6" r="1" fill="#ff3b57"/>
+    <circle cx="37.5" cy="28.6" r="1" fill="#ff3b57"/>
+    <!-- cenoura -->
+    <path d="M32 30.4 L32 35.4 L41.2 33.4 Z" fill="#ff6f1a" stroke="#992c08" stroke-width="1.1" stroke-linejoin="round"/>
+    <!-- sorriso afiado com presas -->
+    <path d="M25.8 37 L28.6 40.2 L31 37.8 L32.8 40.8 L35 37.8 L37.4 40.2 L38.2 37" fill="none" stroke="#1b1118" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- cartola com pontas de gelo e chama -->
+    <g transform="rotate(4 32 14)">
+      <path d="M19.5 16.5 L14.5 8.5 L22 11.5 Z" fill="#ffd166" stroke="#7a2c06" stroke-width="0.9" stroke-linejoin="round"/>
+      <path d="M44.5 16.5 L49.5 8.5 L42 11.5 Z" fill="#ffd166" stroke="#7a2c06" stroke-width="0.9" stroke-linejoin="round"/>
+      <ellipse cx="32" cy="14.2" rx="15.5" ry="3.3" fill="#260915" stroke="#0d0308" stroke-width="1"/>
+      <rect x="22" y="2.5" width="20" height="12.5" rx="3" fill="url(#ind-hat)" stroke="#0d0308" stroke-width="1"/>
+      <rect x="22" y="10.2" width="20" height="4.2" fill="#ff6377"/>
+      <rect x="29.6" y="10.1" width="4.8" height="4.4" rx="0.8" fill="none" stroke="#ffd166" stroke-width="1.2"/>
+      <!-- chama na ponta da cartola -->
+      <path d="M32 0.8 C34.6 3.4 34.8 5.4 33.4 7 C32.9 7.5 32.2 7.5 31.7 7 C30.2 5.4 30.4 3.4 32 0.8 Z" fill="#ffd166" stroke="#ff6f1a" stroke-width="0.7"/>
+    </g>
+  </g>
+  <!-- raios e brasas -->
+  <g fill="#ffe27a">
+    <path d="M11 20 L14.8 12.6 L14.4 16.4 L18.2 15.6 L13.2 23.4 L13.7 19.4 Z"/>
+    <path d="M55.6 22 L51.4 15 L52 18.8 L48.2 18.4 L53.8 25.8 L53 21.8 Z" opacity="0.95"/>
+    <circle cx="50" cy="52" r="1.1" opacity="0.9"/>
+    <circle cx="15" cy="52" r="0.9" opacity="0.8"/>
+  </g>
+  <circle cx="32" cy="32" r="29" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.6"/>
+</svg>

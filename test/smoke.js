@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.1.1',
-    'healthz informa a versão do jogo (v1.5.1.1)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.2.1',
+    'healthz informa a versão do jogo (v1.5.2.1)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -2155,14 +2155,28 @@ async function testV15PowerupCapsAndNukeFlow() {
     );
     assert(P(sN1).nuke === 1 && !sN1.powerups.some((u) => u.x === 3 && u.y === 1), 'v1.5: tijolo (3,1) revela e Ana coleta a 1ª carga de NUKE');
 
-    // 2) Quick-tap do NUKE em (3,1): vira bomba 'nuke' (raio 2), consome a carga e quebra 4 tijolos
+    // 2) Toque rápido com NUKE armado planta bomba comum ('default') sem consumir o NUKE;
+    //    depois, segurar o botão (msg 'nuke') lança o NUKE em (3,1) (raio 2), consome a carga e quebra 4 tijolos.
     a.drain();
     a.send({ t: 'bomb', req: 2 });
-    const sd2 = await waitDrop(2, 'nuke', 'drop NUKE 1');
+    const sdQuick = await waitDrop(2, 'default', 'drop comum com NUKE armado');
+    const bQuick = sdQuick.bombs.find((x) => x.x === 3 && x.y === 1);
+    assert(
+      bQuick && bQuick.kind === 'default' && bQuick.owner === ANA && bQuick.req === 2 && P(sdQuick).nuke === 1 && P(sdQuick).activeDefault === 1,
+      'quick-tap com NUKE armado planta bomba comum (default) e mantém a carga de NUKE'
+    );
+    await dash([3, 1], [2, 1], [1, 1], [1, 2]);
+    await waitBoom(3, 1, 'default', 'explosão comum com NUKE armado');
+    await waitClear('fim explosão comum com NUKE armado');
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1]);
+    a.drain();
+    a.send({ t: 'nuke', x: 3, y: 1, req: 20 });
+    const sd2 = await waitDrop(20, 'nuke', 'drop NUKE 1');
     const b2 = sd2.bombs.find((x) => x.x === 3 && x.y === 1);
     assert(
-      b2 && b2.kind === 'nuke' && b2.range === 2 && b2.owner === ANA && b2.req === 2 && P(sd2).nuke === 0 && P(sd2).activeDefault === 1,
-      'v1.5: quick-tap com NUKE armado planta bomba kind nuke (raio 2), consome 1 carga e ocupa o slot da padrão'
+      b2 && b2.kind === 'nuke' && b2.range === 2 && b2.owner === ANA && b2.req === 20 && P(sd2).nuke === 0 && P(sd2).activeDefault === 1,
+      'v1.5: segurar botão (msg nuke) planta bomba kind nuke (raio 2), consome 1 carga e ocupa o slot da padrão'
     );
     await dash([3, 1], [2, 1], [1, 1], [1, 2]);
     await waitBoom(3, 1, 'nuke', 'explosão NUKE 1');
@@ -2555,8 +2569,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=20/.test(htmlText) && /game\.js\?v=20/.test(htmlText), 'assets do HTML usam cache-busting ?v=20 (v1.5.1.1)');
-    assert(/id="versionTag"[^>]*>v1\.5\.1\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.1.1');
+    assert(/style\.css\?v=22/.test(htmlText) && /game\.js\?v=22/.test(htmlText), 'assets do HTML usam cache-busting ?v=22 (v1.5.2.1)');
+    assert(/id="versionTag"[^>]*>v1\.5\.2\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.2.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -2657,6 +2671,31 @@ async function main() {
       const artRes = await fetch(BASE + `/bots/bot-${lv}.svg`);
       assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || ''), `arte do bot ${lv} é servida como SVG`);
     }
+    // v1.5.2: artes (128×128) e ícones (64×64) dos bots Boneco de Neve e Maga
+    // em todas as dificuldades, além da arte PNG da bomba nuclear.
+    for (const ch of ['neve', 'maga']) {
+      for (const lv of ['facil', 'medio', 'dificil']) {
+        const artRes = await fetch(BASE + `/bots/${ch}-${lv}.svg`);
+        const artBody = await artRes.text();
+        const artOk = artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') &&
+          /<svg[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Boneco de Neve|Maga)"/.test(artBody) &&
+          !/<script|<image|href="http|xlink:href/.test(artBody);
+        assert(artOk, `v1.5.2: arte do bot ${ch} ${lv} é SVG 128×128 autocontido e com aria-label`);
+        const icoRes = await fetch(BASE + `/bots/icons/${ch}-${lv}.svg`);
+        const icoBody = await icoRes.text();
+        const icoOk = icoRes.ok && /image\/svg\+xml/.test(icoRes.headers.get('content-type') || '') &&
+          /<svg[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Boneco de Neve|da Maga) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
+          !/<script|<image|href="http|xlink:href/.test(icoBody);
+        assert(icoOk, `v1.5.2: ícone do bot ${ch} ${lv} é SVG 64×64 autocontido e com aria-label`);
+      }
+    }
+    const nukeImgRes = await fetch(BASE + '/bombs/bomba-atomica.png');
+    const nukeImgBody = Buffer.from(await nukeImgRes.arrayBuffer());
+    assert(
+      nukeImgRes.ok && /image\/png/.test(nukeImgRes.headers.get('content-type') || '') &&
+        nukeImgBody.slice(1, 4).toString() === 'PNG' && nukeImgBody.readUInt32BE(16) === 1254 && nukeImgBody.readUInt32BE(20) === 1254,
+      'v1.5.2: arte da bomba nuclear (Bomba Atômica.png, 1254×1254) é servida em /bombs/bomba-atomica.png'
+    );
     for (const ch of ['robo', 'neve', 'maga']) {
       const artRes = await fetch(BASE + `/chars/${ch}.svg`);
       const body = await artRes.text();
@@ -2785,13 +2824,99 @@ async function main() {
         !/const label = p\.name/.test(gameJsText),
       'v1.5.0: HUD sem indicadores de power-ups, selo da sala e apelido flutuante sobre o mapa'
     );
-    // v1.5.0: NUKE no cliente (carga de 0,7 s, raio 2, alvo até 6 casas, queda, prévia e corpo)
+    // v1.5.0: NUKE no cliente (carga de 0,7 s, raio 2, alvo até 6 casas, prévia e corpo)
     assert(
       /NUKE_HOLD_MS = 700/.test(gameJsText) && /NUKE_RADIUS = 2/.test(gameJsText) && /NUKE_TARGET_MAX_DIST = 6/.test(gameJsText) &&
-        /NUKE_DROP_MS = 600/.test(gameJsText) && /NUKE_BLAST_CELLS/.test(gameJsText) && /sendNukeAt/.test(gameJsText) &&
+        /NUKE_BLAST_CELLS/.test(gameJsText) && /sendNukeAt/.test(gameJsText) &&
         /t: 'nuke'/.test(gameJsText) && /pendingNuke/.test(gameJsText) && /updateNukeHold/.test(gameJsText) &&
-        /nuke-armed/.test(gameJsText) && /drawNukeBody/.test(gameJsText) && /drawNukePreview/.test(gameJsText),
-      'v1.5.0: cliente implementa o NUKE (0,7 s de carga, raio 2, alvo até 6 casas, queda de 600 ms, prévia e corpo)'
+        /nuke-armed/.test(gameJsText) && /drawNukePreview/.test(gameJsText),
+      'v1.5.0: cliente implementa o NUKE (0,7 s de carga, raio 2, alvo até 6 casas, prévia e explosão)'
+    );
+    // v1.5.2: animações do NUKE — círculo vermelho expandindo até o círculo
+    // da área, anel interno girando e bomba (PNG) caindo do céu na 2ª metade
+    // do pavio, girando até apontar para baixo no impacto (substitui o antigo
+    // corpo esférico piscando, drawNukeBody).
+    assert(
+      /NUKE_AREA_GROW_MS = 650/.test(gameJsText) && /NUKE_FALL_START_MS = FUSE_MS \/ 2/.test(gameJsText) &&
+        /NUKE_FALL_MS = FUSE_MS - NUKE_FALL_START_MS/.test(gameJsText) && /NUKE_IMG_URL = 'bombs\/bomba-atomica\.png'/.test(gameJsText) &&
+        /NUKE_IMG_NOSE_ANGLE/.test(gameJsText) && /NUKE_IMG_NOSE_LEN/.test(gameJsText) &&
+        /function drawNukeFalling\(/.test(gameJsText) && /function drawNukeAreaSpin\(/.test(gameJsText) &&
+        /function nukeArtImage\(/.test(gameJsText) && /preloadNukeArt\(\)/.test(gameJsText) &&
+        !/drawNukeBody/.test(gameJsText) && !/NUKE_DROP_MS/.test(gameJsText),
+      'v1.5.2: cliente substitui o corpo esférico piscando pela bomba PNG caindo e define constantes das novas animações'
+    );
+    assert(
+      /const growT = frozen \? 1 : Math\.min\(1, age \/ NUKE_AREA_GROW_MS\)/.test(gameJsText) &&
+        /const grow = 1 - Math\.pow\(1 - growT, 3\)/.test(gameJsText) && /const redR = radius \* grow/.test(gameJsText) &&
+        /ctx\.arc\(cx, cy, redR, 0, Math\.PI \* 2\)/.test(gameJsText) && /rgba\(255, 72, 62/.test(gameJsText),
+      'v1.5.2: círculo vermelho surge do centro e expande até o raio do círculo tracejado da área (grow 0→1)'
+    );
+    // v1.5.2 (correção pós-caça-bugs): giro e pulso integrados pela idade do
+    // pavio (age), não pelo uptime da página (now) — a velocidade não cresce
+    // conforme a aba fica aberta e congela quando a bomba está congelada.
+    assert(
+      /function drawNukeAreaSpin\(cx, cy, radius, age, urgency, alpha\)/.test(gameJsText) &&
+        /const spin = age \* \(0\.0024 \+ \(0\.0007 \* age\) \/ FUSE_MS\)/.test(gameJsText) &&
+        /drawNukeAreaSpin\(cx, cy, radius, age, urgency, alpha\)/.test(gameJsText) &&
+        /const age = frozen \? FUSE_MS : Math\.max\(0, Math\.min\(FUSE_MS, ageRaw\)\)/.test(gameJsText) &&
+        /const pulse = 0\.5 \+ 0\.5 \* Math\.sin\(age \* \(0\.008 \+ \(0\.01 \* age\) \/ FUSE_MS\)\)/.test(gameJsText) &&
+        !/spin = now|Math\.sin\(now \* \(0\.008/.test(gameJsText),
+      'v1.5.2: anel de arcos e pulso usam a idade do pavio (giro 2,4→3,8 rad/s e pulso 1,27→4,46 Hz), sem depender do uptime da página'
+    );
+    assert(
+      /function drawNukeAreaSpin\([\s\S]*?ctx\.translate\(cx, cy\)[\s\S]*?ctx\.rotate\(spin % \(Math\.PI \* 2\)\)[\s\S]*?ctx\.arc\(0, 0, ringR, a0, a1\)/.test(gameJsText),
+      'v1.5.2: anel de arcos do círculo da área gira em volta do centro (ctx.rotate)'
+    );
+    assert(
+      /if \(!frozen && age < NUKE_FALL_START_MS\) return;[\s\S]{0,900}?ctx\.ellipse\(cx, cy \+ 15/.test(gameJsText) &&
+        /nx = cx \+ side \* \(1 - t\) \* \(1 - t\)/.test(gameJsText) &&
+        /const side = cx > W \/ 2 \? -NUKE_FALL_SIDE : NUKE_FALL_SIDE;/.test(gameJsText) &&
+        /const vx = -2 \* side \* \(1 - t\)/.test(gameJsText) &&
+        /ny = NUKE_FALL_TOP \+ \(cy - NUKE_FALL_TOP\) \* t \* t/.test(gameJsText) &&
+        /dirA = t >= 1 \? Math\.PI \/ 2 : Math\.atan2\(vy, vx\)/.test(gameJsText) &&
+        /const rot = dirA - NUKE_IMG_NOSE_ANGLE/.test(gameJsText) &&
+        /ctx\.rotate\(rot\)/.test(gameJsText) && /ctx\.drawImage\(img, -S \/ 2, -S \/ 2, S, S\)/.test(gameJsText) &&
+        /if \(frozen\) drawFrozenOverlay\(cx, cy - 34, 26, left, now\)/.test(gameJsText),
+      'v1.5.2: bomba só aparece no céu (com sombra) na metade do pavio, entra pelo lado mais próximo do alvo, segue trajetória curva e gira até apontar para baixo (π/2) no impacto; congelada o gelo envolve o corpo'
+    );
+    // v1.5.2.1 (hotfix celular): segurar 0,7 s no toque não pode ser cancelado
+    // pelo toque longo do iOS/WebKit; touchstart não-passivo com preventDefault
+    // nos botões de bomba + -webkit-touch-callout/-webkit-user-select no CSS,
+    // e etiqueta visível no toque com a instrução de segurar 0,7 s.
+    assert(
+      /btn\.addEventListener\('touchstart', \(e\) => \{\s*if \(e\.cancelable\) e\.preventDefault\(\);\s*\}, \{ passive: false \}\);/.test(gameJsText) &&
+        /btn\.addEventListener\('pointerdown'/.test(gameJsText) &&
+        /btn\.addEventListener\('pointerup'/.test(gameJsText) &&
+        /btn\.addEventListener\('pointercancel'/.test(gameJsText) &&
+        /btn\.addEventListener\('lostpointercapture'/.test(gameJsText) &&
+        /for \(const id of \['touchBomb', 'bombBtn'\]\)/.test(gameJsText),
+      'v1.5.2.1: botões de bomba cancelam o touchstart (não-passivo) para o toque longo não abortar a carga do NUKE, mantendo pointerdown/up/cancel'
+    );
+    const cssNukeMobile = await (await fetch(BASE + '/style.css')).text();
+    assert(
+      /\.bomb-btn \{[\s\S]*?-webkit-touch-callout: none;[\s\S]*?-webkit-user-drag: none;/.test(cssNukeMobile) &&
+        /\.touch-controls \{[\s\S]*?touch-action: none;[\s\S]*?-webkit-touch-callout: none;/.test(cssNukeMobile) &&
+        /body\.touch \.bomb-btn\.nuke-armed::before \{[\s\S]*?content: 'segure 0,7 s p\/ lançar';[\s\S]*?right: calc\(100% \+ 10px\);[\s\S]*?bottom: 12px;[\s\S]*?pointer-events: none;/.test(cssNukeMobile) &&
+        /@media \(orientation: landscape\) \{\s*body\.touch \.bomb-btn\.nuke-armed::before \{\s*right: 0;\s*bottom: calc\(100% \+ 9px\);/.test(cssNukeMobile),
+      'v1.5.2.1: CSS do toque bloqueia callout/seleção no botão de bomba e mostra a etiqueta "segure 0,7 s p/ lançar" com o NUKE armado (ao lado em retrato, acima em paisagem)'
+    );
+    // v1.5.2: arte/ícones próprios dos bots por personagem × dificuldade
+    assert(
+      /const BOT_CHAR_IDS = \['robo', 'neve', 'maga'\]/.test(gameJsText) &&
+        /arts: \{ robo: 'bots\/bot-facil\.svg', neve: 'bots\/neve-facil\.svg', maga: 'bots\/maga-facil\.svg' \}/.test(gameJsText) &&
+        /icons: \{ robo: 'bots\/bot-facil\.svg', neve: 'bots\/icons\/neve-facil\.svg', maga: 'bots\/icons\/maga-facil\.svg' \}/.test(gameJsText) &&
+        /neve: 'bots\/neve-dificil\.svg', maga: 'bots\/maga-dificil\.svg'/.test(gameJsText) &&
+        /icons: \{ robo: 'bots\/bot-dificil\.svg', neve: 'bots\/icons\/neve-dificil\.svg', maga: 'bots\/icons\/maga-dificil\.svg' \}/.test(gameJsText) &&
+        /const botArtUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.arts\[botCharKey\(ch\)\]/.test(gameJsText) &&
+        /const botIconUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.icons\[botCharKey\(ch\)\]/.test(gameJsText),
+      'v1.5.2: BOT_LEVELS mapeia artes dos 3 personagens e ícones próprios de Neve/Maga nas 3 dificuldades (Robô reutiliza a arte bot-*.svg como ícone)'
+    );
+    assert(
+      /const art = p\.isBot \? botIconUrl\(p\.botLevel, ci\.id\) : charArtUrl\(p\.char\)/.test(gameJsText) &&
+        /p\.bot\s*\?\s*`<img src="\$\{esc\(botIconUrl\(p\.botLevel, ci\.id\)\)\}"/.test(gameJsText) &&
+        /if \(p\.bot\) \{\s*const art = botArtImage\(p\.botLevel, pchar\);/.test(gameJsText) &&
+        /for \(const lv of Object\.keys\(BOT_LEVELS\)\) \{\s*for \(const ch of BOT_CHAR_IDS\) botArtImage\(lv, ch\);/.test(gameJsText),
+      'v1.5.2: cards/HUD de bots usam o ícone do personagem×dificuldade e o canvas usa a arte do personagem sorteado (inclusive Neve/Maga)'
     );
     // v1.5.0: áudio com estado persistido, barramentos separados e modal de volumes
     assert(

@@ -21,15 +21,17 @@ const T_EMPTY = 0;
 const T_WALL = 1;
 const T_BRICK = 2;
 
+// Os tempos abaixo valem como padrão do jogo; ARENA_* permite encurtá-los
+// apenas nos testes (o /healthz continua informando os valores efetivos).
 let FUSE_MS = 2200;               // tempo até a bomba explodir (ARENA_FUSE_MS nos testes)
-const FLAME_MS = 480;            // duração das chamas
-const ROUND_DELAY_MS = 5200;     // intervalo entre rodadas
+const FLAME_MS = Math.max(20, envNumber('ARENA_FLAME_MS', 480));           // duração das chamas
+const ROUND_DELAY_MS = envNumber('ARENA_ROUND_DELAY_MS', 5200);           // intervalo entre rodadas
 const MATCH_TARGET = 3;          // vitórias para vencer a partida
-const TICK_MS = 50;              // 20 ticks por segundo
-const GRACE_MS = 25000;          // tempo para reconectar após cair
+const TICK_MS = Math.max(10, envNumber('ARENA_TICK_MS', 50));              // 20 ticks por segundo
+const GRACE_MS = envNumber('ARENA_GRACE_MS', 25000);          // tempo para reconectar após cair
 const MAX_PLAYERS = 4;
 
-const STEP_BASE = 145;           // ms por casa no nível de velocidade 0
+const STEP_BASE = Math.max(10, envNumber('ARENA_STEP_BASE', 145));           // ms por casa no nível de velocidade 0
 const STEP_FACTOR = 0.86;        // redução por nível de velocidade
 // v1.5: acúmulos de power-ups limitados a 3x (exceto +bomba, que continua
 // guardando até MAX_EXTRAS). +alcance base é 1, então o efetivo máximo é 4.
@@ -1336,10 +1338,11 @@ function placeBomb(room, p, now, req) {
   updateTemporaryBuffs(room, p, now);
   if (p.activeBombs >= MAX_BOMBS) return false;
   // A bomba padrão tem prioridade; quando ela está em recarga, uma bomba do
-  // estoque extra (+bomba) é consumida — extras não recarregam. Com NUKE
-  // armado, a bomba padrão vira um NUKE (e o NUKE é consumido).
+  // estoque extra (+bomba) é consumida — extras não recarregam. O NUKE só é
+  // lançado ao segurar o botão por 0,7 s (placeNuke); o toque rápido planta
+  // sempre uma bomba comum.
   let kind;
-  if ((p.activeDefault || 0) < 1) kind = (p.nuke || 0) > 0 ? 'nuke' : 'default';
+  if ((p.activeDefault || 0) < 1) kind = 'default';
   else if ((p.extraBombs || 0) > 0) kind = 'extra';
   else return false;
   const [x, y] = nearestCell(p);

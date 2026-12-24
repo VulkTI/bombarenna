@@ -13,7 +13,18 @@
   const FUSE_MS = 2200;
   const NUKE_HOLD_MS = 700; // v1.5: segurar o botão de bomba p/ lançar o NUKE
   const NUKE_RADIUS = 2; // raio (em casas) da explosão do NUKE
-  const NUKE_DROP_MS = 600; // animação da bomba nuclear caindo do céu
+  // v1.5.2: animações do NUKE (substituem o corpo esférico piscando no chão)
+  const NUKE_AREA_GROW_MS = 650; // círculo vermelho surge e expande até o anel da área
+  const NUKE_FALL_START_MS = FUSE_MS / 2; // bomba nuclear aparece no céu na metade do pavio
+  const NUKE_FALL_MS = FUSE_MS - NUKE_FALL_START_MS; // tempo de queda até o impacto (explosão)
+  const NUKE_FALL_SIDE = 230; // deslocamento horizontal inicial (px): perde velocidade horizontal
+  const NUKE_FALL_TOP = -56; // y inicial logo acima da arena (px) — entra logo no topo do canvas
+  const NUKE_IMG_URL = 'bombs/bomba-atomica.png'; // arte da bomba (Bomba Atômica.png)
+  const NUKE_IMG_SIZE = 92; // lado (px) do desenho da bomba nuclear
+  // Geometria medida no PNG (1254×1254): o bico aponta para baixo-esquerda a
+  // ~150,8° e fica a 0,5491 da largura desenhada a partir do centro da imagem.
+  const NUKE_IMG_NOSE_ANGLE = (150.79 * Math.PI) / 180;
+  const NUKE_IMG_NOSE_LEN = 0.5491;
   const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
   const NUKE_BLAST_CELLS = [];
   for (let ndy = -NUKE_RADIUS; ndy <= NUKE_RADIUS; ndy++) {
@@ -49,14 +60,35 @@
     '<circle cx="3" cy="7" r="1.7" fill="currentColor"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/>' +
     '<circle cx="21" cy="7" r="1.7" fill="currentColor"/>' +
     '<rect x="5" y="19.4" width="14" height="2.2" rx="1.1" fill="currentColor"/></svg>';
-  // Dificuldades dos bots: rótulo e arte personalizada de cada nível (public/bots).
+  // Dificuldades dos bots: rótulo e artes personalizadas de cada nível
+  // (public/bots). v1.5.2: além do robô (bot-*.svg), cada dificuldade tem arte
+  // própria de Boneco de Neve e Maga e um ícone compacto para cards/HUD
+  // (public/bots/icons/*.svg).
+  const BOT_CHAR_IDS = ['robo', 'neve', 'maga'];
   const BOT_LEVELS = {
-    easy: { label: 'Fácil', art: 'bots/bot-facil.svg' },
-    medium: { label: 'Médio', art: 'bots/bot-medio.svg' },
-    hard: { label: 'Difícil', art: 'bots/bot-dificil.svg' },
+    easy: {
+      label: 'Fácil',
+      art: 'bots/bot-facil.svg',
+      arts: { robo: 'bots/bot-facil.svg', neve: 'bots/neve-facil.svg', maga: 'bots/maga-facil.svg' },
+      icons: { robo: 'bots/bot-facil.svg', neve: 'bots/icons/neve-facil.svg', maga: 'bots/icons/maga-facil.svg' },
+    },
+    medium: {
+      label: 'Médio',
+      art: 'bots/bot-medio.svg',
+      arts: { robo: 'bots/bot-medio.svg', neve: 'bots/neve-medio.svg', maga: 'bots/maga-medio.svg' },
+      icons: { robo: 'bots/bot-medio.svg', neve: 'bots/icons/neve-medio.svg', maga: 'bots/icons/maga-medio.svg' },
+    },
+    hard: {
+      label: 'Difícil',
+      art: 'bots/bot-dificil.svg',
+      arts: { robo: 'bots/bot-dificil.svg', neve: 'bots/neve-dificil.svg', maga: 'bots/maga-dificil.svg' },
+      icons: { robo: 'bots/bot-dificil.svg', neve: 'bots/icons/neve-dificil.svg', maga: 'bots/icons/maga-dificil.svg' },
+    },
   };
   const botLevelInfo = (lv) => BOT_LEVELS[lv] || BOT_LEVELS.medium;
-  const botArtUrl = (lv) => botLevelInfo(lv).art;
+  const botCharKey = (ch) => (ch === 'neve' || ch === 'maga' ? ch : 'robo');
+  const botArtUrl = (lv, ch = 'robo') => botLevelInfo(lv).arts[botCharKey(ch)];
+  const botIconUrl = (lv, ch = 'robo') => botLevelInfo(lv).icons[botCharKey(ch)];
 
   // Personagens jogáveis (v1.4.0): cada um tem habilidade ativa própria e
   // visual próprio de bomba/explosão. O bot continua usando a arte de bot.
@@ -2414,7 +2446,9 @@
         p.id === room.hostId
           ? `<span class="slot-crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>`
           : '';
-      const art = p.isBot && ci.id === 'robo' ? botArtUrl(p.botLevel) : charArtUrl(p.char);
+      // v1.5.2: bots usam o ícone compacto do seu personagem e dificuldade nos
+      // cards/HUD; humanos usam a arte do personagem.
+      const art = p.isBot ? botIconUrl(p.botLevel, ci.id) : charArtUrl(p.char);
       const avatarImg = `<img src="${esc(art)}" alt="" width="46" height="46" draggable="false">`;
       // v1.4.2.6: clicar no ícone do bot abre o seletor para trocar a dificuldade.
       const avatar = p.isBot
@@ -2529,8 +2563,8 @@
         status = '<span class="chip-status dead"><i class="chip-dot" aria-hidden="true"></i>Eliminado</span>';
       }
     }
-    const letter = p.bot && ci.id === 'robo'
-      ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="40" height="40">`
+    const letter = p.bot
+      ? `<img src="${esc(botIconUrl(p.botLevel, ci.id))}" alt="" width="40" height="40">`
       : `<img src="${esc(charArtUrl(p.char))}" alt="" width="40" height="40">`;
     const who = p.bot ? ` (bot ${botLevelInfo(p.botLevel).label} · ${ci.name})` : ` (${ci.name})`;
     const title = `${p.name}${who} — ${p.score} de ${target} vitórias`;
@@ -2924,10 +2958,10 @@
     const st = localBombStatus(S.snap, me, now);
     if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
     // A bomba padrão tem prioridade; com ela em campo, a próxima usa o estoque
-    // extra (+bomba), que não recarrega. Com NUKE armado, a bomba padrão vira
-    // um NUKE (o servidor faz a mesma escolha em placeBomb).
-    const nukeLeft = Math.max(0, (me.nuke || 0) - (st.pendingNuke || 0));
-    const kind = st.defaultReady > 0 ? (nukeLeft > 0 ? 'nuke' : 'default') : 'extra';
+    // extra (+bomba), que não recarrega. O NUKE só é lançado ao segurar o
+    // botão por 0,7 s (sendNukeAt); o toque rápido planta sempre bomba comum
+    // (o servidor faz a mesma escolha em placeBomb).
+    const kind = st.defaultReady > 0 ? 'default' : 'extra';
     const L = S.local;
     // Mesma casa que o servidor usa: o chão sob o centro do jogador.
     const cx = Math.floor(L.x / TILE);
@@ -4744,87 +4778,68 @@
     ctx.fill();
   }
 
-  // v1.5: bomba nuclear — esfera de aço escura com anel de perigo amarelo e
-  // trevo radioativo girando devagar; pisca em laranja quando o pavio aperta.
-  function drawNukeBody(cx, cy, r, flashing, now) {
-    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.42, r * 0.12, cx, cy, r * 1.06);
-    if (flashing) {
-      g.addColorStop(0, '#fffbe8');
-      g.addColorStop(0.35, '#ffe07a');
-      g.addColorStop(0.75, '#ff8a2a');
-      g.addColorStop(1, '#b42a12');
-    } else {
-      g.addColorStop(0, '#7e8aa2');
-      g.addColorStop(0.32, '#3a4359');
-      g.addColorStop(0.75, '#181d2c');
-      g.addColorStop(1, '#070910');
-    }
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    // faixa de perigo amarela ao redor da esfera
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.98, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.strokeStyle = flashing ? 'rgba(255, 248, 200, 0.95)' : 'rgba(255, 200, 45, 0.86)';
-    ctx.lineWidth = r * 0.2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // trevo radioativo girando devagar
-    const spin = now * 0.0014;
-    const col = flashing ? '#fffdf0' : '#ffd84a';
+  // v1.5: área de explosão do NUKE (círculo de raio 2 casas) marcada no mapa
+  // enquanto o pavio corre — casas afetadas + círculo tracejado.
+  // v1.5.2: um círculo vermelho surge e se expande até ficar do tamanho do
+  // círculo tracejado da área; o anel interno de arcos fica girando (horário)
+  // e acelera conforme o pavio aperta.
+  // `age` é a idade do pavio (0..FUSE_MS, em ms), não o uptime da página: a
+  // taxa angular integrada vai de 2,4 rad/s (início) a 3,8 rad/s (fim), sem
+  // acelerar conforme a aba fica aberta. Derivada de spin(age) = 0.0024 + 0.0014·(age/FUSE).
+  function drawNukeAreaSpin(cx, cy, radius, age, urgency, alpha) {
+    const spin = age * (0.0024 + (0.0007 * age) / FUSE_MS);
+    const ringR = radius - 9;
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.shadowColor = 'rgba(255, 190, 50, 0.75)';
-    ctx.shadowBlur = 7;
-    ctx.fillStyle = col;
-    for (let i = 0; i < 3; i++) {
-      const a = spin - Math.PI / 2 + (i * Math.PI * 2) / 3;
+    ctx.rotate(spin % (Math.PI * 2));
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(255, 140, 50, 0.9)';
+    ctx.shadowBlur = 8;
+    // três arcos assimétricos girando (o padrão irregular deixa o giro visível)
+    const arcs = [
+      [0.0, 0.76],
+      [2.32, 0.46],
+      [4.02, 0.66],
+    ];
+    for (let i = 0; i < arcs.length; i++) {
+      const a0 = arcs[i][0];
+      const a1 = a0 + arcs[i][1];
+      const grad = ctx.createLinearGradient(
+        Math.cos(a0) * ringR, Math.sin(a0) * ringR,
+        Math.cos(a1) * ringR, Math.sin(a1) * ringR
+      );
+      grad.addColorStop(0, `rgba(255, 206, 110, ${0.24 + alpha * 0.25})`);
+      grad.addColorStop(0.62, `rgba(255, 150, 60, ${0.72 + urgency * 0.2})`);
+      grad.addColorStop(1, 'rgba(255, 82, 44, 0.96)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3.8 + urgency * 1.3;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a - 0.52) * r * 0.24, Math.sin(a - 0.52) * r * 0.24);
-      ctx.arc(0, 0, r * 0.68, a - 0.52, a + 0.52);
-      ctx.lineTo(Math.cos(a + 0.52) * r * 0.24, Math.sin(a + 0.52) * r * 0.24);
-      ctx.arc(0, 0, r * 0.24, a + 0.52, a - 0.52, true);
-      ctx.closePath();
+      ctx.arc(0, 0, ringR, a0, a1);
+      ctx.stroke();
+      // ponta luminosa na frente de cada arco (indica o sentido do giro)
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = `rgba(255, 240, 184, ${0.82 + urgency * 0.15})`;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a1) * ringR, Math.sin(a1) * ringR, 2.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.shadowBlur = 8;
     }
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
-
-    // luz vermelha piscando no topo
-    const blink = 0.55 + 0.45 * Math.sin(now * 0.02);
-    ctx.fillStyle = `rgba(255, 70, 60, ${0.55 + 0.45 * blink})`;
-    ctx.beginPath();
-    ctx.arc(cx, cy - r * 0.92, r * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffd9d2';
-    ctx.beginPath();
-    ctx.arc(cx - r * 0.06, cy - r * 0.97, r * 0.07, 0, Math.PI * 2);
-    ctx.fill();
-    // brilho especular
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(cx - r * 0.38, cy - r * 0.44, r * 0.26, r * 0.14, -0.6, 0, Math.PI * 2);
-    ctx.fill();
   }
 
-  // v1.5: área de explosão do NUKE (círculo de raio 2 casas) marcada no mapa
-  // enquanto a bomba cai/aguarda o pavio — casas afetadas + círculo tracejado.
-  function drawNukePreview(snap, cx, cy, bx, by, left, now) {
-    const urgency = 1 - Math.min(1, left / FUSE_MS);
-    const pulse = 0.5 + 0.5 * Math.sin(now * (0.008 + urgency * 0.02));
+  function drawNukePreview(snap, cx, cy, bx, by, left, now, frozen) {
+    // v1.5.2: progresso do círculo vermelho (surge em 0 e expande até `radius`)
+    const ageRaw = FUSE_MS - left;
+    const age = frozen ? FUSE_MS : Math.max(0, Math.min(FUSE_MS, ageRaw));
+    const urgency = Math.max(0, Math.min(1, age / FUSE_MS));
+    // pulso integrado pela idade do pavio (1,27 Hz → 4,46 Hz), não pelo uptime
+    const pulse = 0.5 + 0.5 * Math.sin(age * (0.008 + (0.01 * age) / FUSE_MS));
     const alpha = 0.2 + 0.28 * pulse + urgency * 0.22;
+    // raio do círculo tracejado (o "outro círculo" da área de explosão)
+    const radius = NUKE_RADIUS * TILE + Math.sin(now * 0.006) * 1.6;
+    const growT = frozen ? 1 : Math.min(1, age / NUKE_AREA_GROW_MS);
+    const grow = 1 - Math.pow(1 - growT, 3);
+    const redR = radius * grow;
     ctx.save();
     // casas do círculo (dx²+dy² <= 4), ignorando paredes fixas e limites
     for (const [dx, dy] of NUKE_BLAST_CELLS) {
@@ -4836,8 +4851,35 @@
       rr(x * TILE + 2.5, y * TILE + 2.5, TILE - 5, TILE - 5, 6);
       ctx.fill();
     }
+    // v1.5.2: círculo vermelho surgindo do centro e expandindo até o tamanho
+    // do círculo tracejado da área (termina exatamente sobre ele)
+    if (redR > 0.5) {
+      ctx.save();
+      const rg = ctx.createRadialGradient(cx, cy, redR * 0.12, cx, cy, redR);
+      const fillA = (0.16 + 0.24 * (1 - growT) + urgency * 0.12).toFixed(3);
+      rg.addColorStop(0, `rgba(255, 54, 46, ${(fillA * 0.5).toFixed(3)})`);
+      rg.addColorStop(0.72, `rgba(255, 40, 38, ${(fillA * 0.78).toFixed(3)})`);
+      rg.addColorStop(1, `rgba(255, 64, 52, ${fillA})`);
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, redR, 0, Math.PI * 2);
+      ctx.fill();
+      // borda vermelha viva: forte durante o surgimento, suave depois de cheia
+      ctx.strokeStyle = `rgba(255, 72, 62, ${(0.94 - 0.42 * growT).toFixed(3)})`;
+      ctx.lineWidth = 4.6 - 2.1 * growT;
+      ctx.beginPath();
+      ctx.arc(cx, cy, redR, 0, Math.PI * 2);
+      ctx.stroke();
+      if (growT < 1) {
+        ctx.strokeStyle = `rgba(255, 150, 120, ${(0.55 * (1 - growT)).toFixed(3)})`;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.arc(cx, cy, redR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     // círculo tracejado de raio 2 casas
-    const radius = NUKE_RADIUS * TILE + Math.sin(now * 0.006) * 1.6;
     ctx.strokeStyle = `rgba(255, 150, 66, ${0.45 + alpha * 0.45})`;
     ctx.lineWidth = 2.4;
     ctx.setLineDash([10, 7]);
@@ -4846,6 +4888,8 @@
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+    // v1.5.2: arcos girando dentro do círculo da área de explosão
+    drawNukeAreaSpin(cx, cy, radius, age, urgency, alpha);
     // brilho interno bem leve
     const g = ctx.createRadialGradient(cx, cy, radius * 0.2, cx, cy, radius);
     g.addColorStop(0, `rgba(255, 130, 50, ${0.07 + urgency * 0.05})`);
@@ -4854,6 +4898,87 @@
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  // v1.5.2: bomba nuclear (PNG Bomba Atômica.png) caindo do céu a partir da
+  // metade do pavio (~1,1 s restantes). A trajetória é curva: a velocidade
+  // horizontal cai até zero (x = cx + lado·(1−t)²) e a vertical acelera
+  // (y = topo + (cy−topo)·t²). O bico segue o vetor velocidade, então a bomba
+  // gira sozinha e chega apontando exatamente para baixo no impacto (t = 1).
+  function drawNukeFalling(cx, cy, left, frozen, now) {
+    const age = FUSE_MS - left;
+    // antes da metade do pavio a bomba ainda não apareceu no céu (nem sombra)
+    if (!frozen && age < NUKE_FALL_START_MS) return;
+    const img = nukeArtImage();
+    if (!img || !img.complete || !img.naturalWidth) return;
+    // t = progresso da queda (0 no surgimento, 1 no impacto); congelada = pose final
+    const t = frozen ? 1 : Math.min(1, Math.max(0, (age - NUKE_FALL_START_MS) / NUKE_FALL_MS));
+    // v1.5.2: a bomba entra pelo lado mais próximo do alvo (nunca fora do canvas
+    // pela direita) e desce em curva até o centro da casa.
+    const side = cx > W / 2 ? -NUKE_FALL_SIDE : NUKE_FALL_SIDE;
+    // sombra no chão crescendo conforme a bomba chega
+    ctx.fillStyle = `rgba(0, 0, 0, ${(0.18 + 0.22 * t).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 15, 15 * (0.45 + 0.55 * t), 5.4 * (0.45 + 0.55 * t), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    let nx;
+    let ny;
+    let dirA;
+    if (frozen) {
+      // congelada pelo Boneco de Neve: fica cravada no alvo, apontando para baixo
+      nx = cx;
+      ny = cy + 12;
+      dirA = Math.PI / 2;
+    } else {
+      nx = cx + side * (1 - t) * (1 - t);
+      ny = NUKE_FALL_TOP + (cy - NUKE_FALL_TOP) * t * t;
+      const vx = -2 * side * (1 - t);
+      const vy = 2 * (cy - NUKE_FALL_TOP) * t;
+      dirA = t >= 1 ? Math.PI / 2 : Math.atan2(vy, vx);
+    }
+    const S = NUKE_IMG_SIZE * (frozen ? 0.9 : 0.86 + 0.14 * t);
+    const noseLen = NUKE_IMG_NOSE_LEN * S;
+    const rot = dirA - NUKE_IMG_NOSE_ANGLE;
+    // centro da imagem posicionado para a PONTA do bico cair em (nx, ny)
+    const imgCx = nx - Math.cos(dirA) * noseLen;
+    const imgCy = ny - Math.sin(dirA) * noseLen;
+
+    // rastro luminoso ao longo da trajetória recente
+    if (!frozen && t > 0.02) {
+      const tt = Math.max(0, t - 0.11);
+      const px = cx + side * (1 - tt) * (1 - tt);
+      const py = NUKE_FALL_TOP + (cy - NUKE_FALL_TOP) * tt * tt;
+      const trail = ctx.createLinearGradient(px, py, nx, ny);
+      trail.addColorStop(0, 'rgba(255, 150, 60, 0)');
+      trail.addColorStop(1, 'rgba(255, 196, 92, 0.46)');
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = S * 0.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+    // halo quente em volta da ogiva
+    const halo = ctx.createRadialGradient(nx, ny, 2, nx, ny, S * 0.66);
+    halo.addColorStop(0, 'rgba(255, 196, 96, 0.34)');
+    halo.addColorStop(0.55, 'rgba(255, 130, 50, 0.14)');
+    halo.addColorStop(1, 'rgba(255, 100, 40, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(nx, ny, S * 0.66, 0, Math.PI * 2);
+    ctx.fill();
+    // imagem da bomba girada conforme a direção do movimento
+    ctx.save();
+    ctx.translate(imgCx, imgCy);
+    ctx.rotate(rot);
+    ctx.shadowColor = 'rgba(10, 6, 0, 0.55)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
+    ctx.drawImage(img, -S / 2, -S / 2, S, S);
     ctx.restore();
   }
 
@@ -4873,37 +4998,14 @@
       const flashing = !frozen && left < 520 && Math.sin(now * 0.04) > 0;
 
       if (b.kind === 'nuke') {
-        // v1.5: NUKE — círculo de raio 2 no chão, bomba cai do céu (~600 ms)
-        // e depois fica no chão até explodir no mesmo pavio da bomba padrão.
-        drawNukePreview(snap, cx, cy, b.x, b.y, left, now);
-        const age = FUSE_MS - left;
-        const dropT = frozen ? 1 : Math.min(1, Math.max(0, age / NUKE_DROP_MS));
-        const ease = 1 - Math.pow(1 - dropT, 3);
-        const r = 17 * scale;
-        const fall = (1 - ease) * TILE * 5.4;
-        const bodyY = cy - fall;
-        // sombra no chão crescendo conforme chega
-        ctx.fillStyle = `rgba(0, 0, 0, ${0.18 + 0.22 * dropT})`;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + 15, 15 * (0.45 + 0.55 * dropT), 5.4 * (0.45 + 0.55 * dropT), 0, 0, Math.PI * 2);
-        ctx.fill();
-        if (dropT < 1) {
-          // rastro da queda
-          const streak = fall * 0.5;
-          const g = ctx.createLinearGradient(cx, bodyY - streak, cx, bodyY);
-          g.addColorStop(0, 'rgba(255, 190, 80, 0)');
-          g.addColorStop(1, 'rgba(255, 190, 80, 0.45)');
-          ctx.strokeStyle = g;
-          ctx.lineWidth = 5;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(cx, bodyY - streak);
-          ctx.lineTo(cx, bodyY - r * 0.7);
-          ctx.stroke();
-          ctx.lineCap = 'butt';
-        }
-        drawNukeBody(cx, bodyY, r, flashing, now);
-        if (frozen) drawFrozenOverlay(cx, cy, r, left, now);
+        // v1.5: NUKE — círculo de raio 2 no chão durante todo o pavio.
+        // v1.5.2: círculo vermelho expandindo + anel girando; a bomba (PNG)
+        // só aparece no céu na metade do pavio e cai girando até o impacto,
+        // substituindo o antigo corpo esférico piscando no chão.
+        drawNukePreview(snap, cx, cy, b.x, b.y, left, now, frozen);
+        drawNukeFalling(cx, cy, left, frozen, now);
+        // v1.5.2: congelada, o bloco de gelo envolve o corpo da bomba (não só o bico)
+        if (frozen) drawFrozenOverlay(cx, cy - 34, 26, left, now);
         continue;
       }
 
@@ -4992,9 +5094,10 @@
   }
 
   // Arte personalizada dos bots (carregada sob demanda e desenhada no canvas).
+  // v1.5.2: uma arte por personagem (robo/neve/maga) e dificuldade.
   const botArtCache = new Map();
-  function botArtImage(level) {
-    const url = botArtUrl(level);
+  function botArtImage(level, char = 'robo') {
+    const url = botArtUrl(level, char);
     let img = botArtCache.get(url);
     if (!img) {
       img = new Image();
@@ -5004,7 +5107,23 @@
     return img;
   }
   function preloadBotArt() {
-    for (const lv of Object.keys(BOT_LEVELS)) botArtImage(lv);
+    for (const lv of Object.keys(BOT_LEVELS)) {
+      for (const ch of BOT_CHAR_IDS) botArtImage(lv, ch);
+    }
+  }
+
+  // v1.5.2: arte PNG da bomba nuclear (Bomba Atômica.png) usada na queda do NUKE.
+  const nukeArt = { img: null };
+  function nukeArtImage() {
+    if (!nukeArt.img) {
+      const img = new Image();
+      img.src = NUKE_IMG_URL;
+      nukeArt.img = img;
+    }
+    return nukeArt.img;
+  }
+  function preloadNukeArt() {
+    nukeArtImage();
   }
 
   // -------------------------------------------------------------------------
@@ -5537,14 +5656,15 @@
     // v1.5: efeitos visuais de +velocidade / +alcance (atrás do personagem)
     drawPlayerBuffs(p, x, y, by, now);
 
-    // Bots: arte própria de cada dificuldade (Fácil/Médio/Difícil) sobre o halo
-    // na cor da vaga. Se a imagem ainda não carregou, cai no desenho normal.
-    // v1.4.1: bots com personagem aleatório (Neve/Maga) usam a arte do personagem;
-    // a arte de dificuldade fica para os bots Robô.
+    // Bots: arte própria de cada personagem × dificuldade sobre o halo na cor
+    // da vaga. Se a imagem ainda não carregou, cai no desenho normal do canvas.
+    // v1.4.1: bots com personagem aleatório (Robô/Neve/Maga) usam a arte do
+    // personagem sorteado; v1.5.2: cada combinação tem arte própria em
+    // public/bots/<personagem>-<dificuldade>.svg.
     let artDrawn = false;
     const pchar = charInfo(p.char).id;
-    if (p.bot && pchar === 'robo') {
-      const art = botArtImage(p.botLevel);
+    if (p.bot) {
+      const art = botArtImage(p.botLevel, pchar);
       if (art && art.complete && art.naturalWidth > 0) {
         ctx.save();
         ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.3)`;
@@ -6302,6 +6422,7 @@
     updateSoundBtn();
     Sound.init();
     preloadBotArt();
+    preloadNukeArt();
     updateNameChip();
     initBombUi();
     initAbilityUi();
@@ -6624,6 +6745,14 @@
     for (const id of ['touchBomb', 'bombBtn']) {
       const btn = $(id);
       if (!btn) continue;
+      // v1.5.2.1 (celular): no iOS/WebKit o toque longo de 0,7 s no botão podia
+      // abrir a lupa/seleção e disparar pointercancel, cancelando a carga do
+      // NUKE antes do lançamento. Cancelar o touchstart (não-passivo) junto com
+      // -webkit-touch-callout/-webkit-user-select no CSS mantém o dedo preso ao
+      // botão durante toda a carga; os pointer events continuam valendo.
+      btn.addEventListener('touchstart', (e) => {
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
       btn.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
