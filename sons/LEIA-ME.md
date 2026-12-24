@@ -36,7 +36,7 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `tick` | `Sound.tick()` | contagem 3‑2‑1 da rodada e pedido de entrada na sala | receita `beep` em B5 (987,8 Hz), pico −8 dBFS | 0,10 s | estéreo |
 | `rodada_vitoria` | `Sound.roundWin()` | **Vitória da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você venceu | receita `level_up` (base D5, fanfarra + sinos) | 1,26 s | estéreo |
 | `rodada_derrota` | `Sound.roundLose()` | **Derrota da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você perdeu | frase A‑F‑E‑D (triangle + saw grave) | 1,55 s | estéreo |
-| `jogo_vitoria` | `Sound.startVictory()` (loop) | **Vitória do jogo (melhor de 3)**: `phase === 'matchEnd'` e você é o campeão | fanfarra em Ré maior em 3 frases (chamada, tema, subida) + acorde de Ré com sinos, prato e 808; chip lead, metais, cordas, baixo e bateria. **Loop perfeito** (sem fades): ver seção abaixo | 6,00 s (loop) | estéreo |
+| `jogo_vitoria` | `Sound.startVictory()` (uma vez) | **Vitória do jogo (melhor de 3)**: `phase === 'matchEnd'` e você é o campeão | fanfarra em Ré maior em 3 frases (chamada, tema, subida) + acorde de Ré com sinos, prato e 808; chip lead, metais, cordas, baixo e bateria. Toca **uma única vez** com fade curto no fim (sem loop): ver seção abaixo | 6,00 s | estéreo |
 | `jogo_derrota` | `Sound.loseGame()` | **Derrota do jogo (melhor de 3)**: `phase === 'matchEnd'` e outro jogador é o campeão | tema melancólico em Ré menor (D‑C‑Bb‑A‑G‑F‑E‑D) com pad, sino grave e baixo descendentes | 5,00 s | estéreo |
 | `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 ao **ligar** o som | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
 | `som_desligar` | `Sound.ui('soundOff')` | botão 🔇 ao **desligar** o som | espelho descendente D6‑A5‑F#5‑D5, abafado | 0,60 s | estéreo |
@@ -58,16 +58,20 @@ Cobertura: todos os métodos do objeto `Sound` (`drop`, `boom`, `brick`, `pickup
 
 Os sons de fim de jogo são bem mais longos e elaborados que os de fim de rodada. No
 `processFx` (`fx.k === 'roundEnd'`), a regra fica: se `snap.phase === 'matchEnd'`, tocar
-`jogo_vitoria` em loop (`Sound.startVictory()`) quando o campeão for você e `jogo_derrota`
+`jogo_vitoria` uma vez (`Sound.startVictory()`) quando o campeão for você e `jogo_derrota`
 (`Sound.loseGame()`, uma vez) quando for outro jogador; senão tocar `rodada_vitoria` /
 `rodada_derrota` conforme o vencedor da rodada. O `syncMatchAudio` (chamado a cada snapshot)
-mantém a música da partida em loop durante `playing`/`roundEnd` e garante o loop de vitória
-em `matchEnd` para o campeão, inclusive ao reconectar; ao sair ou voltar ao lobby os loops
-são parados com fade curto.
+mantém a música da partida em loop durante `playing`/`roundEnd` e para a música em
+`matchEnd` (a tela de “Fim de jogo” não tem música em loop; o `jogo_vitoria` do campeão é
+disparado uma única vez, com um guard para não repetir a cada snapshot). Ao sair, voltar ao
+lobby ou iniciar uma revanche, qualquer som de fim de jogo ainda tocando é parado com fade
+curto.
 
-## Loop perfeito do `jogo_vitoria`
+## Loop perfeito do `jogo_vitoria` (arquivo)
 
-O `jogo_vitoria` pode ficar repetindo (`loop = true`) sem costura audível:
+O arquivo `jogo_vitoria.ogg` foi renderizado para permitir loop perfeito (`loop = true`) sem
+costura audível — o jogo atual **não** o usa em loop (toca uma vez, com fade no fim), mas o
+arquivo continua adequado a quem quiser repeti-lo:
 
 - O ciclo tem **14 beats a 140 BPM = 6,000 s = 264 600 amostras** exatas (o score
   `jogo_vitoria.song` renderiza 35 beats: 14 do loop + 21 de cauda). Não há fade de entrada
@@ -169,5 +173,6 @@ O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
   compressor no caminho principal; o botão 🔊/🔇 controla o ganho master
   (`MASTER_GAIN`) e os sons de UI tocam num barramento próprio, então `som_ligar`/`som_desligar`
   soam mesmo com o som desligado;
-- usa `loop = true` para `bombarena_partida` e `jogo_vitoria`, com fade curto ao parar; os
-  loops são sincronizados com a fase da sala em `syncMatchAudio()`.
+- usa `loop = true` só para `bombarena_partida`, com fade curto ao parar; a música é
+  sincronizada com a fase da sala em `syncMatchAudio()` e para em `matchEnd`. O
+  `jogo_vitoria` é tocado uma única vez como jingle (sem `loop`), com fade curto no fim.

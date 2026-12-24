@@ -350,7 +350,7 @@
     musicNode: null,
     victoryNode: null,
     musicWanted: false,
-    victoryWanted: false,
+    victoryPlayed: false,
 
     init() {
       if (this.ctx) return;
@@ -447,7 +447,6 @@
 
     onBufferReady(name) {
       if (name === 'music' && this.musicWanted && !this.musicNode) this.startMusic();
-      if (name === 'champion' && this.victoryWanted && !this.victoryNode) this.startVictory();
     },
 
     play(name, opts) {
@@ -498,7 +497,6 @@
         const handle = { src, gain: g };
         src.onended = () => {
           if (this.musicNode === handle) this.musicNode = null;
-          if (this.victoryNode === handle) this.victoryNode = null;
         };
         src.start(0);
         return handle;
@@ -535,15 +533,49 @@
       this.musicNode = this.stopNode(this.musicNode, fade == null ? 0.3 : fade);
     },
 
-    // Loop de vitória (jogo_vitoria): fica repetindo para o campeão da partida.
+    // Jingle de campeão (jogo_vitoria): toca UMA vez quando o jogo termina e
+    // para sozinho — não fica em loop na tela de "Fim de jogo". O guard
+    // `victoryPlayed` evita repetir o jingle a cada snapshot de `matchEnd`.
+    playVictoryOnce() {
+      const h = this.play('champion');
+      if (!h) return null;
+      try {
+        // O arquivo foi feito para emendar em loop (a cauda do último acorde
+        // já está dobrada no início); numa reprodução única, um fade curto no
+        // fim evita cortar o acorde seco.
+        const buf = this.buffers.get('champion');
+        const dur = buf ? buf.duration : 6;
+        const vol = SOUND_GAIN.champion != null ? SOUND_GAIN.champion : 0.8;
+        const fade = Math.min(0.35, dur * 0.2);
+        const g = h.gain.gain;
+        const t = this.ctx.currentTime;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(vol, t);
+        g.setValueAtTime(vol, t + Math.max(0, dur - fade));
+        g.exponentialRampToValueAtTime(0.0001, t + dur);
+      } catch (_) {
+        /* mantém o volume padrão */
+      }
+      h.src.onended = () => {
+        if (this.victoryNode === h) this.victoryNode = null;
+      };
+      return h;
+    },
     startVictory() {
-      this.victoryWanted = true;
-      if (!this.ctx || this.victoryNode) return;
-      this.victoryNode = this.makeLoop('champion', 0.05);
+      if (this.victoryPlayed) return;
+      this.victoryPlayed = true;
+      if (!this.ctx || !this.master) return;
+      if (this.buffers.get('champion')) {
+        this.victoryNode = this.playVictoryOnce();
+        return;
+      }
+      this.load('champion').then((buf) => {
+        if (buf && this.victoryPlayed) this.victoryNode = this.playVictoryOnce();
+      });
     },
     stopVictory(fade) {
-      this.victoryWanted = false;
-      this.victoryNode = this.stopNode(this.victoryNode, fade == null ? 0.3 : fade);
+      this.victoryPlayed = false;
+      if (this.victoryNode) this.victoryNode = this.stopNode(this.victoryNode, fade == null ? 0.2 : fade);
     },
 
     stopAllLoops(fade) {
@@ -647,9 +679,9 @@
     Sound.unlock();
   }
 
-  // Mantém a trilha e o loop de vitória de acordo com a fase da partida:
-  // música só durante a partida (jogando ou entre rodadas) e para quando
-  // alguém vence; jogo_vitoria em loop só para o campeão.
+  // Mantém a trilha de acordo com a fase da partida: música só durante a
+  // partida (jogando ou entre rodadas) e para quando alguém vence; no fim do
+  // jogo o campeão ouve jogo_vitoria uma única vez (sem loop).
   function syncMatchAudio(snap) {
     if (!snap) {
       Sound.stopAllLoops();
@@ -4050,7 +4082,7 @@
         }
       } else if (f.k === 'roundEnd') {
         if (snap.phase === 'matchEnd') {
-          // jogo_vitoria em loop só para o campeão; os demais ouvem jogo_derrota.
+          // jogo_vitoria uma vez para o campeão; os demais ouvem jogo_derrota.
           if (f.winnerId && S.you && f.winnerId === S.you.id) Sound.startVictory();
           else if (S.you) Sound.loseGame();
         } else if (f.winnerId && S.you && f.winnerId === S.you.id) Sound.roundWin();
