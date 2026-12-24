@@ -707,6 +707,27 @@
     }
     // Espectador: faixa "ASSISTINDO" acima da arena (padding-top de .arena-shell)
     if (document.body.classList.contains('spectating')) used += 46;
+    // v1.5.1.1: em paisagem os controles de toque ficam nas laterais; mede a
+    // faixa ocupada pelo joystick (esquerda) e por habilidade+bomba (direita)
+    // e reserva os dois lados para a arena nunca ficar embaixo dos botões.
+    let gutter = 0;
+    if (document.body.classList.contains('touch') && window.matchMedia('(orientation: landscape)').matches) {
+      const tc = $('touchControls');
+      const joy = $('joystick');
+      const wrap = $('touchAbilityWrap');
+      const bomb = $('touchBomb');
+      if (tc && joy && wrap && bomb && getComputedStyle(tc).display !== 'none' && getComputedStyle(tc).position === 'absolute') {
+        const jr = joy.getBoundingClientRect();
+        const wr = wrap.getBoundingClientRect();
+        const br = bomb.getBoundingClientRect();
+        const rightClusterLeft = Math.min(wr.left, br.left);
+        const rightExtent = window.innerWidth - rightClusterLeft;
+        const leftExtent = jr.right;
+        gutter = Math.ceil(2 * (Math.max(leftExtent, rightExtent) + 10));
+      }
+    }
+    const gutterVal = gutter ? `${gutter}px` : '0px';
+    if (screenEl.style.getPropertyValue('--touch-gutter') !== gutterVal) screenEl.style.setProperty('--touch-gutter', gutterVal);
     const val = Math.max(60, Math.ceil(used) + 4) + 'px';
     if (val === arenaChrome) return;
     arenaChrome = val;
@@ -6073,19 +6094,19 @@
       else status = pushable ? 'Ande contra ❄' : 'Pronta';
       if (b.name) b.name.textContent = ci.abilityName;
       if (b.cd) {
-        // Desktop: tecla E ou tempo restante. Toque: estado legível (nome já
-        // fica no rótulo abaixo do botão; aqui vai o status/tempo).
+        // Desktop: tecla "E habilidade" ou tempo restante. Toque: estado legível
+        // (nome já fica no rótulo abaixo do botão; aqui vai o status/tempo).
         b.cd.textContent = b.touch
           ? status || 'Pronta'
           : !canPlay
-            ? 'E'
+            ? 'E habilidade'
             : cooling
               ? `${cdSec}s`
               : shieldLeft > 0
                 ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
                 : freezing
                   ? '❄'
-                  : 'E';
+                  : 'E habilidade';
       }
       const title = cooling
         ? `${ci.abilityName} recarregando (${cdSec} s)`

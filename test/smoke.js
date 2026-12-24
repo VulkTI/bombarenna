@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.1',
-    'healthz informa a versão do jogo (v1.5.1)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.1.1',
+    'healthz informa a versão do jogo (v1.5.1.1)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -2555,8 +2555,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=19/.test(htmlText) && /game\.js\?v=19/.test(htmlText), 'assets do HTML usam cache-busting ?v=19 (v1.5.1)');
-    assert(/id="versionTag"[^>]*>v1\.5\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.1');
+    assert(/style\.css\?v=20/.test(htmlText) && /game\.js\?v=20/.test(htmlText), 'assets do HTML usam cache-busting ?v=20 (v1.5.1.1)');
+    assert(/id="versionTag"[^>]*>v1\.5\.1\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.1.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -2619,6 +2619,16 @@ async function main() {
       'v1.5.0: selo de informações da sala saiu do jogo e o rótulo de tecla (abilityCd) fica fora do botão de habilidade'
     );
     assert(
+      /<small class="ability-key" id="abilityCd">E habilidade<\/small>/.test(htmlText) &&
+        /<small id="touchAbilityCd">E habilidade<\/small>/.test(htmlText),
+      'v1.5.1.1: o rótulo abaixo do botão de habilidade mostra "E habilidade"'
+    );
+    assert(
+      /<span class="bomb-hint"><kbd>Espaço<\/kbd> plantar bomba<\/span>/.test(htmlText) &&
+        !/class="bomb-hint"[^>]*>(?:(?!<\/span>)[\s\S])*<kbd>E<\/kbd>/.test(htmlText),
+      'v1.5.1.1: a dica do botão de bomba não repete "E habilidade" (sem duplicata nos botões de ação)'
+    );
+    assert(
       /segure o botão de bomba por 0,7 s/.test(htmlText) && /círculo de raio 2 casas/.test(htmlText) && /até <b>3<\/b> cargas/.test(htmlText),
       'v1.5.0: ajuda explica o NUKE (segurar 0,7 s, círculo de raio 2 casas e até 3 cargas)'
     );
@@ -2661,6 +2671,10 @@ async function main() {
       'cliente prevê bomba localmente (render/som/cooldown) e reconcilia por confirmação ou bombDenied'
     );
     assert(!/BOMB_KEYS = new Set\(\[[^\]]*KeyE/.test(gameJsText) && /ABILITY_KEYS = new Set\(\['KeyE'\]\)/.test(gameJsText), 'tecla E não planta bomba e aciona a habilidade do personagem');
+    assert(
+      /: !canPlay\s*\?\s*'E habilidade'/.test(gameJsText) && /: 'E habilidade';/.test(gameJsText),
+      'v1.5.1.1: o cliente escreve "E habilidade" no rótulo da tecla quando a habilidade está disponível (sem "E" solto)'
+    );
     assert(/drawSnowmanArt/.test(gameJsText) && /drawMageArt/.test(gameJsText) && /drawFrozenOverlay/.test(gameJsText) && /FLAME_PALETTES/.test(gameJsText), 'cliente desenha personagens, bomba congelada e explosões com visuais próprios');
     assert(
       /swapRequest/.test(gameJsText) && /swapDecision/.test(gameJsText) && /swapDone/.test(gameJsText) &&
@@ -2902,6 +2916,17 @@ async function main() {
       /body\.touch #screen-game\.active #joystick\s*\{\s*transform:\s*translateY\(20px\)/.test(cssTextMain) &&
         /touch-ability-wrap[^}]*translateY\(-9px\)/.test(cssTextMain),
       'v1.5.0: no toque em paisagem o joystick desce ~20px e o botão de habilidade sobe'
+    );
+    assert(
+      /@media \(orientation: landscape\)[\s\S]*?body\.touch #screen-game\.active \.touch-actions\s*\{[^}]*flex-direction:\s*row[^}]*justify-content:\s*flex-end/.test(cssTextMain) &&
+        /body\.touch #screen-game\.active \.touch-actions > \.touch-ability-wrap\s*\{[^}]*margin-left:\s*0[^}]*margin-right:\s*0/.test(cssTextMain),
+      'v1.5.1.1: em paisagem a habilidade fica agrupada com a bomba à direita, sem flutuar sobre a arena'
+    );
+    assert(
+      /let gutter = 0;/.test(gameJsText) && /rightClusterLeft/.test(gameJsText) &&
+        /screenEl\.style\.setProperty\('--touch-gutter', gutterVal\)/.test(gameJsText) &&
+        /body\.touch #screen-game\.active \.arena-shell\s*\{[^}]*calc\(100vw - var\(--touch-gutter, 0px\)\)/.test(cssTextMain),
+      'v1.5.1.1: em paisagem a arena desconta a faixa ocupada pelos controles (--touch-gutter) e nunca fica embaixo dos botões'
     );
     assert(
       /\.touch-actions\s*\{[^}]*flex-direction:\s*column[^}]*width:\s*calc\(/.test(cssTextMain) &&

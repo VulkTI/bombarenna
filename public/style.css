@@ -2897,8 +2897,8 @@ kbd {
 @media (orientation: landscape) {
   body.touch #screen-game.active { position: relative; }
   body.touch #screen-game.active .arena-shell {
-    width: min(100%, 880px, max(160px, calc((100vh - var(--arena-chrome)) * 1.1538)));
-    width: min(100%, 880px, max(160px, calc((100dvh - var(--arena-chrome)) * 1.1538)));
+    width: min(100%, 880px, max(160px, calc((100vh - var(--arena-chrome)) * 1.1538)), calc(100vw - var(--touch-gutter, 0px)));
+    width: min(100%, 880px, max(160px, calc((100dvh - var(--arena-chrome)) * 1.1538)), calc(100vw - var(--touch-gutter, 0px)));
   }
   body.touch #screen-game.active .touch-controls {
     position: absolute;
@@ -2914,12 +2914,12 @@ kbd {
   }
   body.touch #screen-game.active .touch-controls > * { pointer-events: auto; }
   /* v1.5 (paisagem): joystick ~20 px mais para baixo; habilidade um pouco mais
-     alta; habilidade e bomba continuam espalhadas (meio e direita). */
+     alta e agrupada com a bomba no canto direito, fora da arena (v1.5.1.1). */
   body.touch #screen-game.active #joystick { transform: translateY(20px); }
   body.touch #screen-game.active .touch-actions {
     flex-direction: row;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
@@ -2928,8 +2928,8 @@ kbd {
   }
   body.touch #screen-game.active .touch-actions > .touch-ability-wrap {
     align-self: center;
-    margin-left: auto;
-    margin-right: auto;
+    margin-left: 0;
+    margin-right: 0;
     transform: translateY(-9px);
   }
   body.touch #screen-game.active .touch-actions > .bomb-btn {
