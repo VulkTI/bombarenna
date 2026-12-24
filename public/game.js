@@ -3693,6 +3693,16 @@
   function updateLocalMovement(dtMs, snap, now) {
     const L = S.local;
     if (!L.active || S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
+    // v1.5.2.2: ao segurar o botão para plantar o NUKE, o personagem fica parado.
+    if (BombInput.nuke) {
+      L.moving = false;
+      L.lastVecX = 0;
+      L.lastVecY = 0;
+      L.tapX = 0;
+      L.tapY = 0;
+      L.tapUntil = 0;
+      return;
+    }
     const held = heldVector();
     if (held) {
       // Segurando: movimento contínuo; o buffer de toque não é necessário.
