@@ -1,0 +1,31 @@
+# BombArena - tick de relogio mecanico (UI): substitui o antigo bipe B5 (receita beep).
+# "Tic" seco montado em 4 camadas no engine da skill procedural-audio (bpm 600 => 1 beat = 0,1 s):
+#   estalo -> rajada curta de ruido (1,7-6,5 kHz) que faz o "t" do tique;
+#   metal  -> ressonancia metalica FM inarmonica (portadora 1980 Hz, razao 1,33), ~30 ms;
+#   metal2 -> brilho metalico curto em 3400 Hz (razao 1,62) para o "k" cristalino;
+#   corpo  -> baque abafado ~270 Hz (sine com leve queda de pitch) da caixa do relogio.
+# Estereo discreto (pans leves), pico -7 dBFS, 0,08 s. Renderizado por gerar_sons.py
+# (render("tick", "tick.song") + keep("tick")) e convertido para OGG Vorbis 44,1 kHz.
+title: BombArena - Tick de relogio
+bpm: 600
+sample_rate: 44100
+time_signature: 4/4
+fade_in: 0.0003
+fade_out: 0.012
+normalize: true
+peak_db: -7.0
+duration_seconds: 0.08
+
+instrument estalo wave=noise attack=0.0003 decay=0.010 sustain=0 release=0.004 cutoff=6500
+instrument metal wave=fm attack=0.0004 decay=0.030 sustain=0 release=0.02 fm_ratio=1.33 fm_index=1.7 fm_decay=0.010 cutoff=8000
+instrument metal2 wave=fm attack=0.0004 decay=0.018 sustain=0 release=0.015 fm_ratio=1.62 fm_index=1.0 fm_decay=0.006 cutoff=8500
+instrument corpo preset=sine attack=0.0005 decay=0.028 sustain=0 release=0.02 pitch_env_semitones=6 pitch_env_time=0.005
+
+track estalo instrument=estalo gain_db=9 pan=-0.12 highpass=1700 lowpass=6500
+notes: 100Hz:0.11
+track metal instrument=metal gain_db=0.5 pan=0.05 highpass=500
+notes: 1980Hz:0.30
+track metal2 instrument=metal2 gain_db=-2 pan=0.16 highpass=2400
+notes: 3400Hz:0.18
+track corpo instrument=corpo gain_db=-6 pan=0 highpass=120
+notes: 270Hz:0.28

@@ -146,7 +146,7 @@ sfx("arena_fechar_portao", "door_close", "--set", "f0=240,f1=110,dur=0.55", "--s
 # --- jogador, jingles e UI ---
 sfx("jogador_morrer", "death", "--set", "base=440,dur=0.95", "--pitch", "-2")
 sfx("rodada_vitoria", "level_up", "--set", "base=587.33", "--stereo")
-sfx("tick", "beep", "--set", "hz=987.77,dur=0.07", "--stereo", "--peak-db", "-8")  # bipe curto e discreto
+# tick: tique de relogio mecanico (score fontes/tick.song), ver secao 2
 
 # --- v1.4.1: escudo (estilhacando / expirando) e selecao de personagem ---
 # Escudo estilhacando: janela quebrando (dois estilhacar em oitavas diferentes) + baque.
@@ -161,8 +161,10 @@ sfx("escudo_expirar_chirp", "teleport", "--set", "base=640,dur=0.46", "--pitch",
 # 2) SCORES (fontes/*.song) -> stereo
 # =============================================================================
 render("som_ligar", "som_ligar.song")
-render("som_desligar", "som_desligar.song")
 render("selecao_personagem", "selecao_personagem.song")
+# tick: tique de relogio mecanico (estalo de ruido + ressonancias metalicas FM + corpo grave),
+# seco, estereo, pico -7 dBFS; fica pronto na saida crua e vai para o OGG via keep("tick").
+render("tick", "tick.song")
 # v1.5.1: alerta suave de pedido de troca de lugar (D5 -> A5, pico -7 dBFS) no lugar do bipe duplo
 render("alerta_troca", "alerta_troca.song")
 render("escudo_expirar_chime", "escudo_expirar.song")
@@ -198,7 +200,7 @@ layer_loop("jogo_vitoria", loop_seconds=14 * 60.0 / 140.0, peak_db=-1.0)
 
 # saidas que ja saem prontas da skill
 for n in ("powerup_velocidade", "bomba_explodir", "jogador_morrer",
-          "rodada_vitoria", "tick", "som_ligar", "som_desligar", "rodada_derrota",
+          "rodada_vitoria", "tick", "som_ligar", "rodada_derrota",
           "jogo_derrota", "selecao_personagem", "alerta_troca"):
     keep(n)
 
@@ -212,7 +214,7 @@ ORDER = [
     "jogador_morrer",
     "tick", "rodada_vitoria", "rodada_derrota",
     "jogo_vitoria", "jogo_derrota",
-    "som_ligar", "som_desligar",
+    "som_ligar",
     "selecao_personagem", "escudo_quebrar", "escudo_expirar", "alerta_troca",
 ]
 assert sorted(ORDER) == sorted(p.stem for p in FINAL.glob("*.wav")), "lista ORDER desatualizada"

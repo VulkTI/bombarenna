@@ -63,25 +63,36 @@
   // Dificuldades dos bots: rótulo e artes personalizadas de cada nível
   // (public/bots). v1.5.2: além do robô (bot-*.svg), cada dificuldade tem arte
   // própria de Boneco de Neve e Maga e um ícone compacto para cards/HUD
-  // (public/bots/icons/*.svg).
+  // (public/bots/icons/*.svg). v1.5.2.4: a arte do canvas (arts) usa sprites
+  // de arena SEM o fundo circular do card (public/bots/arena/*.svg); os cards
+  // do lobby e o HUD continuam com os ícones (icons).
   const BOT_CHAR_IDS = ['robo', 'neve', 'maga'];
   const BOT_LEVELS = {
     easy: {
       label: 'Fácil',
-      art: 'bots/bot-facil.svg',
-      arts: { robo: 'bots/bot-facil.svg', neve: 'bots/neve-facil.svg', maga: 'bots/maga-facil.svg' },
+      arts: {
+        robo: 'bots/arena/robo-facil.svg',
+        neve: 'bots/arena/neve-facil.svg',
+        maga: 'bots/arena/maga-facil.svg',
+      },
       icons: { robo: 'bots/bot-facil.svg', neve: 'bots/icons/neve-facil.svg', maga: 'bots/icons/maga-facil.svg' },
     },
     medium: {
       label: 'Médio',
-      art: 'bots/bot-medio.svg',
-      arts: { robo: 'bots/bot-medio.svg', neve: 'bots/neve-medio.svg', maga: 'bots/maga-medio.svg' },
+      arts: {
+        robo: 'bots/arena/robo-medio.svg',
+        neve: 'bots/arena/neve-medio.svg',
+        maga: 'bots/arena/maga-medio.svg',
+      },
       icons: { robo: 'bots/bot-medio.svg', neve: 'bots/icons/neve-medio.svg', maga: 'bots/icons/maga-medio.svg' },
     },
     hard: {
       label: 'Difícil',
-      art: 'bots/bot-dificil.svg',
-      arts: { robo: 'bots/bot-dificil.svg', neve: 'bots/neve-dificil.svg', maga: 'bots/maga-dificil.svg' },
+      arts: {
+        robo: 'bots/arena/robo-dificil.svg',
+        neve: 'bots/arena/neve-dificil.svg',
+        maga: 'bots/arena/maga-dificil.svg',
+      },
       icons: { robo: 'bots/bot-dificil.svg', neve: 'bots/icons/neve-dificil.svg', maga: 'bots/icons/maga-dificil.svg' },
     },
   };
@@ -255,7 +266,6 @@
     champion: 'sons/jogo_vitoria.ogg',
     loseGame: 'sons/jogo_derrota.ogg',
     soundOn: 'sons/som_ligar.ogg',
-    soundOff: 'sons/som_desligar.ogg',
     charSelect: 'sons/selecao_personagem.ogg',
     shieldBreak: 'sons/escudo_quebrar.ogg',
     shieldEnd: 'sons/escudo_expirar.ogg',
@@ -270,7 +280,10 @@
     roundWin: 0.65, roundLose: 0.5, champion: 0.8, loseGame: 0.7,
     // A música da partida é contínua e com pico cheio; fica bem abaixo dos
     // efeitos para não abafar explosões, bombas e avisos.
-    soundOn: 0.65, soundOff: 0.65,
+    // v1.5.2.4: som_ligar.ogg fica só para o botão de som da topbar; ao
+    // desligar não toca nada (o som de desligar foi removido) e os botões de
+    // mudo das faixas do modal de áudio não disparam aviso sonoro.
+    soundOn: 0.65,
     // v1.4.1: seleção de personagem bem suave; escudo estilhaçando / expirando
     charSelect: 0.38, shieldBreak: 0.8, shieldEnd: 0.62,
     // v1.5.1: alerta suave de pedido de troca de lugar (pico -7 dBFS já é discreto)
@@ -345,6 +358,7 @@
     sfxBus: null,
     musicBus: null,
     uiBus: null,
+    out: null,
     buffers: new Map(),
     loading: new Map(),
     musicNode: null,
@@ -374,6 +388,7 @@
           out = comp;
         }
         out.connect(ctx.destination);
+        this.out = out;
         // Barramentos separados: efeitos (sfxBus) e música (musicBus) passam
         // pelo master; os avisos de interface (uiBus) tocam sempre para o
         // jogador ouvir o retorno ao ligar/desligar o som.
@@ -395,6 +410,7 @@
         this.sfxBus = null;
         this.musicBus = null;
         this.uiBus = null;
+        this.out = null;
         return;
       }
       // Pré-carrega todos os arquivos (o contexto pode começar suspenso; o
@@ -666,6 +682,38 @@
     unwall() { this.play('unwall'); },
     seal() { this.play('seal'); },
     tick() { this.play('tick'); },
+    // v1.5.2.4: prévia do tique nas barras de volume. O ganho usa direto o
+    // alvo da faixa (geral, música ou efeitos) e o master, então o tique já
+    // sai no volume novo mesmo antes da rampa curta de applyAudio terminar:
+    // arrastar até 0 fica em silêncio, e cada faixa reflete seu próprio mudo.
+    previewTick(ch) {
+      if (!this.ctx) this.init();
+      if (!this.ctx) return;
+      this.unlock();
+      const dest = this.out || this.master;
+      if (!dest) return;
+      const master = AudioState.masterTarget();
+      const channel = ch === 'music' ? AudioState.musicTarget() : ch === 'sfx' ? AudioState.sfxTarget() : 1;
+      const vol = (SOUND_GAIN.tick != null ? SOUND_GAIN.tick : 1) * master * channel;
+      if (!(vol > 0.0001)) return;
+      const buf = this.buffers.get('tick');
+      if (!buf) {
+        this.load('tick');
+        return;
+      }
+      try {
+        const ctx = this.ctx;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.value = vol;
+        src.connect(g);
+        g.connect(dest);
+        src.start(0);
+      } catch (_) {
+        /* ignora */
+      }
+    },
     roundWin() { this.play('roundWin'); },
     roundLose() { this.play('roundLose'); },
     loseGame() { this.play('loseGame'); },
@@ -1012,16 +1060,31 @@
     Sound.applyAudio(0.03);
     updateSoundBtn();
     renderAudioModal();
-    if (playUi) Sound.ui(S.soundOn ? 'soundOn' : 'soundOff');
+    // v1.5.2.4: o som de ligar só toca quando o áudio volta a ficar ligado;
+    // desligar é silencioso (sem arquivo de desligar).
+    if (playUi && S.soundOn) Sound.ui('soundOn');
   }
 
   function setAudioChannel(ch, value) {
     const v = clampVol(value, 100);
-    if (ch === 'master') AudioState.master = v;
-    else if (ch === 'music') AudioState.music = v;
-    else if (ch === 'sfx') AudioState.sfx = v;
-    else return;
+    let prev;
+    if (ch === 'master') {
+      prev = AudioState.master;
+      AudioState.master = v;
+    } else if (ch === 'music') {
+      prev = AudioState.music;
+      AudioState.music = v;
+    } else if (ch === 'sfx') {
+      prev = AudioState.sfx;
+      AudioState.sfx = v;
+    } else {
+      return;
+    }
+    // Só reage quando o valor realmente mudou: o par input+change do mesmo
+    // passo não repete o tique, e cada passo (1 tick da barra) toca uma vez.
+    if (prev === v) return;
     audioChanged(false);
+    Sound.previewTick(ch);
   }
 
   function toggleAudioMute(ch) {
@@ -1030,7 +1093,8 @@
     else if (ch === 'music') AudioState.muteMusic = !AudioState.muteMusic;
     else if (ch === 'sfx') AudioState.muteSfx = !AudioState.muteSfx;
     else return;
-    audioChanged(true);
+    // v1.5.2.4: mudo/ativar faixa no modal não toca som de UI.
+    audioChanged(false);
   }
 
   function openHelp() {

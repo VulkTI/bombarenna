@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.2.1',
-    'healthz informa a versão do jogo (v1.5.2.1)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.2.4',
+    'healthz informa a versão do jogo (v1.5.2.4)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -2156,20 +2156,21 @@ async function testV15PowerupCapsAndNukeFlow() {
     assert(P(sN1).nuke === 1 && !sN1.powerups.some((u) => u.x === 3 && u.y === 1), 'v1.5: tijolo (3,1) revela e Ana coleta a 1ª carga de NUKE');
 
     // 2) Toque rápido com NUKE armado planta bomba comum ('default') sem consumir o NUKE;
-    //    depois, segurar o botão (msg 'nuke') lança o NUKE em (3,1) (raio 2), consome a carga e quebra 4 tijolos.
+    //    a bomba comum é plantada em (1,1) (cercada só por casas já vazias) para não
+    //    queimar os tijolos que o NUKE seguinte vai revelar.
+    //    Depois, segurar o botão (msg 'nuke') lança o NUKE em (3,1) (raio 2), consome a carga e quebra 4 tijolos.
+    await walkCells([3, 1], [2, 1], [1, 1]);
     a.drain();
     a.send({ t: 'bomb', req: 2 });
     const sdQuick = await waitDrop(2, 'default', 'drop comum com NUKE armado');
-    const bQuick = sdQuick.bombs.find((x) => x.x === 3 && x.y === 1);
+    const bQuick = sdQuick.bombs.find((x) => x.x === 1 && x.y === 1);
     assert(
       bQuick && bQuick.kind === 'default' && bQuick.owner === ANA && bQuick.req === 2 && P(sdQuick).nuke === 1 && P(sdQuick).activeDefault === 1,
       'quick-tap com NUKE armado planta bomba comum (default) e mantém a carga de NUKE'
     );
-    await dash([3, 1], [2, 1], [1, 1], [1, 2]);
-    await waitBoom(3, 1, 'default', 'explosão comum com NUKE armado');
+    await dash([1, 1], [2, 1], [3, 1]);
+    await waitBoom(1, 1, 'default', 'explosão comum com NUKE armado');
     await waitClear('fim explosão comum com NUKE armado');
-    a.drain();
-    await walkCells([1, 2], [1, 1], [2, 1], [3, 1]);
     a.drain();
     a.send({ t: 'nuke', x: 3, y: 1, req: 20 });
     const sd2 = await waitDrop(20, 'nuke', 'drop NUKE 1');
@@ -2216,9 +2217,9 @@ async function testV15PowerupCapsAndNukeFlow() {
 
     // 3) 2º NUKE em (3,3): quebra 4 'f' e 2 's' na ordem (1,3),(2,3),(4,3),(5,3),(3,4),(3,5)
     a.drain();
-    a.send({ t: 'bomb', req: 3 });
+    a.send({ t: 'nuke', x: 3, y: 3, req: 3 });
     const sd3 = await waitDrop(3, 'nuke', 'drop NUKE 2');
-    assert(P(sd3).nuke === 2 && P(sd3).activeDefault === 1, 'v1.5: 2º quick-tap gasta mais 1 carga de NUKE (3 -> 2)');
+    assert(P(sd3).nuke === 2 && P(sd3).activeDefault === 1, 'v1.5: 2º NUKE gasta mais 1 carga de NUKE (3 -> 2)');
     await dash([3, 3], [3, 2], [3, 1], [4, 1]);
     await waitBoom(3, 3, 'nuke', 'explosão NUKE 2');
     await waitClear('fim explosão NUKE 2');
@@ -2273,9 +2274,9 @@ async function testV15PowerupCapsAndNukeFlow() {
 
     // 4) 3º NUKE em (3,5): quebra 2 's' e 4 'b' na ordem (1,5),(2,5),(4,5),(5,5),(3,6),(3,7)
     a.drain();
-    a.send({ t: 'bomb', req: 4 });
+    a.send({ t: 'nuke', x: 3, y: 5, req: 4 });
     const sd4 = await waitDrop(4, 'nuke', 'drop NUKE 3');
-    assert(P(sd4).nuke === 1 && P(sd4).activeDefault === 1, 'v1.5: 3º quick-tap gasta mais 1 carga de NUKE (2 -> 1)');
+    assert(P(sd4).nuke === 1 && P(sd4).activeDefault === 1, 'v1.5: 3º NUKE gasta mais 1 carga de NUKE (2 -> 1)');
     await dash([3, 5], [3, 4], [3, 3], [3, 2]);
     await waitBoom(3, 5, 'nuke', 'explosão NUKE 3');
     await waitClear('fim explosão NUKE 3');
@@ -2330,9 +2331,9 @@ async function testV15PowerupCapsAndNukeFlow() {
 
     // 5) 4º NUKE em (3,7): última carga; quebra 6 'b' na ordem (1,7),(2,7),(4,7),(5,7),(3,8),(3,9)
     a.drain();
-    a.send({ t: 'bomb', req: 5 });
+    a.send({ t: 'nuke', x: 3, y: 7, req: 5 });
     const sd5 = await waitDrop(5, 'nuke', 'drop NUKE 4');
-    assert(P(sd5).nuke === 0 && P(sd5).activeDefault === 1, 'v1.5: 4º quick-tap zera as cargas de NUKE (1 -> 0)');
+    assert(P(sd5).nuke === 0 && P(sd5).activeDefault === 1, 'v1.5: 4º NUKE zera as cargas de NUKE (1 -> 0)');
     await dash([3, 7], [3, 6], [3, 5], [3, 4]);
     await waitBoom(3, 7, 'nuke', 'explosão NUKE 4');
     await waitClear('fim explosão NUKE 4');
@@ -2442,7 +2443,7 @@ async function testV15NukeThrowValidation() {
     assert(P(sN1).nuke === 1, 'v1.5: Ana coleta a 1ª carga de NUKE em (3,1)');
 
     a.drain();
-    a.send({ t: 'bomb', req: 2 });
+    a.send({ t: 'nuke', x: 3, y: 1, req: 2 });
     const sd2 = await waitDrop(2, 'nuke', 'drop NUKE setup');
     assert(P(sd2).nuke === 0 && P(sd2).activeDefault === 1, 'v1.5: 1º NUKE é lançado pela casa (3,1)');
     await dash([3, 1], [2, 1], [1, 1], [1, 2]);
@@ -2569,8 +2570,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=22/.test(htmlText) && /game\.js\?v=22/.test(htmlText), 'assets do HTML usam cache-busting ?v=22 (v1.5.2.1)');
-    assert(/id="versionTag"[^>]*>v1\.5\.2\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.2.1');
+    assert(/style\.css\?v=24/.test(htmlText) && /game\.js\?v=24/.test(htmlText), 'assets do HTML usam cache-busting ?v=24 (v1.5.2.4)');
+    assert(/id="versionTag"[^>]*>v1\.5\.2\.4<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.2.4');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -2901,16 +2902,30 @@ async function main() {
       'v1.5.2.1: CSS do toque bloqueia callout/seleção no botão de bomba e mostra a etiqueta "segure 0,7 s p/ lançar" com o NUKE armado (ao lado em retrato, acima em paisagem)'
     );
     // v1.5.2: arte/ícones próprios dos bots por personagem × dificuldade
+    // v1.5.2.4: canvas usa sprites de arena sem fundo de card; lobby/HUD mantêm os ícones
     assert(
       /const BOT_CHAR_IDS = \['robo', 'neve', 'maga'\]/.test(gameJsText) &&
-        /arts: \{ robo: 'bots\/bot-facil\.svg', neve: 'bots\/neve-facil\.svg', maga: 'bots\/maga-facil\.svg' \}/.test(gameJsText) &&
+        /arts: \{\s*robo: 'bots\/arena\/robo-facil\.svg',\s*neve: 'bots\/arena\/neve-facil\.svg',\s*maga: 'bots\/arena\/maga-facil\.svg',?\s*\}/.test(gameJsText) &&
+        /arts: \{\s*robo: 'bots\/arena\/robo-medio\.svg',\s*neve: 'bots\/arena\/neve-medio\.svg',\s*maga: 'bots\/arena\/maga-medio\.svg',?\s*\}/.test(gameJsText) &&
+        /arts: \{\s*robo: 'bots\/arena\/robo-dificil\.svg',\s*neve: 'bots\/arena\/neve-dificil\.svg',\s*maga: 'bots\/arena\/maga-dificil\.svg',?\s*\}/.test(gameJsText) &&
         /icons: \{ robo: 'bots\/bot-facil\.svg', neve: 'bots\/icons\/neve-facil\.svg', maga: 'bots\/icons\/maga-facil\.svg' \}/.test(gameJsText) &&
-        /neve: 'bots\/neve-dificil\.svg', maga: 'bots\/maga-dificil\.svg'/.test(gameJsText) &&
+        /icons: \{ robo: 'bots\/bot-medio\.svg', neve: 'bots\/icons\/neve-medio\.svg', maga: 'bots\/icons\/maga-medio\.svg' \}/.test(gameJsText) &&
         /icons: \{ robo: 'bots\/bot-dificil\.svg', neve: 'bots\/icons\/neve-dificil\.svg', maga: 'bots\/icons\/maga-dificil\.svg' \}/.test(gameJsText) &&
         /const botArtUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.arts\[botCharKey\(ch\)\]/.test(gameJsText) &&
         /const botIconUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.icons\[botCharKey\(ch\)\]/.test(gameJsText),
-      'v1.5.2: BOT_LEVELS mapeia artes dos 3 personagens e ícones próprios de Neve/Maga nas 3 dificuldades (Robô reutiliza a arte bot-*.svg como ícone)'
+      'v1.5.2.4: BOT_LEVELS usa sprites sem fundo (bots/arena/*.svg) no canvas e mantém os ícones do lobby/HUD (bots/ e bots/icons/)'
     );
+    for (const ch of ['robo', 'neve', 'maga']) {
+      for (const lv of ['facil', 'medio', 'dificil']) {
+        const arenaRes = await fetch(BASE + `/bots/arena/${ch}-${lv}.svg`);
+        const arenaBody = await arenaRes.text();
+        const arenaOk = arenaRes.ok && /image\/svg\+xml/.test(arenaRes.headers.get('content-type') || '') &&
+          /<svg[^>]*viewBox="0 0 128 128"/.test(arenaBody) && /aria-label="[^"]+"/.test(arenaBody) &&
+          !/<script|<image|href="http|xlink:href/.test(arenaBody) &&
+          !/<circle[^>]*\br="60"/.test(arenaBody) && !/<ellipse[^>]*\brx="60"/.test(arenaBody);
+        assert(arenaOk, `v1.5.2.4: sprite de arena do bot ${ch} ${lv} é SVG 128×128 autocontido e sem fundo circular de card`);
+      }
+    }
     assert(
       /const art = p\.isBot \? botIconUrl\(p\.botLevel, ci\.id\) : charArtUrl\(p\.char\)/.test(gameJsText) &&
         /p\.bot\s*\?\s*`<img src="\$\{esc\(botIconUrl\(p\.botLevel, ci\.id\)\)\}"/.test(gameJsText) &&
@@ -2925,6 +2940,29 @@ async function main() {
         /renderAudioModal/.test(gameJsText) && /toggleAudioMute/.test(gameJsText) &&
         /AudioState\.load\(\);\s*\n\s*updateSoundBtn\(\);\s*\n\s*Sound\.init\(\)/.test(gameJsText),
       'v1.5.0: áudio carrega o estado salvo antes de iniciar o som, com barramentos de efeitos/música/UI e modal de volumes'
+    );
+    // v1.5.2.4: som_desligar.ogg removido, mudo das faixas sem som_ligar.ogg,
+    // e cada passo das barras de volume toca tick.ogg no volume da faixa.
+    assert(
+      !/soundOff:/.test(gameJsText) && !/som_desligar\.ogg/.test(gameJsText) &&
+        /soundOn: 'sons\/som_ligar\.ogg'/.test(gameJsText) && /soundOn: 0\.65/.test(gameJsText),
+      'v1.5.2.4: cliente não mapeia mais som_desligar.ogg (desligar é silencioso) e mantém som_ligar.ogg só no ligar'
+    );
+    assert(
+      /if \(playUi && S\.soundOn\) Sound\.ui\('soundOn'\);/.test(gameJsText) &&
+        /function toggleAudioMute\(ch\) \{[\s\S]*?audioChanged\(false\);\s*\n\s*\}/.test(gameJsText),
+      'v1.5.2.4: áudio só toca som_ligar.ogg quando o som volta a ligar; botões de mudo das faixas não tocam UI'
+    );
+    assert(
+      /previewTick\(ch\) \{[\s\S]*?const master = AudioState\.masterTarget\(\);[\s\S]*?const channel = ch === 'music' \? AudioState\.musicTarget\(\) : ch === 'sfx' \? AudioState\.sfxTarget\(\) : 1;[\s\S]*?src\.connect\(g\);[\s\S]*?g\.connect\(dest\);/.test(gameJsText) &&
+        /function setAudioChannel\(ch, value\) \{[\s\S]*?if \(prev === v\) return;[\s\S]*?audioChanged\(false\);\s*\n\s*Sound\.previewTick\(ch\);/.test(gameJsText),
+      'v1.5.2.4: setAudioChannel toca tick.ogg (previewTick) uma vez por passo real da barra, no volume da faixa geral/música/efeitos'
+    );
+    assert(
+      /audioRows\.addEventListener\('input'[\s\S]*?setAudioChannel\(slider\.getAttribute\('data-audio-slider'\), slider\.value\)/.test(gameJsText) &&
+        /audioRows\.addEventListener\('change'[\s\S]*?setAudioChannel\(slider\.getAttribute\('data-audio-slider'\), slider\.value\)/.test(gameJsText) &&
+        /Cada passo da barra toca um tique no volume escolhido/.test(htmlText),
+      'v1.5.2.4: barras de volume (input/change) acionam setAudioChannel e o modal avisa que cada passo toca um tique'
     );
     // v1.5.1: VFX de buffs e contorno automático de qualquer borda de bloco
     // (sem a restrição de "só perto da borda da arena"), pixel a pixel, com
@@ -3090,13 +3128,21 @@ async function main() {
     );
     const sonsDir = path.join(__dirname, '..', 'sons', 'ogg');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
-    let sonsOk = sonFiles.length === 22 && sonFiles.includes('alerta_troca.ogg');
+    let sonsOk = sonFiles.length === 21 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
+      sonFiles.includes('som_ligar.ogg') && !sonFiles.includes('som_desligar.ogg');
     for (const f of sonFiles) {
       const r = await fetch(BASE + '/sons/' + encodeURIComponent(f));
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 22 OGG de sons/ogg (com alerta_troca.ogg) ficam disponíveis em /sons/*.ogg');
+    assert(sonsOk, 'os 21 OGG de sons/ogg (sem som_desligar.ogg, com tick.ogg e alerta_troca.ogg) ficam disponíveis em /sons/*.ogg');
+    const tickRes = await fetch(BASE + '/sons/tick.ogg');
+    const tickBody = Buffer.from(await tickRes.arrayBuffer());
+    assert(
+      tickRes.ok && /audio\/ogg/.test(tickRes.headers.get('content-type') || '') && tickBody.length > 1000 &&
+        tickBody.slice(0, 4).toString() === 'OggS',
+      'v1.5.2.4: tick.ogg é servido como OGG Vorbis válido (novo tique de relógio)'
+    );
     const traversal = await fetch(BASE + '/sons/%2e%2e/%2e%2e/server.js');
     assert(traversal.status === 403 || traversal.status === 404, 'rota /sons não escapa de sons/ogg');
     const cssText = await (await fetch(BASE + '/style.css')).text();

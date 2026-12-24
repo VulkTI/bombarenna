@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -56,7 +56,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.5.2.3</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.5.2.4</span>
         </div>
       </div>
       <div class="top-actions">
@@ -446,7 +446,7 @@
       <button class="modal-close" id="btnAudioClose" type="button" aria-label="Fechar">✕</button>
       <span class="eyebrow">SOM</span>
       <h2 id="audioTitle">Configurações de áudio</h2>
-      <p class="muted">Ajuste o volume geral, da música e dos efeitos sonoros. Toque no ícone de cada faixa para silenciá-la — no volume geral, silencia tudo de uma vez.</p>
+      <p class="muted">Ajuste o volume geral, da música e dos efeitos sonoros. Cada passo da barra toca um tique no volume escolhido. Toque no ícone de cada faixa para silenciá-la — no volume geral, silencia tudo de uma vez.</p>
       <div class="audio-rows" id="audioRows">
         <div class="audio-row" data-audio="master">
           <button class="audio-mute" type="button" data-audio-mute="master" aria-pressed="false" title="Silenciar tudo" aria-label="Silenciar tudo">🔊</button>
@@ -490,7 +490,7 @@
         <div class="help-item"><b>⠿ Arrastar cards no lobby</b><span>Não existe mais botão de troca: <b>arraste o card</b> sobre outro card para trocar de lugar (o ícone ⠿ é sempre o último à direita do card). Com um <b>bot</b> a troca é instantânea, arrastando tanto o card do jogador quanto o do bot; com outro <b>jogador</b>, ele recebe uma <b>notificação</b> no canto superior direito para <b>Aceitar</b> ou <b>Recusar</b> a troca, com um som de alerta mais suave (sem modal: o lobby continua livre; a cor e o ponto de partida acompanham a vaga). Toda troca com vaga ocupada toca o som de troca de personagem ao ser concluída. O <b>anfitrião</b> arrasta qualquer card (o próprio, o de outro jogador ou o de um bot) para uma vaga livre e aparece com uma coroa inline ao lado do nome no card; os demais jogadores arrastam o próprio card.</span></div>
         <div class="help-item"><b>🚪 Sair de verdade</b><span>Para sair da sala ou da partida use o botão <b>Sair</b>, o gesto de <b>voltar</b> do celular ou o botão de <b>voltar</b> do navegador: um aviso pergunta se você quer mesmo sair, para não sair sem querer.</span></div>
         <div class="help-item"><b>🏠 Salas e espectadores</b><span>Ao criar uma sala, o modal <b>Configurações da sala</b> reúne todas as opções: <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores. No lobby, o anfitrião reabre esse modal pelo botão <b>⚙ Configurações da sala</b>. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
-        <div class="help-item"><b>🔊 Volume e mudo</b><span>O botão de som na barra superior liga e desliga todo o áudio. A engrenagem <b>⚙</b> no canto superior direito abre as configurações de áudio, com barras separadas para <b>volume geral</b>, <b>música</b> e <b>efeitos sonoros</b>; tocar no ícone ao lado de cada barra silencia aquela faixa (no volume geral, silencia tudo). Os volumes ficam salvos neste navegador.</span></div>
+        <div class="help-item"><b>🔊 Volume e mudo</b><span>O botão de som na barra superior liga e desliga todo o áudio. A engrenagem <b>⚙</b> no canto superior direito abre as configurações de áudio, com barras separadas para <b>volume geral</b>, <b>música</b> e <b>efeitos sonoros</b>; cada passo de uma barra toca um tique no volume ajustado, e tocar no ícone ao lado de cada barra silencia aquela faixa (no volume geral, silencia tudo). Os volumes ficam salvos neste navegador.</span></div>
         <div class="help-item"><b>🏆 Placar da partida</b><span>O HUD da partida mostra os cards dos jogadores com o ícone do personagem, a coroa ao lado do nome do anfitrião, as vitórias (pontinhos e placar) e o estado vivo/eliminado — sem indicadores de power-ups nem informações da sala. O apelido flutuante sobre o mapa também fica escondido durante a partida.</span></div>
         <div class="help-item"><b>📱 Tela cheia no celular</b><span>No celular, ao criar ou entrar numa sala o jogo abre em <b>tela cheia</b> (some a barra do navegador) quando o aparelho permite. O botão de tela cheia na barra superior entra e sai do modo tela cheia: em tela cheia ele mostra o <b>ícone de sair da tela cheia</b> (setas para dentro), visível também no celular. No computador ele também funciona (equivale ao F11). No celular a página não rola: o menu e a partida cabem inteiros na tela, em pé ou deitado. No iPhone, o Safari não libera tela cheia para sites: toque em <b>Compartilhar → Adicionar à Tela de Início</b> e abra o jogo pelo ícone para ficar sem a barra do navegador.</span></div>
         <div class="help-item"><b>🔌 Conexão</b><span>Se cair durante a partida, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Na sala de espera, sair ou desconectar libera a vaga na hora. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
@@ -501,6 +501,6 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="game.js?v=23"></script>
+  <script src="game.js?v=24"></script>
 </body>
 </html>

@@ -33,13 +33,12 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `escudo_quebrar` | `Sound.shieldBreak()` | `fx.k === 'shieldBreak'` (Campo de Força do Robô absorve 1 explosão e se estilhaça) | estilhaço de vidro em duas camadas (`glass_break` base 3100 e 1900) + baque grave (`impact` low 135) | 0,51 s | mono |
 | `escudo_expirar` | `Sound.shieldEnd()` | `fx.k === 'shieldEnd'` (Campo de Força do Robô expira naturalmente, sem ser atingido) | sino descendente F#5→D5→A4 (triangle + sine grave A3) + chirp `teleport` discreto (`--pitch -10`); pico −4 dBFS | 0,84 s | mono |
 | `jogador_morrer` | `Sound.die()` | `fx.k === 'die'` (jogador explodiu ou foi esmagado) | receita `death` (frase 8-bit descendente) | 0,99 s | mono |
-| `tick` | `Sound.tick()` | contagem 3‑2‑1 da rodada e pedido de entrada na sala | receita `beep` em B5 (987,8 Hz), pico −8 dBFS | 0,10 s | estéreo |
+| `tick` | `Sound.tick()` / `Sound.previewTick(ch)` | contagem 3‑2‑1 da rodada, pedido de entrada na sala e cada passo/tic das barras de volume do modal de áudio (geral/música/efeitos) | tique de relógio mecânico (`fontes/tick.song`, pico −7 dBFS): estalo de ruído (1,7–6,5 kHz) + ressonâncias metálicas FM (1.980 Hz e 3.400 Hz) + baque grave ~270 Hz; nos sliders toca no ganho-alvo da própria faixa | 0,08 s | estéreo |
 | `rodada_vitoria` | `Sound.roundWin()` | **Vitória da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você venceu | receita `level_up` (base D5, fanfarra + sinos) | 1,26 s | estéreo |
 | `rodada_derrota` | `Sound.roundLose()` | **Derrota da rodada**: `fx.k === 'roundEnd'`, `phase !== 'matchEnd'`, você perdeu | frase A‑F‑E‑D (triangle + saw grave) | 1,55 s | estéreo |
 | `jogo_vitoria` | `Sound.startVictory()` (uma vez) | **Vitória do jogo (melhor de 3)**: `phase === 'matchEnd'` e você é o campeão | fanfarra em Ré maior em 3 frases (chamada, tema, subida) + acorde de Ré com sinos, prato e 808; chip lead, metais, cordas, baixo e bateria. Toca **uma única vez** com fade curto no fim (sem loop): ver seção abaixo | 6,00 s | estéreo |
 | `jogo_derrota` | `Sound.loseGame()` | **Derrota do jogo (melhor de 3)**: `phase === 'matchEnd'` e outro jogador é o campeão | tema melancólico em Ré menor (D‑C‑Bb‑A‑G‑F‑E‑D) com pad, sino grave e baixo descendentes | 5,00 s | estéreo |
-| `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 ao **ligar** o som | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
-| `som_desligar` | `Sound.ui('soundOff')` | botão 🔇 ao **desligar** o som | espelho descendente D6‑A5‑F#5‑D5, abafado | 0,60 s | estéreo |
+| `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 da topbar ao **ligar** o som e ao abrir a engrenagem ⚙ (os botões de mudo das faixas não tocam) | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
 | `selecao_personagem` | `Sound.charSelect()` | clique em um personagem no seletor do lobby (também ao ver outro jogador mudar de vaga e, na v1.5.1, ao concluir uma troca de lugar com vaga ocupada — bot ou outro jogador) | duas notas suaves E5→B5 com halo E6 (triangle + sine, reverb curto); pico −9 dBFS | 0,52 s | estéreo |
 | `alerta_troca` | `Sound.swapAlert()` | `msg.t === 'swapRequest'` (outro jogador pede para trocar de lugar com você no lobby — substitui o bipe duplo antigo de `tick`) | duas notinhas suaves e ascendentes D5→A5 com halo D6 quase imperceptível (triangle abafado + sine, reverb curto); pico −7 dBFS | 0,50 s | estéreo |
 | `bombarena_partida` | `Sound.startMusic()` (loop) | música da partida: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema em Ré menor, 144 BPM | ~120 s (loop) | estéreo |
@@ -99,7 +98,7 @@ arquivo continua adequado a quem quiser repeti-lo:
 ## Níveis
 
 Todos estão normalizados com pico em −1 dBFS, exceto quatro casos propositais: `tick` fica em
-−8 dBFS por ser um bipe curto e repetitivo; `selecao_personagem` em −9 dBFS por ser um clique
+−7 dBFS por ser um tique curto e repetitivo; `selecao_personagem` em −9 dBFS por ser um clique
 de UI bem suave; `alerta_troca` em −7 dBFS por ser um aviso de lobby que não deve assustar
 quem está jogando; e `escudo_expirar` em −4 dBFS para soar mais discreto que o estilhaço do
 escudo. Se for tocar tudo com o mesmo volume, estes ganhos relativos reproduzem mais ou menos
@@ -112,7 +111,7 @@ o balanço do WebAudio antigo:
 | `jogador_morrer` | 0,65 | `jogo_vitoria` | 0,8 |
 | `bomba_plantar` | 0,6 | `jogo_derrota` | 0,7 |
 | `parede_sumir` | 0,6 | `tick` | 1,0 (já está mais baixo) |
-| `tijolo_quebrar` | 0,5 | `som_ligar` / `som_desligar` | 0,65 |
+| `tijolo_quebrar` | 0,5 | `som_ligar` | 0,65 |
 | `powerup_*` | 0,55 | `powerup_queimar` | 0,5 |
 | `selecao_personagem` | 0,38 | `escudo_quebrar` | 0,8 |
 | `escudo_expirar` | 0,62 | `bombarena_partida` (música) | **0,25** |
@@ -128,10 +127,14 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
 ## Como foi gerado / como regerar
 
 - Receitas procedurais + camadas (mixagem em numpy): definidas em `fontes/gerar_sons.py`.
-- Jingles/UI (`som_ligar`, `som_desligar`, `rodada_derrota`, `jogo_derrota`,
-  `selecao_personagem`, `alerta_troca`): scores `.song` em `fontes/` (o antigo `campeao` de
-  3,00 s foi substituído pelo `jogo_vitoria`). `selecao_personagem.song` é só o par de notas
-  suaves E5→B5 (estéreo, pico −9 dBFS) e vai direto para o OGG via `keep`.
+- Jingles/UI (`som_ligar`, `rodada_derrota`, `jogo_derrota`, `selecao_personagem`,
+  `alerta_troca`) e o tique de relógio `tick`: scores `.song` em `fontes/` (o antigo
+  `campeao` de 3,00 s foi substituído pelo `jogo_vitoria`). `selecao_personagem.song` é só o
+  par de notas suaves E5→B5 (estéreo, pico −9 dBFS) e vai direto para o OGG via `keep`.
+- `tick`: score `fontes/tick.song` (600 BPM, 0,08 s; estalo de ruído 1,7–6,5 kHz + duas
+  ressonâncias metálicas FM + corpo grave ~270 Hz, estéreo, pico −7 dBFS), renderizado e
+  copiado direto para o OGG via `keep`. Substitui o antigo bipe B5 e também é usado como
+  prévia de volume nas barras do modal de áudio (`Sound.previewTick`).
 - `alerta_troca`: score `fontes/alerta_troca.song` (150 BPM, 1,25 beat = 0,50 s; duas notas
   suaves D5→A5 em triangle abafado + halo sine D6 bem abaixo, reverb curto; estéreo, pico
   −7 dBFS), renderizado e copiado direto para o OGG via `keep` — o mesmo esquema do
@@ -159,9 +162,10 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
 
 ## Integração (feita)
 
-Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 21 efeitos/jingles/UI +
-`bombarena_partida.ogg` = 22 OGGs; o score da música fica em `sons/fontes/bombarena_partida.song`,
-e há também os scores `selecao_personagem.song`, `alerta_troca.song` e `escudo_expirar.song`).
+Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 20 efeitos/jingles/UI +
+`bombarena_partida.ogg` = 21 OGGs; o `som_desligar.ogg` foi removido na v1.5.2.4; o score da
+música fica em `sons/fontes/bombarena_partida.song`, e há também os scores
+`selecao_personagem.song`, `alerta_troca.song`, `escudo_expirar.song` e `tick.song`).
 O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
 `Content-Type: audio/ogg` e cache de 1 dia. No cliente (`public/game.js`), o objeto `Sound`:
 
@@ -171,8 +175,11 @@ O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
 - toca efeitos e jingles com `AudioBufferSourceNode` e os ganhos relativos da tabela de níveis
   (`SOUND_GAIN`; a música da partida fica em `music: 0.25` para não abafar os efeitos), com um
   compressor no caminho principal; o botão 🔊/🔇 controla o ganho master
-  (`MASTER_GAIN`) e os sons de UI tocam num barramento próprio, então `som_ligar`/`som_desligar`
-  soam mesmo com o som desligado;
+  (`MASTER_GAIN`), ao ligar toca `som_ligar` e ao desligar fica em silêncio (não existe mais
+  `som_desligar.ogg`); o `som_ligar` toca no barramento `uiBus` mesmo com o mudo geral ligado,
+  mas os botões de mudo das faixas do modal não o disparam. As barras de volume chamam
+  `Sound.previewTick(ch)`, que toca `tick` uma vez por mudança real de valor no volume-alvo da
+  faixa (geral/música/efeitos);
 - usa `loop = true` só para `bombarena_partida`, com fade curto ao parar; a música é
   sincronizada com a fase da sala em `syncMatchAudio()` e para em `matchEnd`. O
   `jogo_vitoria` é tocado uma única vez como jingle (sem `loop`), com fade curto no fim.

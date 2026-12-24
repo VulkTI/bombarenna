@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bot Fácil · Boneco de Neve (arena)">
+  <defs>
+    <radialGradient id="nf-snow" cx="36%" cy="30%" r="78%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.58" stop-color="#eef9ff"/>
+      <stop offset="0.86" stop-color="#c6e4fb"/>
+      <stop offset="1" stop-color="#8ebce6"/>
+    </radialGradient>
+    <linearGradient id="nf-scarf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9bfbe6"/>
+      <stop offset="0.5" stop-color="#4ee0c8"/>
+      <stop offset="1" stop-color="#17a394"/>
+    </linearGradient>
+    <linearGradient id="nf-hat" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3a4358"/>
+      <stop offset="0.45" stop-color="#1b2231"/>
+      <stop offset="1" stop-color="#090c15"/>
+    </linearGradient>
+  </defs>
+  <!-- bracos de graveto: esquerdo relaxado, direito acenando -->
+  <g fill="none" stroke="#6e4525" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 72 L19 82"/>
+    <path d="M26 78.8 L14 75.5"/>
+    <path d="M24.5 80.4 L20 91.5"/>
+    <path d="M84 72 L108 57"/>
+    <path d="M100 62.5 L106.5 50.5"/>
+    <path d="M103 59.8 L113.5 61"/>
+  </g>
+  <!-- bolas de neve -->
+  <circle cx="64" cy="92.5" r="27" fill="url(#nf-snow)" stroke="#3f6d9f" stroke-width="3.8"/>
+  <circle cx="64" cy="70" r="22" fill="url(#nf-snow)" stroke="#3f6d9f" stroke-width="3.8"/>
+  <circle cx="64" cy="45" r="19" fill="url(#nf-snow)" stroke="#3f6d9f" stroke-width="3.8"/>
+  <!-- brilho gelado -->
+  <path d="M44 90.5 C48 79.5 55 72.8 64 69" fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="3" stroke-linecap="round"/>
+  <!-- cartola inclinada com fita turquesa -->
+  <g transform="rotate(-7 64 30)">
+    <path d="M50.5 30.5 L48.5 13.5 Q64 9 79.5 13.5 L77.5 30.5 Z" fill="url(#nf-hat)" stroke="#04060c" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M52.6 16.4 L51.4 27.4" fill="none" stroke="rgba(190,214,245,0.42)" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse cx="64" cy="30.5" rx="25" ry="5.8" fill="#0d111c" stroke="rgba(255,255,255,0.22)" stroke-width="1.8"/>
+    <ellipse cx="64" cy="11" rx="12" ry="2.4" fill="rgba(255,255,255,0.15)"/>
+    <path d="M50.2 22 L51 27.6 Q64 24.6 77 27.6 L77.8 22 Q64 25 50.2 22 Z" fill="#4ee0c8" stroke="#0b5a55" stroke-width="1.6" stroke-linejoin="round"/>
+    <rect x="59" y="20.6" width="10" height="8" rx="2" fill="#ffd257" stroke="#8a5a00" stroke-width="1.6"/>
+    <rect x="61.7" y="22.8" width="4.6" height="3.6" rx="0.8" fill="#7a4a00"/>
+  </g>
+  <!-- cachecol turquesa -->
+  <path d="M46 55 C55 60 73 60 82 55 L83 63 C73 68 55 68 45 63 Z" fill="url(#nf-scarf)" stroke="#0b5a55" stroke-width="3"/>
+  <path d="M73.5 63 L81 63 L84 84 L74.5 87 Z" fill="url(#nf-scarf)" stroke="#0b5a55" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M75.5 76 L83 75.2" fill="none" stroke="#d8fff6" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M76 85 v4.5 M79.8 84 v4.5" stroke="#d8fff6" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M50 58.5 C58 61.5 70 61.5 78 58.5" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- botoes de carvao -->
+  <circle cx="64" cy="71.5" r="3.4" fill="#1a2233"/>
+  <circle cx="64" cy="82" r="3.6" fill="#1a2233"/>
+  <circle cx="64" cy="93" r="3.8" fill="#1a2233"/>
+  <circle cx="62.8" cy="70.3" r="0.9" fill="#ffffff" opacity="0.5"/>
+  <circle cx="62.8" cy="80.8" r="0.9" fill="#ffffff" opacity="0.5"/>
+  <circle cx="62.8" cy="91.8" r="0.9" fill="#ffffff" opacity="0.5"/>
+  <!-- sobrancelhas relaxadas -->
+  <path d="M53 38.2 Q56.5 36.3 60 38" fill="none" stroke="#1d2a40" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M68 38 Q71.5 36.3 75 38.2" fill="none" stroke="#1d2a40" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- olhos felizes fechados -->
+  <path d="M51.5 44.6 Q56 39.4 60.5 44.6" fill="none" stroke="#161d2c" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M67.5 44.6 Q72 39.4 76.5 44.6" fill="none" stroke="#161d2c" stroke-width="3.6" stroke-linecap="round"/>
+  <!-- bochechas coradas -->
+  <circle cx="49.5" cy="49" r="3" fill="rgba(255,140,165,0.55)"/>
+  <circle cx="78.5" cy="50" r="3" fill="rgba(255,140,165,0.55)"/>
+  <!-- nariz de cenoura -->
+  <path d="M64 46 L80 48.8 L64 52 Z" fill="#ff9326" stroke="#8a3c00" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M67.5 47.6 L74 48.7" stroke="rgba(255,255,255,0.55)" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- sorrisinho de carvao -->
+  <g fill="#1a2233">
+    <circle cx="56.5" cy="52.4" r="1.35"/>
+    <circle cx="60" cy="53.9" r="1.35"/>
+    <circle cx="64" cy="54.4" r="1.35"/>
+    <circle cx="68" cy="53.9" r="1.35"/>
+    <circle cx="71.5" cy="52.4" r="1.35"/>
+  </g>
+</svg>
