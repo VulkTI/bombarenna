@@ -31,10 +31,25 @@ const MAX_PLAYERS = 4;
 
 const STEP_BASE = 145;           // ms por casa no nível de velocidade 0
 const STEP_FACTOR = 0.86;        // redução por nível de velocidade
-const MAX_SPEED = 4;
-const MAX_RANGE = 6;
+// v1.5: acúmulos de power-ups limitados a 3x (exceto +bomba, que continua
+// guardando até MAX_EXTRAS). +alcance base é 1, então o efetivo máximo é 4.
+const MAX_SPEED = 3;
+const MAX_RANGE_STACKS = 3;
+const MAX_RANGE = 1 + MAX_RANGE_STACKS;
 const MAX_BOMBS = 6;
 const MAX_EXTRAS = MAX_BOMBS - 1; // bombas extras que podem ficar guardadas
+// v1.5: NUKE substitui a bomba padrão. O jogador segura o botão por 0,7 s para
+// lançá-la na casa-alvo; a explosão cobre um círculo de raio 2 casas.
+const MAX_NUKE_STACKS = 3;
+const NUKE_RADIUS = 2;
+const NUKE_HOLD_MS = 700;
+const NUKE_TARGET_MAX_DIST = 6;  // distância máx. (Manhattan) entre jogador e alvo
+const NUKE_BLAST_DELTAS = [];
+for (let ndy = -NUKE_RADIUS; ndy <= NUKE_RADIUS; ndy++) {
+  for (let ndx = -NUKE_RADIUS; ndx <= NUKE_RADIUS; ndx++) {
+    if (ndx * ndx + ndy * ndy <= NUKE_RADIUS * NUKE_RADIUS) NUKE_BLAST_DELTAS.push([ndx, ndy]);
+  }
+}
 let POWERUP_CHANCE = 0.36;
 
 // Movimento contínuo (por pixel): cada jogador tem uma caixa de colisão
@@ -65,11 +80,11 @@ const RANGE_BUFF_MS = Math.max(50, envNumber('ARENA_RANGE_MS', 10000));
 const SPEED_BUFF_MS = Math.max(50, envNumber('ARENA_SPEED_MS', 7000));
 
 // Fila de tipos de power-up só para testes determinísticos:
-// ARENA_POWERUP_KINDS=f,s,b faz os próximos tijolos derrubados revelarem esses tipos.
+// ARENA_POWERUP_KINDS=f,s,b,n faz os próximos tijolos derrubados revelarem esses tipos.
 const POWERUP_KINDS = String(process.env.ARENA_POWERUP_KINDS || '')
   .split(',')
   .map((s) => s.trim())
-  .filter((k) => k === 'b' || k === 'f' || k === 's');
+  .filter((k) => k === 'b' || k === 'f' || k === 's' || k === 'n');
 let powerupKindSeq = 0;
 
 // Habilidades ativas e tempos de cada personagem (v1.4.0).
@@ -314,6 +329,16 @@ const server = http.createServer((req, res) => {
       shieldExplosions: 1,
       botSwapChance: BOT_CHAR_SWAP_CHANCE,
       fuseMs: FUSE_MS,
+      // v1.5: tetos de acúmulo (3x; +bomba inalterado) e regras do NUKE
+      maxSpeedStacks: MAX_SPEED,
+      maxRangeStacks: MAX_RANGE_STACKS,
+      maxRange: MAX_RANGE,
+      maxExtraBombs: MAX_EXTRAS,
+      maxNukeStacks: MAX_NUKE_STACKS,
+      nukeRadius: NUKE_RADIUS,
+      nukeHoldMs: NUKE_HOLD_MS,
+      nukeTargetMaxDist: NUKE_TARGET_MAX_DIST,
+      nukeBlastCells: NUKE_BLAST_DELTAS.length,
     }));
     return;
   }
@@ -500,6 +525,7 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     // que não recarregam e só são usadas enquanto a padrão está em recarga.
     bombsMax: 1,
     extraBombs: 0,
+    nuke: 0,                  // v1.5: cargas de NUKE (substitui a bomba padrão)
     activeBombs: 0,
     activeDefault: 0,
     range: 1,
@@ -723,6 +749,7 @@ function startRound(room, now) {
     p.bombPressed = false;
     p.bombsMax = 1;
     p.extraBombs = 0;
+    p.nuke = 0;
     p.activeBombs = 0;
     p.activeDefault = 0;
     p.range = 1;
@@ -766,6 +793,7 @@ function abortToLobby(room) {
     p.activeBombs = 0;
     p.activeDefault = 0;
     p.extraBombs = 0;
+    p.nuke = 0;
     p.range = 1;
     p.rangeUntil = 0;
     p.speed = 0;
@@ -1033,6 +1061,12 @@ function canPlantBomb(p) {
   return (p.activeDefault || 0) < 1 || (p.extraBombs || 0) > 0;
 }
 
+// v1.5: a bomba padrão e o NUKE ocupam o mesmo slot (a padrão recarrega; o
+// NUKE é consumido do estoque e devolve a bomba padrão em seguida).
+function isDefaultSlot(kind) {
+  return kind === 'default' || kind === 'nuke';
+}
+
 // ---------------------------------------------------------------------------
 // Movimento
 // ---------------------------------------------------------------------------
@@ -1076,10 +1110,13 @@ function collectPowerup(room, p, now) {
     p.range = Math.min(MAX_RANGE, p.range + 1);
     p.rangeUntil = now + RANGE_BUFF_MS;
   } else if (u.k === 's') {
-    // +velocidade temporário: +1 nível e recomeça a contagem de 7 s.
+    // +velocidade temporário: +1 nível (até 3x) e recomeça a contagem de 7 s.
     p.speed = Math.min(MAX_SPEED, p.speed + 1);
     p.speedUntil = now + SPEED_BUFF_MS;
     p.stepMs = stepMsForPlayer(p);
+  } else if (u.k === 'n') {
+    // v1.5: NUKE fica armado como arma da bomba padrão (até 3 cargas).
+    p.nuke = Math.min(MAX_NUKE_STACKS, (p.nuke || 0) + 1);
   }
   room.fx.push({ k: 'pickup', x: p.cx, y: p.cy, kind: u.k, id: p.id, char: p.char });
 }
@@ -1266,21 +1303,8 @@ function nearestCell(p) {
   return [p.cx, p.cy];
 }
 
-function placeBomb(room, p, now, req) {
-  if (!p.alive || !p.inRound) return false;
-  updateTemporaryBuffs(room, p, now);
-  if (p.activeBombs >= MAX_BOMBS) return false;
-  // A bomba padrão tem prioridade; quando ela está em recarga, uma bomba do
-  // estoque extra (+bomba) é consumida — extras não recarregam.
-  let kind;
-  if ((p.activeDefault || 0) < 1) kind = 'default';
-  else if ((p.extraBombs || 0) > 0) kind = 'extra';
-  else return false;
-  const [x, y] = nearestCell(p);
-  if (room.map[y][x] !== T_EMPTY) return false;
-  if (bombAt(room, x, y)) return false;
-  if (kind === 'extra') p.extraBombs = Math.max(0, p.extraBombs - 1);
-  const rid = Number.isInteger(req) && req > 0 ? req : null;
+function spawnBomb(room, p, now, kind, x, y, rid) {
+  const range = kind === 'nuke' ? NUKE_RADIUS : p.range;
   const id = ++bombSeq;
   room.bombs.push({
     id,
@@ -1290,7 +1314,7 @@ function placeBomb(room, p, now, req) {
     owner: p,
     kind,
     char: p.char || 'robo',
-    range: p.range,
+    range,
     placedAt: now,
     explodeAt: now + FUSE_MS,
     frozenUntil: 0,
@@ -1301,17 +1325,67 @@ function placeBomb(room, p, now, req) {
     req: rid,
   });
   p.activeBombs += 1;
-  if (kind === 'default') p.activeDefault = (p.activeDefault || 0) + 1;
+  if (isDefaultSlot(kind)) p.activeDefault = (p.activeDefault || 0) + 1;
+  if (kind === 'nuke') p.nuke = Math.max(0, (p.nuke || 0) - 1);
   room.fx.push({ k: 'drop', x, y, id: p.id, req: rid, kind, char: p.char || 'robo' });
   return true;
+}
+
+function placeBomb(room, p, now, req) {
+  if (!p.alive || !p.inRound) return false;
+  updateTemporaryBuffs(room, p, now);
+  if (p.activeBombs >= MAX_BOMBS) return false;
+  // A bomba padrão tem prioridade; quando ela está em recarga, uma bomba do
+  // estoque extra (+bomba) é consumida — extras não recarregam. Com NUKE
+  // armado, a bomba padrão vira um NUKE (e o NUKE é consumido).
+  let kind;
+  if ((p.activeDefault || 0) < 1) kind = (p.nuke || 0) > 0 ? 'nuke' : 'default';
+  else if ((p.extraBombs || 0) > 0) kind = 'extra';
+  else return false;
+  const [x, y] = nearestCell(p);
+  if (room.map[y][x] !== T_EMPTY) return false;
+  if (bombAt(room, x, y)) return false;
+  if (kind === 'extra') p.extraBombs = Math.max(0, p.extraBombs - 1);
+  const rid = Number.isInteger(req) && req > 0 ? req : null;
+  return spawnBomb(room, p, now, kind, x, y, rid);
+}
+
+// v1.5: valida e planta o NUKE na casa-alvo capturada quando o botão começou a
+// ser segurado. O cliente decide o momento (0,7 s); o servidor confere que o
+// jogador está vivo, tem NUKE, o slot padrão está livre e o alvo é uma casa
+// vazia, sem bomba, a uma distância razoável do jogador.
+function nukeTargetCell(room, p, msg) {
+  const x = Number(msg && msg.x);
+  const y = Number(msg && msg.y);
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return null;
+  if (room.map[y][x] !== T_EMPTY) return null;
+  if (bombAt(room, x, y)) return null;
+  const [px, py] = nearestCell(p);
+  if (Math.abs(x - px) + Math.abs(y - py) > NUKE_TARGET_MAX_DIST) return null;
+  return [x, y];
+}
+
+function placeNuke(room, p, now, msg, req) {
+  if (!p.alive || !p.inRound) return false;
+  updateTemporaryBuffs(room, p, now);
+  if ((p.nuke || 0) < 1) return false;
+  if ((p.activeDefault || 0) >= 1) return false; // NUKE ocupa o slot da padrão
+  if (p.activeBombs >= MAX_BOMBS) return false;
+  const target = nukeTargetCell(room, p, msg);
+  if (!target) return false;
+  const [x, y] = target;
+  const rid = Number.isInteger(req) && req > 0 ? req : null;
+  return spawnBomb(room, p, now, 'nuke', x, y, rid);
 }
 
 function rollPowerup() {
   if (POWERUP_KINDS.length) return POWERUP_KINDS[powerupKindSeq++ % POWERUP_KINDS.length];
   const r = Math.random();
-  if (r < 0.4) return 'f';
-  if (r < 0.72) return 'b';
-  return 's';
+  if (r < 0.34) return 'f';
+  if (r < 0.6) return 'b';
+  if (r < 0.85) return 's';
+  return 'n';
 }
 
 function destroyBrick(room, x, y, now) {
@@ -1367,7 +1441,7 @@ function sealCells(room, cells) {
     if (!sealed.has(key(b.x, b.y))) return true;
     if (b.owner) {
       b.owner.activeBombs = Math.max(0, b.owner.activeBombs - 1);
-      if (b.kind === 'default') b.owner.activeDefault = Math.max(0, (b.owner.activeDefault || 0) - 1);
+      if (isDefaultSlot(b.kind)) b.owner.activeDefault = Math.max(0, (b.owner.activeDefault || 0) - 1);
     }
     if (b.frozenBy) {
       const fo = room.players.get(b.frozenBy);
@@ -1539,7 +1613,7 @@ function processExplosions(room, now) {
     room.bombs.splice(bi, 1);
     if (bomb.owner) {
       bomb.owner.activeBombs = Math.max(0, bomb.owner.activeBombs - 1);
-      if (bomb.kind === 'default') bomb.owner.activeDefault = Math.max(0, (bomb.owner.activeDefault || 0) - 1);
+      if (isDefaultSlot(bomb.kind)) bomb.owner.activeDefault = Math.max(0, (bomb.owner.activeDefault || 0) - 1);
     }
     // v1.4.1: a recarga do Toque Congelante só começa quando a bomba congelada explode.
     if (bomb.frozenBy) {
@@ -1551,30 +1625,56 @@ function processExplosions(room, now) {
     }
     const bchar = bomb.char || (bomb.owner && bomb.owner.char) || 'robo';
 
-    const cells = [[bomb.x, bomb.y]];
-    for (let dir = 1; dir <= 4; dir++) {
-      const [dx, dy] = dirDelta(dir);
-      for (let i = 1; i <= bomb.range; i++) {
-        const x = bomb.x + dx * i;
-        const y = bomb.y + dy * i;
+    const cells = [];
+    const chained = (x, y) => {
+      const other = bombAt(room, x, y);
+      if (!other || other.exploding) return;
+      // Reação em cadeia: a bomba atingida explode na hora (mesmo congelada).
+      other.explodeAt = now;
+      other.frozenUntil = 0;
+      if (!other.queued) {
+        other.queued = true;
+        queue.push(other);
+      }
+    };
+    if (bomb.kind === 'nuke') {
+      // v1.5: NUKE cobre o círculo de raio 2 casas (dx²+dy² <= 4). Paredes
+      // fixas e limites só ficam de fora; tijolos são destruídos e bombas no
+      // círculo entram em reação em cadeia.
+      for (const [dx, dy] of NUKE_BLAST_DELTAS) {
+        const x = bomb.x + dx;
+        const y = bomb.y + dy;
+        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
         const tile = room.map[y][x];
-        if (tile === T_WALL) break;
+        if (tile === T_WALL) continue;
         if (tile === T_BRICK) {
           cells.push([x, y]);
           destroyBrick(room, x, y, now);
-          break;
+          continue;
         }
         cells.push([x, y]);
-        const other = bombAt(room, x, y);
-        if (other && !other.exploding) {
-          // Reação em cadeia: a bomba atingida explode na hora (mesmo congelada).
-          other.explodeAt = now;
-          other.frozenUntil = 0;
-          if (!other.queued) {
-            other.queued = true;
-            queue.push(other);
+        chained(x, y);
+      }
+    } else {
+      cells.push([bomb.x, bomb.y]);
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        for (let i = 1; i <= bomb.range; i++) {
+          const x = bomb.x + dx * i;
+          const y = bomb.y + dy * i;
+          const tile = room.map[y][x];
+          if (tile === T_WALL) break;
+          if (tile === T_BRICK) {
+            cells.push([x, y]);
+            destroyBrick(room, x, y, now);
+            break;
           }
-          break;
+          cells.push([x, y]);
+          const other = bombAt(room, x, y);
+          if (other && !other.exploding) {
+            chained(x, y);
+            break;
+          }
         }
       }
     }
@@ -1868,6 +1968,8 @@ function snapshot(room, now) {
         // Bombas: 1 padrão (recarrega) + estoque de extras (+bomba, não recarrega)
         bombs: 1 + (p.extraBombs || 0),
         extra: p.extraBombs || 0,
+        // v1.5: cargas de NUKE armadas (a próxima bomba padrão vira NUKE)
+        nuke: p.nuke || 0,
         active: p.activeBombs,
         activeDefault: p.activeDefault || 0,
         // Poderes temporários: range/speed efetivos e tempo restante (ms)
@@ -2044,6 +2146,18 @@ function dangerMap(room, extraBomb, now) {
   const bombs = extraBomb ? room.bombs.concat([extraBomb]) : room.bombs;
   for (const b of bombs) {
     const t = b.explodeAt;
+    if (b.kind === 'nuke') {
+      // v1.5: área de explosão do NUKE é o círculo de raio 2 (paredes fixas e
+      // limites ficam de fora; tijolos e casas além deles são atingidos).
+      for (const [dx, dy] of NUKE_BLAST_DELTAS) {
+        const x = b.x + dx;
+        const y = b.y + dy;
+        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+        if (room.map[y][x] === T_WALL) continue;
+        if (t < d[y][x]) d[y][x] = t;
+      }
+      continue;
+    }
     if (t < d[b.y][b.x]) d[b.y][b.x] = t;
     for (let dir = 1; dir <= 4; dir++) {
       const [dx, dy] = dirDelta(dir);
@@ -2061,7 +2175,14 @@ function dangerMap(room, extraBomb, now) {
 }
 
 function canBombSafely(room, p, now) {
-  const ghost = { x: p.cx, y: p.cy, range: p.range, explodeAt: now + FUSE_MS };
+  const nukeNext = (p.nuke || 0) > 0 && (p.activeDefault || 0) < 1;
+  const ghost = {
+    x: p.cx,
+    y: p.cy,
+    range: nukeNext ? NUKE_RADIUS : p.range,
+    explodeAt: now + FUSE_MS,
+    kind: nukeNext ? 'nuke' : 'default',
+  };
   const danger = dangerMap(room, ghost, now);
   const stepMs = stepMsForPlayer(p);
   const deadline = now + FUSE_MS + 550;
@@ -2650,6 +2771,22 @@ function handleMessage(ws, msg, now) {
       // validada/plantada na hora (sem esperar o próximo tick) e confirmada no
       // snapshot imediato; o cliente a antecipa localmente (render + cooldown).
       if (placeBomb(room, p, now, req)) broadcastState(room, now);
+      else deny();
+      return;
+    }
+
+    case 'nuke': {
+      // v1.5: lançamento do NUKE (segurar o botão por 0,7 s no cliente). O
+      // servidor só valida (vivo, tem NUKE, slot padrão livre, alvo razoável).
+      const req = Number.isInteger(msg.req) && msg.req > 0 ? msg.req : null;
+      const deny = () => {
+        if (req != null) send(p.ws, { t: 'bombDenied', req });
+      };
+      if (room.phase !== 'playing' || !p.inRound || !p.alive) {
+        deny();
+        return;
+      }
+      if (placeNuke(room, p, now, msg, req)) broadcastState(room, now);
       else deny();
       return;
     }

@@ -11,6 +11,16 @@
   const W = COLS * TILE;
   const H = ROWS * TILE;
   const FUSE_MS = 2200;
+  const NUKE_HOLD_MS = 700; // v1.5: segurar o botão de bomba p/ lançar o NUKE
+  const NUKE_RADIUS = 2; // raio (em casas) da explosão do NUKE
+  const NUKE_DROP_MS = 600; // animação da bomba nuclear caindo do céu
+  const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
+  const NUKE_BLAST_CELLS = [];
+  for (let ndy = -NUKE_RADIUS; ndy <= NUKE_RADIUS; ndy++) {
+    for (let ndx = -NUKE_RADIUS; ndx <= NUKE_RADIUS; ndx++) {
+      if (ndx * ndx + ndy * ndy <= NUKE_RADIUS * NUKE_RADIUS) NUKE_BLAST_CELLS.push([ndx, ndy]);
+    }
+  }
   const FLAME_MS = 480;
   const TARGET = 3;
   const T_WALL = 1;
@@ -234,9 +244,71 @@
   };
   const MASTER_GAIN = 0.85;
 
+  // v1.5: preferências de áudio (volume geral, música e efeitos + mudo por
+  // faixa). O mudo geral continua sendo S.soundOn (sincronizado com a chave
+  // antiga bombarena_sound). Persistido em localStorage.
+  const AUDIO_KEY = 'bombarena_audio_v1';
+  const clampVol = (v, fallback = 100) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  };
+  const AudioState = {
+    master: 100,
+    music: 100,
+    sfx: 100,
+    muteMusic: false,
+    muteSfx: false,
+    load() {
+      let o = null;
+      try {
+        o = JSON.parse(storeGet(AUDIO_KEY) || 'null');
+      } catch (_) {
+        o = null;
+      }
+      if (o && typeof o === 'object') {
+        this.master = clampVol(o.master, 100);
+        this.music = clampVol(o.music, 100);
+        this.sfx = clampVol(o.sfx, 100);
+        this.muteMusic = !!o.muteMusic;
+        this.muteSfx = !!o.muteSfx;
+        if (typeof o.soundOn === 'boolean') S.soundOn = o.soundOn;
+      }
+    },
+    save() {
+      storeSet(
+        AUDIO_KEY,
+        JSON.stringify({
+          master: this.master,
+          music: this.music,
+          sfx: this.sfx,
+          muteMusic: this.muteMusic,
+          muteSfx: this.muteSfx,
+          soundOn: !!S.soundOn,
+        })
+      );
+      storeSet('bombarena_sound', S.soundOn ? '1' : '0');
+    },
+    masterTarget() {
+      if (!S.soundOn) return 0;
+      return MASTER_GAIN * (this.master / 100);
+    },
+    sfxTarget() {
+      return this.muteSfx ? 0 : this.sfx / 100;
+    },
+    musicTarget() {
+      return this.muteMusic ? 0 : this.music / 100;
+    },
+    sfxAudible() {
+      return !!S.soundOn && !this.muteSfx && this.master > 0 && this.sfx > 0;
+    },
+  };
+
   const Sound = {
     ctx: null,
     master: null,
+    sfxBus: null,
+    musicBus: null,
     uiBus: null,
     buffers: new Map(),
     loading: new Map(),
@@ -253,7 +325,7 @@
         const ctx = new AC();
         this.ctx = ctx;
         const master = ctx.createGain();
-        master.gain.value = S.soundOn ? MASTER_GAIN : 0;
+        master.gain.value = AudioState.masterTarget();
         this.master = master;
         let out = master;
         if (typeof ctx.createDynamicsCompressor === 'function') {
@@ -267,6 +339,17 @@
           out = comp;
         }
         out.connect(ctx.destination);
+        // Barramentos separados: efeitos (sfxBus) e música (musicBus) passam
+        // pelo master; os avisos de interface (uiBus) tocam sempre para o
+        // jogador ouvir o retorno ao ligar/desligar o som.
+        const sfx = ctx.createGain();
+        sfx.gain.value = AudioState.sfxTarget();
+        sfx.connect(master);
+        this.sfxBus = sfx;
+        const music = ctx.createGain();
+        music.gain.value = AudioState.musicTarget();
+        music.connect(master);
+        this.musicBus = music;
         const ui = ctx.createGain();
         ui.gain.value = 1;
         ui.connect(ctx.destination);
@@ -274,6 +357,8 @@
       } catch (_) {
         this.ctx = null;
         this.master = null;
+        this.sfxBus = null;
+        this.musicBus = null;
         this.uiBus = null;
         return;
       }
@@ -333,7 +418,9 @@
     play(name, opts) {
       if (!this.ctx || !this.master) return null;
       const o = opts || {};
-      if (!o.force && !S.soundOn) return null;
+      const bus = o.bus || this.sfxBus || this.master;
+      if (o.bus !== this.uiBus && !AudioState.sfxAudible()) return null;
+      if (o.bus === this.uiBus && !this.ctx) return null;
       const buf = this.buffers.get(name);
       if (!buf) {
         this.load(name);
@@ -346,7 +433,7 @@
         const g = ctx.createGain();
         g.gain.value = o.gain != null ? o.gain : (SOUND_GAIN[name] != null ? SOUND_GAIN[name] : 0.6);
         src.connect(g);
-        g.connect(o.bus || this.master);
+        g.connect(bus);
         src.start(0);
         return { src, gain: g };
       } catch (_) {
@@ -372,7 +459,7 @@
         g.gain.setValueAtTime(0.0001, t0);
         g.gain.exponentialRampToValueAtTime(Math.max(0.0002, target), t0 + Math.max(0.02, fadeIn));
         src.connect(g);
-        g.connect(this.master);
+        g.connect(this.musicBus || this.master);
         const handle = { src, gain: g };
         src.onended = () => {
           if (this.musicNode === handle) this.musicNode = null;
@@ -432,9 +519,28 @@
     setEnabled(on) {
       if (!this.ctx || !this.master) return;
       const t = this.ctx.currentTime;
-      const g = this.master.gain;
-      g.cancelScheduledValues(t);
-      g.setTargetAtTime(on ? MASTER_GAIN : 0, t, 0.025);
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setTargetAtTime(on ? AudioState.masterTarget() : 0, t, 0.025);
+    },
+
+    // v1.5: aplica volumes/mudos das três faixas (geral, música e efeitos) com
+    // rampa curta para não estalar.
+    applyAudio(tau) {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime;
+      const tc = Math.max(0.01, tau == null ? 0.03 : tau);
+      const ramp = (param, value) => {
+        if (!param) return;
+        try {
+          param.cancelScheduledValues(t);
+          param.setTargetAtTime(value, t, tc);
+        } catch (_) {
+          /* ignora */
+        }
+      };
+      if (this.master) ramp(this.master.gain, AudioState.masterTarget());
+      if (this.sfxBus) ramp(this.sfxBus.gain, AudioState.sfxTarget());
+      if (this.musicBus) ramp(this.musicBus.gain, AudioState.musicTarget());
     },
 
     ui(name) {
@@ -449,7 +555,7 @@
     // Efeitos sintetizados das habilidades (sem arquivos extras): ondas curtas
     // de osciladores para escudo, congelamento, empurrão, teleporte e recusa.
     synth(kind) {
-      if (!this.ctx || !this.master || !S.soundOn) return;
+      if (!this.ctx || !this.master || !AudioState.sfxAudible()) return;
       try {
         const ctx = this.ctx;
         const t0 = ctx.currentTime + 0.005;
@@ -474,7 +580,7 @@
           g.gain.exponentialRampToValueAtTime(vol, st + 0.015);
           g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
           osc.connect(g);
-          g.connect(this.master);
+          g.connect(this.sfxBus || this.master);
           osc.start(st);
           osc.stop(st + dur + 0.02);
         }
@@ -484,7 +590,9 @@
     },
     brick() { this.play('brick'); },
     pickup(kind) {
-      this.play(kind === 'f' ? 'pickup_f' : kind === 'b' ? 'pickup_b' : 'pickup_s');
+      this.play(
+        kind === 'f' ? 'pickup_f' : kind === 'b' ? 'pickup_b' : kind === 'n' ? 'pickup_b' : 'pickup_s'
+      );
     },
     burn() { this.play('burn'); },
     die() { this.play('die'); },
@@ -586,7 +694,9 @@
         if (tc) {
           const ts = getComputedStyle(tc);
           if (ts.display !== 'none' && ts.position !== 'absolute') {
-            used += tc.offsetHeight + (parseFloat(ts.marginTop) || 0) + (parseFloat(ts.marginBottom) || 0) + 8;
+            // v1.5: margens automáticas centralizam os controles no espaço
+            // vazio; só a altura deles entra na conta (sem ler margem usada).
+            used += tc.offsetHeight + 6;
           }
         }
       }
@@ -753,9 +863,85 @@
 
   function updateSoundBtn() {
     const btn = $('btnSound');
+    if (!btn) return;
     btn.textContent = S.soundOn ? '🔊' : '🔇';
     btn.classList.toggle('muted', !S.soundOn);
     btn.title = S.soundOn ? 'Desligar sons' : 'Ligar sons';
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-pressed', S.soundOn ? 'false' : 'true');
+  }
+
+  // v1.5: modal de áudio (engrenagem no canto superior direito). Cada faixa
+  // tem uma barra (0–100) e um botão de mudo; o mudo geral é o mesmo do botão
+  // de som da topbar. Tudo fica salvo em localStorage.
+  function renderAudioModal() {
+    const rows = document.querySelectorAll('#audioRows [data-audio]');
+    if (!rows.length) return;
+    rows.forEach((row) => {
+      const ch = row.getAttribute('data-audio');
+      const slider = row.querySelector('[data-audio-slider]');
+      const valEl = row.querySelector('.audio-val');
+      const btn = row.querySelector('[data-audio-mute]');
+      const val = ch === 'master' ? AudioState.master : ch === 'music' ? AudioState.music : AudioState.sfx;
+      const muted = ch === 'master' ? !S.soundOn : ch === 'music' ? AudioState.muteMusic : AudioState.muteSfx;
+      if (slider) {
+        if (document.activeElement !== slider) slider.value = String(val);
+        slider.style.setProperty('--fill', val + '%');
+        slider.setAttribute('aria-valuetext', `${val}%${muted ? ' (mudo)' : ''}`);
+      }
+      if (valEl) valEl.textContent = muted ? `${val}% · mudo` : `${val}%`;
+      row.classList.toggle('muted', muted);
+      if (btn) {
+        btn.textContent = muted ? '🔇' : ch === 'music' ? '🎵' : '🔊';
+        btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        const base =
+          ch === 'master' ? 'Silenciar tudo' : ch === 'music' ? 'Silenciar música' : 'Silenciar efeitos sonoros';
+        btn.title = muted ? base.replace('Silenciar', 'Ativar') : base;
+        btn.setAttribute('aria-label', btn.title);
+      }
+    });
+  }
+
+  function openAudioModal() {
+    const m = $('audioModal');
+    if (!m) return;
+    releaseAllInputs();
+    renderAudioModal();
+    m.classList.remove('hidden');
+    fitModalToViewport(m);
+  }
+
+  function closeAudioModal() {
+    const m = $('audioModal');
+    if (!m || m.classList.contains('hidden')) return;
+    resetModalViewport(m);
+    m.classList.add('hidden');
+  }
+
+  function audioChanged(playUi) {
+    AudioState.save();
+    Sound.applyAudio(0.03);
+    updateSoundBtn();
+    renderAudioModal();
+    if (playUi) Sound.ui(S.soundOn ? 'soundOn' : 'soundOff');
+  }
+
+  function setAudioChannel(ch, value) {
+    const v = clampVol(value, 100);
+    if (ch === 'master') AudioState.master = v;
+    else if (ch === 'music') AudioState.music = v;
+    else if (ch === 'sfx') AudioState.sfx = v;
+    else return;
+    audioChanged(false);
+  }
+
+  function toggleAudioMute(ch) {
+    soundUnlock();
+    if (ch === 'master') S.soundOn = !S.soundOn;
+    else if (ch === 'music') AudioState.muteMusic = !AudioState.muteMusic;
+    else if (ch === 'sfx') AudioState.muteSfx = !AudioState.muteSfx;
+    else return;
+    audioChanged(true);
   }
 
   function openHelp() {
@@ -1839,7 +2025,6 @@
       showScreen('game');
       resetRoomViewKeepSnap();
       if (!S.snap) renderRoomHud();
-      renderGameBadges();
     }
   }
 
@@ -1863,8 +2048,6 @@
     histPushGuard(msg.code);
     showScreen('game');
     updateSpecBanner();
-    renderRoomHud();
-    renderGameBadges();
     renderRoomHud();
     arenaChrome = '';
     fitArena();
@@ -1898,7 +2081,6 @@
     renderRequestPanel();
     if (S.spectator) {
       updateSpecBanner();
-      renderGameBadges();
       return;
     }
 
@@ -1918,7 +2100,6 @@
     } else if (S.screen === 'game' && S.snap) {
       renderHud(S.snap);
     }
-    renderGameBadges();
   }
 
   function handleState(snap) {
@@ -2299,6 +2480,9 @@
   // =========================================================================
   // HUD da partida
   // =========================================================================
+  // v1.5: card do jogador no HUD — ícone do personagem, nome com a coroa do
+  // anfitrião ao lado, vitórias (pontinhos e placar) e estado vivo/eliminado.
+  // Sem indicadores de power-up e sem configurações da sala durante a partida.
   function chipHtml(p, opts) {
     const you = S.you;
     const me = you && p.id === you.id;
@@ -2311,31 +2495,16 @@
     if (p.bot && p.botLevel) cls.push('bot-' + p.botLevel);
     const target = opts.target || TARGET;
     const ci = charInfo(p.char);
-    const secs = (ms) => Math.max(0, Math.ceil((ms || 0) / 1000));
-    const tags = [];
-    if (p.id === hostId) {
-      tags.push(`<span class="tag host crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>`);
-    }
-    if (p.conn === false) tags.push('<span class="tag off">off</span>');
     const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
     let status = '';
     if (opts.playing) {
-      if (!p.inRound) status = '⏳ Aguardando';
-      else if (p.alive) status = '🟢 Vivo';
-      else status = '💥 Eliminado';
-    }
-    let stats = '';
-    if (opts.playing && p.inRound) {
-      const rangeTxt = p.rangeLeft > 0 ? `🔥 ${p.range} <em>${secs(p.rangeLeft)}s</em>` : `🔥 ${p.range != null ? p.range : 1}`;
-      const speedTxt = p.speedLeft > 0 ? `⚡ ${p.speed} <em>${secs(p.speedLeft)}s</em>` : `⚡ ${p.speed != null ? p.speed : 0}`;
-      const bombsTxt = `💣 ${p.bombs != null ? p.bombs : 1}${p.extra > 0 ? ` <em>+${p.extra}</em>` : ''}`;
-      const shieldTxt = p.shieldLeft > 0 ? `<span class="chip-buff shield" title="Campo de força ativo">🛡 ${secs(p.shieldLeft)}s</span>` : '';
-      stats = `<span class="chip-stats">
-        <span title="Bombas: padrão + extras guardadas">${bombsTxt}</span>
-        <span title="Alcance das chamas${p.rangeLeft > 0 ? ' (temporário)' : ''}">${rangeTxt}</span>
-        <span title="Velocidade${p.speedLeft > 0 ? ' (temporária)' : ''}">${speedTxt}</span>
-        ${shieldTxt}
-      </span>`;
+      if (!p.inRound) {
+        status = '<span class="chip-status wait"><i class="chip-dot" aria-hidden="true"></i>Aguardando</span>';
+      } else if (p.alive) {
+        status = '<span class="chip-status alive"><i class="chip-dot" aria-hidden="true"></i>Vivo</span>';
+      } else {
+        status = '<span class="chip-status dead"><i class="chip-dot" aria-hidden="true"></i>Eliminado</span>';
+      }
     }
     const letter = p.bot && ci.id === 'robo'
       ? `<img src="${esc(botArtUrl(p.botLevel))}" alt="" width="40" height="40">`
@@ -2346,23 +2515,17 @@
       <span class="chip-avatar has-art" aria-hidden="true">${letter}</span>
       <span class="chip-main">
         <span class="chip-line">
-          <span class="dot"></span>
           <span class="chip-name">${esc(p.name)}</span>
-          <span class="chip-tags">${tags.join('')}</span>
+          ${p.id === hostId ? `<span class="chip-crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>` : ''}
+          ${p.conn === false ? '<span class="chip-off" title="Desconectado">off</span>' : ''}
           <span class="pips" aria-label="${p.score} de ${target} vitórias">${pips}</span>
         </span>
-        ${opts.playing ? `<span class="chip-sub"><span class="chip-status">${status}</span><span class="chip-score" title="${p.score} de ${target} vitórias">${p.score}/${target}</span>${stats}</span>` : ''}
+        <span class="chip-sub">
+          <span class="chip-score" title="${p.score} de ${target} vitórias">${p.score}/${target}</span>
+          ${status}
+        </span>
       </span>
     </div>`;
-  }
-
-  function renderGameBadges() {
-    const el = $('gameRoomBadge');
-    if (!el || !S.room) return;
-    const s = readSettings(S.room.settings);
-    let html = `<span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>`;
-    if (S.room.phase !== 'lobby') html += '<span class="state-badge live">● EM JOGO</span>';
-    el.innerHTML = html;
   }
 
   function renderRoomHud() {
@@ -2373,24 +2536,19 @@
       .join('');
     $('roundLabel').textContent = 'Preparando…';
     updateSpecBanner();
-    renderGameBadges();
     S.hudSig = '';
   }
 
   function renderHud(snap) {
     const hostId = S.room && S.room.hostId;
-    const vis = S.room ? readSettings(S.room.settings).visibility : 'public';
-    const secsLeft = (ms) => (ms > 0 ? Math.ceil(ms / 1000) : 0);
     const sig =
       snap.players
         .map((p) => [
           p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.botLevel, p.color, p.char,
-          p.bombs, p.extra, p.active, p.activeDefault, p.range, p.speed,
-          secsLeft(p.rangeLeft), secsLeft(p.speedLeft), secsLeft(p.shieldLeft),
         ].join(':'))
         .join('|') +
       '|' +
-      [snap.phase, snap.round, snap.target, hostId, S.you && S.you.id, S.spectator ? 1 : 0, vis].join(':');
+      [snap.phase, snap.round, snap.target || TARGET, hostId, S.you && S.you.id, S.spectator ? 1 : 0].join(':');
     if (sig !== S.hudSig) {
       S.hudSig = sig;
       const target = snap.target || TARGET;
@@ -2400,7 +2558,6 @@
         .join('');
       $('roundLabel').textContent =
         snap.phase === 'matchEnd' ? 'Fim de jogo' : snap.phase === 'roundEnd' ? 'Fim da rodada' : `Rodada ${snap.round}`;
-      renderGameBadges();
       // O HUD pode mudar de altura (nº de jogadores, quebra de linha, selos):
       // recalcula a arena para caber na tela sem rolar.
       if (S.screen === 'game') {
@@ -2614,7 +2771,11 @@
   // Botão de bomba (teclado, mouse e toque): afunda ao pressionar e SÓ planta
   // a bomba ao soltar. Segurar não planta, e um pointercancel/blur cancela sem
   // plantar. O mapa guarda cada fonte pressionada (tecla ou ponteiro).
-  const BombInput = { held: new Set() };
+  // v1.5 (NUKE): com carga armada, segurar por 0,7 s lança o NUKE na casa onde
+  // o jogador estava ao COMEÇAR a segurar; o anel de carga enche no sentido
+  // horário e some ao lançar/cancelar. Soltar antes cancela a carga e planta a
+  // bomba normalmente.
+  const BombInput = { held: new Set(), nuke: null };
   function bombBtnEls() {
     const out = [];
     for (const id of ['bombBtn', 'touchBomb']) {
@@ -2627,21 +2788,88 @@
     const on = BombInput.held.size > 0;
     for (const el of bombBtnEls()) el.classList.toggle('pressed', on);
   }
+  function clearNukeCharge() {
+    BombInput.nuke = null;
+    for (const el of bombBtnEls()) {
+      el.classList.remove('charging');
+      el.style.setProperty('--charge', '0');
+    }
+  }
+  function localMe() {
+    if (!S.you || S.spectator || !S.snap) return null;
+    return S.snap.players.find((p) => p.id === S.you.id) || null;
+  }
+  function startNukeCharge(source) {
+    if (BombInput.nuke) return;
+    if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
+    if (!$('overlay').classList.contains('hidden')) return;
+    if (!Net.ws || Net.ws.readyState !== 1) return;
+    const me = localMe();
+    if (!me || !me.alive || !me.inRound || !S.local.active) return;
+    if ((me.nuke || 0) <= 0) return;
+    const now = performance.now();
+    reconcileLocalBombs(S.snap, now);
+    const st = localBombStatus(S.snap, me, now);
+    if (st.defaultReady <= 0 || (st.pendingNuke || 0) >= (me.nuke || 0)) return;
+    // Casa do jogador no instante em que o botão começou a ser segurado.
+    const tx = Math.floor(S.local.x / TILE);
+    const ty = Math.floor(S.local.y / TILE);
+    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return;
+    BombInput.nuke = { source, startedAt: now, x: tx, y: ty };
+    for (const el of bombBtnEls()) {
+      el.classList.add('charging');
+      el.style.setProperty('--charge', '0');
+    }
+  }
+  function updateNukeHold(now) {
+    const n = BombInput.nuke;
+    if (!n) return;
+    let ok = false;
+    if (
+      S.screen === 'game' && S.snap && S.snap.phase === 'playing' && !S.spectator &&
+      S.you && Net.ws && Net.ws.readyState === 1 && $('overlay').classList.contains('hidden')
+    ) {
+      const me = localMe();
+      ok = !!me && me.alive && me.inRound && (me.nuke || 0) > 0 && BombInput.held.has(n.source);
+    }
+    if (!ok) {
+      clearNukeCharge();
+      return;
+    }
+    const t = Math.min(1, Math.max(0, (now - n.startedAt) / NUKE_HOLD_MS));
+    for (const el of bombBtnEls()) {
+      if (!el.classList.contains('charging')) el.classList.add('charging');
+      el.style.setProperty('--charge', t.toFixed(3));
+    }
+    if (t >= 1) {
+      const tx = n.x;
+      const ty = n.y;
+      BombInput.held.delete(n.source);
+      syncBombPressedVisual();
+      clearNukeCharge();
+      sendNukeAt(tx, ty);
+    }
+  }
   function bombPress(source) {
     if (S.screen !== 'game') return false;
     if (BombInput.held.has(source)) return false;
     BombInput.held.add(source);
     syncBombPressedVisual();
+    startNukeCharge(source);
     return true;
   }
   function bombRelease(source, plant) {
     if (!BombInput.held.has(source)) return;
     BombInput.held.delete(source);
+    const mineCharge = !!BombInput.nuke && BombInput.nuke.source === source;
+    if (mineCharge) clearNukeCharge();
     syncBombPressedVisual();
+    // Enquanto outra fonte ainda segura a carga do NUKE, não planta bomba.
+    if (BombInput.nuke) return;
     if (plant) sendBomb();
   }
   function bombCancelAll() {
-    if (!BombInput.held.size) return;
+    clearNukeCharge();
     BombInput.held.clear();
     syncBombPressedVisual();
   }
@@ -2673,8 +2901,10 @@
     const st = localBombStatus(S.snap, me, now);
     if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
     // A bomba padrão tem prioridade; com ela em campo, a próxima usa o estoque
-    // extra (+bomba), que não recarrega.
-    const kind = st.defaultReady > 0 ? 'default' : 'extra';
+    // extra (+bomba), que não recarrega. Com NUKE armado, a bomba padrão vira
+    // um NUKE (o servidor faz a mesma escolha em placeBomb).
+    const nukeLeft = Math.max(0, (me.nuke || 0) - (st.pendingNuke || 0));
+    const kind = st.defaultReady > 0 ? (nukeLeft > 0 ? 'nuke' : 'default') : 'extra';
     const L = S.local;
     // Mesma casa que o servidor usa: o chão sob o centro do jogador.
     const cx = Math.floor(L.x / TILE);
@@ -2684,7 +2914,7 @@
     if (bombAtLocal(S.snap, cx, cy)) return;
     L.bombReq += 1;
     const req = L.bombReq;
-    const range = me.range || 1;
+    const range = kind === 'nuke' ? NUKE_RADIUS : (me.range || 1);
     L.bombs.push({
       req,
       x: cx,
@@ -2698,15 +2928,73 @@
     });
     // Previsão local imediata (bomba desenhada, som e cooldown contando já).
     // O servidor valida e manda explodir; se recusar, bombDenied desfaz.
+    if (kind === 'nuke') Sound.synth('blink');
     Sound.drop();
     S.rings.push({
-      x: (cx + 0.5) * TILE, y: (cy + 0.5) * TILE + 10, r: 6, maxR: 20,
-      life: 0, maxLife: 0.22, color: '200, 210, 235', width: 2.5,
+      x: (cx + 0.5) * TILE, y: (cy + 0.5) * TILE + 10,
+      r: kind === 'nuke' ? 9 : 6, maxR: kind === 'nuke' ? 30 : 20,
+      life: 0, maxLife: kind === 'nuke' ? 0.3 : 0.22,
+      color: kind === 'nuke' ? '255, 170, 70' : '200, 210, 235',
+      width: kind === 'nuke' ? 3 : 2.5,
     });
     bombUi.lastSig = '';
     updateBombUi(now);
     sendLocalMove(true); // o servidor decide a casa da bomba com a posição mais recente
     sendMsg({ t: 'bomb', req });
+  }
+
+  // v1.5: lança o NUKE na casa-alvo capturada quando o botão começou a ser
+  // segurado (0,7 s). O cliente prevê localmente (mesmo pavio da bomba padrão,
+  // raio 2, cai do céu); o servidor só valida e confirma no snapshot. Recusa
+  // chega em bombDenied e desfaz a previsão pelo req.
+  function sendNukeAt(tx, ty) {
+    if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
+    if (S.spectator || !S.you || !S.local.active) return;
+    if (!Net.ws || Net.ws.readyState !== 1) return;
+    if (!$('overlay').classList.contains('hidden')) return;
+    const me = localMe();
+    if (!me || !me.alive || !me.inRound || (me.nuke || 0) <= 0) return;
+    if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return;
+    const now = performance.now();
+    reconcileLocalBombs(S.snap, now);
+    const st = localBombStatus(S.snap, me, now);
+    if (st.defaultReady <= 0 || (st.pendingNuke || 0) >= (me.nuke || 0)) return;
+    if (S.snap.map && S.snap.map.charCodeAt(ty * COLS + tx) !== 48) {
+      Sound.synth('deny');
+      return;
+    }
+    if (bombAtLocal(S.snap, tx, ty)) {
+      Sound.synth('deny');
+      return;
+    }
+    const pcx = Math.floor(S.local.x / TILE);
+    const pcy = Math.floor(S.local.y / TILE);
+    if (Math.abs(tx - pcx) + Math.abs(ty - pcy) > NUKE_TARGET_MAX_DIST) {
+      Sound.synth('deny');
+      return;
+    }
+    const L = S.local;
+    L.bombReq += 1;
+    const req = L.bombReq;
+    L.bombs.push({
+      req,
+      x: tx,
+      y: ty,
+      range: NUKE_RADIUS,
+      kind: 'nuke',
+      char: me.char || 'robo',
+      placedAt: now,
+      explodeAt: now + FUSE_MS,
+      state: 'pending',
+    });
+    Sound.synth('blink');
+    S.rings.push({
+      x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE + 10, r: 9, maxR: 30,
+      life: 0, maxLife: 0.32, color: '255, 170, 70', width: 3,
+    });
+    bombUi.lastSig = '';
+    updateBombUi(now);
+    sendMsg({ t: 'nuke', x: tx, y: ty, req });
   }
 
   function joyReset() {
@@ -3068,13 +3356,18 @@
     const baseExtra = me.extra != null ? Math.max(0, me.extra | 0) : Math.max(0, (me.bombs || 1) - 1);
     const baseDefault = me.activeDefault != null ? Math.max(0, me.activeDefault | 0) : Math.min(1, me.active || 0);
     let pendingDefault = 0;
+    let pendingNuke = 0;
     let pendingExtra = 0;
     if (S.local.active) {
       for (let i = 0; i < S.local.bombs.length; i++) {
         const lb = S.local.bombs[i];
         if (lb.state !== 'pending') continue;
-        if (lb.kind === 'extra') pendingExtra++;
-        else pendingDefault++;
+        if (lb.kind === 'extra') {
+          pendingExtra++;
+        } else {
+          pendingDefault++;
+          if (lb.kind === 'nuke') pendingNuke++;
+        }
       }
     }
     const activeDefault = baseDefault + pendingDefault;
@@ -3092,7 +3385,7 @@
       }
       if (remaining == null) remaining = 0;
     }
-    return { ready, cooling: ready === 0, remaining, bombs, extraLeft, defaultReady };
+    return { ready, cooling: ready === 0, remaining, bombs, extraLeft, defaultReady, pendingNuke };
   }
 
   function bombAtLocal(snap, cx, cy) {
@@ -3168,7 +3461,36 @@
   // bloqueado; se existir, anda nessa direção perpendicular até contornar o
   // obstáculo. É isso que deixa o jogador "mudar de direção e continuar
   // andando" ao bater de quina numa parede/tijolo/bomba, sem atravessar nada.
+  // v1.5: o auxílio de "andar para o lado" (contornar quina) só é ativado
+  // quando o jogador está perto da borda da arena E a casa que bloqueia o
+  // passo NÃO é uma bomba (inclui bomba congelada) — assim ninguém é puxado
+  // para o lado ao esbarrar numa bomba no meio do mapa.
+  const CORNER_EDGE_MARGIN = TILE * 2;
+  function nearArenaEdge(x, y) {
+    return (
+      x - HALF <= CORNER_EDGE_MARGIN ||
+      y - HALF <= CORNER_EDGE_MARGIN ||
+      W - (x + HALF) <= CORNER_EDGE_MARGIN ||
+      H - (y + HALF) <= CORNER_EDGE_MARGIN
+    );
+  }
+  function cornerBlockedByBomb(snap, x, y, vx, vy) {
+    const ax = Math.abs(vx);
+    const ay = Math.abs(vy);
+    const horizontal = ax >= ay;
+    const lead = TILE * 0.5 + 2;
+    const px = x + (horizontal ? (vx >= 0 ? lead : -lead) : 0);
+    const py = y + (!horizontal ? (vy >= 0 ? lead : -lead) : 0);
+    const c = boxCells(px, py);
+    for (let cy = c.t; cy <= c.b; cy++) {
+      for (let cx = c.l; cx <= c.r; cx++) {
+        if (bombAtLocal(snap, cx, cy)) return true;
+      }
+    }
+    return false;
+  }
   function cornerSlideLocal(snap, x, y, vx, vy, s, ignore) {
+    if (!nearArenaEdge(x, y) || cornerBlockedByBomb(snap, x, y, vx, vy)) return null;
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
     const horizontal = ax >= ay;
@@ -3468,32 +3790,48 @@
       const cy = (f.y + 0.5) * TILE;
       if (f.k === 'boom') {
         if (booms++ < 3) Sound.boom();
-        S.shake = Math.max(S.shake, 7);
-        // Cada personagem tem sua própria explosão: laranja do robô, gelo do
-        // boneco de neve e magia violeta da maga.
-        const bcol = charInfo(f.char).id;
-        const ringCol = bcol === 'neve' ? '150, 224, 255' : bcol === 'maga' ? '208, 128, 255' : '255, 196, 92';
-        const sparkCols =
-          bcol === 'neve'
-            ? ['rgb(235, 252, 255)', 'rgb(160, 226, 255)', 'rgb(92, 170, 255)']
-            : bcol === 'maga'
-              ? ['rgb(255, 220, 255)', 'rgb(218, 130, 255)', 'rgb(142, 74, 255)']
-              : ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'];
-        S.rings.push({
-          x: cx, y: cy, r: 10, maxR: TILE * (1.35 + (f.range || 1) * 0.5),
-          life: 0, maxLife: 0.34, color: ringCol, width: 7,
-        });
-        addParticles(14, cx, cy, sparkCols, {
-          shape: 'spark', speedMin: 140, speedMax: 340, gravity: 180, lifeMin: 0.2, lifeMax: 0.45, sizeMin: 3, sizeMax: 5,
-        });
-        if (bcol === 'neve') {
-          addParticles(8, cx, cy, ['#ffffff', '#c9efff', '#7cc8ff'], {
-            shape: 'rect', speedMin: 80, speedMax: 230, gravity: 420, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 3, sizeMax: 7, jitter: 14,
+        if (f.kind === 'nuke') {
+          // v1.5: explosão do NUKE — círculo de raio 2 casas (o servidor manda
+          // as casas em chamas), tremor maior, ondas de choque e destroços.
+          S.shake = Math.max(S.shake, 17);
+          S.rings.push({ x: cx, y: cy, r: 12, maxR: TILE * (NUKE_RADIUS + 0.55), life: 0, maxLife: 0.62, color: '255, 160, 70', width: 11 });
+          S.rings.push({ x: cx, y: cy, r: 6, maxR: TILE * (NUKE_RADIUS + 0.05), life: 0, maxLife: 0.4, color: '255, 246, 214', width: 7 });
+          S.rings.push({ x: cx, y: cy, r: 4, maxR: TILE * (NUKE_RADIUS + 1.1), life: 0, maxLife: 0.85, color: '255, 96, 52', width: 4.5 });
+          addParticles(44, cx, cy, ['#fff8dc', '#ffd23f', '#ff9a2e', '#ff5a2e', '#6f3a24'], {
+            shape: 'spark', speedMin: 180, speedMax: 540, gravity: 200, lifeMin: 0.28, lifeMax: 0.8, sizeMin: 3, sizeMax: 6.5,
           });
-        } else if (bcol === 'maga') {
-          addParticles(7, cx, cy, ['#f5d0ff', '#c77dff', '#8e4aff'], {
-            shape: 'circle', speedMin: 25, speedMax: 150, up: 60, gravity: -70, lifeMin: 0.35, lifeMax: 0.75, sizeMin: 2.5, sizeMax: 5, jitter: 8,
+          addParticles(18, cx, cy, ['rgba(255, 232, 160, 0.85)', 'rgba(255, 160, 70, 0.75)', 'rgba(120, 108, 100, 0.6)'], {
+            shape: 'circle', speedMin: 30, speedMax: 170, up: 70, gravity: -80, lifeMin: 0.55, lifeMax: 1.15, sizeMin: 7, sizeMax: 16, jitter: 30,
           });
+          S.floaters.push({ x: cx, y: cy - 34, text: 'NUKED!', color: 'rgb(255, 210, 96)', life: 0, maxLife: 1.2 });
+        } else {
+          S.shake = Math.max(S.shake, 7);
+          // Cada personagem tem sua própria explosão: laranja do robô, gelo do
+          // boneco de neve e magia violeta da maga.
+          const bcol = charInfo(f.char).id;
+          const ringCol = bcol === 'neve' ? '150, 224, 255' : bcol === 'maga' ? '208, 128, 255' : '255, 196, 92';
+          const sparkCols =
+            bcol === 'neve'
+              ? ['rgb(235, 252, 255)', 'rgb(160, 226, 255)', 'rgb(92, 170, 255)']
+              : bcol === 'maga'
+                ? ['rgb(255, 220, 255)', 'rgb(218, 130, 255)', 'rgb(142, 74, 255)']
+                : ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'];
+          S.rings.push({
+            x: cx, y: cy, r: 10, maxR: TILE * (1.35 + (f.range || 1) * 0.5),
+            life: 0, maxLife: 0.34, color: ringCol, width: 7,
+          });
+          addParticles(14, cx, cy, sparkCols, {
+            shape: 'spark', speedMin: 140, speedMax: 340, gravity: 180, lifeMin: 0.2, lifeMax: 0.45, sizeMin: 3, sizeMax: 5,
+          });
+          if (bcol === 'neve') {
+            addParticles(8, cx, cy, ['#ffffff', '#c9efff', '#7cc8ff'], {
+              shape: 'rect', speedMin: 80, speedMax: 230, gravity: 420, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 3, sizeMax: 7, jitter: 14,
+            });
+          } else if (bcol === 'maga') {
+            addParticles(7, cx, cy, ['#f5d0ff', '#c77dff', '#8e4aff'], {
+              shape: 'circle', speedMin: 25, speedMax: 150, up: 60, gravity: -70, lifeMin: 0.35, lifeMax: 0.75, sizeMin: 2.5, sizeMax: 5, jitter: 8,
+            });
+          }
         }
       } else if (f.k === 'freeze') {
         Sound.synth('freeze');
@@ -3589,12 +3927,13 @@
         });
       } else if (f.k === 'pickup') {
         Sound.pickup(f.kind);
-        const rgb = f.kind === 'f' ? '255, 150, 80' : f.kind === 'b' ? '255, 209, 102' : '96, 190, 255';
-        S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 0.95, life: 0, maxLife: 0.42, color: rgb, width: 4 });
-        const label = f.kind === 'f' ? '+ ALCANCE' : f.kind === 'b' ? '+ BOMBA' : '+ VELOCIDADE';
+        const big = f.kind === 'n';
+        const rgb = f.kind === 'f' ? '255, 150, 80' : f.kind === 'b' ? '255, 209, 102' : f.kind === 'n' ? '255, 160, 70' : '96, 190, 255';
+        S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * (big ? 1.25 : 0.95), life: 0, maxLife: big ? 0.52 : 0.42, color: rgb, width: big ? 5 : 4 });
+        const label = f.kind === 'f' ? '+ ALCANCE' : f.kind === 'b' ? '+ BOMBA' : f.kind === 'n' ? '+ NUKE' : '+ VELOCIDADE';
         S.floaters.push({ x: cx, y: cy - 12, text: label, color: `rgb(${rgb})`, life: 0, maxLife: 0.95 });
-        addParticles(8, cx, cy, [`rgb(${rgb})`, '#ffffff'], {
-          shape: 'circle', speedMin: 30, speedMax: 110, gravity: -60, lifeMin: 0.3, lifeMax: 0.6, sizeMin: 2.5, sizeMax: 5,
+        addParticles(big ? 14 : 8, cx, cy, [`rgb(${rgb})`, '#ffffff'], {
+          shape: 'circle', speedMin: 30, speedMax: big ? 170 : 110, gravity: -60, lifeMin: 0.3, lifeMax: 0.6, sizeMin: 2.5, sizeMax: big ? 6 : 5,
         });
       } else if (f.k === 'die') {
         Sound.die();
@@ -3641,8 +3980,12 @@
         // A própria bomba prevista já tocou o som/anel no instante do toque.
         const minePredicted = f.req != null && S.local.active && S.local.bombs.some((b) => b.req === f.req);
         if (!minePredicted) {
+          if (f.kind === 'nuke') Sound.synth('blink');
           Sound.drop();
-          S.rings.push({ x: cx, y: cy + 10, r: 6, maxR: 20, life: 0, maxLife: 0.22, color: '200, 210, 235', width: 2.5 });
+          S.rings.push({
+            x: cx, y: cy + 10, r: 6, maxR: f.kind === 'nuke' ? 28 : 20, life: 0, maxLife: 0.22,
+            color: f.kind === 'nuke' ? '255, 170, 70' : '200, 210, 235', width: f.kind === 'nuke' ? 3 : 2.5,
+          });
         }
       } else if (f.k === 'roundEnd') {
         if (snap.phase === 'matchEnd') {
@@ -4040,7 +4383,9 @@
           ? ['#ffad6b', '#ff5e3a', '255, 120, 70']
           : u.k === 'b'
             ? ['#ffe08a', '#ffb020', '255, 190, 70']
-            : ['#9ce2ff', '#3aa8ff', '90, 180, 255'];
+            : u.k === 'n'
+              ? ['#fff08a', '#ff8a1f', '255, 170, 60']
+              : ['#9ce2ff', '#3aa8ff', '90, 180, 255'];
 
       const gl = ctx.createRadialGradient(cx, cy, 2, cx, cy, 27);
       gl.addColorStop(0, `rgba(${col[2]}, 0.42)`);
@@ -4101,6 +4446,27 @@
         ctx.bezierCurveTo(-4.2, 2.6, -2.4, 0.6, -1.3, -0.4);
         ctx.bezierCurveTo(-0.9, 0.6, 0.2, 0.4, 0.6, -1.5);
         ctx.closePath();
+        ctx.fill();
+      } else if (u.k === 'n') {
+        // NUKE: trevo radioativo escuro sobre o selo amarelo/laranja
+        ctx.fillStyle = '#2a1604';
+        for (let i = 0; i < 3; i++) {
+          const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a - 0.52) * 3.2, Math.sin(a - 0.52) * 3.2);
+          ctx.arc(0, 0, 10, a - 0.52, a + 0.52);
+          ctx.lineTo(Math.cos(a + 0.52) * 3.2, Math.sin(a + 0.52) * 3.2);
+          ctx.arc(0, 0, 3.2, a + 0.52, a - 0.52, true);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#2a1604';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 246, 200, 0.8)';
+        ctx.beginPath();
+        ctx.arc(-1, -1, 0.9, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillStyle = '#0b2f55';
@@ -4361,6 +4727,119 @@
     ctx.fill();
   }
 
+  // v1.5: bomba nuclear — esfera de aço escura com anel de perigo amarelo e
+  // trevo radioativo girando devagar; pisca em laranja quando o pavio aperta.
+  function drawNukeBody(cx, cy, r, flashing, now) {
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.42, r * 0.12, cx, cy, r * 1.06);
+    if (flashing) {
+      g.addColorStop(0, '#fffbe8');
+      g.addColorStop(0.35, '#ffe07a');
+      g.addColorStop(0.75, '#ff8a2a');
+      g.addColorStop(1, '#b42a12');
+    } else {
+      g.addColorStop(0, '#7e8aa2');
+      g.addColorStop(0.32, '#3a4359');
+      g.addColorStop(0.75, '#181d2c');
+      g.addColorStop(1, '#070910');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // faixa de perigo amarela ao redor da esfera
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.98, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = flashing ? 'rgba(255, 248, 200, 0.95)' : 'rgba(255, 200, 45, 0.86)';
+    ctx.lineWidth = r * 0.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // trevo radioativo girando devagar
+    const spin = now * 0.0014;
+    const col = flashing ? '#fffdf0' : '#ffd84a';
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.shadowColor = 'rgba(255, 190, 50, 0.75)';
+    ctx.shadowBlur = 7;
+    ctx.fillStyle = col;
+    for (let i = 0; i < 3; i++) {
+      const a = spin - Math.PI / 2 + (i * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a - 0.52) * r * 0.24, Math.sin(a - 0.52) * r * 0.24);
+      ctx.arc(0, 0, r * 0.68, a - 0.52, a + 0.52);
+      ctx.lineTo(Math.cos(a + 0.52) * r * 0.24, Math.sin(a + 0.52) * r * 0.24);
+      ctx.arc(0, 0, r * 0.24, a + 0.52, a - 0.52, true);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // luz vermelha piscando no topo
+    const blink = 0.55 + 0.45 * Math.sin(now * 0.02);
+    ctx.fillStyle = `rgba(255, 70, 60, ${0.55 + 0.45 * blink})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy - r * 0.92, r * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffd9d2';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.06, cy - r * 0.97, r * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+    // brilho especular
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.38, cy - r * 0.44, r * 0.26, r * 0.14, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // v1.5: área de explosão do NUKE (círculo de raio 2 casas) marcada no mapa
+  // enquanto a bomba cai/aguarda o pavio — casas afetadas + círculo tracejado.
+  function drawNukePreview(snap, cx, cy, bx, by, left, now) {
+    const urgency = 1 - Math.min(1, left / FUSE_MS);
+    const pulse = 0.5 + 0.5 * Math.sin(now * (0.008 + urgency * 0.02));
+    const alpha = 0.2 + 0.28 * pulse + urgency * 0.22;
+    ctx.save();
+    // casas do círculo (dx²+dy² <= 4), ignorando paredes fixas e limites
+    for (const [dx, dy] of NUKE_BLAST_CELLS) {
+      const x = bx + dx;
+      const y = by + dy;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+      if (snap.map && snap.map.charCodeAt(y * COLS + x) === 49) continue; // '1' = parede fixa
+      ctx.fillStyle = `rgba(255, 112, 48, ${alpha * 0.26})`;
+      rr(x * TILE + 2.5, y * TILE + 2.5, TILE - 5, TILE - 5, 6);
+      ctx.fill();
+    }
+    // círculo tracejado de raio 2 casas
+    const radius = NUKE_RADIUS * TILE + Math.sin(now * 0.006) * 1.6;
+    ctx.strokeStyle = `rgba(255, 150, 66, ${0.45 + alpha * 0.45})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([10, 7]);
+    ctx.lineDashOffset = -now * 0.03;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // brilho interno bem leve
+    const g = ctx.createRadialGradient(cx, cy, radius * 0.2, cx, cy, radius);
+    g.addColorStop(0, `rgba(255, 130, 50, ${0.07 + urgency * 0.05})`);
+    g.addColorStop(1, 'rgba(255, 110, 40, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawBombs(snap, now) {
     // Inclui as bombas previstas localmente que o snapshot ainda não confirmou.
     for (const b of mergeBombsForLocal(snap, now)) {
@@ -4374,9 +4853,44 @@
         : 1 - Math.min(1, left / FUSE_MS);
       const phase = now * (0.008 + Math.max(0, urgency) * 0.022);
       const scale = 1 + 0.08 * Math.sin(phase);
-      const r = 15.5 * scale;
       const flashing = !frozen && left < 520 && Math.sin(now * 0.04) > 0;
 
+      if (b.kind === 'nuke') {
+        // v1.5: NUKE — círculo de raio 2 no chão, bomba cai do céu (~600 ms)
+        // e depois fica no chão até explodir no mesmo pavio da bomba padrão.
+        drawNukePreview(snap, cx, cy, b.x, b.y, left, now);
+        const age = FUSE_MS - left;
+        const dropT = frozen ? 1 : Math.min(1, Math.max(0, age / NUKE_DROP_MS));
+        const ease = 1 - Math.pow(1 - dropT, 3);
+        const r = 17 * scale;
+        const fall = (1 - ease) * TILE * 5.4;
+        const bodyY = cy - fall;
+        // sombra no chão crescendo conforme chega
+        ctx.fillStyle = `rgba(0, 0, 0, ${0.18 + 0.22 * dropT})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 15, 15 * (0.45 + 0.55 * dropT), 5.4 * (0.45 + 0.55 * dropT), 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (dropT < 1) {
+          // rastro da queda
+          const streak = fall * 0.5;
+          const g = ctx.createLinearGradient(cx, bodyY - streak, cx, bodyY);
+          g.addColorStop(0, 'rgba(255, 190, 80, 0)');
+          g.addColorStop(1, 'rgba(255, 190, 80, 0.45)');
+          ctx.strokeStyle = g;
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx, bodyY - streak);
+          ctx.lineTo(cx, bodyY - r * 0.7);
+          ctx.stroke();
+          ctx.lineCap = 'butt';
+        }
+        drawNukeBody(cx, bodyY, r, flashing, now);
+        if (frozen) drawFrozenOverlay(cx, cy, r, left, now);
+        continue;
+      }
+
+      const r = 15.5 * scale;
       drawBombBody(cx, cy, r, ch, flashing, now);
 
       // Bomba extra (+bomba): aro dourado e marca “+”
@@ -4895,6 +5409,91 @@
     }
   }
 
+  // v1.5: efeitos visuais dos power-ups temporários empilháveis (até 3×):
+  // +velocidade (azul, linhas/faíscas de vento e anéis) e +alcance (laranja,
+  // halo quente, anéis de calor e brasas orbitando). Cada acúmulo aumenta a
+  // intensidade (mais elementos, maiores e mais brilhantes).
+  function drawPlayerBuffs(p, x, y, by, now) {
+    const speed = Math.max(0, Math.min(3, p.speed || 0));
+    const range = Math.max(0, Math.min(3, (p.range || 1) - 1));
+    if (!speed && !range) return;
+    const seed = (p.slot || 0) * 1.7;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (range > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.006 + seed);
+      const haloR = 20 + range * 4 + pulse * 2;
+      const halo = ctx.createRadialGradient(x, by, 4, x, by, haloR);
+      halo.addColorStop(0, `rgba(255, 150, 50, ${0.16 + range * 0.055})`);
+      halo.addColorStop(0.6, `rgba(255, 90, 30, ${0.06 + range * 0.03})`);
+      halo.addColorStop(1, 'rgba(255, 90, 30, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, by, haloR, 0, Math.PI * 2);
+      ctx.fill();
+      // anéis de calor no chão (um por acúmulo)
+      for (let i = 0; i < range; i++) {
+        const rw = 18 + i * 4.5 + Math.sin(now * 0.005 + i * 1.3 + seed) * 1.2;
+        ctx.strokeStyle = `rgba(255, ${150 - i * 20}, ${60 + i * 15}, ${0.5 - i * 0.09})`;
+        ctx.lineWidth = 1.8 + (range - i) * 0.35;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 15.5, rw, rw * 0.38, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // brasas orbitando (2 por nível + 2)
+      const embers = 2 + range * 2;
+      for (let i = 0; i < embers; i++) {
+        const a = now * (0.0025 + range * 0.0005) + (i * Math.PI * 2) / embers + seed;
+        const radX = 19 + (i % 2) * 4 + range * 1.5;
+        const radY = 15 + (i % 3) * 2;
+        const ex = x + Math.cos(a) * radX;
+        const ey = by + Math.sin(a) * radY + Math.sin(now * 0.008 + i * 2.1) * 2;
+        const sz = 1.6 + range * 0.55 + (i % 3) * 0.5;
+        ctx.fillStyle = i % 2 ? 'rgba(255, 206, 96, 0.9)' : 'rgba(255, 110, 45, 0.85)';
+        ctx.beginPath();
+        ctx.arc(ex, ey, sz, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 150, 60, 0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - Math.cos(a) * (3 + range), ey - Math.sin(a) * (2 + range * 0.6) - 2);
+        ctx.stroke();
+      }
+    }
+    if (speed > 0) {
+      // anéis/linhas de velocidade correndo ao redor (um por nível)
+      for (let i = 0; i < speed; i++) {
+        const rot = now * (0.004 + speed * 0.0008) + i * ((Math.PI * 2) / speed) + seed;
+        ctx.strokeStyle = `rgba(120, 235, 255, ${0.38 + speed * 0.1 - i * 0.05})`;
+        ctx.lineWidth = 1.6 + speed * 0.35;
+        ctx.beginPath();
+        ctx.ellipse(
+          x, y + 15.5, 21 + i * 2.5 + speed, 7.5 + i * 1.2 + speed * 0.6,
+          0, rot, rot + Math.PI * (0.55 + speed * 0.12)
+        );
+        ctx.stroke();
+      }
+      // faíscas de vento (nível + 2)
+      const streaks = speed + 2;
+      for (let i = 0; i < streaks; i++) {
+        const a = -now * (0.006 + speed * 0.0012) + (i * Math.PI * 2) / streaks + seed;
+        const radX = 22 + speed * 2 + (i % 2) * 3;
+        const radY = 15 + speed * 1.5;
+        const sx = x + Math.cos(a) * radX;
+        const sy = by + Math.sin(a) * radY;
+        const len = 4 + speed * 1.8;
+        ctx.strokeStyle = `rgba(170, 245, 255, ${0.55 + speed * 0.12})`;
+        ctx.lineWidth = 1.6 + speed * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(a) * len, sy + Math.sin(a) * len * 0.5 - 1);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
@@ -4917,6 +5516,9 @@
     const bob = moving ? -Math.abs(Math.sin(frac * Math.PI)) * 2.4 : Math.sin(now * 0.004 + (p.slot || 0) * 1.7) * 1.1;
     const by = y + bob;
     const swing = moving ? Math.sin(frac * Math.PI * 2) * 2.4 : 0;
+
+    // v1.5: efeitos visuais de +velocidade / +alcance (atrás do personagem)
+    drawPlayerBuffs(p, x, y, by, now);
 
     // Bots: arte própria de cada dificuldade (Fácil/Médio/Difícil) sobre o halo
     // na cor da vaga. Se a imagem ainda não carregou, cai no desenho normal.
@@ -5044,17 +5646,10 @@
     const shieldLeft = Math.max(0, (p.shieldLeft || 0) - (now - S.snapAt));
     if (shieldLeft > 0 && !p.bot) drawShieldBubble(x, by, now, shieldLeft);
 
-    // seta indicando o jogador local
-    // O nome é desenhado no canvas (720 px de largura interna), que em telas
-    // pequenas aparece reduzido: aumenta a fonte interna para o texto continuar
-    // legível (≈11 px na tela) mesmo com a arena em ~350 px.
-    const dispW = canvas.clientWidth || W;
-    const fit = Math.round(Math.max(14, Math.min(27, 11 / Math.max(0.3, dispW / W))));
-    const pillH = Math.max(20, Math.round(fit * 1.42));
-    const extra = pillH - 20;
-
+    // v1.5: o apelido flutuante sobre o mapa foi removido (o nome e as
+    // vitórias ficam no HUD); só a seta indica o jogador local.
     if (isMe) {
-      const ay = by - 43 - extra + Math.sin(now * 0.006) * 2;
+      const ay = by - 36 + Math.sin(now * 0.006) * 2;
       ctx.fillStyle = '#ffcf5c';
       ctx.strokeStyle = 'rgba(40, 22, 0, 0.7)';
       ctx.lineWidth = 1.5;
@@ -5066,24 +5661,6 @@
       ctx.fill();
       ctx.stroke();
     }
-
-    // nome
-    const label = p.name + (p.conn === false ? ' ⚠' : '');
-    ctx.font = `800 ${fit}px Nunito, system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(label).width;
-    const ly = by - 14 - pillH / 2;
-    ctx.fillStyle = isMe ? 'rgba(52, 33, 4, 0.88)' : 'rgba(7, 10, 22, 0.76)';
-    rr(x - tw / 2 - 8, ly - pillH / 2, tw + 16, pillH, pillH / 2);
-    ctx.fill();
-    if (isMe) {
-      ctx.strokeStyle = 'rgba(255, 190, 70, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    ctx.fillStyle = isMe ? '#ffe0a3' : '#e8ecff';
-    ctx.fillText(label, x, ly + 0.5);
   }
 
   // Paletas de explosão por personagem: laranja (Robô), gelo (Boneco de Neve)
@@ -5355,6 +5932,7 @@
       updateEventBadge(now);
       draw(now, dtMs);
     }
+    updateNukeHold(now);
     updateBombUi(now);
     updateAbilityUi(now);
     window.requestAnimationFrame(frame);
@@ -5373,7 +5951,9 @@
     bombUi.btns = [
       { el: $('bombBtn'), count: $('bombBtnCount') },
       { el: $('touchBomb'), count: $('touchBombCount') },
-    ].filter((b) => b.el && b.count);
+    ]
+      .filter((b) => b.el && b.count)
+      .map((b) => ({ ...b, ico: b.el.querySelector('.bomb-ico') }));
   }
 
   function updateBombUi(now) {
@@ -5383,9 +5963,11 @@
     let ready = 0;
     let p = 1;
     let cooling = false;
+    let nukeLeft = 0;
     if (canPlay) {
       const st = localBombStatus(snap, me, now);
       ready = st.ready;
+      nukeLeft = Math.max(0, (me.nuke || 0) - (st.pendingNuke || 0));
       if (ready === 0) {
         // Cooldown local: começa cheio no instante em que a bomba é solta e
         // esvazia com o relógio local (não espera o snapshot de confirmação).
@@ -5393,7 +5975,7 @@
         cooling = true;
       }
     }
-    const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, p.toFixed(3)].join('|');
+    const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, p.toFixed(3), nukeLeft].join('|');
     if (sig === bombUi.lastSig) return;
     bombUi.lastSig = sig;
     const dock = $('bombDock');
@@ -5401,14 +5983,26 @@
     const touchControls = $('touchControls');
     if (touchControls) touchControls.classList.toggle('no-bomb', !canPlay);
     for (const b of bombUi.btns) {
+      // v1.5: com NUKE armado o ícone do botão vira o símbolo radioativo.
+      const armed = canPlay && nukeLeft > 0;
       b.el.classList.toggle('cooling', cooling);
       b.el.classList.toggle('has-ready', canPlay && ready > 0);
+      b.el.classList.toggle('nuke-armed', armed);
       b.el.style.setProperty('--p', p.toFixed(3));
       b.el.setAttribute('aria-disabled', !canPlay || ready === 0 ? 'true' : 'false');
+      if (b.ico) {
+        const glyph = armed ? '☢️' : '💣';
+        if (b.ico.textContent !== glyph) b.ico.textContent = glyph;
+      }
+      const plural = ready > 1 ? 's' : '';
       b.el.title = canPlay
         ? ready > 0
-          ? `Plantar bomba (${ready} pronta${ready > 1 ? 's' : ''})`
-          : 'Recarregando bomba…'
+          ? armed
+            ? `NUKE ×${nukeLeft}: segure 0,7 s para lançar · solte para plantar (${ready} pronta${plural})`
+            : `Plantar bomba (${ready} pronta${plural})`
+          : armed
+            ? `Recarregando… NUKE ×${nukeLeft} armado`
+            : 'Recarregando bomba…'
         : 'Plantar bomba';
       const txt = String(ready);
       if (b.count.textContent !== txt) b.count.textContent = txt;
@@ -5425,8 +6019,8 @@
 
   function initAbilityUi() {
     abilityUi.btns = [
-      { el: $('abilityBtn'), ico: $('abilityIcon'), name: $('abilityName'), cd: $('abilityCd') },
-      { el: $('touchAbility'), ico: $('touchAbilityIcon'), name: null, cd: null },
+      { el: $('abilityBtn'), ico: $('abilityIcon'), name: $('abilityName'), cd: $('abilityCd'), touch: false },
+      { el: $('touchAbility'), ico: $('touchAbilityIcon'), name: $('touchAbilityName'), cd: $('touchAbilityCd'), touch: true },
     ].filter((b) => b.el && b.ico);
     for (const b of abilityUi.btns) {
       b.el.addEventListener('click', () => {
@@ -5483,7 +6077,19 @@
       else status = pushable ? 'Ande contra ❄' : 'Pronta';
       if (b.name) b.name.textContent = ci.abilityName;
       if (b.cd) {
-        b.cd.textContent = !canPlay ? 'E' : cooling ? `${cdSec}s` : shieldLeft > 0 ? `🛡 ${Math.ceil(shieldLeft / 1000)}s` : freezing ? '❄' : 'E';
+        // Desktop: tecla E ou tempo restante. Toque: estado legível (nome já
+        // fica no rótulo abaixo do botão; aqui vai o status/tempo).
+        b.cd.textContent = b.touch
+          ? status || 'Pronta'
+          : !canPlay
+            ? 'E'
+            : cooling
+              ? `${cdSec}s`
+              : shieldLeft > 0
+                ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
+                : freezing
+                  ? '❄'
+                  : 'E';
       }
       const title = cooling
         ? `${ci.abilityName} recarregando (${cdSec} s)`
@@ -5505,6 +6111,7 @@
     if (e.key === 'Escape') {
       if ($('swapModal') && !$('swapModal').classList.contains('hidden')) closeSwapModal(false);
       if (!$('helpModal').classList.contains('hidden')) closeHelp();
+      if ($('audioModal') && !$('audioModal').classList.contains('hidden')) closeAudioModal();
       if ($('botModal') && !$('botModal').classList.contains('hidden')) closeBotModal();
       if ($('leaveModal') && !$('leaveModal').classList.contains('hidden')) closeLeaveModal();
       if ($('roomCfgModal') && !$('roomCfgModal').classList.contains('hidden')) closeRoomCfgModal();
@@ -5512,6 +6119,7 @@
       return;
     }
     soundUnlock();
+    if ($('audioModal') && !$('audioModal').classList.contains('hidden')) return;
     if (S.screen !== 'game') return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -5673,6 +6281,7 @@
     S.profile.name = savedName;
     S.profile.char = CHARS[storeGet('bombarena_char')] ? storeGet('bombarena_char') : 'robo';
     S.soundOn = storeGet('bombarena_sound') !== '0';
+    AudioState.load();
     updateSoundBtn();
     Sound.init();
     preloadBotArt();
@@ -5711,12 +6320,35 @@
     });
     $('btnSound').addEventListener('click', () => {
       S.soundOn = !S.soundOn;
-      storeSet('bombarena_sound', S.soundOn ? '1' : '0');
-      updateSoundBtn();
       Sound.unlock();
-      Sound.setEnabled(S.soundOn);
-      Sound.ui(S.soundOn ? 'soundOn' : 'soundOff');
+      audioChanged(true);
     });
+    // v1.5: engrenagem no topo direito abre o modal de áudio (volume geral,
+    // música e efeitos; clicar no ícone de cada faixa alterna o mudo).
+    $('btnSettings').addEventListener('click', () => {
+      soundUnlock();
+      openAudioModal();
+      Sound.ui('soundOn');
+    });
+    $('btnAudioClose').addEventListener('click', closeAudioModal);
+    $('audioModal').addEventListener('click', (e) => {
+      if (e.target === $('audioModal')) closeAudioModal();
+    });
+    const audioRows = $('audioRows');
+    if (audioRows) {
+      audioRows.addEventListener('input', (e) => {
+        const slider = e.target.closest && e.target.closest('[data-audio-slider]');
+        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value);
+      });
+      audioRows.addEventListener('change', (e) => {
+        const slider = e.target.closest && e.target.closest('[data-audio-slider]');
+        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value);
+      });
+      audioRows.addEventListener('click', (e) => {
+        const mute = e.target.closest && e.target.closest('[data-audio-mute]');
+        if (mute) toggleAudioMute(mute.getAttribute('data-audio-mute'));
+      });
+    }
     $('btnHelp').addEventListener('click', openHelp);
     $('btnHelpClose').addEventListener('click', closeHelp);
     $('helpModal').addEventListener('click', (e) => {

@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.4.2.6',
-    'healthz informa a versão do jogo (v1.4.2.6)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.0',
+    'healthz informa a versão do jogo (v1.5.0)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -413,6 +413,14 @@ async function testRoomWithBots() {
     'healthz (padrão) informa +alcance 10 s e +velocidade 7 s'
   );
   assert(typeof health.freezeMs === 'number' && health.freezeMs === 3000 && health.pushMs === 750, 'healthz (padrão) informa congelar 3 s e empurrar a cada 0,75 s (v1.4.2.6)');
+  assert(
+    health.maxSpeedStacks === 3 && health.maxRangeStacks === 3 && health.maxRange === 4 && health.maxExtraBombs === 5,
+    'healthz informa tetos: +velocidade 3, +alcance 3 acúmulos/máx. 4, +bomba inalterado 5 extras'
+  );
+  assert(
+    health.maxNukeStacks === 3 && health.nukeRadius === 2 && health.nukeHoldMs === 700 && health.nukeTargetMaxDist === 6 && health.nukeBlastCells === 13,
+    'healthz informa regras do NUKE'
+  );
 
   // Limpeza: sair encerra a sala (sem ficar em carência)
   a.send({ t: 'leave' });
@@ -2075,6 +2083,456 @@ async function testTemporaryPowerups() {
   });
 }
 
+// [12] v1.5.0: tetos de acúmulo (+velocidade 3, +alcance 4 casas, +bomba 5 extras), NUKE (3 cargas, raio 2)
+// e reset completo na rodada seguinte
+async function testV15PowerupCapsAndNukeFlow() {
+  console.log('\n[12] v1.5.0: tetos de acúmulo, NUKE (3 cargas, raio 2) e reset da rodada');
+  const kinds = [
+    ...Array(5).fill('n'),   // 0-4: primeiros tijolos revelam NUKE
+    'f', 'f', 'f', 'f',      // 5-8: +alcance
+    's', 's', 's', 's',      // 9-12: +velocidade
+    'b', 'b', 'b', 'b',      // 13-16: +bomba
+    ...Array(6).fill('b'),   // 17-22: +bomba (extra após as cargas de NUKE)
+    ...Array(17).fill('b'),  // 23-39: preenche a fila
+  ];
+  await withTestServer(3992, {
+    ARENA_BRICK_CHANCE: '1',
+    ARENA_POWERUP_CHANCE: '1',
+    ARENA_POWERUP_KINDS: kinds.join(','),
+    ARENA_FUSE_MS: '1500',
+    ARENA_RANGE_MS: '60000',
+    ARENA_SPEED_MS: '60000',
+    ARENA_WALL_START_MS: '120000',
+    ARENA_SHRINK_START_MS: '240000',
+  }, async ({ url }) => {
+    const ANA = 'v15ana123456';
+    const BIA = 'v15bia123456';
+    const a = await TestClient.connect(url);
+    a.send({ t: 'create', name: 'Ana', pid: ANA, char: 'robo' });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana v1.5');
+    const b = await TestClient.connect(url);
+    b.send({ t: 'join', room: ja.code, name: 'Bia', pid: BIA, char: 'maga' });
+    await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia v1.5');
+    a.send({ t: 'start' });
+    const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início partida v1.5');
+    const P = (m, id = ANA) => m.players.find((p) => p.id === id);
+    const p0 = P(s0);
+    assert(
+      p0.range === 1 && p0.speed === 0 && p0.extra === 0 && p0.nuke === 0 && p0.bombs === 1 && p0.activeDefault === 0,
+      'v1.5: jogador começa com alcance 1, velocidade 0, sem extras, sem NUKE e com 1 bomba padrão'
+    );
+
+    const walkCells = async (...cells) => {
+      for (let i = 0; i + 1 < cells.length; i++) {
+        await stepToCell(a, cells[i], cells[i + 1], i === 0 ? 70 : 0);
+      }
+    };
+    const dash = async (...cells) => {
+      for (let i = 0; i + 1 < cells.length; i++) {
+        await stepToCell(a, cells[i], cells[i + 1], 0);
+      }
+    };
+    const waitDrop = (req, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === req && f.kind === kind), 2500, label);
+    const waitBoom = (x, y, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.kind === kind && f.x === x && f.y === y), 3500, label);
+    const waitClear = (label) => a.waitState((m) => m.bombs.length === 0 && m.flames.length === 0 && m.now > 0, 9000, label);
+
+    // 1) Bomba padrão em (2,1) quebra o tijolo (3,1) -> revela 'n' (índice 0)
+    await walkCells([1, 1], [2, 1]);
+    a.drain();
+    a.send({ t: 'bomb', req: 1 });
+    await waitDrop(1, 'default', 'bomba inicial');
+    await dash([2, 1], [1, 1], [1, 2]);
+    await waitBoom(2, 1, 'default', 'explosão 1');
+    await waitClear('fim explosão 1');
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1]);
+    const sN1 = await a.waitState(
+      (m) => P(m).nuke === 1 && !m.powerups.some((u) => u.x === 3 && u.y === 1),
+      2500,
+      'coleta 1º NUKE em (3,1)'
+    );
+    assert(P(sN1).nuke === 1 && !sN1.powerups.some((u) => u.x === 3 && u.y === 1), 'v1.5: tijolo (3,1) revela e Ana coleta a 1ª carga de NUKE');
+
+    // 2) Quick-tap do NUKE em (3,1): vira bomba 'nuke' (raio 2), consome a carga e quebra 4 tijolos
+    a.drain();
+    a.send({ t: 'bomb', req: 2 });
+    const sd2 = await waitDrop(2, 'nuke', 'drop NUKE 1');
+    const b2 = sd2.bombs.find((x) => x.x === 3 && x.y === 1);
+    assert(
+      b2 && b2.kind === 'nuke' && b2.range === 2 && b2.owner === ANA && b2.req === 2 && P(sd2).nuke === 0 && P(sd2).activeDefault === 1,
+      'v1.5: quick-tap com NUKE armado planta bomba kind nuke (raio 2), consome 1 carga e ocupa o slot da padrão'
+    );
+    await dash([3, 1], [2, 1], [1, 1], [1, 2]);
+    await waitBoom(3, 1, 'nuke', 'explosão NUKE 1');
+    await waitClear('fim explosão NUKE 1');
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1], [4, 1]);
+    const sN2 = await a.waitState(
+      (m) => P(m).nuke === 1 && !m.powerups.some((u) => u.x === 4 && u.y === 1),
+      2500,
+      'coleta NUKE em (4,1)'
+    );
+    assert(P(sN2).nuke === 1 && !sN2.powerups.some((u) => u.x === 4 && u.y === 1), 'v1.5: 1ª carga coletada após o 1º NUKE (4,1)');
+    a.drain();
+    await walkCells([4, 1], [5, 1]);
+    const sN3 = await a.waitState(
+      (m) => P(m).nuke === 2 && !m.powerups.some((u) => u.x === 5 && u.y === 1),
+      2500,
+      'coleta NUKE em (5,1)'
+    );
+    assert(P(sN3).nuke === 2 && !sN3.powerups.some((u) => u.x === 5 && u.y === 1), 'v1.5: 2ª carga de NUKE acumulada (5,1)');
+    a.drain();
+    await walkCells([5, 1], [4, 1], [3, 1], [3, 2]);
+    const sN4 = await a.waitState(
+      (m) => P(m).nuke === 3 && !m.powerups.some((u) => u.x === 3 && u.y === 2),
+      2500,
+      'coleta NUKE em (3,2)'
+    );
+    assert(P(sN4).nuke === 3 && !sN4.powerups.some((u) => u.x === 3 && u.y === 2), 'v1.5: 3ª carga de NUKE acumulada (3,2)');
+    a.drain();
+    await walkCells([3, 2], [3, 3]);
+    const sN5 = await a.waitState(
+      (m) => P(m).nuke === 3 && !m.powerups.some((u) => u.x === 3 && u.y === 3),
+      2500,
+      'coleta 4º NUKE capado em (3,3)'
+    );
+    assert(P(sN5).nuke === 3 && !sN5.powerups.some((u) => u.x === 3 && u.y === 3), 'v1.5: 4ª carga de NUKE é coletada mas não passa de 3 (teto)');
+
+    // 3) 2º NUKE em (3,3): quebra 4 'f' e 2 's' na ordem (1,3),(2,3),(4,3),(5,3),(3,4),(3,5)
+    a.drain();
+    a.send({ t: 'bomb', req: 3 });
+    const sd3 = await waitDrop(3, 'nuke', 'drop NUKE 2');
+    assert(P(sd3).nuke === 2 && P(sd3).activeDefault === 1, 'v1.5: 2º quick-tap gasta mais 1 carga de NUKE (3 -> 2)');
+    await dash([3, 3], [3, 2], [3, 1], [4, 1]);
+    await waitBoom(3, 3, 'nuke', 'explosão NUKE 2');
+    await waitClear('fim explosão NUKE 2');
+    a.drain();
+    await walkCells([4, 1], [3, 1], [3, 2], [3, 3], [2, 3]);
+    const sF1 = await a.waitState(
+      (m) => P(m).range === 2 && !m.powerups.some((u) => u.x === 2 && u.y === 3),
+      2500,
+      'coleta +alcance em (2,3)'
+    );
+    assert(P(sF1).range === 2, 'v1.5: +alcance sobe 1 -> 2 (2,3)');
+    a.drain();
+    await walkCells([2, 3], [1, 3]);
+    const sF2 = await a.waitState(
+      (m) => P(m).range === 3 && !m.powerups.some((u) => u.x === 1 && u.y === 3),
+      2500,
+      'coleta +alcance em (1,3)'
+    );
+    assert(P(sF2).range === 3, 'v1.5: +alcance sobe 2 -> 3 (1,3)');
+    a.drain();
+    await walkCells([1, 3], [2, 3], [3, 3], [4, 3]);
+    const sF3 = await a.waitState(
+      (m) => P(m).range === 4 && !m.powerups.some((u) => u.x === 4 && u.y === 3),
+      2500,
+      'coleta +alcance em (4,3)'
+    );
+    assert(P(sF3).range === 4, 'v1.5: +alcance sobe 3 -> 4 (4,3), máximo de 4 casas');
+    a.drain();
+    await walkCells([4, 3], [5, 3]);
+    const sF4 = await a.waitState(
+      (m) => P(m).range === 4 && !m.powerups.some((u) => u.x === 5 && u.y === 3),
+      2500,
+      'coleta 4º +alcance capado em (5,3)'
+    );
+    assert(P(sF4).range === 4 && !sF4.powerups.some((u) => u.x === 5 && u.y === 3), 'v1.5: 4º acúmulo de +alcance é coletado mas não passa de 4 casas');
+    a.drain();
+    await walkCells([5, 3], [4, 3], [3, 3], [3, 4]);
+    const sS1 = await a.waitState(
+      (m) => P(m).speed === 1 && !m.powerups.some((u) => u.x === 3 && u.y === 4),
+      2500,
+      'coleta +velocidade em (3,4)'
+    );
+    assert(P(sS1).speed === 1, 'v1.5: +velocidade sobe 0 -> 1 (3,4)');
+    a.drain();
+    await walkCells([3, 4], [3, 5]);
+    const sS2 = await a.waitState(
+      (m) => P(m).speed === 2 && !m.powerups.some((u) => u.x === 3 && u.y === 5),
+      2500,
+      'coleta +velocidade em (3,5)'
+    );
+    assert(P(sS2).speed === 2, 'v1.5: +velocidade sobe 1 -> 2 (3,5)');
+
+    // 4) 3º NUKE em (3,5): quebra 2 's' e 4 'b' na ordem (1,5),(2,5),(4,5),(5,5),(3,6),(3,7)
+    a.drain();
+    a.send({ t: 'bomb', req: 4 });
+    const sd4 = await waitDrop(4, 'nuke', 'drop NUKE 3');
+    assert(P(sd4).nuke === 1 && P(sd4).activeDefault === 1, 'v1.5: 3º quick-tap gasta mais 1 carga de NUKE (2 -> 1)');
+    await dash([3, 5], [3, 4], [3, 3], [3, 2]);
+    await waitBoom(3, 5, 'nuke', 'explosão NUKE 3');
+    await waitClear('fim explosão NUKE 3');
+    a.drain();
+    await walkCells([3, 2], [3, 3], [3, 4], [3, 5], [2, 5]);
+    const sS3 = await a.waitState(
+      (m) => P(m).speed === 3 && !m.powerups.some((u) => u.x === 2 && u.y === 5),
+      2500,
+      'coleta +velocidade em (2,5)'
+    );
+    assert(P(sS3).speed === 3, 'v1.5: +velocidade sobe 2 -> 3 (2,5), máximo de 3 níveis');
+    a.drain();
+    await walkCells([2, 5], [1, 5]);
+    const sS4 = await a.waitState(
+      (m) => P(m).speed === 3 && !m.powerups.some((u) => u.x === 1 && u.y === 5),
+      2500,
+      'coleta 4º +velocidade capado em (1,5)'
+    );
+    assert(P(sS4).speed === 3 && !sS4.powerups.some((u) => u.x === 1 && u.y === 5), 'v1.5: 4º acúmulo de +velocidade é coletado mas não passa de 3');
+    a.drain();
+    await walkCells([1, 5], [2, 5], [3, 5], [4, 5]);
+    const sB1 = await a.waitState(
+      (m) => P(m).extra === 1 && P(m).bombs === 2 && !m.powerups.some((u) => u.x === 4 && u.y === 5),
+      2500,
+      'coleta +bomba em (4,5)'
+    );
+    assert(P(sB1).extra === 1 && P(sB1).bombs === 2, 'v1.5: 1º +bomba vira 1 extra (2 bombas no total)');
+    a.drain();
+    await walkCells([4, 5], [5, 5]);
+    const sB2 = await a.waitState(
+      (m) => P(m).extra === 2 && P(m).bombs === 3 && !m.powerups.some((u) => u.x === 5 && u.y === 5),
+      2500,
+      'coleta +bomba em (5,5)'
+    );
+    assert(P(sB2).extra === 2 && P(sB2).bombs === 3, 'v1.5: 2º +bomba acumula (2 extras, 3 bombas)');
+    a.drain();
+    await walkCells([5, 5], [4, 5], [3, 5], [3, 6]);
+    const sB3 = await a.waitState(
+      (m) => P(m).extra === 3 && P(m).bombs === 4 && !m.powerups.some((u) => u.x === 3 && u.y === 6),
+      2500,
+      'coleta +bomba em (3,6)'
+    );
+    assert(P(sB3).extra === 3 && P(sB3).bombs === 4, 'v1.5: 3º +bomba acumula (3 extras, 4 bombas)');
+    a.drain();
+    await walkCells([3, 6], [3, 7]);
+    const sB4 = await a.waitState(
+      (m) => P(m).extra === 4 && P(m).bombs === 5 && !m.powerups.some((u) => u.x === 3 && u.y === 7),
+      2500,
+      'coleta +bomba em (3,7)'
+    );
+    assert(P(sB4).extra === 4 && P(sB4).bombs === 5, 'v1.5: 4º +bomba acumula (4 extras, 5 bombas)');
+
+    // 5) 4º NUKE em (3,7): última carga; quebra 6 'b' na ordem (1,7),(2,7),(4,7),(5,7),(3,8),(3,9)
+    a.drain();
+    a.send({ t: 'bomb', req: 5 });
+    const sd5 = await waitDrop(5, 'nuke', 'drop NUKE 4');
+    assert(P(sd5).nuke === 0 && P(sd5).activeDefault === 1, 'v1.5: 4º quick-tap zera as cargas de NUKE (1 -> 0)');
+    await dash([3, 7], [3, 6], [3, 5], [3, 4]);
+    await waitBoom(3, 7, 'nuke', 'explosão NUKE 4');
+    await waitClear('fim explosão NUKE 4');
+    a.drain();
+    await walkCells([3, 4], [3, 5], [3, 6], [3, 7], [3, 8]);
+    const sB5 = await a.waitState(
+      (m) => P(m).extra === 5 && P(m).bombs === 6 && P(m).nuke === 0 && !m.powerups.some((u) => u.x === 3 && u.y === 8),
+      2500,
+      'coleta 5º +bomba em (3,8)'
+    );
+    assert(P(sB5).extra === 5 && P(sB5).bombs === 6 && P(sB5).nuke === 0, 'v1.5: 5º +bomba acumula (5 extras, 6 bombas) e o NUKE segue zerado');
+    a.drain();
+    await walkCells([3, 8], [3, 9]);
+    const sB6 = await a.waitState(
+      (m) => P(m).extra === 5 && P(m).bombs === 6 && !m.powerups.some((u) => u.x === 3 && u.y === 9),
+      2500,
+      'coleta 6º +bomba capado em (3,9)'
+    );
+    assert(
+      P(sB6).extra === 5 && P(sB6).bombs === 6 && !sB6.powerups.some((u) => u.x === 3 && u.y === 9),
+      'v1.5: 6º +bomba é coletado mas o estoque extra continua limitado a 5 (comportamento antigo, não 3)'
+    );
+
+    // 6) Reset por rodada: bomba padrão em (3,9) mata Ana (alcance 4 ainda ativo); Bia vence e a rodada 2 zera tudo
+    a.drain();
+    a.send({ t: 'bomb', req: 6 });
+    const sd6 = await waitDrop(6, 'default', 'bomba padrão após as cargas de NUKE');
+    assert(P(sd6).nuke === 0 && P(sd6).activeDefault === 1 && P(sd6).range === 4, 'v1.5: sem NUKE, o botão volta a plantar a bomba padrão (com o alcance 4 ainda ativo)');
+    const sEnd = await a.waitState((m) => m.phase === 'roundEnd' && m.winnerId === BIA, 5000, 'fim da rodada com Bia viva');
+    assert(P(sEnd).alive === false && P(sEnd, BIA).alive === true, 'v1.5: Ana morre na própria bomba padrão e Bia vence a rodada');
+    const s2 = await a.waitState((m) => m.phase === 'playing' && m.round === 2, 10000, 'rodada 2');
+    const p2 = P(s2);
+    assert(
+      p2.alive === true && p2.cx === 1 && p2.cy === 1 && p2.nuke === 0 && p2.extra === 0 && p2.bombs === 1 &&
+        p2.range === 1 && p2.rangeLeft === 0 && p2.speed === 0 && p2.speedLeft === 0 && p2.activeDefault === 0 && p2.active === 0,
+      'v1.5: rodada 2 reseta Ana no spawn (1,1) sem NUKE, sem extras, alcance 1, velocidade 0 e bomba padrão livre'
+    );
+    const pBia2 = P(s2, BIA);
+    assert(pBia2.alive === true && pBia2.nuke === 0 && pBia2.extra === 0 && pBia2.bombs === 1, 'v1.5: rodada 2 também zera o NUKE de Bia');
+
+    for (const cl of [a, b]) {
+      try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
+    }
+    await sleep(150);
+    for (const cl of [a, b]) cl.close();
+    await sleep(200);
+  });
+}
+
+// [13] v1.5.0: validação do lançamento de NUKE no servidor (carga, alvo, distância, slot ocupado e círculo de raio 2)
+async function testV15NukeThrowValidation() {
+  console.log('\n[13] v1.5.0: validação do lançamento de NUKE (cargas, alvo, distância, slot e círculo de raio 2)');
+  await withTestServer(3993, {
+    ARENA_BRICK_CHANCE: '1',
+    ARENA_POWERUP_CHANCE: '1',
+    ARENA_POWERUP_KINDS: 'n,n,n,n,n,s,s,s,s,b,b,b,b,n,n,b,b',
+    ARENA_FUSE_MS: '1500',
+    ARENA_RANGE_MS: '60000',
+    ARENA_SPEED_MS: '60000',
+    ARENA_WALL_START_MS: '120000',
+    ARENA_SHRINK_START_MS: '240000',
+  }, async ({ url }) => {
+    const ANA = 'v15nukeana12';
+    const BIA = 'v15nukebia12';
+    const a = await TestClient.connect(url);
+    a.send({ t: 'create', name: 'Ana', pid: ANA, char: 'robo' });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana nuke');
+    const b = await TestClient.connect(url);
+    b.send({ t: 'join', room: ja.code, name: 'Bia', pid: BIA, char: 'maga' });
+    await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia nuke');
+    a.send({ t: 'start' });
+    const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início partida nuke');
+    const P = (m, id = ANA) => m.players.find((p) => p.id === id);
+    assert(P(s0).nuke === 0 && P(s0).bombs === 1 && P(s0).extra === 0, 'v1.5: Ana começa sem NUKE e sem extras');
+
+    const walkCells = async (...cells) => {
+      for (let i = 0; i + 1 < cells.length; i++) {
+        await stepToCell(a, cells[i], cells[i + 1], i === 0 ? 70 : 0);
+      }
+    };
+    const dash = async (...cells) => {
+      for (let i = 0; i + 1 < cells.length; i++) {
+        await stepToCell(a, cells[i], cells[i + 1], 0);
+      }
+    };
+    const waitDrop = (req, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === req && f.kind === kind), 2500, label);
+    const waitBoom = (x, y, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.kind === kind && f.x === x && f.y === y), 3500, label);
+    const waitClear = (label) => a.waitState((m) => m.bombs.length === 0 && m.flames.length === 0 && m.now > 0, 9000, label);
+
+    // Setup: 3 cargas de NUKE — tijolo (3,1) revela a 1ª; NUKE em (3,1) revela (4,1),(5,1),(3,2),(3,3)
+    await walkCells([1, 1], [2, 1]);
+    a.drain();
+    a.send({ t: 'bomb', req: 1 });
+    await waitDrop(1, 'default', 'bomba inicial nuke');
+    await dash([2, 1], [1, 1], [1, 2]);
+    await waitBoom(2, 1, 'default', 'explosão 1 nuke');
+    await waitClear('fim explosão 1 nuke');
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1]);
+    const sN1 = await a.waitState(
+      (m) => P(m).nuke === 1 && !m.powerups.some((u) => u.x === 3 && u.y === 1),
+      2500,
+      'coleta 1º NUKE'
+    );
+    assert(P(sN1).nuke === 1, 'v1.5: Ana coleta a 1ª carga de NUKE em (3,1)');
+
+    a.drain();
+    a.send({ t: 'bomb', req: 2 });
+    const sd2 = await waitDrop(2, 'nuke', 'drop NUKE setup');
+    assert(P(sd2).nuke === 0 && P(sd2).activeDefault === 1, 'v1.5: 1º NUKE é lançado pela casa (3,1)');
+    await dash([3, 1], [2, 1], [1, 1], [1, 2]);
+    await waitBoom(3, 1, 'nuke', 'explosão NUKE setup');
+    await waitClear('fim explosão NUKE setup');
+
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1], [4, 1]);
+    const sN2 = await a.waitState(
+      (m) => P(m).nuke === 1 && !m.powerups.some((u) => u.x === 4 && u.y === 1),
+      2500,
+      'coleta NUKE em (4,1)'
+    );
+    assert(P(sN2).nuke === 1, 'v1.5: 2ª carga de NUKE coletada em (4,1)');
+    a.drain();
+    await walkCells([4, 1], [5, 1]);
+    const sN3 = await a.waitState(
+      (m) => P(m).nuke === 2 && !m.powerups.some((u) => u.x === 5 && u.y === 1),
+      2500,
+      'coleta NUKE em (5,1)'
+    );
+    assert(P(sN3).nuke === 2, 'v1.5: 3ª carga de NUKE coletada em (5,1)');
+    a.drain();
+    await walkCells([5, 1], [4, 1], [3, 1], [3, 2]);
+    const sN4 = await a.waitState(
+      (m) => P(m).nuke === 3 && !m.powerups.some((u) => u.x === 3 && u.y === 2),
+      2500,
+      'coleta NUKE em (3,2)'
+    );
+    assert(P(sN4).nuke === 3 && P(sN4).activeDefault === 0 && P(sN4).extra === 0, 'v1.5: Ana acumula 3 cargas de NUKE em (3,2), sem gastar nem ter extras');
+
+    // Recusas: Bia sem carga, e Ana com alvo fora do mapa, parede, longe (>6) ou coordenada não inteira
+    b.drain();
+    b.send({ t: 'nuke', x: 12, y: 11, req: 101 });
+    const d101 = await b.waitFor((m) => m.t === 'bombDenied' && m.req === 101, 1500, 'bombDenied NUKE sem carga (Bia)');
+    assert(d101.req === 101, 'v1.5: Bia sem NUKE é recusada ao tentar lançar em (12,11)');
+    const deny = async (req, msg, label) => {
+      a.drain();
+      a.send(msg);
+      const dm = await a.waitFor((m) => m.t === 'bombDenied' && m.req === req, 1500, label);
+      assert(dm.req === req, label);
+      return dm;
+    };
+    await deny(102, { t: 'nuke', x: 20, y: 1, req: 102 }, 'v1.5: alvo fora do mapa (20,1) é recusado');
+    await deny(103, { t: 'nuke', x: 2, y: 2, req: 103 }, 'v1.5: alvo em parede fixa (2,2) é recusado');
+    await deny(104, { t: 'nuke', x: 1, y: 11, req: 104 }, 'v1.5: alvo longe (>6 casas: (1,11)) é recusado');
+    await deny(105, { t: 'nuke', x: 3.5, y: 2, req: 105 }, 'v1.5: alvo com coordenada não inteira (3.5,2) é recusado');
+    assert(P(a.lastState).nuke === 3 && a.lastState.bombs.length === 0, 'v1.5: recusas não gastam NUKE nem plantam bomba');
+
+    // Lançamento válido a 3 casas: (3,2) -> (5,1)
+    a.drain();
+    a.send({ t: 'nuke', x: 5, y: 1, req: 110 });
+    const sDrop = await a.waitState(
+      (m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === 110 && f.kind === 'nuke' && f.x === 5 && f.y === 1),
+      2500,
+      'drop NUKE válido em (5,1)'
+    );
+    const drop110 = sDrop.fx.find((f) => f.k === 'drop' && f.req === 110);
+    const bDrop = sDrop.bombs.find((bb) => bb.x === 5 && bb.y === 1);
+    assert(
+      drop110 && drop110.kind === 'nuke' && drop110.x === 5 && drop110.y === 1 && drop110.char === 'robo',
+      'v1.5: fx drop do NUKE válido traz kind nuke, alvo (5,1) e personagem'
+    );
+    assert(
+      bDrop && bDrop.kind === 'nuke' && bDrop.range === 2 && bDrop.owner === ANA && bDrop.req === 110,
+      'v1.5: bomba lançada em (5,1) tem kind nuke, range 2, dono Ana e req 110'
+    );
+    assert(P(sDrop).nuke === 2 && P(sDrop).activeDefault === 1 && P(sDrop).active === 1, 'v1.5: lançamento válido consome 1 carga (3 -> 2) e ocupa o slot padrão');
+
+    // Slot ocupado: com o NUKE em campo, outro lançamento para (4,1) é recusado
+    a.send({ t: 'nuke', x: 4, y: 1, req: 111 });
+    const d111 = await a.waitFor((m) => m.t === 'bombDenied' && m.req === 111, 1500, 'bombDenied slot ocupado');
+    assert(d111.req === 111 && P(a.lastState).nuke === 2 && a.lastState.bombs.length === 1, 'v1.5: com o NUKE em campo, outro lançamento é recusado sem gastar carga');
+
+    // Explosão: Ana fica em (3,2), fora do círculo de raio 2 centrado em (5,1) (dx=-2, dy=1 -> 5 > 4)
+    const sBoom = await a.waitState(
+      (m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.kind === 'nuke' && f.x === 5 && f.y === 1 && f.range === 2),
+      3500,
+      'boom NUKE válido em (5,1)'
+    );
+    const gotFlames = sBoom.flames.map((f) => f.x + ',' + f.y).sort();
+    const expFlames = ['3,1', '4,1', '5,1', '6,1', '7,1', '5,2', '5,3'].sort();
+    assert(JSON.stringify(gotFlames) === JSON.stringify(expFlames), 'v1.5: explosão do NUKE cobre 7 casas do círculo (paredes fixas e OOB ficam de fora)');
+    assert(sBoom.map.length === 15 * 13, 'v1.5: mapa do snapshot tem 15×13 casas');
+    const at = (x, y) => sBoom.map[y * 15 + x];
+    assert(at(6, 1) === '0' && at(7, 1) === '0' && at(5, 2) === '0' && at(5, 3) === '0', 'v1.5: NUKE em (5,1) destrói os 4 tijolos do círculo: (6,1), (7,1), (5,2) e (5,3)');
+    assert(at(8, 1) === '2', 'v1.5: tijolo (8,1) fora do círculo de raio 2 continua de pé');
+    assert(at(4, 0) === '1' && at(4, 2) === '1' && at(6, 2) === '1', 'v1.5: paredes fixas dentro do círculo do NUKE ((4,0), (4,2), (6,2)) continuam de pé');
+    assert(at(4, 1) === '0', 'v1.5: casa (4,1) do círculo (já sem tijolo) segue vazia');
+    const pBoom = P(sBoom);
+    assert(
+      pBoom.nuke === 2 && pBoom.activeDefault === 0 && pBoom.active === 0 && pBoom.alive === true && pBoom.extra === 0 && sBoom.bombs.length === 0,
+      'v1.5: após o NUKE explodir, a bomba padrão recarrega (slot livre), Ana continua viva e com 2 cargas'
+    );
+
+    for (const cl of [a, b]) {
+      try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
+    }
+    await sleep(150);
+    for (const cl of [a, b]) cl.close();
+    await sleep(200);
+  });
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -2097,8 +2555,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=17/.test(htmlText) && /game\.js\?v=17/.test(htmlText), 'assets do HTML usam cache-busting ?v=17 (v1.4.2.6)');
-    assert(/id="versionTag"[^>]*>v1\.4\.2\.6<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.4.2.6');
+    assert(/style\.css\?v=18/.test(htmlText) && /game\.js\?v=18/.test(htmlText), 'assets do HTML usam cache-busting ?v=18 (v1.5.0)');
+    assert(/id="versionTag"[^>]*>v1\.5\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(/id="charPicker"/.test(htmlText) && /id="swapModal"/.test(htmlText) && /id="btnSwapAccept"/.test(htmlText) && /id="btnSwapDecline"/.test(htmlText), 'HTML tem seletor de personagem e modal de troca de vaga');
@@ -2140,6 +2598,35 @@ async function main() {
       /id="btnFullscreen"[^>]*>[\s\S]*?class="fs-ico fs-enter"[\s\S]*?class="fs-ico fs-exit"[\s\S]*?<\/button>/.test(htmlText) &&
         !/id="btnFullscreen"[^>]*>[^<]*[⛶🗗]/.test(htmlText),
       'botão de tela cheia usa SVGs inline de entrar e sair (sem glifo de emoji que some no celular)'
+    );
+    // v1.5.0: engrenagem/modal de áudio, rótulo da habilidade no toque, HUD sem selo da sala e ajuda do NUKE
+    assert(
+      /id="btnSettings"/.test(htmlText) && /id="audioModal"/.test(htmlText) && /id="audioMaster"/.test(htmlText) &&
+        /id="audioMusic"/.test(htmlText) && /id="audioSfx"/.test(htmlText) && /data-audio-slider="master"/.test(htmlText) &&
+        /data-audio-mute="master"/.test(htmlText) && /data-audio-mute="music"/.test(htmlText) && /data-audio-mute="sfx"/.test(htmlText),
+      'v1.5.0: HTML tem engrenagem e modal de áudio com volume geral/música/efeitos e mudo por faixa'
+    );
+    assert(
+      /id="touchAbilityName"/.test(htmlText) && /id="touchAbilityCd"/.test(htmlText) && /class="touch-ability-label"/.test(htmlText),
+      'v1.5.0: botão de habilidade no toque tem nome/status da habilidade abaixo do botão (touch-ability-label)'
+    );
+    assert(
+      !/id="gameRoomBadge"/.test(htmlText) && /<\/button>\s*<small class="ability-key" id="abilityCd">/.test(htmlText),
+      'v1.5.0: selo de informações da sala saiu do jogo e o rótulo de tecla (abilityCd) fica fora do botão de habilidade'
+    );
+    assert(
+      /segure o botão de bomba por 0,7 s/.test(htmlText) && /círculo de raio 2 casas/.test(htmlText) && /até <b>3<\/b> cargas/.test(htmlText),
+      'v1.5.0: ajuda explica o NUKE (segurar 0,7 s, círculo de raio 2 casas e até 3 cargas)'
+    );
+    assert(
+      /Cada acúmulo é limitado a <b>3×<\/b>/.test(htmlText) && /o HUD não mostra mais indicadores de power-ups/.test(htmlText) &&
+        /O apelido flutuante sobre o mapa também fica escondido/.test(htmlText),
+      'v1.5.0: ajuda explica o teto de 3× nos acúmulos, o HUD sem indicadores de power-ups e o apelido oculto'
+    );
+    assert(
+      /engrenagem <b>⚙<\/b> no canto superior direito abre as configurações de áudio/.test(htmlText) &&
+        /volume geral<\/b>, <b>música<\/b> e <b>efeitos sonoros<\/b>/.test(htmlText),
+      'v1.5.0: ajuda explica a engrenagem de configurações de áudio (volume geral, música e efeitos sonoros)'
     );
     const ogRes = await fetch(BASE + '/og/bombarena-og.jpg');
     const ogBody = await ogRes.arrayBuffer();
@@ -2222,6 +2709,14 @@ async function main() {
       /const SPAWNS = \[[\s\S]*?\{ x: 1, y: 1,[\s\S]*?\{ x: 13, y: 11,[\s\S]*?\{ x: 13, y: 1,[\s\S]*?\{ x: 1, y: 11,/.test(serverSource),
       'v1.4.2.5: SPAWNS do servidor confirmam 0=sup. esq., 1=inf. dir., 2=sup. dir., 3=inf. esq. (base da ordem visual do lobby)'
     );
+    // v1.5.0: regras do NUKE e tetos de acúmulo no servidor
+    assert(
+      /NUKE_BLAST_DELTAS\.push\(\[ndx, ndy\]\)/.test(serverSource) && /kind === 'nuke'/.test(serverSource) &&
+        /case 'nuke'/.test(serverSource) && /p\.nuke = Math\.min\(MAX_NUKE_STACKS/.test(serverSource) &&
+        /MAX_SPEED = 3/.test(serverSource) && /MAX_RANGE_STACKS = 3/.test(serverSource) &&
+        /MAX_RANGE = 1 \+ MAX_RANGE_STACKS/.test(serverSource) && /MAX_NUKE_STACKS = 3/.test(serverSource),
+      'v1.5.0: servidor valida o NUKE (círculo dx²+dy²≤4, case nuke) e limita +velocidade/+alcance a 3 acúmulos e NUKE a 3 cargas'
+    );
     assert(
       /frozenBombBlocking/.test(gameJsText) && /BUMP_SEND_MS/.test(gameJsText) && /msg\.bump = 1/.test(gameJsText) &&
         /L\.char === 'neve'/.test(gameJsText) && /function sendLocalMove\(force, bump\)/.test(gameJsText),
@@ -2260,6 +2755,40 @@ async function main() {
     assert(
       /t: 'moveSlot'/.test(gameJsText) && /data-drag-id/.test(gameJsText) && /slot-drag-ghost/.test(gameJsText) && /slotMoved/.test(gameJsText),
       'cliente arrasta cards do lobby (moveSlot) e trata slotMoved'
+    );
+    // v1.5.0: HUD sem indicadores/selo e sem apelido flutuante sobre o mapa
+    assert(
+      !/renderGameBadges/.test(gameJsText) && !/room-state/.test(gameJsText) && !/chip-tags/.test(gameJsText) &&
+        !/chip-stats/.test(gameJsText) && !/gameRoomBadge/.test(gameJsText) && !/pillH/.test(gameJsText) &&
+        !/const label = p\.name/.test(gameJsText),
+      'v1.5.0: HUD sem indicadores de power-ups, selo da sala e apelido flutuante sobre o mapa'
+    );
+    // v1.5.0: NUKE no cliente (carga de 0,7 s, raio 2, alvo até 6 casas, queda, prévia e corpo)
+    assert(
+      /NUKE_HOLD_MS = 700/.test(gameJsText) && /NUKE_RADIUS = 2/.test(gameJsText) && /NUKE_TARGET_MAX_DIST = 6/.test(gameJsText) &&
+        /NUKE_DROP_MS = 600/.test(gameJsText) && /NUKE_BLAST_CELLS/.test(gameJsText) && /sendNukeAt/.test(gameJsText) &&
+        /t: 'nuke'/.test(gameJsText) && /pendingNuke/.test(gameJsText) && /updateNukeHold/.test(gameJsText) &&
+        /nuke-armed/.test(gameJsText) && /drawNukeBody/.test(gameJsText) && /drawNukePreview/.test(gameJsText),
+      'v1.5.0: cliente implementa o NUKE (0,7 s de carga, raio 2, alvo até 6 casas, queda de 600 ms, prévia e corpo)'
+    );
+    // v1.5.0: áudio com estado persistido, barramentos separados e modal de volumes
+    assert(
+      /AudioState/.test(gameJsText) && /bombarena_audio_v1/.test(gameJsText) && /applyAudio/.test(gameJsText) &&
+        /sfxBus/.test(gameJsText) && /musicBus/.test(gameJsText) && /uiBus/.test(gameJsText) &&
+        /renderAudioModal/.test(gameJsText) && /toggleAudioMute/.test(gameJsText) &&
+        /AudioState\.load\(\);\s*\n\s*updateSoundBtn\(\);\s*\n\s*Sound\.init\(\)/.test(gameJsText),
+      'v1.5.0: áudio carrega o estado salvo antes de iniciar o som, com barramentos de efeitos/música/UI e modal de volumes'
+    );
+    // v1.5.0: VFX de buffs no personagem e auxílio de quina só perto da borda e sem bomba
+    assert(
+      /drawPlayerBuffs/.test(gameJsText) && /nearArenaEdge/.test(gameJsText) && /cornerBlockedByBomb/.test(gameJsText) &&
+        /CORNER_EDGE_MARGIN = TILE \* 2/.test(gameJsText),
+      'v1.5.0: VFX de buffs no personagem e auxílio de quina só perto da borda e sem bomba bloqueando'
+    );
+    // v1.5.0: coleta do NUKE reaproveita o som de pickup de +bomba
+    assert(
+      /pickup\(kind\)\s*\{[\s\S]*?kind === 'n' \? 'pickup_b'/.test(gameJsText),
+      'v1.5.0: coleta do NUKE toca o som pickup_b'
     );
     const cssTextMain = await (await fetch(BASE + '/style.css')).text();
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
@@ -2302,6 +2831,38 @@ async function main() {
       /\.icon-btn\.is-fullscreen \.fs-ico\.fs-enter\s*\{\s*display:\s*none/.test(cssTextMain) &&
         /\.icon-btn\.is-fullscreen \.fs-ico\.fs-exit\s*\{\s*display:\s*block/.test(cssTextMain),
       'v1.4.2: em tela cheia o CSS troca o SVG de entrar pelo de sair (ícone de saída visível no celular)'
+    );
+    // v1.5.0: ícones centralizados, layout de toque (retrato/paisagem), anel de carga do NUKE, áudio e cards
+    assert(
+      /\.icon-btn\s*\{[^}]*padding:\s*0;[^}]*display:\s*grid;[^}]*place-items:\s*center/.test(cssTextMain),
+      'v1.5.0: ícones da topbar centralizam o SVG com padding 0 e grid/place-items center'
+    );
+    assert(
+      /body\.touch #screen-game\.active \.touch-controls\s*\{[^}]*margin:\s*auto auto/.test(cssTextMain) &&
+        /body\.touch #screen-game \.game-layout\s*\{[^}]*flex:\s*0 1 auto/.test(cssTextMain),
+      'v1.5.0: no toque em retrato os controles ficam centralizados no espaço restante do layout'
+    );
+    assert(
+      /body\.touch #screen-game\.active #joystick\s*\{\s*transform:\s*translateY\(20px\)/.test(cssTextMain) &&
+        /touch-ability-wrap[^}]*translateY\(-9px\)/.test(cssTextMain),
+      'v1.5.0: no toque em paisagem o joystick desce ~20px e o botão de habilidade sobe'
+    );
+    assert(
+      /\.touch-actions\s*\{[^}]*flex-direction:\s*column[^}]*width:\s*calc\(/.test(cssTextMain) &&
+        /orientation: landscape\)[\s\S]*?\.touch-actions\s*\{[^}]*flex-direction:\s*row/.test(cssTextMain),
+      'v1.5.0: ações de toque em coluna no retrato (barra diagonal) e em linha na paisagem'
+    );
+    assert(
+      /\.bomb-btn::after/.test(cssTextMain) && /conic-gradient/.test(cssTextMain) && /var\(--charge/.test(cssTextMain) &&
+        /\.bomb-btn\.charging::after\s*\{\s*opacity:\s*1/.test(cssTextMain) && /\.bomb-btn\.nuke-armed/.test(cssTextMain),
+      'v1.5.0: anel de carga horário no botão de bomba (conic-gradient com --charge) e ícone armado do NUKE'
+    );
+    assert(
+      /\.audio-row\s*\{/.test(cssTextMain) && /\.audio-mute\s*\{/.test(cssTextMain) && /\.audio-slider\s*\{/.test(cssTextMain) &&
+        /\.chip-crown\s*\{/.test(cssTextMain) && /\.chip-status\.alive/.test(cssTextMain) && /\.chip-status\.dead/.test(cssTextMain) &&
+        /\.chip-status\.wait/.test(cssTextMain) && !/\.chip-tags/.test(cssTextMain) && !/\.chip-stats/.test(cssTextMain) &&
+        !/\.room-state/.test(cssTextMain),
+      'v1.5.0: CSS do modal de áudio e dos cards (coroa e estado vivo/eliminado/aguardando) sem indicadores de power-ups'
     );
     const manRes = await fetch(BASE + '/manifest.webmanifest');
     assert(manRes.ok && /manifest\+json/.test(manRes.headers.get('content-type') || ''), 'manifest é servido como application/manifest+json');
@@ -2354,6 +2915,8 @@ async function main() {
     await testNeveCornerPush();
     await testBotRandomCharAndSwap();
     await testTemporaryPowerups();
+    await testV15PowerupCapsAndNukeFlow();
+    await testV15NukeThrowValidation();
 
     assert(!exited, 'servidor não caiu durante os testes');
     console.log(`\nTodos os ${passed} testes passaram.`);

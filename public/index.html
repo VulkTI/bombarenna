@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -56,7 +56,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.4.2.6</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.5.0</span>
         </div>
       </div>
       <div class="top-actions">
@@ -68,6 +68,7 @@
         <button class="leave-game-btn" id="btnLeaveGame" type="button" title="Sair da partida" aria-label="Sair da partida">🚪 Sair</button>
         <button class="icon-btn hidden" id="btnFullscreen" type="button" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false"><svg class="fs-ico fs-enter" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="fs-ico fs-exit" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button class="icon-btn" id="btnSound" type="button" title="Ligar/desligar sons" aria-label="Som">🔊</button>
+        <button class="icon-btn" id="btnSettings" type="button" title="Configurações de áudio" aria-label="Configurações de áudio"><svg class="gear-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.23-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.5.39 1.04.71 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.58-.23 1.12-.55 1.62-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
         <button class="icon-btn" id="btnHelp" type="button" title="Como jogar" aria-label="Ajuda">?</button>
       </div>
     </header>
@@ -217,7 +218,6 @@
                 <span id="eventText"></span>
               </div>
               <div class="round-badge" id="roundLabel">Rodada 1</div>
-              <div class="room-state" id="gameRoomBadge"></div>
             </div>
             <div class="score-strip" id="scoreStrip"></div>
             <div class="side-foot" id="sideFoot">
@@ -249,14 +249,16 @@
             </div>
 
             <div class="bomb-dock" id="bombDock">
-              <button class="ability-btn" id="abilityBtn" type="button" aria-label="Habilidade do personagem" title="Habilidade do personagem (E)">
-                <span class="ability-shade" aria-hidden="true"></span>
-                <span class="ability-ico" id="abilityIcon" aria-hidden="true">🛡</span>
-                <span class="ability-meta">
-                  <b id="abilityName">Campo de Força</b>
-                  <small id="abilityCd">E</small>
-                </span>
-              </button>
+              <div class="ability-slot">
+                <button class="ability-btn" id="abilityBtn" type="button" aria-label="Habilidade do personagem" title="Habilidade do personagem (E)">
+                  <span class="ability-shade" aria-hidden="true"></span>
+                  <span class="ability-ico" id="abilityIcon" aria-hidden="true">🛡</span>
+                  <span class="ability-meta">
+                    <b id="abilityName">Campo de Força</b>
+                  </span>
+                </button>
+                <small class="ability-key" id="abilityCd">E</small>
+              </div>
               <button class="bomb-btn" id="bombBtn" type="button" aria-label="Plantar bomba (Espaço)" title="Plantar bomba (Espaço)">
                 <span class="bomb-shade" aria-hidden="true"></span>
                 <span class="bomb-ico" aria-hidden="true">💣</span>
@@ -279,15 +281,23 @@
               <div class="joy-knob" id="joyKnob" aria-hidden="true"></div>
             </div>
           </div>
-          <button class="ability-btn touch-ability" id="touchAbility" type="button" aria-label="Habilidade do personagem">
-            <span class="ability-shade" aria-hidden="true"></span>
-            <span class="ability-ico" id="touchAbilityIcon" aria-hidden="true">🛡</span>
-          </button>
-          <button class="bomb-btn" id="touchBomb" type="button" aria-label="Plantar bomba">
-            <span class="bomb-shade" aria-hidden="true"></span>
-            <span class="bomb-ico" aria-hidden="true">💣</span>
-            <span class="bomb-count" id="touchBombCount">1</span>
-          </button>
+          <div class="touch-actions" id="touchActions">
+            <div class="touch-ability-wrap" id="touchAbilityWrap">
+              <button class="ability-btn touch-ability" id="touchAbility" type="button" aria-label="Habilidade do personagem">
+                <span class="ability-shade" aria-hidden="true"></span>
+                <span class="ability-ico" id="touchAbilityIcon" aria-hidden="true">🛡</span>
+              </button>
+              <span class="touch-ability-label">
+                <b id="touchAbilityName">Campo de Força</b>
+                <small id="touchAbilityCd">E</small>
+              </span>
+            </div>
+            <button class="bomb-btn" id="touchBomb" type="button" aria-label="Plantar bomba">
+              <span class="bomb-shade" aria-hidden="true"></span>
+              <span class="bomb-ico" aria-hidden="true">💣</span>
+              <span class="bomb-count" id="touchBombCount">1</span>
+            </button>
+          </div>
         </div>
       </section>
     </main>
@@ -430,6 +440,39 @@
   <!-- ============================ SOLICITAÇÕES (ANFITRIÃO) ============================ -->
   <div class="req-panel hidden" id="reqPanel" role="alertdialog" aria-live="assertive" aria-label="Pedidos para entrar ou assistir"></div>
 
+  <!-- ============================ CONFIGURAÇÕES DE ÁUDIO ============================ -->
+  <div class="modal hidden" id="audioModal" role="dialog" aria-modal="true" aria-labelledby="audioTitle">
+    <div class="modal-card audio-card">
+      <button class="modal-close" id="btnAudioClose" type="button" aria-label="Fechar">✕</button>
+      <span class="eyebrow">SOM</span>
+      <h2 id="audioTitle">Configurações de áudio</h2>
+      <p class="muted">Ajuste o volume geral, da música e dos efeitos sonoros. Toque no ícone de cada faixa para silenciá-la — no volume geral, silencia tudo de uma vez.</p>
+      <div class="audio-rows" id="audioRows">
+        <div class="audio-row" data-audio="master">
+          <button class="audio-mute" type="button" data-audio-mute="master" aria-pressed="false" title="Silenciar tudo" aria-label="Silenciar tudo">🔊</button>
+          <div class="audio-info">
+            <div class="audio-head"><b>Volume geral</b><span class="audio-val" id="audioValMaster">100%</span></div>
+            <input type="range" class="audio-slider" id="audioMaster" min="0" max="100" step="1" value="100" data-audio-slider="master" aria-label="Volume geral">
+          </div>
+        </div>
+        <div class="audio-row" data-audio="music">
+          <button class="audio-mute" type="button" data-audio-mute="music" aria-pressed="false" title="Silenciar música" aria-label="Silenciar música">🎵</button>
+          <div class="audio-info">
+            <div class="audio-head"><b>Música</b><span class="audio-val" id="audioValMusic">100%</span></div>
+            <input type="range" class="audio-slider" id="audioMusic" min="0" max="100" step="1" value="100" data-audio-slider="music" aria-label="Volume da música">
+          </div>
+        </div>
+        <div class="audio-row" data-audio="sfx">
+          <button class="audio-mute" type="button" data-audio-mute="sfx" aria-pressed="false" title="Silenciar efeitos" aria-label="Silenciar efeitos sonoros">🔊</button>
+          <div class="audio-info">
+            <div class="audio-head"><b>Efeitos sonoros</b><span class="audio-val" id="audioValSfx">100%</span></div>
+            <input type="range" class="audio-slider" id="audioSfx" min="0" max="100" step="1" value="100" data-audio-slider="sfx" aria-label="Volume dos efeitos sonoros">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============================ AJUDA ============================ -->
   <div class="modal hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <div class="modal-card">
@@ -439,13 +482,16 @@
         <div class="help-item"><b>🎯 Objetivo</b><span>Seja o último de pé em cada rodada. Cada vitória vale 1 ponto; quem chegar a 3 pontos primeiro vence a partida.</span></div>
         <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel, e dá para andar na diagonal combinando duas direções). Ao esbarrar numa parede, tijolo ou bomba o personagem nunca atravessa: desliza para o lado livre ou contorna a quina na direção do movimento. No celular, o <b>joystick analógico</b> responde à distância do centro em qualquer direção: um toque leve perto do centro anda devagar; levar até o fim do curso anda na velocidade máxima; solte para parar.</span></div>
         <div class="help-item"><b>💣 Bombas</b><span><kbd>Espaço</kbd>, <kbd>Enter</kbd> ou o botão de bomba para plantar. O botão <b>afunda</b> enquanto você segura e a bomba só é plantada quando você <b>solta</b> (segurar não solta várias). A bomba padrão explode após ~2 segundos e solta chamas em cruz: o fogo para em paredes de pedra, destrói tijolos e é bloqueado por eles. Você pode sair de cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba. O botão mostra o número de bombas prontas e escurece enquanto recarrega, clareando no sentido anti-horário até a próxima ficar disponível.</span></div>
-        <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> é uma bomba extra <b>guardada</b> que não recarrega — ela só é usada enquanto a bomba padrão está em campo/recarregando (a padrão tem prioridade), e o contador do botão soma padrão + extras. <b>+alcance</b> e <b>+velocidade</b> são <b>temporários</b>: +1 casa de chamas por <b>10 s</b> e +1 nível de velocidade por <b>7 s</b>; pegar outro reinicia o tempo. O tempo restante aparece no placar ao lado do nome. Chamas posteriores queimam power-ups não coletados.</span></div>
+        <div class="help-item"><b>☢️ NUKE</b><span>O power-up <b>NUKE</b> substitui a bomba padrão (inclusive o ícone do botão): com ele armado, <b>segure o botão de bomba por 0,7 s</b> para lançá-lo. O círculo em volta do botão enche no sentido horário e some ao lançar; soltar antes de 0,7 s cancela a carga. O centro da explosão é a casa onde você <b>começou a segurar</b>, a bomba cai do céu com animação e usa o mesmo tempo de pavio da bomba padrão (~2 s). A explosão cobre um <b>círculo de raio 2 casas</b> (marcado no mapa antes de explodir), destrói tijolos, é barrada por paredes fixas e detona outras bombas em cadeia. Dá para guardar até <b>3</b> cargas; depois de usar, a bomba padrão volta.</span></div>
+        <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> é uma bomba extra <b>guardada</b> que não recarrega — ela só é usada enquanto a bomba padrão está em campo/recarregando (a padrão tem prioridade), e o contador do botão soma padrão + extras. <b>+alcance</b> e <b>+velocidade</b> são <b>temporários</b>: +1 casa de chamas por <b>10 s</b> e +1 nível de velocidade por <b>7 s</b>; pegar outro reinicia o tempo. Cada acúmulo é limitado a <b>3×</b> (alcance máximo 4 casas; velocidade máxima 3 níveis) e aparece como um efeito visual no personagem que fica mais forte a cada nível — o HUD não mostra mais indicadores de power-ups. Chamas posteriores queimam power-ups não coletados.</span></div>
         <div class="help-item"><b>🦸 Personagens e habilidades</b><span>Cada jogador escolhe seu personagem no lobby e usa a habilidade ativa com <kbd>E</kbd> ou pelo botão ao lado da bomba (no celular, o botão central entre o joystick e a bomba). <b>🤖 Robô — Campo de Força</b>: o escudo absorve <b>1 explosão</b> e se estilhaça (ou expira em 2,5 s sem uso), com recarga de 9 s; bombas e explosões metálicas laranja. <b>⛄ Boneco de Neve — Toque Congelante</b>: congela uma bomba próxima por 3 s (ela explode ao fim do prazo) e <b>só empurra a bomba congelada quando você anda contra ela</b> — 1 casa a cada 0,75 s; ficar parado ao lado ou só olhar para ela não empurra; se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme o lado em que você encosta; a recarga de 5 s só começa quando a bomba congelada explode; usa cartola e bombas viram bolas de neve com cordinha que explodem em cristais de gelo. <b>🧙 Maga — Salto Arcano</b>: teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas, deixando um vulto arcano no ponto de partida (recarga de 4,5 s); bombas e explosões arcanas roxas.</span></div>
         <div class="help-item"><b>🧱 Eventos da arena</b><span>Depois de 30 s, paredes fixas começam a sumir sozinhas a cada 2,5 s — a parede avisa chacoalhando por 1 s antes de se desmanchar. A partir de 60 s a arena fecha em anéis: a cada 10 s vira parede 1 bloco de cada lado (um pouco de cada borda) até sobrar um quadrado central de 5×5. A área que vai fechar (o próximo anel) aparece marcada de vermelho 10 s antes e fica mais forte até virar parede; nos <b>últimos 3 segundos</b> ela pisca suavemente, acelerando o pisca até o fechamento. Quem for pego é esmagado.</span></div>
         <div class="help-item"><b>🤖 Bots e dificuldades</b><span>No lobby, cada <b>vaga livre</b> pode virar um bot: o anfitrião toca na vaga e escolhe <b>Fácil</b>, <b>Médio</b> ou <b>Difícil</b> — cada nível tem um robô com arte própria e um estilo de jogo. Cada bot entra com um <b>personagem aleatório</b> (Robô, Boneco de Neve ou Maga) e, ao fim da partida, tem chance de trocar de personagem. Dá para remover o bot (✕) e colocar outro na mesma vaga; para trocar a dificuldade de um bot que já está no lobby, clique no ícone dele no card (abre este seletor). Não existe mais botão “Adicionar bot”: basta tocar na vaga livre.</span></div>
         <div class="help-item"><b>⠿ Arrastar cards no lobby</b><span>Não existe mais botão de troca: <b>arraste o card</b> sobre outro card para trocar de lugar (o ícone ⠿ é sempre o último à direita do card). Com um <b>bot</b> a troca é instantânea, arrastando tanto o card do jogador quanto o do bot; com outro <b>jogador</b>, ele recebe um aviso para <b>Aceitar</b> ou <b>Recusar</b> a troca (a cor e o ponto de partida acompanham a vaga). O <b>anfitrião</b> arrasta qualquer card (o próprio, o de outro jogador ou o de um bot) para uma vaga livre; os demais jogadores arrastam o próprio card.</span></div>
         <div class="help-item"><b>🚪 Sair de verdade</b><span>Para sair da sala ou da partida use o botão <b>Sair</b>, o gesto de <b>voltar</b> do celular ou o botão de <b>voltar</b> do navegador: um aviso pergunta se você quer mesmo sair, para não sair sem querer.</span></div>
         <div class="help-item"><b>🏠 Salas e espectadores</b><span>Ao criar uma sala, o modal <b>Configurações da sala</b> reúne todas as opções: <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores. No lobby, o anfitrião reabre esse modal pelo botão <b>⚙ Configurações da sala</b>. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
+        <div class="help-item"><b>🔊 Volume e mudo</b><span>O botão de som na barra superior liga e desliga todo o áudio. A engrenagem <b>⚙</b> no canto superior direito abre as configurações de áudio, com barras separadas para <b>volume geral</b>, <b>música</b> e <b>efeitos sonoros</b>; tocar no ícone ao lado de cada barra silencia aquela faixa (no volume geral, silencia tudo). Os volumes ficam salvos neste navegador.</span></div>
+        <div class="help-item"><b>🏆 Placar da partida</b><span>O HUD da partida mostra os cards dos jogadores com o ícone do personagem, a coroa ao lado do nome do anfitrião, as vitórias (pontinhos e placar) e o estado vivo/eliminado — sem indicadores de power-ups nem informações da sala. O apelido flutuante sobre o mapa também fica escondido durante a partida.</span></div>
         <div class="help-item"><b>📱 Tela cheia no celular</b><span>No celular, ao criar ou entrar numa sala o jogo abre em <b>tela cheia</b> (some a barra do navegador) quando o aparelho permite. O botão de tela cheia na barra superior entra e sai do modo tela cheia: em tela cheia ele mostra o <b>ícone de sair da tela cheia</b> (setas para dentro), visível também no celular. No computador ele também funciona (equivale ao F11). No celular a página não rola: o menu e a partida cabem inteiros na tela, em pé ou deitado. No iPhone, o Safari não libera tela cheia para sites: toque em <b>Compartilhar → Adicionar à Tela de Início</b> e abra o jogo pelo ícone para ficar sem a barra do navegador.</span></div>
         <div class="help-item"><b>🔌 Conexão</b><span>Se cair durante a partida, você tem ~25 segundos para voltar pelo mesmo link e continuar de onde parou. Na sala de espera, sair ou desconectar libera a vaga na hora. Salas ficam na memória do servidor: se o serviço gratuito hibernar, crie uma sala nova.</span></div>
       </div>
@@ -455,6 +501,6 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="game.js?v=17"></script>
+  <script src="game.js?v=18"></script>
 </body>
 </html>
