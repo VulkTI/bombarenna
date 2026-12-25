@@ -14,6 +14,39 @@
   --green: #4ee07a;
   --font-title: 'Baloo 2', 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-body: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Tema do mapa (preenchido em runtime por applyMapTheme; fallback = Arena
+     Voltaica). Cores do lobby/página, HUD da partida e artes de fundo. */
+  --th-bg: #070a19;
+  --th-bg2: #141a3c;
+  --th-surface: rgba(17, 23, 50, 0.8);
+  --th-surface-strong: #12183a;
+  --th-surface2: #1c244d;
+  --th-border: rgba(190, 204, 255, 0.14);
+  --th-border-strong: rgba(255, 176, 46, 0.42);
+  --th-text: #f6f2ea;
+  --th-text-muted: #aeb7da;
+  --th-accent: #ffb02e;
+  --th-accent-strong: #ff8a1f;
+  --th-accent-text: #1b1205;
+  --th-accent-soft: rgba(255, 176, 46, 0.16);
+  --th-secondary: #a77bff;
+  --th-secondary-soft: rgba(167, 123, 255, 0.2);
+  --th-success: #58e39a;
+  --th-danger: #ff6f7d;
+  --th-info: #6ac8ff;
+  --th-glow-a: rgba(255, 138, 31, 0.42);
+  --th-glow-b: rgba(139, 92, 255, 0.48);
+  --th-scrim: rgba(4, 6, 18, 0.72);
+  --m-hud-surface: rgba(8, 11, 28, 0.76);
+  --m-hud-border: rgba(190, 204, 255, 0.2);
+  --m-accent: #ffb43a;
+  --m-accent-text: #1c1204;
+  --m-text: #f8f4ec;
+  --m-muted: #b7c1e2;
+  --lobby-bg-img: none;
+  --match-bg-wide: none;
+  --match-bg-portrait: none;
 }
 
 * { box-sizing: border-box; }
@@ -27,12 +60,50 @@ body {
   font-family: var(--font-body);
   font-weight: 600;
   background:
-    radial-gradient(1100px 700px at 10% -10%, #2a3670 0%, transparent 60%),
-    radial-gradient(900px 620px at 96% -4%, #4b2254 0%, transparent 55%),
-    radial-gradient(950px 700px at 50% 118%, #5c2a1c 0%, transparent 62%),
-    var(--bg);
+    radial-gradient(1100px 700px at 10% -10%, var(--th-bg2) 0%, transparent 60%),
+    radial-gradient(900px 620px at 96% -4%, var(--th-glow-b) 0%, transparent 55%),
+    radial-gradient(950px 700px at 50% 118%, var(--th-glow-a) 0%, transparent 62%),
+    var(--th-bg);
   background-attachment: fixed;
   overflow-x: hidden;
+}
+
+/* Fundo do mapa escolhido: arte do lobby no menu/lobby e arte de partida
+   (ultrawide no desktop/paisagem, retrato no celular em pé) durante o jogo. */
+.map-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--th-bg);
+  background-image: var(--lobby-bg-img);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transition: background-color 0.3s ease;
+}
+.map-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 62% at 50% 42%, transparent 20%, rgba(4, 6, 18, 0.42) 72%, var(--th-scrim) 100%),
+    linear-gradient(180deg, rgba(4, 6, 18, 0.12), rgba(4, 6, 18, 0.46));
+}
+body[data-screen="game"] .map-bg {
+  background-image: var(--match-bg-wide);
+  background-position: center;
+}
+/* v1.6 (CPU): os orbes animados do fundo ficam pausados durante a partida
+   (ficam atrás da arte do mapa e não precisam recalcular estilo a cada frame). */
+body[data-screen="game"] .bg-orbs span { animation-play-state: paused; }
+body[data-screen="game"] .map-bg::after {
+  background: linear-gradient(180deg, rgba(4, 6, 18, 0.22), rgba(4, 6, 18, 0.5));
+}
+@media (orientation: portrait) {
+  body[data-screen="game"] .map-bg {
+    background-image: var(--match-bg-portrait);
+  }
 }
 
 ::selection { background: rgba(255, 176, 32, 0.35); color: #fff; }
@@ -738,12 +809,12 @@ main {
 .btn:active:not(:disabled) { transform: translateY(1px) scale(0.99); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.primary {
-  background: linear-gradient(180deg, #ffc554 0%, #ff9c21 100%);
+  background: linear-gradient(180deg, var(--th-accent) 0%, var(--th-accent-strong) 100%);
   border-color: rgba(255, 255, 255, 0.3);
-  color: #2b1700;
-  box-shadow: 0 12px 28px -12px rgba(255, 154, 31, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  color: var(--th-accent-text);
+  box-shadow: 0 12px 28px -12px var(--th-glow-a), inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
-.btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ffcf6a 0%, #ffa733 100%); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.09); }
 .btn.ghost {
   background: transparent;
   border-color: rgba(255, 255, 255, 0.16);
@@ -805,8 +876,8 @@ main {
   margin: 12px auto 0;
   padding: 28px;
   border-radius: 26px;
-  background: linear-gradient(160deg, rgba(32, 40, 82, 0.84), rgba(16, 21, 46, 0.92));
-  border: 1px solid var(--panel-border);
+  background: linear-gradient(160deg, var(--th-surface), var(--th-surface-strong) 92%);
+  border: 1px solid var(--th-border);
   box-shadow: 0 30px 80px -36px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 .lobby-top {
@@ -1231,6 +1302,151 @@ body.slot-dragging {
 .settings-summary-head > div { min-width: 0; flex: 1 1 240px; }
 .settings-summary-head h3 { margin-bottom: 4px; }
 .settings-open-btn { flex: none; }
+
+/* Mapa e tempo limite no resumo de configurações do lobby */
+.lobby-map-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(8, 11, 26, 0.5);
+  border: 1px solid var(--th-border);
+}
+.lobby-map-thumb {
+  flex: none;
+  width: 144px;
+  height: 81px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--th-border);
+  box-shadow: 0 10px 26px -14px #000;
+  background: var(--th-surface2);
+}
+.lobby-map-txt {
+  flex: 1 1 190px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lobby-map-txt .eyebrow { margin: 0; color: var(--th-info); }
+.lobby-map-txt b {
+  font-family: var(--font-title);
+  font-size: 1.08rem;
+  line-height: 1.15;
+  color: var(--th-text);
+}
+.lobby-map-txt small { font-size: 0.78rem; line-height: 1.35; color: var(--th-text-muted); }
+.lobby-time-box {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  background: var(--th-accent-soft);
+  border: 1px solid var(--th-border-strong);
+  text-align: right;
+}
+.lobby-time-box .eyebrow { margin: 0; color: var(--th-accent); font-size: 0.62rem; }
+.lobby-time-box b { font-size: 1.08rem; font-weight: 900; color: var(--th-text); font-variant-numeric: tabular-nums; }
+.lobby-time-box small { font-size: 0.66rem; line-height: 1.25; color: var(--th-text-muted); max-width: 118px; }
+
+/* Seletor de mapa (cards com miniatura) e tempo limite do modal da sala */
+.map-picker { display: flex; flex-direction: column; gap: 9px; }
+.map-opt {
+  appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.map-opt:hover { background: rgba(255, 255, 255, 0.07); transform: translateY(-1px); }
+.map-opt.active {
+  border-color: var(--th-accent);
+  background: var(--th-accent-soft);
+  box-shadow: 0 0 0 3px rgba(255, 176, 46, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.map-opt-thumb {
+  flex: none;
+  width: 144px;
+  height: 81px;
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--th-surface2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  place-items: center;
+}
+.map-opt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.map-opt-noimg { font-size: 1.8rem; opacity: 0.7; }
+.map-opt-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.map-opt-txt b { font-family: var(--font-title); font-size: 1.12rem; font-weight: 800; color: var(--th-text); line-height: 1.15; }
+.map-opt-txt small { font-size: 0.78rem; line-height: 1.35; color: var(--th-text-muted); font-weight: 600; }
+.map-opt-check {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.92rem;
+  color: var(--th-accent-text);
+  background: var(--th-accent);
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.map-opt.active .map-opt-check { opacity: 1; transform: scale(1); }
+
+.time-picker {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+.time-opt {
+  appearance: none;
+  padding: 11px 4px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+  color: #dbe2ff;
+  font-family: var(--font-title);
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, color 0.15s ease;
+}
+.time-opt:hover { background: rgba(255, 255, 255, 0.08); transform: translateY(-1px); }
+.time-opt.active {
+  border-color: var(--th-accent);
+  background: var(--th-accent);
+  color: var(--th-accent-text);
+  box-shadow: 0 8px 20px -10px var(--th-glow-a);
+}
+.cfg-help {
+  margin: -2px 0 2px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--th-text-muted);
+  font-weight: 600;
+}
 .settings-head h3 {
   font-family: var(--font-title);
   font-weight: 800;
@@ -1434,8 +1650,8 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   min-width: 0;
   padding: 7px 10px 7px 8px;
   border-radius: 16px;
-  background: linear-gradient(160deg, rgba(26, 34, 72, 0.9), rgba(12, 16, 38, 0.9));
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--m-hud-surface);
+  border: 1px solid var(--m-hud-border);
   font-size: clamp(0.82rem, 0.3vw + 0.72rem, 0.95rem);
   font-weight: 800;
   line-height: 1.12;
@@ -1648,9 +1864,33 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   white-space: nowrap;
 }
 
+/* Relógio da rodada (tempo restante até o limite escolhido pelo anfitrião). */
+.round-clock {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--m-hud-surface);
+  border: 1px solid var(--m-hud-border);
+  color: var(--m-text);
+  font-size: clamp(0.78rem, 0.3vw + 0.68rem, 0.9rem);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.round-clock.warn {
+  color: #ffd98f;
+  border-color: var(--m-accent);
+  background: rgba(255, 150, 40, 0.18);
+  animation: eventPulse 0.9s ease-in-out infinite alternate;
+}
+
 .event-badge {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   padding: 8px 13px;
   border-radius: 999px;
   background: rgba(74, 168, 255, 0.1);
@@ -1658,7 +1898,8 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   color: #b9d9ff;
   font-size: clamp(0.78rem, 0.3vw + 0.68rem, 0.9rem);
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.15;
+  text-align: left;
   white-space: nowrap;
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
@@ -1667,6 +1908,16 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   background: rgba(255, 176, 32, 0.16);
   border-color: rgba(255, 176, 32, 0.52);
   animation: eventPulse 0.9s ease-in-out infinite alternate;
+}
+.event-badge.blue {
+  color: #d2f1ff;
+  background: rgba(54, 146, 255, 0.2);
+  border-color: rgba(120, 208, 255, 0.65);
+  animation: bluePulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes bluePulse {
+  from { box-shadow: 0 0 0 0 rgba(90, 190, 255, 0); }
+  to { box-shadow: 0 0 0 4px rgba(90, 190, 255, 0.22); }
 }
 @keyframes eventPulse {
   from { box-shadow: 0 0 0 0 rgba(255, 176, 32, 0); }
@@ -1680,11 +1931,11 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   width: min(100%, 880px, max(280px, calc((100dvh - var(--arena-chrome)) * 1.1538)));
   margin: 0 auto;
   border-radius: 18px;
-  background: #0c1424;
+  background: #080b1c;
   box-shadow:
     0 34px 90px -34px rgba(0, 0, 0, 0.95),
-    0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 0 70px -24px rgba(255, 138, 31, 0.35);
+    0 0 0 1px var(--m-hud-border),
+    0 0 70px -24px var(--th-glow-a);
 }
 #arena {
   display: block;
@@ -1967,6 +2218,19 @@ body.touch .bomb-dock { display: none !important; }
 .ability-btn.cooling .ability-meta b { opacity: 0.72; }
 .ability-btn.has-ready {
   border-color: rgba(176, 238, 255, 0.9);
+  box-shadow: 0 9px 0 #0c1330, 0 16px 32px -10px rgba(110, 200, 255, 0.82), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+}
+/* v1.6 (CPU): o pulso do botão pronto anima só opacity/transform (roda no
+   compositor), em vez de box-shadow (recalculava estilo na main thread). */
+.ability-btn.has-ready::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 18px 2px rgba(150, 228, 255, 0.55);
+  opacity: 0.2;
   animation: abilityBreathe 1.6s ease-in-out infinite alternate;
 }
 .ability-btn.has-ready .ability-ico { animation: abilityIcoPulse 1.4s ease-in-out infinite alternate; }
@@ -1974,12 +2238,12 @@ body.touch .bomb-dock { display: none !important; }
 .ability-btn:active { transform: translateY(2px) scale(0.97); }
 .ability-btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 @keyframes abilityBreathe {
-  from { box-shadow: 0 9px 0 #0c1330, 0 14px 24px -12px rgba(80, 160, 255, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.16); }
-  to { box-shadow: 0 9px 0 #0c1330, 0 16px 34px -10px rgba(130, 220, 255, 0.9), inset 0 2px 0 rgba(255, 255, 255, 0.26); }
+  from { opacity: 0.18; }
+  to { opacity: 0.95; }
 }
 @keyframes abilityIcoPulse {
-  from { transform: scale(1); filter: brightness(1); }
-  to { transform: scale(1.06); filter: brightness(1.12); }
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
 }
 
 /* No toque, a habilidade fica num botão redondo com o nome logo abaixo. */
@@ -2255,14 +2519,16 @@ body.touch .arena-shell {
 .bomb-btn.pressed .bomb-count { transform: translateY(2px) scale(0.95); }
 .bomb-btn.cooling .bomb-shade { opacity: 1; }
 .bomb-btn.cooling .bomb-ico { filter: saturate(0.86) brightness(0.94); }
+/* v1.6 (CPU): o pulso da bomba pronta anima só transform (compositor); o
+   brilho (box-shadow) fica fixo em vez de ser recalculado a cada quadro. */
 .bomb-btn.has-ready .bomb-ico {
   animation: bombBreathe 1.5s ease-in-out infinite alternate;
-  box-shadow: 0 7px 0 #7c2f0c, 0 15px 30px -8px rgba(255, 150, 40, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: 0 7px 0 #7c2f0c, 0 15px 34px -7px rgba(255, 158, 42, 0.86), inset 0 2px 0 rgba(255, 255, 255, 0.55);
 }
 .bomb-btn.has-ready.pressed .bomb-ico { animation: none; }
 @keyframes bombBreathe {
-  from { box-shadow: 0 7px 0 #7c2f0c, 0 15px 26px -8px rgba(255, 120, 30, 0.6), inset 0 2px 0 rgba(255, 255, 255, 0.5); }
-  to { box-shadow: 0 7px 0 #7c2f0c, 0 15px 36px -6px rgba(255, 170, 40, 0.95), inset 0 2px 0 rgba(255, 255, 255, 0.6); }
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
 }
 .bomb-btn .bomb-count {
   position: absolute;
@@ -2320,8 +2586,8 @@ body.touch .arena-shell {
   animation: nukeBreathe 1.1s ease-in-out infinite alternate;
 }
 @keyframes nukeBreathe {
-  from { box-shadow: 0 7px 0 #7c1d0c, 0 15px 26px -8px rgba(255, 90, 40, 0.65), inset 0 2px 0 rgba(255, 255, 255, 0.5); }
-  to { box-shadow: 0 7px 0 #7c1d0c, 0 15px 38px -6px rgba(255, 200, 60, 0.98), inset 0 2px 0 rgba(255, 255, 255, 0.7); }
+  from { transform: scale(1); }
+  to { transform: scale(1.07); }
 }
 
 /* --------------------------------------------------------------------------
@@ -2362,8 +2628,8 @@ body.touch .arena-shell {
   overflow: auto;
   padding: 26px 26px 22px;
   border-radius: 24px;
-  background: linear-gradient(165deg, rgba(34, 43, 86, 0.98), rgba(15, 20, 44, 0.99));
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(165deg, var(--th-surface), var(--th-surface-strong));
+  border: 1px solid var(--th-border);
   box-shadow: 0 44px 110px -24px #000, inset 0 1px 0 rgba(255, 255, 255, 0.08);
   animation: pop 0.28s cubic-bezier(0.2, 1.3, 0.4, 1) both;
 }
@@ -2806,6 +3072,26 @@ kbd {
   .lobby-top .btn { width: 100%; }
   .settings-card { padding: 14px; }
   .settings-summary-head .settings-open-btn { width: 100%; }
+  .lobby-map-row { gap: 8px; padding: 8px; }
+  .lobby-map-thumb { width: 108px; height: 61px; }
+  .lobby-time-box {
+    flex: 1 1 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    text-align: left;
+  }
+  .lobby-time-box small { max-width: none; flex: 1 1 100%; }
+  .map-opt { gap: 9px; padding: 8px; border-radius: 14px; }
+  .map-opt-thumb { width: 112px; height: 63px; }
+  .map-opt-txt b { font-size: 1rem; }
+  .map-opt-txt small { font-size: 0.72rem; }
+  .map-opt-check { width: 24px; height: 24px; margin-right: 2px; font-size: 0.82rem; }
+  .time-picker { gap: 5px; }
+  .time-opt { padding: 12px 2px; font-size: 0.98rem; border-radius: 11px; }
+  .cfg-help { font-size: 0.74rem; }
   .room-cfg-card .vis-picker { grid-template-columns: 1fr; }
   .vis-picker { grid-template-columns: 1fr; }
   .vis-opt { flex-direction: row; align-items: center; flex-wrap: wrap; column-gap: 8px; padding: 10px 12px; }
@@ -2941,41 +3227,62 @@ kbd {
   }
 }
 
-/* Paisagem baixa (celular deitado): HUD do jogo numa única linha compacta */
+/* Paisagem baixa (celular deitado): HUD numa linha, botões e toques maiores
+   e mais legíveis (v1.6) sem tirar o espaço da arena — fitArena() mede tudo. */
 @media (orientation: landscape) and (max-height: 480px) {
-  body[data-screen="game"] .topbar { padding-top: 3px; padding-bottom: 0; }
-  body[data-screen="game"] .bomb-logo { width: 25px; height: 25px; }
-  body[data-screen="game"] .brand-text { font-size: 1.05rem; }
-  body[data-screen="game"] .icon-btn { width: 30px; height: 30px; font-size: 0.86rem; }
-  body[data-screen="game"] .leave-game-btn { height: 30px; padding: 0 10px; font-size: 0.78rem; }
-  body[data-screen="game"] .name-chip { height: 30px; font-size: 0.78rem; padding: 0 9px; }
-  .game-side { flex-wrap: nowrap; gap: 5px; }
-  .game-meta { flex-wrap: nowrap; gap: 5px; }
-  .score-strip { display: flex; flex-wrap: nowrap; flex: 1 1 auto; gap: 5px; }
-  .chip { flex: 1 1 0; min-width: 0; padding: 3px 6px 3px 4px; gap: 4px; font-size: 0.76rem; border-radius: 11px; }
-  .chip-avatar { width: 22px; height: 22px; font-size: 0.78rem; border-width: 1.5px; }
-  .chip-main { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 4px; }
+  body[data-screen="game"] .topbar { padding-top: 4px; padding-bottom: 1px; }
+  body[data-screen="game"] .bomb-logo { width: 28px; height: 28px; }
+  body[data-screen="game"] .brand-text { font-size: 1.12rem; }
+  body[data-screen="game"] .icon-btn { width: 34px; height: 34px; font-size: 0.92rem; }
+  body[data-screen="game"] .leave-game-btn { height: 34px; padding: 0 11px; font-size: 0.84rem; }
+  body[data-screen="game"] .name-chip { height: 34px; font-size: 0.84rem; padding: 0 10px; }
+  .game-side { flex-wrap: nowrap; gap: 6px; }
+  /* v1.6: o bloco de selos/relógio nunca encolhe (antes o placar passava por
+     cima do relógio) e os chips ficam compactos o bastante para mostrar o nome
+     inteiro em 3 jogadores (sem os pontinhos de vitória, que já aparecem no
+     placar e no overlay). */
+  .game-meta { flex-wrap: nowrap; gap: 4px; flex: 0 0 auto; min-width: max-content; }
+  .round-badge, .event-badge, .round-clock { padding: 5px 8px; font-size: 0.76rem; }
+  .score-strip { display: flex; flex-wrap: nowrap; flex: 1 1 0; min-width: 0; gap: 5px; }
+  .chip { flex: 1 1 0; min-width: 0; padding: 4px 6px; gap: 4px; font-size: 0.8rem; border-radius: 12px; }
+  .chip-avatar { width: 22px; height: 22px; font-size: 0.8rem; border-width: 1.5px; }
+  .chip-main { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 4px; min-width: 0; }
   .chip-line { gap: 2px; flex: 0 1 auto; min-width: 0; }
-  .chip .chip-name { max-width: none; flex: 0 1 auto; min-width: 0; font-size: 0.76rem; }
+  .chip .chip-name { max-width: none; flex: 0 1 auto; min-width: 0; font-size: 0.8rem; }
   .chip-crown .crown-ico { width: 11px; height: 11px; }
-  .chip-sub { font-size: 0.6rem; gap: 3px; flex: none; }
+  .chip-sub { font-size: 0.6rem; gap: 2px; flex: none; }
   .chip-sub .chip-score { display: none; }
+  .chip-status { gap: 2px; }
+  .chip-dot { width: 6px; height: 6px; }
   .chip-off { display: none; }
-  .chip-line .pips { display: inline-flex; gap: 2px; margin-left: 2px; }
-  .chip .pips i { width: 5px; height: 5px; }
-  .round-badge, .event-badge { padding: 5px 8px; font-size: 0.74rem; }
-  body.touch #screen-game.active .touch-controls { top: 56%; }
-  body.touch .joystick { --joy-size: 132px; }
-  body.touch .joy-arrow { font-size: 0.64rem; }
-  body.touch .bomb-btn { --bomb-size: 76px; }
-  body.touch .ability-btn.touch-ability { --ability-size: 64px; }
-  body.touch .ability-btn.touch-ability .ability-ico { font-size: 1.32rem; }
-  body.touch .touch-ability-label b { font-size: 0.74rem; max-width: 100px; }
-  body.touch .touch-ability-label small { font-size: 0.56rem; }
-  body.touch .bomb-count { min-width: 26px; height: 26px; font-size: 0.88rem; }
+  .chip-line .pips { display: none; }
+  /* 4 jogadores na mesma linha: o estado fica só no ponto colorido. */
+  .score-strip:has(> .chip:nth-child(4)) .chip-status { font-size: 0; gap: 0; }
+  /* Eliminado: "Eliminado" não cabe ao lado do nome em 3 chips; fica só o
+     ponto vermelho (o restante do estado aparece no overlay/placar). */
+  .chip-status.dead { font-size: 0; gap: 0; }
+  /* Aviso de eliminação/espera: em paisagem baixa a arena é estreita, então o
+     texto quebra em duas linhas em vez de cortar com reticências. */
+  .dead-banner, .wait-banner {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    padding: 6px 12px;
+    border-radius: 16px;
+    font-size: 0.76rem;
+  }
+  body.touch #screen-game.active .touch-controls { top: 55%; }
+  body.touch .joystick { --joy-size: 144px; }
+  body.touch .joy-arrow { font-size: 0.72rem; }
+  body.touch .bomb-btn { --bomb-size: 86px; }
+  body.touch .ability-btn.touch-ability { --ability-size: 72px; }
+  body.touch .ability-btn.touch-ability .ability-ico { font-size: 1.42rem; }
+  body.touch .touch-ability-label b { font-size: 0.82rem; max-width: 112px; }
+  body.touch .touch-ability-label small { font-size: 0.62rem; }
+  body.touch .bomb-count { min-width: 28px; height: 28px; font-size: 0.96rem; }
   .touch-controls { gap: 10px; }
   body.touch #screen-game.active #joystick { transform: translateY(18px); }
-  body.touch #screen-game.active .touch-actions > .touch-ability-wrap { transform: translateY(-7px); }
+  body.touch #screen-game.active .touch-actions > .touch-ability-wrap { transform: translateY(-8px); }
   body.touch #screen-game.active .bomb-dock { display: none; }
   .bomb-dock { gap: 8px; }
   .ability-btn { height: 52px; padding: 0 12px 0 7px; gap: 7px; }
@@ -2984,8 +3291,11 @@ kbd {
   .ability-btn .ability-meta small { font-size: 0.62rem; }
   .ability-key { height: 20px; min-width: 22px; font-size: 0.64rem; }
   .bomb-hint { font-size: 0.76rem; }
-  .overlay-card { padding: 12px 12px; }
-  .overlay-emoji { font-size: 1.6rem; }
+  .overlay-card { padding: 14px 14px; }
+  .overlay-emoji { font-size: 1.8rem; }
+  .overlay-card h2 { font-size: 1.45rem; }
+  #ovSub { font-size: 0.9rem; margin-bottom: 9px; }
+  .ov-row { padding: 6px 10px; font-size: 0.86rem; }
   /* Seletor de bot em paisagem baixa: os 3 cartões cabem inteiros na tela */
   .bot-card { padding: 12px 16px 12px; width: min(100%, 700px); }
   .bot-card .eyebrow { margin-bottom: 2px; font-size: 0.64rem; }

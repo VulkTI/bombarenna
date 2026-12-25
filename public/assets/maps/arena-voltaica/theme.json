@@ -1,0 +1,72 @@
+{
+  "id": "arena-voltaica",
+  "name": "Arena Voltaica",
+  "tagline": "Onde o âmbar encontra a tempestade violeta.",
+  "description": "Uma ruína tecno-arcana suspensa num céu índigo, movida por um núcleo de energia âmbar e cortada por arcos elétricos violetas. Lute entre pedra azul-grafite e tijolos de cobre enquanto a tempestade ilumina a arena.",
+  "assets": {
+    "thumb": "thumb.jpg",
+    "lobbyBg": "lobby-bg.jpg",
+    "matchUltrawide": "match-ultrawide.jpg",
+    "matchPortrait": "match-portrait.jpg"
+  },
+  "arena": {
+    "floor": "#111A33",
+    "floorAlt": "#1A2848",
+    "floorShine": "#3B5688",
+    "floorShade": "#080D1D",
+    "grid": "rgba(140, 170, 255, 0.10)",
+    "border": "#5B70A8",
+    "borderBright": "#A7C4FF",
+    "borderGlow": "rgba(126, 158, 255, 0.42)",
+    "shadow": "rgba(3, 5, 14, 0.62)",
+    "wall": {
+      "top": "#3B4F82",
+      "mid": "#273761",
+      "bottom": "#151F3D",
+      "outline": "#070B1B",
+      "highlight": "#9BB8FF",
+      "detail": "#FFB23E",
+      "stud": "#C3D1FA"
+    },
+    "brick": {
+      "top": "#F2A33B",
+      "topAlt": "#DB8126",
+      "bottom": "#8E3D1F",
+      "mortar": "#4A1C15",
+      "highlight": "#FFD782",
+      "shade": "#612619",
+      "outline": "#210C0E"
+    }
+  },
+  "lobby": {
+    "bg": "#070A19",
+    "bg2": "#141A3C",
+    "surface": "rgba(17, 23, 50, 0.80)",
+    "surfaceStrong": "#12183A",
+    "surface2": "#1C244D",
+    "border": "rgba(190, 204, 255, 0.14)",
+    "borderStrong": "rgba(255, 176, 46, 0.42)",
+    "text": "#F6F2EA",
+    "textMuted": "#AEB7DA",
+    "accent": "#FFB02E",
+    "accentStrong": "#FF8A1F",
+    "accentText": "#1B1205",
+    "accentSoft": "rgba(255, 176, 46, 0.16)",
+    "secondary": "#A77BFF",
+    "secondarySoft": "rgba(167, 123, 255, 0.20)",
+    "success": "#58E39A",
+    "danger": "#FF6F7D",
+    "info": "#6AC8FF",
+    "glowA": "rgba(255, 138, 31, 0.42)",
+    "glowB": "rgba(139, 92, 255, 0.48)",
+    "scrim": "rgba(4, 6, 18, 0.72)"
+  },
+  "match": {
+    "hudSurface": "rgba(8, 11, 28, 0.76)",
+    "hudBorder": "rgba(190, 204, 255, 0.20)",
+    "accent": "#FFB43A",
+    "accentText": "#1C1204",
+    "text": "#F8F4EC",
+    "muted": "#B7C1E2"
+  }
+}

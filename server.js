@@ -10,13 +10,17 @@ const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
 const APP_VERSION = require('./package.json').version;
+const { rules: RULES, maps: MAP_REGISTRY } = require('./shared');
+const createArenaEvents = require('./src/server/arena-events.js');
 
 // ---------------------------------------------------------------------------
-// Constantes do jogo
+// Constantes do jogo (tabuleiro e regras compartilhadas em shared/rules.js)
 // ---------------------------------------------------------------------------
 const PORT = Number(process.env.PORT) || 3000;
-const COLS = 15;
-const ROWS = 13;
+const COLS = RULES.COLS;
+const ROWS = RULES.ROWS;
+const MATCH_TARGET = RULES.MATCH_TARGET;
+const MAX_PLAYERS = RULES.MAX_PLAYERS;
 const T_EMPTY = 0;
 const T_WALL = 1;
 const T_BRICK = 2;
@@ -26,10 +30,8 @@ const T_BRICK = 2;
 let FUSE_MS = 2200;               // tempo até a bomba explodir (ARENA_FUSE_MS nos testes)
 const FLAME_MS = Math.max(20, envNumber('ARENA_FLAME_MS', 480));           // duração das chamas
 const ROUND_DELAY_MS = envNumber('ARENA_ROUND_DELAY_MS', 5200);           // intervalo entre rodadas
-const MATCH_TARGET = 3;          // vitórias para vencer a partida
 const TICK_MS = Math.max(10, envNumber('ARENA_TICK_MS', 50));              // 20 ticks por segundo
 const GRACE_MS = envNumber('ARENA_GRACE_MS', 25000);          // tempo para reconectar após cair
-const MAX_PLAYERS = 4;
 
 const STEP_BASE = Math.max(10, envNumber('ARENA_STEP_BASE', 300));           // ms por casa no nível de velocidade 0
 const STEP_FACTOR = 0.86;        // redução por nível de velocidade
@@ -108,7 +110,7 @@ let POWERUP_CHANCE = 0.36;
 // Movimento contínuo (por pixel): cada jogador tem uma caixa de colisão
 // quadrada centrada em (x, y). A velocidade percebida é a mesma de antes:
 // uma casa (TILE px) a cada stepMsFor(speed) ms.
-const TILE = 48;
+const TILE = RULES.TILE;
 const HALF = 13;                 // meia largura da caixa de colisão (px)
 const MAP_W = COLS * TILE;
 const MAP_H = ROWS * TILE;
@@ -181,24 +183,9 @@ function randomOtherChar(cur) {
 // v1.4.1: bots entram com personagem aleatório e podem trocar ao fim da partida.
 const BOT_CHAR_SWAP_CHANCE = Math.min(1, envNumber('ARENA_BOT_SWAP_CHANCE', 0.5));
 
-// Eventos da arena por rodada: paredes fixas começam a sumir e, se a rodada
-// demorar, a área jogável fecha em anéis até sobrar um quadrado central 5x5.
-const WALL_OPEN_START_MS = envNumber('ARENA_WALL_START_MS', 30000);
-const WALL_OPEN_EVERY_MS = envNumber('ARENA_WALL_EVERY_MS', 2500);
-const WALL_WARN_MS = 1000;       // parede avisa (chacoalha) 1 s antes de sumir
-const SHRINK_START_MS = envNumber('ARENA_SHRINK_START_MS', 60000);
-// Cada passo fecha 1 bloco de cada lado (um anel). O intervalo padrão é igual à
-// janela de aviso: a área vermelha aparece exatamente 10 s antes de fechar.
-const SHRINK_STEP_MS = envNumber('ARENA_SHRINK_STEP_MS', 10000);
-const SHRINK_PREVIEW_MS = 10000; // aviso vermelho só nos 10 s antes de cada fechamento
-const SHRINK_W = 5;
-const SHRINK_H = 5;
-const SHRINK_BOUNDS = {
-  l: Math.floor((COLS - SHRINK_W) / 2),
-  r: Math.floor((COLS - SHRINK_W) / 2) + SHRINK_W - 1,
-  t: Math.floor((ROWS - SHRINK_H) / 2),
-  b: Math.floor((ROWS - SHRINK_H) / 2) + SHRINK_H - 1,
-};
+// Eventos da arena (cronograma derivado do tempo limite em shared/rules.js):
+// fechamento em anéis de T/3 a 2T/3 e paredes azuis de 3T/4 até T − 3 s.
+const SHRINK_BOUNDS = { ...RULES.SHRINK_BOUNDS };
 
 // Ordem dos slots: 0=sup. esquerdo, 1=inf. direito (diagonal com 2 jogadores),
 // 2=sup. direito, 3=inf. esquerdo.
@@ -343,6 +330,8 @@ function makeSettings(raw) {
     visibility: cleanVisibility(s.visibility),
     allowSpectators: s.allowSpectators !== false,
     allowJoin: s.allowJoin !== false,
+    mapId: MAP_REGISTRY.cleanMapId(s.mapId),
+    timeLimitSec: RULES.cleanTimeLimitSec(s.timeLimitSec),
   };
 }
 
@@ -402,9 +391,10 @@ function send(ws, obj) {
 // HTTP: arquivos estáticos + healthcheck
 // ---------------------------------------------------------------------------
 const PUBLIC_DIR = path.join(__dirname, 'public');
-// Sons e trilha ficam em bomberman/sons/ogg (junto dos fontes e do LEIA-ME em
-// bomberman/sons/) e são servidos em /sons/*.ogg, sem duplicar os arquivos.
-const SOUNDS_DIR = path.join(__dirname, 'sons', 'ogg');
+// Regras e registro de mapas compartilhados com o navegador (/shared/*.js).
+const SHARED_DIR = path.join(__dirname, 'shared');
+// Comentário legado: os OGGs ficam em public/assets/audio (ver /sons abaixo).
+const SOUNDS_DIR = path.join(PUBLIC_DIR, 'assets', 'audio');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -463,6 +453,13 @@ const server = http.createServer((req, res) => {
         hard: BOT_LEVELS.hard.precision,
       },
       botPrecisionOverride: BOT_PRECISION_OVERRIDE,
+      // Tempo limite da rodada e eventos da arena (fonte: shared/rules.js)
+      timeLimitOptionsSec: RULES.TIME_LIMIT_OPTIONS_SEC,
+      defaultTimeLimitSec: RULES.DEFAULT_TIME_LIMIT_SEC,
+      mapIds: MAP_REGISTRY.listMaps().map((m) => m.id),
+      defaultMapId: MAP_REGISTRY.DEFAULT_MAP_ID,
+      wallWarnMs: RULES.WALL_WARN_MS,
+      wallCadenceMs: RULES.WALL_CADENCE_MS,
       fuseMs: FUSE_MS,
       // v1.5: tetos de acúmulo (3x; +bomba inalterado) e regras do NUKE
       maxSpeedStacks: MAX_SPEED,
@@ -487,6 +484,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/maps') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, defaultMapId: MAP_REGISTRY.DEFAULT_MAP_ID, maps: MAP_REGISTRY.listMaps() }));
+    return;
+  }
+
   let rel;
   try {
     rel = decodeURIComponent(url.pathname);
@@ -495,11 +498,15 @@ const server = http.createServer((req, res) => {
     res.end('Bad request');
     return;
   }
-  // /sons/<arquivo>.ogg → sons/ogg/<arquivo>.ogg; o restante vem de public/.
+  // /sons/<arquivo>.ogg é um alias legado de /assets/audio/<arquivo>.ogg;
+  // /shared/<arquivo>.js vem de shared/; o restante vem de public/.
   let baseDir = PUBLIC_DIR;
   if (rel === '/sons' || rel.startsWith('/sons/')) {
     baseDir = SOUNDS_DIR;
     rel = rel.slice('/sons'.length) || '/';
+  } else if (rel === '/shared' || rel.startsWith('/shared/')) {
+    baseDir = SHARED_DIR;
+    rel = rel.slice('/shared'.length) || '/';
   }
   if (baseDir === PUBLIC_DIR && rel === '/') rel = '/index.html';
 
@@ -545,6 +552,7 @@ function createRoom(code, rawSettings) {
     round: 0,
     winnerId: null,
     championId: null,
+    lastRoundReason: null,
     nextRoundAt: null,
     lastTick: 0,
     events: null,
@@ -584,6 +592,8 @@ function roomsApiPayload() {
       spectators: room.spectators.size,
       round: room.round,
       target: MATCH_TARGET,
+      mapId: room.settings.mapId,
+      timeLimitSec: room.settings.timeLimitSec,
       createdAt: room.createdAt,
     };
     if (room.settings.visibility === 'public') {
@@ -850,17 +860,26 @@ function startRound(room, now) {
   room.powerups = [];
   room.fx = [];
   room.winnerId = null;
+  room.lastRoundReason = null;
   room.nextRoundAt = null;
   room.lastTick = now;
   room._lastEndBroadcast = 0;
+  const sched = RULES.buildRoundSchedule(room.settings.timeLimitSec * 1000);
   room.events = {
-    nextWallAt: now + WALL_OPEN_START_MS,
-    nextShrinkAt: now + SHRINK_START_MS,
+    startedAt: now,
+    limitAt: now + sched.limitMs,
+    schedule: sched,
+    // Fechamento em anéis (vermelho): tempos relativos em sched.shrinkTimes.
+    shrinkIdx: 0,
+    nextShrinkAt: now + sched.shrinkTimes[0],
     shrinking: false,
     shrinkDone: false,
-    wallsOpened: 0,
     bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
-    warnWall: null, // { x, y } da parede escolhida que vai sumir (aviso de 1 s)
+    // Paredes azuis: cada índice de sched.wallPlacements é marcado 3 s antes
+    // de subir; wallPending guarda a marcação atual { cells, at }.
+    wallIdx: 0,
+    wallPending: null,
+    wallsPlaced: 0,
   };
 
   for (const p of room.players.values()) {
@@ -1611,211 +1630,16 @@ function destroyBrick(room, x, y, now) {
 }
 
 // ---------------------------------------------------------------------------
-// Eventos da arena: abertura de paredes fixas e fechamento gradual até 5x5
+// Eventos da arena (módulo em src/server/arena-events.js)
 // ---------------------------------------------------------------------------
-// Paredes fixas internas (pilares) ainda de pé dentro da área jogável atual.
-function interiorFixedWalls(room) {
-  const b = room.events && room.events.bounds;
-  const out = [];
-  if (!b) return out;
-  for (let y = b.t; y <= b.b; y++) {
-    for (let x = b.l; x <= b.r; x++) {
-      if ((x & 1) === 0 && (y & 1) === 0 && room.map[y][x] === T_WALL) out.push([x, y]);
-    }
-  }
-  return out;
-}
-
-function pickFixedWall(room) {
-  const walls = interiorFixedWalls(room);
-  if (!walls.length) return null;
-  return walls[Math.floor(Math.random() * walls.length)];
-}
-
-function openFixedWall(room, cell) {
-  const ev = room.events;
-  const walls = interiorFixedWalls(room);
-  if (!walls.length) return false;
-  let x, y;
-  if (cell && room.map[cell[1]] && room.map[cell[1]][cell[0]] === T_WALL) {
-    [x, y] = cell;
-  } else {
-    [x, y] = walls[Math.floor(Math.random() * walls.length)];
-  }
-  room.map[y][x] = T_EMPTY;
-  ev.wallsOpened += 1;
-  room.fx.push({ k: 'unwall', x, y });
-  return true;
-}
-
-// Fecha uma faixa de casas virando paredes; o que estiver nelas é esmagado/limpo.
-function sealCells(room, cells, now) {
-  const sealed = new Set(cells.map(([x, y]) => key(x, y)));
-  room.bombs = room.bombs.filter((b) => {
-    if (!sealed.has(key(b.x, b.y))) return true;
-    if (b.owner) {
-      b.owner.activeBombs = Math.max(0, b.owner.activeBombs - 1);
-      if (isDefaultSlot(b.kind)) b.owner.activeDefault = Math.max(0, (b.owner.activeDefault || 0) - 1);
-    }
-    if (b.frozenBy) {
-      const fo = room.players.get(b.frozenBy);
-      if (fo && fo.frozenBombId === b.id) fo.frozenBombId = 0;
-    }
-    return false;
-  });
-  room.powerups = room.powerups.filter((u) => !sealed.has(key(u.x, u.y)));
-  room.flames = room.flames.filter((f) => !sealed.has(key(f.x, f.y)));
-  for (const [x, y] of cells) room.map[y][x] = T_WALL;
-
-  for (const p of room.players.values()) {
-    if (!p.inRound || !p.alive) continue;
-    const here = sealed.has(key(p.cx, p.cy));
-    const target = (p.nx !== p.cx || p.ny !== p.cy) && sealed.has(key(p.nx, p.ny));
-    if (!here && !target && !boxHitsSet(room, p, sealed)) continue;
-    p.alive = false;
-    p.inputDir = 0;
-    const pos = playerPos(p);
-    const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
-    stopPlayer(p);
-    room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id, cause: 'wall' });
-    traceBot(room, { t: 'die', id: p.id, at: now, x: pos.x, y: pos.y, by: null, kind: 'arena', boom: null, self: false });
-  }
-}
-
-// Próximo anel que o fechamento vai virar parede (sem alterar o estado): fecha
-// exatamente 1 bloco de cada lado que ainda pode diminuir (esquerda, direita,
-// cima e baixo), sem repetir as quinas. Usado tanto para executar o passo
-// quanto para o cliente desenhar o aviso antecipado da área que vai diminuir.
-function peekNextShrink(room) {
-  const ev = room.events;
-  if (!ev || !ev.bounds) return null;
-  const b = ev.bounds;
-  const target = SHRINK_BOUNDS;
-  const sides = [];
-  const cells = [];
-  const seen = new Set();
-  const add = (x, y) => {
-    const k = key(x, y);
-    if (seen.has(k)) return;
-    seen.add(k);
-    cells.push([x, y]);
-  };
-  if (b.l < target.l) {
-    sides.push('l');
-    for (let y = b.t; y <= b.b; y++) add(b.l, y);
-  }
-  if (b.r > target.r) {
-    sides.push('r');
-    for (let y = b.t; y <= b.b; y++) add(b.r, y);
-  }
-  if (b.t < target.t) {
-    sides.push('t');
-    for (let x = b.l; x <= b.r; x++) add(x, b.t);
-  }
-  if (b.b > target.b) {
-    sides.push('b');
-    for (let x = b.l; x <= b.r; x++) add(x, b.b);
-  }
-  return cells.length ? { sides, cells } : null;
-}
-
-function nextShrinkStep(room, now) {
-  const ev = room.events;
-  const b = ev.bounds;
-  const target = SHRINK_BOUNDS;
-  const next = peekNextShrink(room);
-  if (!next) {
-    ev.shrinkDone = true;
-    ev.nextShrinkAt = null;
-    return false;
-  }
-  const sides = next.sides;
-  if (sides.includes('l')) b.l += 1;
-  if (sides.includes('r')) b.r -= 1;
-  if (sides.includes('t')) b.t += 1;
-  if (sides.includes('b')) b.b -= 1;
-  sealCells(room, next.cells, now);
-  room.fx.push({ k: 'shrink', cells: next.cells, sides, w: b.r - b.l + 1, h: b.b - b.t + 1 });
-
-  if (b.l >= target.l && b.r <= target.r && b.t >= target.t && b.b <= target.b) {
-    ev.shrinkDone = true;
-    ev.nextShrinkAt = null;
-  }
-  return true;
-}
-
-function updateArenaEvents(room, now) {
-  const ev = room.events;
-  if (!ev) return;
-  if (!ev.shrinking) {
-    const wallsBeforeShrink = ev.nextShrinkAt == null || ev.nextWallAt == null || ev.nextWallAt <= ev.nextShrinkAt;
-    // 1) escolhe a parede 1 s antes e guarda para o tremor/aviso do cliente
-    if (
-      !ev.warnWall &&
-      ev.nextWallAt != null &&
-      wallsBeforeShrink &&
-      interiorFixedWalls(room).length > 0 &&
-      now >= ev.nextWallAt - WALL_WARN_MS
-    ) {
-      const cell = pickFixedWall(room);
-      if (cell) ev.warnWall = { x: cell[0], y: cell[1] };
-    }
-    // 2) no horário marcado a parede avisada some (com VFX de desmanche)
-    if (ev.nextWallAt != null && now >= ev.nextWallAt) {
-      const cell = ev.warnWall ? [ev.warnWall.x, ev.warnWall.y] : pickFixedWall(room);
-      if (cell && openFixedWall(room, cell)) {
-        ev.nextWallAt = now + WALL_OPEN_EVERY_MS;
-      } else {
-        ev.nextWallAt = null;
-      }
-      ev.warnWall = null;
-    }
-    if (ev.nextWallAt == null || interiorFixedWalls(room).length === 0) {
-      ev.nextWallAt = null;
-      ev.warnWall = null;
-    }
-    if (ev.nextShrinkAt != null && now >= ev.nextShrinkAt) {
-      ev.shrinking = true;
-      ev.nextWallAt = null;
-      ev.warnWall = null;
-    }
-  }
-  if (ev.shrinking && !ev.shrinkDone && now >= ev.nextShrinkAt) {
-    const changed = nextShrinkStep(room, now);
-    if (changed && !ev.shrinkDone) ev.nextShrinkAt = now + SHRINK_STEP_MS;
-  }
-}
-
-function arenaEventInfo(room, now) {
-  const ev = room.events;
-  if (!ev) return null;
-  const b = ev.bounds;
-  const wallsLeft = !ev.shrinking && !ev.shrinkDone ? interiorFixedWalls(room).length : 0;
-  const preview = !ev.shrinkDone ? peekNextShrink(room) : null;
-  const opening = ev.warnWall && ev.nextWallAt != null
-    ? { x: ev.warnWall.x, y: ev.warnWall.y, in: Math.max(0, ev.nextWallAt - now) }
-    : null;
-  return {
-    shrinking: ev.shrinking,
-    done: ev.shrinkDone,
-    wallIn: !ev.shrinking && !ev.shrinkDone && wallsLeft > 0 && ev.nextWallAt != null ? Math.max(0, ev.nextWallAt - now) : null,
-    shrinkIn: !ev.shrinkDone && ev.nextShrinkAt != null ? Math.max(0, ev.nextShrinkAt - now) : null,
-    opened: ev.wallsOpened,
-    w: Math.max(0, b.r - b.l + 1),
-    h: Math.max(0, b.b - b.t + 1),
-    targetW: SHRINK_W,
-    targetH: SHRINK_H,
-    // Aviso antecipado para o cliente: área que vai diminuir, parede que vai
-    // sumir e janelas de tempo para a intensidade do aviso.
-    bounds: { l: b.l, r: b.r, t: b.t, b: b.b },
-    nextSides: preview ? preview.sides : null,
-    openingWall: opening,
-    shrinkStartMs: SHRINK_START_MS,
-    shrinkStepMs: SHRINK_STEP_MS,
-    shrinkPreviewMs: SHRINK_PREVIEW_MS,
-    wallWarnMs: WALL_WARN_MS,
-  };
-}
+// O cronograma vem de shared/rules.js (tempo limite da rodada): fechamento em
+// anéis de T/3 a 2T/3 e paredes azuis (aviso de 3 s) de 3T/4 até T − 3 s. O
+// evento antigo de abertura de paredes fixas foi removido por completo.
+const arenaEvents = createArenaEvents({
+  T_EMPTY, T_WALL, COLS, ROWS, TILE,
+  key, bombAt, boxHitsSet, isDefaultSlot, stopPlayer, traceBot, playerPos,
+});
+const { peekNextShrink, updateArenaEvents, arenaEventInfo } = arenaEvents;
 
 function processExplosions(room, now) {
   const queue = room.bombs.filter((b) => b.explodeAt <= now);
@@ -2033,28 +1857,72 @@ function adjacentNuke(room, p) {
 // ex. bomba no canto sup. esquerdo, Neve embaixo e mais à esquerda do centro
 // da bomba → empurra para a direita.
 const CORNER_SIDE_EPS = 1; // px de deslocamento lateral para escolher o lado na quina
+const FROZEN_TOUCH_EPS = 3; // px de tolerância para considerar a caixa encostada na bomba
 function frozenPushTargetFree(room, tx, ty) {
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return false;
   if (room.map[ty][tx] !== T_EMPTY) return false;
   return !bombAt(room, tx, ty);
+}
+// v1.6: a bomba congelada que o Boneco de Neve está empurrando é achada pela
+// geometria da caixa (não pela casa do centro): a caixa, estendida 3 px na
+// direção do movimento, precisa sobrepor a casa da bomba, a bomba precisa
+// estar à frente do centro do jogador e a sobreposição lateral é que decide
+// quando há duas candidatas. Assim andar encostado numa quina/canto da bomba
+// (centro na casa vizinha na diagonal) também empurra.
+function frozenBombAhead(room, x, y, dir, now) {
+  const [dx, dy] = dirDelta(dir);
+  if (!dx && !dy) return null;
+  let reachLo = x - HALF;
+  let reachHi = x + HALF;
+  let perpLo = y - HALF;
+  let perpHi = y + HALF;
+  if (dx > 0) reachHi += FROZEN_TOUCH_EPS + 0.1;
+  else if (dx < 0) reachLo -= FROZEN_TOUCH_EPS + 0.1;
+  else if (dy > 0) perpHi += FROZEN_TOUCH_EPS + 0.1;
+  else perpLo -= FROZEN_TOUCH_EPS + 0.1;
+  let best = null;
+  let bestOverlap = 0;
+  let bestDist = 0;
+  for (const b of room.bombs) {
+    if (b.exploding || !(b.frozenUntil > now)) continue;
+    const x0 = b.x * TILE;
+    const x1 = x0 + TILE;
+    const y0 = b.y * TILE;
+    const y1 = y0 + TILE;
+    const cx = x0 + TILE / 2;
+    const cy = y0 + TILE / 2;
+    // A bomba tem de estar à frente do centro da caixa na direção do empurrão.
+    if (dx !== 0 ? dx * (cx - x) <= 0.5 : dy * (cy - y) <= 0.5) continue;
+    let along;
+    let overlap;
+    let dist;
+    if (dx !== 0) {
+      along = Math.min(reachHi, x1) - Math.max(reachLo, x0);
+      overlap = Math.min(y + HALF, y1) - Math.max(y - HALF, y0);
+      dist = Math.abs(y - cy);
+    } else {
+      along = Math.min(perpHi, y1) - Math.max(perpLo, y0);
+      overlap = Math.min(x + HALF, x1) - Math.max(x - HALF, x0);
+      dist = Math.abs(x - cx);
+    }
+    if (along <= 0.05 || overlap <= 0.05) continue;
+    if (!best || overlap > bestOverlap + 0.01 || (Math.abs(overlap - bestOverlap) <= 0.01 && dist < bestDist)) {
+      best = b;
+      bestOverlap = overlap;
+      bestDist = dist;
+    }
+  }
+  return best;
 }
 function tryPushFrozenBomb(room, p, dir, now) {
   if (cleanChar(p.char) !== 'neve') return { ok: false, quiet: true };
   if (dir < 1 || dir > 4) return { ok: false, quiet: true };
   const cfg = CHARS.neve;
   const [dx, dy] = dirDelta(dir);
-  const bx = p.cx + dx;
-  const by = p.cy + dy;
-  const bomb = bombAt(room, bx, by);
-  if (!bomb || bomb.exploding || bomb.frozenUntil <= now) return { ok: false, quiet: true };
-  // Encostado na borda da casa da bomba (a caixa tem 26 px e o cliente anda em
-  // passos de até 1,25 px; 3 px de tolerância para o toque).
-  const touching =
-    dx > 0 ? p.x + HALF >= bx * TILE - 3 :
-    dx < 0 ? p.x - HALF <= (bx + 1) * TILE + 3 :
-    dy > 0 ? p.y + HALF >= by * TILE - 3 :
-    p.y - HALF <= (by + 1) * TILE + 3;
-  if (!touching) return { ok: false, quiet: true };
+  const bomb = frozenBombAhead(room, p.x, p.y, dir, now);
+  if (!bomb) return { ok: false, quiet: true };
+  const bx = bomb.x;
+  const by = bomb.y;
   if (now < (bomb.nextPushAt || 0)) return { ok: false, quiet: true };
   let pdx = dx;
   let pdy = dy;
@@ -2284,6 +2152,7 @@ function snapshot(room, now) {
     powerups: room.powerups.map((u) => ({ x: u.x, y: u.y, k: u.k })),
     winnerId: room.winnerId,
     championId: room.championId,
+    lastRoundReason: room.lastRoundReason || null,
     nextIn: room.nextRoundAt != null ? Math.max(0, room.nextRoundAt - now) : null,
     event: room.phase === 'playing' ? arenaEventInfo(room, now) : null,
     fx: room.fx.length ? room.fx : undefined,
@@ -2350,17 +2219,20 @@ function tickRoom(room, now) {
       }
     }
 
-    // 3.5) eventos da arena: paredes fixas somem e a área fecha até 5x5
+    // 3.5) eventos da arena: fechamento em anéis e paredes azuis (com aviso)
     updateArenaEvents(room, now);
 
-    // 4) fim de rodada?
+    // 4) fim de rodada? Último de pé vence; se o tempo limite (1–3 min) zerar
+    // com 2+ jogadores vivos, a rodada termina em empate e ninguém pontua.
     const alive = [];
     for (const p of room.players.values()) if (p.inRound && p.alive) alive.push(p);
-    if (alive.length <= 1) {
-      room.winnerId = alive.length === 1 ? alive[0].id : null;
-      if (alive.length === 1) alive[0].score += 1;
+    const timedOut = alive.length > 1 && room.events && now >= room.events.limitAt;
+    if (alive.length <= 1 || timedOut) {
+      room.winnerId = !timedOut && alive.length === 1 ? alive[0].id : null;
+      room.lastRoundReason = timedOut ? 'timeout' : room.winnerId ? 'lastAlive' : 'wipe';
+      if (room.winnerId) alive[0].score += 1;
       const winner = room.winnerId ? room.players.get(room.winnerId) : null;
-      room.fx.push({ k: 'roundEnd', winnerId: room.winnerId });
+      room.fx.push({ k: 'roundEnd', winnerId: room.winnerId, reason: room.lastRoundReason });
       for (const p of room.players.values()) {
         p.inputDir = 0;
         p.tapDir = 0;
@@ -2516,6 +2388,12 @@ function dangerMap(room, extraBomb, now) {
     if (next) {
       for (const [x, y] of next.cells) if (shrinkAt < d[y][x]) d[y][x] = shrinkAt;
     }
+  }
+  // Parede azul marcada (aviso de 3 s): a casa vira parede no instante do
+  // aviso e quem estiver nela é esmagado — conta como perigo a partir dali.
+  if (evArena && evArena.wallPending && evArena.wallPending.cells) {
+    const riseAt = evArena.wallPending.at;
+    for (const [x, y] of evArena.wallPending.cells) if (riseAt < d[y][x]) d[y][x] = riseAt;
   }
   // Chamas ativas bloqueiam a casa agora (não são "explosão futura"): marca o
   // instante atual, então nunca contam como destino seguro e são desviadas.
@@ -3345,6 +3223,10 @@ function botSimBombs(room, mods, now) {
     const shrinkAt = evArena.nextShrinkAt;
     const next = peekNextShrink(room);
     if (next) for (const [x, y] of next.cells) if (shrinkAt < danger[y][x]) danger[y][x] = shrinkAt;
+  }
+  if (evArena && evArena.wallPending && evArena.wallPending.cells) {
+    const riseAt = evArena.wallPending.at;
+    for (const [x, y] of evArena.wallPending.cells) if (riseAt < danger[y][x]) danger[y][x] = riseAt;
   }
   for (const f of room.flames) {
     if (f.until > now && now < danger[f.y][f.x]) danger[f.y][f.x] = now;
@@ -4843,6 +4725,12 @@ function handleMessage(ws, msg, now) {
       if (raw.visibility !== undefined) next.visibility = cleanVisibility(raw.visibility);
       if (raw.allowSpectators !== undefined) next.allowSpectators = raw.allowSpectators !== false;
       if (raw.allowJoin !== undefined) next.allowJoin = raw.allowJoin !== false;
+      // Mapa e tempo limite só podem ser trocados no lobby (valem para a
+      // próxima partida); durante a partida ficam travados no que começou.
+      if (room.phase === 'lobby') {
+        if (raw.mapId !== undefined) next.mapId = MAP_REGISTRY.cleanMapId(raw.mapId);
+        if (raw.timeLimitSec !== undefined) next.timeLimitSec = RULES.cleanTimeLimitSec(raw.timeLimitSec);
+      }
       const turnedOff = room.settings.allowSpectators && !next.allowSpectators;
       room.settings = next;
       if (turnedOff) {
@@ -5090,6 +4978,9 @@ module.exports = {
   spawnBomb,
   useAbility,
   tryPushFrozenBomb,
+  updateArenaEvents,
+  arenaEventInfo,
+  peekNextShrink,
   dangerMap,
   canBombSafely,
   botEscapeDir,

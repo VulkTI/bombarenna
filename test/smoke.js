@@ -261,16 +261,23 @@ async function testRoomWithBots() {
   assert(bia.x === 648 && bia.y === 552, 'Bia nasce no centro da casa em px (648, 552)');
   assert(s0.map[1 * 15 + 2] === '0' && s0.map[2 * 15 + 1] === '0', 'saídas do spawn estão livres');
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
-  assert(typeof s0.event.wallIn === 'number' && typeof s0.event.shrinkIn === 'number', 'snapshot traz contagem dos eventos');
+  assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
+  assert(
+    typeof s0.event.walls.nextIn === 'number' && typeof s0.event.shrinkIn === 'number' && typeof s0.event.limitIn === 'number' &&
+      s0.event.walls.pending === null && s0.event.walls.total === 10 && s0.event.ringCount === 4 &&
+      s0.event.limitMs === 180000,
+    'snapshot traz tempo limite (3:00 padrão), contagem do fechamento e paredes azuis (10 colocações, 4 anéis)'
+  );
   assert(
     Array.isArray(s0.event.nextSides) && s0.event.nextSides.join(',') === 'l,r,t,b' && s0.event.bounds &&
       s0.event.bounds.l === 1 && s0.event.bounds.r === 13 && s0.event.bounds.t === 1 && s0.event.bounds.b === 11 &&
-      s0.event.wallWarnMs === 1000,
-    'snapshot traz o aviso antecipado da área que vai fechar (1 bloco de cada lado)'
+      s0.event.wallWarnMs === 3000 && s0.event.wallCadenceMs === 4000,
+    'snapshot traz o aviso antecipado da área que vai fechar (1 bloco de cada lado) e das paredes azuis (3 s de aviso, 4 s de cadência)'
   );
   assert(
-    s0.event.shrinkPreviewMs === 10000 && s0.event.shrinkStepMs === 10000 && s0.event.shrinkIn > 10000,
-    'aviso da área só aparece nos 10 s antes do fechamento (e cada anel fecha 10 s depois do anterior)'
+    s0.event.shrinkPreviewMs === 10000 && s0.event.shrinkIn > 0 && s0.event.shrinkIn <= 60000 &&
+      s0.event.walls.nextIn > 0 && s0.event.walls.nextIn <= 138000,
+    'fechamento começa em T/3 (1:00 no limite de 3:00), com prévia de min(10 s, intervalo/2) = 10 s; paredes azuis de 3T/4 até T−3s'
   );
 
   // Movimento contínuo por pixel: Bia sobe 24 px (metade de uma casa) e para entre casas.
@@ -402,8 +409,14 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.3',
-    'healthz informa a versão do jogo (v1.5.3)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.6.0',
+    'healthz informa a versão do jogo (v1.6.0)'
+  );
+  assert(
+    Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '60,90,120,150,180' &&
+      health.defaultTimeLimitSec === 180 && Array.isArray(health.mapIds) && health.mapIds.includes('arena-voltaica') &&
+      health.defaultMapId === 'arena-voltaica' && health.wallWarnMs === 3000 && health.wallCadenceMs === 4000,
+    'healthz informa tempo limite (60–180 s, padrão 180), mapas (arena-voltaica) e aviso/cadência das paredes azuis (3 s / 4 s)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -779,24 +792,12 @@ async function testLobbyDisconnectFreesSlot() {
 }
 
 async function testArenaEvents() {
-  console.log('\n[5] Eventos da arena: paredes somem, área fecha até 5x5 e esmaga quem fica');
+  console.log('\n[5] Eventos da arena v1.6: fechamento em anéis, paredes azuis com aviso, mapa/tempo e empate');
   const PORT2 = 3998;
   const BASE2 = `http://127.0.0.1:${PORT2}`;
-  // Tempos acelerados, mas com folga para os humanos andarem por pixel até o centro.
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     cwd: path.join(__dirname, '..'),
-    env: {
-      ...process.env,
-      PORT: String(PORT2),
-      ARENA_BRICK_CHANCE: '0',
-      ARENA_WALL_START_MS: '500',
-      ARENA_WALL_EVERY_MS: '100',
-      // Passo base 300 ms/casa (mesma velocidade de humanos e bots): Ana anda
-      // 12 casas (~3,6 s) e Bia 11 casas (~3,3 s) até o miolo; o fechamento
-      // começa depois disso, com folga para o jitter dos timers do cliente.
-      ARENA_SHRINK_START_MS: '7000',
-      ARENA_SHRINK_STEP_MS: '40',
-    },
+    env: { ...process.env, PORT: String(PORT2), ARENA_BRICK_CHANCE: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -806,9 +807,16 @@ async function testArenaEvents() {
   try {
     await waitHealth(BASE2, 8000);
     const a = await TestClient.connect(url);
-    a.send({ t: 'create', name: 'Ana', pid: 'evtana12345' });
+    a.send({
+      t: 'create', name: 'Ana', pid: 'evtana12345',
+      settings: { timeLimitSec: 60, mapId: 'arena-voltaica', visibility: 'public' },
+    });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana');
     const code = ja.code;
+    assert(
+      ja.settings && ja.settings.timeLimitSec === 60 && ja.settings.mapId === 'arena-voltaica',
+      'anfitriã cria a sala com mapa arena-voltaica e tempo limite de 1:00 (opção de 60 s)'
+    );
     const b = await TestClient.connect(url);
     b.send({ t: 'join', room: code, name: 'Bia', pid: 'evtbia12345' });
     await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia');
@@ -820,45 +828,62 @@ async function testArenaEvents() {
     a.send({ t: 'start' });
     const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início da rodada');
     const fixed0 = s0.map.split('').filter((ch) => ch === '1').length;
+    assert(
+      s0.event && s0.event.limitMs === 60000 && s0.event.ringCount === 4 && s0.event.walls.total === 3 &&
+        s0.event.shrinkPreviewMs === 3333 && s0.event.wallWarnMs === 3000 && s0.event.wallCadenceMs === 4000,
+      'rodada de 1:00: 4 anéis (T/3 a 2T/3), prévia de 3,333 s (min(10 s, intervalo/2)), 3 paredes azuis (3T/4 + 3 s a cada 4 s até T−3 s)'
+    );
+
+    // Mapa e tempo só podem mudar no lobby: durante a partida o pedido é ignorado.
+    a.send({ t: 'settings', settings: { timeLimitSec: 180, mapId: 'mapa-inexistente' } });
+    const locked = await a.waitFor((m) => m.t === 'room' && m.settings, 1500, 'sala travada em partida');
+    assert(
+      locked.settings.timeLimitSec === 60 && locked.settings.mapId === 'arena-voltaica',
+      'durante a partida o servidor ignora troca de tempo limite e mapa (continua 1:00 em arena-voltaica)'
+    );
 
     // Sem tijolos no mapa de teste: Ana e Bia correm por pixel até o miolo
     // (colunas 1 e 13 e linha 7 são corredores sem paredes fixas). Caio fica
-    // parado no canto (13,1), onde será esmagado pelo fechamento.
+    // parado no canto (13,1), onde será esmagado pelo primeiro anel (T/3 = 20 s).
     const walkA = walkPx(a, [72, 72], [72, 360]).then(() => walkPx(a, [72, 360], [360, 360]));
     const walkB = walkPx(b, [648, 552], [648, 360]).then(() => walkPx(b, [648, 360], [312, 360]));
 
-    let firstUnwall = null;
+    let placed = null;
     let firstShrink = null;
     let crushed = null;
-    let placed = null;
-    let done = null;
-    let pendingWarn = null;
     let firstWarn = null;
+    let firstWallRise = null;
+    let doneSnap = null;
+    let finalPlay = null;
+    let timeUp = null;
+    const riseCells = new Set();
     const t0 = Date.now();
-    while (Date.now() - t0 < 11000) {
+    while (Date.now() - t0 < 66000) {
       const s = await a.waitState(() => true, 3000, 'estado dos eventos');
       const fx = s.fx || [];
-      if (s.event && s.event.openingWall && !firstUnwall) {
-        pendingWarn = {
-          x: s.event.openingWall.x,
-          y: s.event.openingWall.y,
-          in: s.event.openingWall.in,
-          nextSides: s.event.nextSides,
-          bounds: s.event.bounds,
+      if (s.event && s.event.walls && s.event.walls.pending && !firstWarn) {
+        const pd = s.event.walls.pending;
+        const cell = pd.cells && pd.cells[0];
+        firstWarn = {
+          cell,
+          in: pd.in,
+          warnMs: pd.warnMs,
+          marking: s.event.walls.marking,
+          tileBefore: cell ? s.map[cell.y * 15 + cell.x] : null,
+          elapsed: s.event.elapsedMs,
         };
-        if (!firstWarn) firstWarn = pendingWarn;
       }
-      const unwall = fx.find((f) => f.k === 'unwall');
-      if (unwall && !firstUnwall) {
-        firstUnwall = {
-          x: unwall.x,
-          y: unwall.y,
-          tile: s.map[unwall.y * 15 + unwall.x],
-          opened: s.event ? s.event.opened : 0,
-          fixed: s.map.split('').filter((ch) => ch === '1').length,
-          warn: pendingWarn,
-        };
-        pendingWarn = null;
+      for (const f of fx) {
+        if (f.k === 'wallRise' && f.cells) {
+          for (const cl of f.cells) riseCells.add(cl.x + ',' + cl.y);
+          if (!firstWallRise) {
+            firstWallRise = {
+              cell: f.cells[0],
+              tileAfter: s.map[f.cells[0].y * 15 + f.cells[0].x],
+              elapsed: s.event ? s.event.elapsedMs : null,
+            };
+          }
+        }
       }
       const shrink = fx.find((f) => f.k === 'shrink');
       if (shrink && !firstShrink) {
@@ -867,6 +892,9 @@ async function testArenaEvents() {
           count: shrink.cells.length,
           sides: Array.isArray(shrink.sides) ? shrink.sides.join(',') : '',
           shrinking: !!(s.event && s.event.shrinking),
+          w: shrink.w,
+          h: shrink.h,
+          elapsed: s.event ? s.event.elapsedMs : null,
         };
       }
       const caio = s.players.find((p) => p.id === 'evtcaio1234');
@@ -884,50 +912,92 @@ async function testArenaEvents() {
           placed = { phase: s.phase, ax: pa.x, ay: pa.y, bx: pb.x, by: pb.y };
         }
       }
-      if (s.event && s.event.done) {
-        done = s;
+      if (s.phase === 'playing' && s.event) {
+        if (s.event.done && !doneSnap) doneSnap = s;
+        if (s.event.walls.placed >= 3) finalPlay = s;
+      }
+      if (s.phase === 'roundEnd' || s.phase === 'matchEnd') {
+        timeUp = s;
         break;
       }
     }
     await Promise.all([walkA, walkB]);
-    assert(placed && placed.phase === 'playing', 'jogadores chegam ao centro antes do fechamento');
-    const doneAna = done && done.players.find((p) => p.id === 'evtana12345');
-    const doneBia = done && done.players.find((p) => p.id === 'evtbia12345');
+    assert(placed && placed.phase === 'playing', 'jogadores chegam ao centro antes do fechamento (T/3 = 20 s)');
+    const doneAna = doneSnap && doneSnap.players.find((p) => p.id === 'evtana12345');
+    const doneBia = doneSnap && doneSnap.players.find((p) => p.id === 'evtbia12345');
     assert(
       doneAna && doneAna.x === 360 && doneAna.y === 360 && doneBia && doneBia.x === 312 && doneBia.y === 360,
       'chegaram andando por pixel até o centro exato'
     );
-    assert(firstUnwall && firstUnwall.tile === '0', 'evento removeu uma parede fixa (casa virou livre)');
-    assert(firstUnwall && firstUnwall.fixed < fixed0 && firstUnwall.opened >= 1, 'contagem de paredes fixas diminuiu');
     assert(
-      firstUnwall && firstUnwall.warn && firstUnwall.warn.x === firstUnwall.x && firstUnwall.warn.y === firstUnwall.y,
-      'a parede avisada (chacoalha 1 s antes) é exatamente a que some'
+      firstShrink && firstShrink.shrinking && firstShrink.allWalls && firstShrink.count === 2 * (13 + 11) - 4 &&
+        firstShrink.sides === 'l,r,t,b' && firstShrink.w === 11 && firstShrink.h === 9 &&
+        firstShrink.elapsed >= 19000 && firstShrink.elapsed <= 21500,
+      'primeiro anel fecha em T/3 (~20 s): 1 bloco de cada lado, 44 casas viram parede, área 11×9 — ' +
+        JSON.stringify(firstShrink)
     );
+    assert(crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall, 'Caio no canto (13,1) foi esmagado pelo anel do fechamento');
     assert(
-      firstWarn && Array.isArray(firstWarn.nextSides) && firstWarn.nextSides.join(',') === 'l,r,t,b' &&
-        firstWarn.in > 0 && firstWarn.in <= 1000 && firstWarn.bounds && firstWarn.bounds.l === 1 && firstWarn.bounds.r === 13,
-      'aviso antecipado traz parede, tempo restante e a área que vai fechar'
+      doneSnap && doneSnap.event.w === 5 && doneSnap.event.h === 5 && doneSnap.event.shrinkIn === null &&
+        doneSnap.event.nextSides === null && doneSnap.event.walls.placed === 0 && doneSnap.event.walls.nextIn > 0 &&
+        doneSnap.event.elapsedMs >= 39000 && doneSnap.event.elapsedMs <= 41500,
+      'fechamento termina em 2T/3 (~40 s) no quadrado central 5×5; paredes azuis ainda não subiram (começam em 3T/4)'
     );
-    assert(firstShrink && firstShrink.shrinking && firstShrink.allWalls && firstShrink.count > 0, 'faixa do fechamento virou parede no mapa');
-    assert(
-      firstShrink && firstShrink.sides === 'l,r,t,b' && firstShrink.count === 2 * (13 + 11) - 4,
-      'cada fechamento vira um anel de 1 bloco em cada lado (sem repetir as quinas)'
-    );
-    assert(crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall, 'quem ficou na casa fechada foi esmagado pela parede');
-    assert(done, 'fechamento termina durante a rodada');
-    assert(done.phase === 'playing', 'rodada continua com os sobreviventes no centro');
-    assert(done.event.w === 5 && done.event.h === 5, 'área final do jogo tem 5x5');
-    assert(done.event.shrinkIn === null && done.event.wallIn === null && done.event.nextSides === null, 'eventos encerrados após chegar a 5x5');
     let outsideAllWalls = true;
     for (let y = 0; y < 13; y++) {
       for (let x = 0; x < 15; x++) {
         const inside = x >= 5 && x <= 9 && y >= 4 && y <= 8;
-        if (!inside && done.map[y * 15 + x] !== '1') outsideAllWalls = false;
+        if (!inside && doneSnap.map[y * 15 + x] !== '1') outsideAllWalls = false;
       }
     }
-    assert(outsideAllWalls, 'tudo fora do quadrado central 5x5 virou parede');
-    const survivors = done.players.filter((p) => p.alive).map((p) => p.id).sort();
-    assert(survivors.length === 2 && survivors.includes('evtana12345') && survivors.includes('evtbia12345'), 'sobrevivem apenas quem estava no centro');
+    assert(outsideAllWalls, 'tudo fora do quadrado central 5×5 virou parede');
+    assert(
+      firstWarn && firstWarn.cell && firstWarn.marking && firstWarn.in > 0 && firstWarn.in <= 3000 && firstWarn.warnMs === 3000 &&
+        firstWarn.tileBefore === '0' && firstWarn.elapsed >= 44000 && firstWarn.elapsed <= 46500,
+      'parede azul é marcada em 3T/4 (~45 s) com 3 s de aviso, em casa ainda livre'
+    );
+    assert(
+      firstWallRise && firstWarn && firstWallRise.cell && firstWarn.cell.x === firstWallRise.cell.x && firstWarn.cell.y === firstWallRise.cell.y &&
+        firstWallRise.tileAfter === '1' && firstWallRise.elapsed >= 47000 && firstWallRise.elapsed <= 49500,
+      'a parede azul sobe 3 s após a marcação (~48 s), exatamente na casa avisada, virando parede no mapa'
+    );
+    assert(
+      riseCells.size === 3 && finalPlay && finalPlay.event.walls.placed === 3 && finalPlay.event.walls.nextIn === null &&
+        finalPlay.event.walls.pending === null && finalPlay.event.walls.marking === false,
+      '3 paredes azuis sobem uma a cada 4 s (48, 52 e 56 s) e os eventos param até T−3 s, sem repetir casa'
+    );
+    let centerConnected = true;
+    {
+      const free = [];
+      for (let y = 4; y <= 8; y++) for (let x = 5; x <= 9; x++) if (finalPlay.map[y * 15 + x] === '0') free.push([x, y]);
+      const seen = new Set();
+      const q = free.length ? [free[0]] : [];
+      if (q.length) seen.add(q[0][0] + ',' + q[0][1]);
+      for (let h = 0; h < q.length; h++) {
+        const [x, y] = q[h];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 5 || nx > 9 || ny < 4 || ny > 8) continue;
+          if (finalPlay.map[ny * 15 + nx] !== '0') continue;
+          const k = nx + ',' + ny;
+          if (!seen.has(k)) { seen.add(k); q.push([nx, ny]); }
+        }
+      }
+      centerConnected = free.length >= 7 && seen.size === free.length;
+    }
+    assert(centerConnected, 'paredes azuis mantêm as casas livres do miolo 5×5 conectadas');
+    assert(
+      timeUp && timeUp.phase === 'roundEnd' && timeUp.winnerId === null && timeUp.lastRoundReason === 'timeout' &&
+        (timeUp.fx || []).some((f) => f.k === 'roundEnd' && f.reason === 'timeout' && f.winnerId === null) && timeUp.event === null,
+      'aos 60 s com 2 vivos a rodada termina em empate por tempo (lastRoundReason timeout, sem vencedor, fx roundEnd de timeout)'
+    );
+    const upAna = timeUp.players.find((p) => p.id === 'evtana12345');
+    const upBia = timeUp.players.find((p) => p.id === 'evtbia12345');
+    assert(
+      upAna && upBia && upAna.alive && upBia.alive && timeUp.players.every((p) => p.score === 0) &&
+        firstShrink && fixed0 > 0,
+      'ninguém pontua no empate por tempo e os dois sobreviventes do centro continuam vivos'
+    );
     a.close();
     b.close();
     c.close();
@@ -3047,9 +3117,16 @@ async function testV2NukeFractional() {
     );
 
     // ---- 5) fechamento do anel: vira parede, mata quem está no anel (trace die arena) e poupa o miolo ----
+    // v1.6: eventos com cronograma derivado do tempo limite (shared/rules.js).
+    // Aqui o último anel (7×7 → 5×5) já está marcado para os 6 s e não há
+    // paredes azuis restantes (wallPlacements vazio)para isolar o fechamento.
+    const RULES = require('../shared/rules.js');
+    const schedFim = RULES.buildRoundSchedule(60000);
     room.events = {
-      nextWallAt: null, nextShrinkAt: 6000, shrinking: true, shrinkDone: false, wallsOpened: 0,
-      bounds: { l: 4, r: 10, t: 3, b: 9 }, warnWall: null,
+      startedAt: 0, limitAt: 60000, schedule: { ...schedFim, wallPlacements: [] },
+      shrinkIdx: 3, nextShrinkAt: 6000, shrinking: true, shrinkDone: false,
+      bounds: { l: 4, r: 10, t: 3, b: 9 },
+      wallIdx: 0, wallPending: null, wallsPlaced: 0,
     };
     room.bombs = [];
     room.flames = [];
@@ -3534,6 +3611,55 @@ async function testPrecisionNeveNuke() {
       'empurrão: no cliente, bombCenterPx só usa ex/ey do NUKE; bomba comum é sempre desenhada no centro da casa atual (x,y)');
   }
 
+  // --- v1.6: empurrão por geometria da caixa (regressão do bug "não empurra
+  // encostado de lado/quina"). Antes a bomba era procurada pela casa do centro
+  // + 1 na direção; com o Boneco de Neve encostado de lado numa bomba (centro
+  // na casa diagonal), a caixa ficava bloqueada mas o empurrão não saía.
+  {
+    const mk = () => {
+      const room = S.createRoom('PUSHG' + (++seqRoom), {});
+      const neve = S.addHuman(room, 'hpushg000001', 'Neve', null, 'neve');
+      const outro = S.addHuman(room, 'hpushg000002', 'Outro', null, 'robo');
+      S.startRound(room, NOW0 - 5000);
+      room.map = emptyMap(); room.bombs = []; room.flames = []; room.fx = [];
+      put(outro, 1, 1);
+      const now = NOW0 + 2000;
+      const b = addBomb(room, outro, now - 300, 'default', 6, 5);
+      b.frozenUntil = now + 5000; b.explodeAt = now + 5000; b.nextPushAt = 0;
+      neve.dir = 4;
+      return { room, neve, b, now };
+    };
+    // Lado esquerdo da bomba (6,5), caixa encostada e sobreposta só 5 px na
+    // vertical: centro do Neve na casa (5,4) — diagonal da bomba.
+    {
+      const { room, neve, b, now } = mk();
+      neve.x = 6 * T - 13 - 0.5; neve.y = 5 * T - 8; // caixa encosta no lado esquerdo e sobrepõe 5 px do topo da bomba; centro na linha 4
+      neve.cx = Math.floor(neve.x / T); neve.cy = Math.floor(neve.y / T);
+      assert(neve.cx === 5 && neve.cy === 4, 'regressão v1.6: Neve encostado no lado esquerdo da bomba fica com o centro na casa diagonal (5,4)');
+      const push = S.tryPushFrozenBomb(room, neve, 4, now + 10);
+      assert(push && push.ok === true && b.x === 7 && b.y === 5, 'regressão v1.6: encostado de lado (centro na diagonal) empurra a bomba congelada para a direita (6,5 → 7,5)');
+    }
+    // Quina inferior esquerda da bomba: centro do Neve na casa (5,6), caixa
+    // sobrepõe 4 px na horizontal e empurra para cima.
+    {
+      const { room, neve, b, now } = mk();
+      neve.x = 6 * T - 9; neve.y = 6 * T; // x=279 (casa 5), y=288 (casa 6)
+      neve.cx = Math.floor(neve.x / T); neve.cy = Math.floor(neve.y / T);
+      assert(neve.cx === 5 && neve.cy === 6, 'regressão v1.6: Neve encostado na quina inferior esquerda fica com o centro na casa diagonal (5,6)');
+      const push = S.tryPushFrozenBomb(room, neve, 1, now + 10);
+      assert(push && push.ok === true && b.x === 6 && b.y === 4, 'regressão v1.6: encostado na quina (centro na diagonal) empurra a bomba congelada para cima (6,5 → 6,4)');
+    }
+    // Longe da bomba (mesma casa do centro + direção, mas sem encostar) e
+    // empurrando para o lado oposto não empurra.
+    {
+      const { room, neve, b, now } = mk();
+      put(neve, 5, 5);
+      const far = S.tryPushFrozenBomb(room, neve, 4, now + 10);
+      const away = S.tryPushFrozenBomb(room, neve, 3, now + 20);
+      assert((!far || !far.ok) && (!away || !away.ok) && b.x === 6 && b.y === 5, 'regressão v1.6: sem encostar na caixa (ou empurrando para longe da bomba) não há empurrão');
+    }
+  }
+
   // --- Colisão: bomba sob os pés pode ser deixada, mas não reatravessada encostando a caixa ---
   // Regressão do buraco do "ignore": com a caixa ainda cobrindo a casa da bomba
   // (ex.: acabou de sair da própria bomba e parou com o centro na casa vizinha),
@@ -3589,6 +3715,117 @@ async function testPrecisionNeveNuke() {
   });
 }
 
+// [18] v1.6: regras compartilhadas (cronograma derivado do tempo limite),
+// registro de mapas (fonte única de tema/assets) e rotas /shared + /api/maps.
+async function testV16SharedRulesAndMaps() {
+  console.log('\n[18] v1.6: regras compartilhadas, cronograma por tempo limite, mapas e assets');
+  const RULES = require('../shared/rules.js');
+  const MAPS = require('../shared/maps.js');
+  assert(
+    Array.isArray(RULES.TIME_LIMIT_OPTIONS_SEC) && RULES.TIME_LIMIT_OPTIONS_SEC.join(',') === '60,90,120,150,180' &&
+      RULES.DEFAULT_TIME_LIMIT_SEC === 180 && RULES.WALL_WARN_MS === 3000 && RULES.WALL_CADENCE_MS === 4000 &&
+      RULES.WALL_END_GUARD_MS === 3000 && RULES.SHRINK_RINGS === 4 && RULES.SHRINK_W === 5 && RULES.SHRINK_H === 5,
+    'shared/rules.js: opções 60–180 s (passo 30 s, padrão 180), paredes azuis com 3 s de aviso e 4 s de cadência até T−3 s, 4 anéis até 5×5'
+  );
+  const cleaned = [60, 90, 120, 150, 180].map((s) => RULES.cleanTimeLimitSec(s));
+  const invalids = [0, 30, 59, 61, 200, 3600, -10, null, undefined, 'abc', NaN].map((v) => RULES.cleanTimeLimitSec(v));
+  assert(
+    cleaned.join(',') === '60,90,120,150,180' && invalids.every((v) => v === 180),
+    'cleanTimeLimitSec aceita só 60/90/120/150/180 e cai no padrão 180 para qualquer outro valor'
+  );
+  let schedOk = true;
+  let schedWhy = '';
+  for (const sec of RULES.TIME_LIMIT_OPTIONS_SEC) {
+    const T = sec * 1000;
+    const sc = RULES.buildRoundSchedule(T);
+    const interval = (sc.shrinkEndAt - sc.shrinkStartAt) / (RULES.SHRINK_RINGS - 1);
+    const preview = Math.max(1000, Math.min(10000, Math.floor(interval / 2)));
+    const firstWall = Math.round((3 * T) / 4 + RULES.WALL_WARN_MS);
+    const lastAllowed = T - RULES.WALL_END_GUARD_MS;
+    let stepOk = true;
+    for (let i = 1; i < sc.wallPlacements.length; i++) if (sc.wallPlacements[i] - sc.wallPlacements[i - 1] !== 4000) stepOk = false;
+    const expectedCount = Math.floor((lastAllowed - firstWall) / 4000) + 1;
+    if (
+      sc.limitMs !== T || sc.shrinkStartAt !== Math.round(T / 3) || sc.shrinkEndAt !== Math.round((2 * T) / 3) ||
+      sc.shrinkTimes.length !== RULES.SHRINK_RINGS || sc.shrinkTimes[0] !== Math.round(T / 3) ||
+      sc.shrinkTimes[sc.shrinkTimes.length - 1] !== Math.round((2 * T) / 3) ||
+      sc.shrinkPreviewMs !== preview || sc.shrinkBlinkMs !== 3000 ||
+      sc.wallStartAt !== Math.round((3 * T) / 4) || sc.wallWarnMs !== 3000 || sc.wallCadenceMs !== 4000 ||
+      sc.wallPlacements.length !== expectedCount || sc.wallPlacements.length < 1 ||
+      sc.wallPlacements[0] !== firstWall || sc.wallPlacements[sc.wallPlacements.length - 1] > lastAllowed ||
+      sc.wallPlacements[sc.wallPlacements.length - 1] + 4000 <= lastAllowed || !stepOk
+    ) {
+      schedOk = false;
+      schedWhy = `T=${sec}s → ${JSON.stringify(sc)}`;
+    }
+  }
+  assert(schedOk, 'buildRoundSchedule deriva tudo de T: anéis de T/3 a 2T/3, prévia min(10 s, intervalo/2), paredes de 3T/4+3 s a cada 4 s até T−3 s' + (schedOk ? '' : ' — ' + schedWhy));
+  const sc180 = RULES.buildRoundSchedule(180000);
+  assert(
+    sc180.shrinkTimes.join(',') === '60000,80000,100000,120000' && sc180.shrinkPreviewMs === 10000 &&
+      sc180.wallPlacements.length === 10 && sc180.wallPlacements[0] === 138000 && sc180.wallPlacements[9] === 174000 &&
+      RULES.formatClock(180000) === '3:00' && RULES.formatClock(65000) === '1:05' && RULES.formatClock(0) === '0:00',
+    'tempo padrão 3:00: anéis em 60/80/100/120 s (prévia 10 s, pisca 3 s) e 10 paredes azuis de 138 s a 174 s (4 s entre elas)'
+  );
+  // Paredes azuis de T=60 s: 48, 52 e 56 s (marcação 3 s antes em 45, 49 e 53 s).
+  const sc60 = RULES.buildRoundSchedule(60000);
+  assert(sc60.wallPlacements.join(',') === '48000,52000,56000', 'tempo de 1:00: paredes azuis sobem em 48, 52 e 56 s (última ainda com 4 s de rodada)');
+
+  // Registro de mapas: fonte única de tema e assets; arquivos existem e são JPG.
+  const maps = MAPS.listMaps();
+  const vol = MAPS.getMap('arena-voltaica');
+  const themeJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'arena-voltaica', 'theme.json'), 'utf8'));
+  let assetsOk = true;
+  for (const key of ['thumb', 'lobbyBg', 'matchUltrawide', 'matchPortrait']) {
+    const rel = vol.assets && vol.assets[key];
+    const url = MAPS.assetUrl(vol, key);
+    const file = rel && path.join(__dirname, '..', 'public', 'assets', 'maps', 'arena-voltaica', rel);
+    if (!rel || !/\.jpg$/.test(rel) || url !== '/assets/maps/arena-voltaica/' + rel || !fs.existsSync(file) || fs.statSync(file).size < 10000) assetsOk = false;
+    if (!themeJson.assets || themeJson.assets[key] !== rel) assetsOk = false;
+  }
+  assert(
+    maps.length === 1 && vol && vol.id === 'arena-voltaica' && vol.name === 'Arena Voltaica' && MAPS.DEFAULT_MAP_ID === 'arena-voltaica' &&
+      MAPS.cleanMapId('arena-voltaica') === 'arena-voltaica' && MAPS.cleanMapId('nao-existe') === 'arena-voltaica' &&
+      MAPS.cleanMapId(null) === 'arena-voltaica' && MAPS.isMapId('arena-voltaica') && !MAPS.isMapId('nao-existe') &&
+      themeJson.id === 'arena-voltaica' && themeJson.name === vol.name,
+    'shared/maps.js: registro tem só Arena Voltaica como mapa padrão; ids inválidos caem no padrão; theme.json bate com o registro'
+  );
+  assert(
+    assetsOk && vol.arena && vol.arena.floor && vol.arena.wall && vol.arena.wall.mid && vol.arena.brick && vol.arena.brick.top &&
+      vol.lobby && vol.lobby.accent && vol.lobby.accentText && vol.lobby.bg && vol.match && vol.match.accent && vol.match.hudSurface,
+    'mapa Arena Voltaica tem thumb/lobbyBg/matchUltrawide/matchPortrait em JPG (arquivos reais em public/assets/maps/arena-voltaica) e paletas de arena, lobby e partida'
+  );
+
+  // Rotas: /api/maps e /shared/*.js (e sem escape de diretório).
+  const apiRes = await fetch(BASE + '/api/maps');
+  const api = await apiRes.json();
+  assert(
+    apiRes.ok && api.ok === true && api.defaultMapId === 'arena-voltaica' && Array.isArray(api.maps) && api.maps.length === 1 &&
+      api.maps[0].id === 'arena-voltaica' && api.maps[0].assets && api.maps[0].assets.thumb === 'thumb.jpg',
+    'GET /api/maps devolve o registro de mapas (padrão arena-voltaica, com assets) em JSON'
+  );
+  const rulesRes = await fetch(BASE + '/shared/rules.js');
+  const rulesTxt = await rulesRes.text();
+  const mapsRes = await fetch(BASE + '/shared/maps.js');
+  const mapsTxt = await mapsRes.text();
+  assert(
+    rulesRes.ok && /javascript/.test(rulesRes.headers.get('content-type') || '') && /TIME_LIMIT_OPTIONS_SEC/.test(rulesTxt) &&
+      mapsRes.ok && /javascript/.test(mapsRes.headers.get('content-type') || '') && /arena-voltaica/.test(mapsTxt) &&
+      !/^\s*(?:const|let|var)\s+\w+\s*=\s*require\(/m.test(rulesTxt) && /root\.Bombarena\.rules\s*=/.test(rulesTxt) &&
+      /root\.Bombarena\.maps\s*=/.test(mapsTxt) && /buildRoundSchedule/.test(rulesTxt),
+    'servidor entrega /shared/rules.js e /shared/maps.js como JavaScript para o navegador (mesma fonte do servidor, UMD sem dependências)'
+  );
+  const sharedTrav = await fetch(BASE + '/shared/%2e%2e/server.js');
+  assert(sharedTrav.status === 403 || sharedTrav.status === 404 || sharedTrav.status === 400, 'rota /shared não escapa da pasta shared');
+  await sharedTrav.arrayBuffer();
+  for (const rel of ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg', 'theme.json']) {
+    const r = await fetch(BASE + '/assets/maps/arena-voltaica/' + rel);
+    const okType = rel.endsWith('.jpg') ? /image\/jpeg/.test(r.headers.get('content-type') || '') : /application\/json/.test(r.headers.get('content-type') || '');
+    const buf = await r.arrayBuffer();
+    assert(r.ok && okType && buf.byteLength > 1000, 'asset do mapa servido em /assets/maps/arena-voltaica/' + rel);
+  }
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -3611,8 +3848,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=25/.test(htmlText) && /game\.js\?v=25/.test(htmlText), 'assets do HTML usam cache-busting ?v=25 (v1.5.3)');
-    assert(/id="versionTag"[^>]*>v1\.5\.3<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.3');
+    assert(/style\.css\?v=26/.test(htmlText) && /game\.js\?v=26/.test(htmlText), 'assets do HTML usam cache-busting ?v=26 (v1.6.0)');
+    assert(/id="versionTag"[^>]*>v1\.6\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.6.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -3774,6 +4011,7 @@ async function main() {
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const arenaEventsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
     assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
     assert(
       /reconcileLocalBombs/.test(gameJsText) && /bombDenied/.test(gameJsText) && /mergeBombsForLocal/.test(gameJsText),
@@ -4105,7 +4343,7 @@ async function main() {
     // e cada passo das barras de volume toca tick.ogg no volume da faixa.
     assert(
       !/soundOff:/.test(gameJsText) && !/som_desligar\.ogg/.test(gameJsText) &&
-        /soundOn: 'sons\/som_ligar\.ogg'/.test(gameJsText) && /soundOn: 0\.65/.test(gameJsText),
+        /soundOn: 'assets\/audio\/som_ligar\.ogg'/.test(gameJsText) && /soundOn: 0\.65/.test(gameJsText),
       'v1.5.2.4: cliente não mapeia mais som_desligar.ogg (desligar é silencioso) e mantém som_ligar.ogg só no ligar'
     );
     assert(
@@ -4138,7 +4376,7 @@ async function main() {
     // v1.5.1: troca de lugar — alerta suave próprio no pedido, som de troca de
     // personagem ao concluir e notificação em vez de modal
     assert(
-      /swapAlert: 'sons\/alerta_troca\.ogg'/.test(gameJsText) && /swapAlert: 0\.5/.test(gameJsText) &&
+      /swapAlert: 'assets\/audio\/alerta_troca\.ogg'/.test(gameJsText) && /swapAlert: 0\.5/.test(gameJsText) &&
         /swapAlert\(\) \{ this\.play\('swapAlert'\); \}/.test(gameJsText) &&
         /else if \(msg\.t === 'swapRequest'\) \{\s*Sound\.swapAlert\(\);\s*openSwapNotice\(msg\);/.test(gameJsText) &&
         !/else if \(msg\.t === 'swapRequest'\) \{[\s\S]{0,120}?Sound\.tick\(\)/.test(gameJsText) &&
@@ -4159,13 +4397,16 @@ async function main() {
         /\$\('btnSwapClose'\)\.addEventListener\('click',[\s\S]{0,100}?closeSwapNotice\(false\)/.test(gameJsText),
       'v1.5.1: pedido de troca usa a notificação flutuante (swapNotice) sem modal de bloqueio, com Aceitar/Recusar/Fechar'
     );
-    const swapAlertRes = await fetch(BASE + '/sons/alerta_troca.ogg');
+    const swapAlertRes = await fetch(BASE + '/assets/audio/alerta_troca.ogg');
     const swapAlertBody = await swapAlertRes.arrayBuffer();
     assert(
       swapAlertRes.ok && /audio\/ogg/.test(swapAlertRes.headers.get('content-type') || '') && swapAlertBody.byteLength > 3000 &&
         Buffer.from(swapAlertBody).slice(0, 4).toString() === 'OggS',
-      'v1.5.1: servidor entrega o novo som de alerta sons/alerta_troca.ogg (OGG Vorbis)'
+      'v1.6.0: servidor entrega o novo som de alerta em assets/audio/alerta_troca.ogg (OGG Vorbis)'
     );
+    const swapAlertLegacy = await fetch(BASE + '/sons/alerta_troca.ogg');
+    assert(swapAlertLegacy.ok && /audio\/ogg/.test(swapAlertLegacy.headers.get('content-type') || ''), 'alias legado /sons/*.ogg continua servindo o áudio movido');
+    await swapAlertLegacy.arrayBuffer();
     // v1.5.0: coleta do NUKE reaproveita o som de pickup de +bomba
     assert(
       /pickup\(kind\)\s*\{[\s\S]*?kind === 'n' \? 'pickup_b'/.test(gameJsText),
@@ -4280,37 +4521,86 @@ async function main() {
     assert(iconsOk.length >= 2 && iconsOk.every(Boolean), 'ícones PNG do manifest são servidos');
     const touchIcon = await fetch(BASE + '/apple-touch-icon.png');
     assert(touchIcon.ok, 'apple-touch-icon é servido (Adicionar à Tela de Início no iPhone)');
-    const oggRes = await fetch(BASE + '/sons/bombarena_partida.ogg');
+    const oggRes = await fetch(BASE + '/assets/audio/bombarena_partida.ogg');
     const oggBody = await oggRes.arrayBuffer();
     assert(
       oggRes.ok && /audio\/ogg/.test(oggRes.headers.get('content-type') || '') && oggBody.byteLength > 100000,
-      'música e efeitos OGG são servidos como audio/ogg'
+      'música e efeitos OGG são servidos como audio/ogg em assets/audio'
     );
-    const sonsDir = path.join(__dirname, '..', 'sons', 'ogg');
+    const sonsDir = path.join(__dirname, '..', 'public', 'assets', 'audio');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
     let sonsOk = sonFiles.length === 21 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
       sonFiles.includes('som_ligar.ogg') && !sonFiles.includes('som_desligar.ogg');
     for (const f of sonFiles) {
-      const r = await fetch(BASE + '/sons/' + encodeURIComponent(f));
+      const r = await fetch(BASE + '/assets/audio/' + encodeURIComponent(f));
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 21 OGG de sons/ogg (sem som_desligar.ogg, com tick.ogg e alerta_troca.ogg) ficam disponíveis em /sons/*.ogg');
-    const tickRes = await fetch(BASE + '/sons/tick.ogg');
+    assert(sonsOk, 'os 21 OGG de public/assets/audio (sem som_desligar.ogg, com tick.ogg e alerta_troca.ogg) ficam disponíveis em /assets/audio/*.ogg');
+    const tickRes = await fetch(BASE + '/assets/audio/tick.ogg');
     const tickBody = Buffer.from(await tickRes.arrayBuffer());
     assert(
       tickRes.ok && /audio\/ogg/.test(tickRes.headers.get('content-type') || '') && tickBody.length > 1000 &&
         tickBody.slice(0, 4).toString() === 'OggS',
       'v1.5.2.4: tick.ogg é servido como OGG Vorbis válido (novo tique de relógio)'
     );
-    const traversal = await fetch(BASE + '/sons/%2e%2e/%2e%2e/server.js');
-    assert(traversal.status === 403 || traversal.status === 404, 'rota /sons não escapa de sons/ogg');
+    const traversal = await fetch(BASE + '/assets/audio/%2e%2e/%2e%2e/%2e%2e/server.js');
+    assert(traversal.status === 403 || traversal.status === 404 || traversal.status === 400, 'rota /assets/audio não escapa da pasta de áudio');
+    await traversal.arrayBuffer();
+    const audioFiles = []; // (coleta acima já validou todos os 21 OGGs)
     const cssText = await (await fetch(BASE + '/style.css')).text();
     const visStates = ['public', 'code', 'private'].map((v) => ({
       html: new RegExp(`data-cfg-vis="${v}"`).test(htmlText),
       css: new RegExp(`\\.vis-opt\\.active\\[data-cfg-vis="${v}"\\]`).test(cssText),
     }));
     assert(visStates.every((s) => s.html && s.css), 'opções Pública/Código/Privada têm estado ativo estilizado (data-cfg-vis)');
+
+    // v1.6: mapa Arena Voltaica, tempo limite, paredes azuis, relógio da rodada
+    // e remoção completa do evento de abertura de paredes fixas.
+    assert(
+      /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
+        /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
+        /<script src="\/shared\/rules\.js"><\/script>\s*<script src="\/shared\/maps\.js"><\/script>\s*<script src="game\.js\?v=26">/.test(htmlText),
+      'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js antes de game.js'
+    );
+    assert(
+      !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
+        !/openingWall|unwall|wallGhosts/.test(cssText) && !/Sound\.unwall|sound: 'sons\//.test(gameJsText) &&
+        /wallRise/.test(gameJsText) && /wallRise/.test(serverSource + '\n' + arenaEventsSource) && /S\.blueWalls/.test(gameJsText) &&
+        /function drawWallMarkers/.test(gameJsText) && /function drawShrinkPreview/.test(gameJsText),
+      'v1.6: evento de abertura de paredes fixas removido (sem openingWall/unwall/wallGhosts); paredes azuis usam wallRise + S.blueWalls e marcação/aviso no canvas'
+    );
+    assert(
+      /WALL_WARN_MS = 3000/.test(gameJsText) && /SOUND_FILES[\s\S]*?assets\/audio\/bombarena_partida\.ogg/.test(gameJsText) &&
+        !/SOUND_FILES[\s\S]*?'sons\/[a-z_]+\.ogg'[\s\S]*?\n\s*\};/.test(gameJsText) &&
+        /function updateEventBadge/.test(gameJsText) && /function updateRoundClock/.test(gameJsText) &&
+        /lastRoundReason === 'timeout'/.test(gameJsText) && /Tempo esgotado!/.test(gameJsText),
+      'v1.6: cliente usa aviso de 3 s, sons em assets/audio, selo de eventos (anéis + paredes azuis), relógio e overlay de empate por tempo'
+    );
+    assert(
+      /buildRoundSchedule\(room\.settings\.timeLimitSec \* 1000\)/.test(serverSource) &&
+        /MAP_REGISTRY\.cleanMapId/.test(serverSource) && /RULES\.cleanTimeLimitSec/.test(serverSource) &&
+        /require\('\.\/shared'\)/.test(serverSource) && /require\('\.\/src\/server\/arena-events\.js'\)/.test(serverSource) &&
+        !/ARENA_WALL_START_MS|ARENA_SHRINK_START_MS|SHRINK_STEP_MS/.test(serverSource),
+      'v1.6: servidor usa shared/rules.js + shared/maps.js + src/server/arena-events.js e deriva o cronograma do tempo limite (sem envs antigas de paredes/anel)'
+    );
+    assert(
+      /function renderRoomCfgModal/.test(gameJsText) && /function confirmRoomCfg/.test(gameJsText) && /timeLimitSec/.test(gameJsText) &&
+        /mapId/.test(gameJsText) && /function applyMapTheme/.test(gameJsText) &&
+        /--th-accent/.test(cssText) && /\.map-bg\s*\{/.test(cssText) && /\.map-picker\s*\{/.test(cssText) &&
+        /\.map-opt-thumb\s*\{/.test(cssText) && /\.time-picker\s*\{/.test(cssText) && /\.lobby-map-row\s*\{/.test(cssText) &&
+        /\.round-clock\s*\{/.test(cssText) && /\.event-badge\.blue\s*\{/.test(cssText) && /@keyframes bluePulse/.test(cssText) &&
+        /\.map-opt\.active\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText),
+      'v1.6: modal da sala tem seletores de mapa (miniatura) e tempo, lobby mostra mapa/tempo, tema aplica variáveis CSS e estilos de badge azul/relógio existem'
+    );
+    assert(
+      /\.map-opt-check\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText) && /\.time-opt\.active\s*\{[\s\S]*?background: var\(--th-accent\)/.test(cssText) &&
+        /\.map-opt-thumb \{ width: 112px; height: 63px; \}/.test(cssText) &&
+        /body\.touch \.bomb-btn \{ --bomb-size: 86px; \}/.test(cssText) &&
+        /body\.touch \.joystick \{ --joy-size: 144px; \}/.test(cssText) &&
+        /body\.touch \.ability-btn\.touch-ability \{ --ability-size: 72px; \}/.test(cssText),
+      'v1.6: no celular os botões de toque em paisagem cresceram (joystick 144 px, bomba 86 px, habilidade 72 px) e os seletores têm estado ativo no tema'
+    );
 
     // Seleção opcional para depuração: SMOKE_ONLY=11,10 roda só esses blocos
     // (os asserts estáticos acima continuam rodando).
@@ -4337,6 +4627,7 @@ async function main() {
       ['15', testV2NukeFractional],
       ['16', testV2BotlabHeadless],
       ['17', testPrecisionNeveNuke],
+      ['18', testV16SharedRulesAndMaps],
     ];
     for (const [name, fn] of tests) {
       if (!only.length || only.includes(name)) await fn();
