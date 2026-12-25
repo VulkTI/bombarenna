@@ -282,7 +282,7 @@
     roomsFetchId: 0,
     roomsTimer: null,
     roomsTick: null,
-    roomCfg: { open: false, mode: 'create', ...DEFAULT_SETTINGS },
+    roomCfg: { open: false, ...DEFAULT_SETTINGS },
     particles: [],
     rings: [],
     floaters: [],
@@ -318,25 +318,26 @@
   }
 
   // =========================================================================
-  // Tema visual do mapa (paleta + artes de fundo). O mapa vem de
-  // room.settings.mapId; no menu usamos o mapa padrão. As cores viram
-  // variáveis CSS no <html> e a paleta da arena alimenta o canvas.
+  // Tema visual do mapa (paleta + artes de fundo). O tema do mapa SÓ vale
+  // dentro da sala (lobby/partida), a partir de room.settings.mapId; no menu
+  // fica a paleta base sem as artes do mapa — nada de fundo de mapa antes de
+  // criar/entrar numa sala. As cores viram variáveis CSS no <html> e a paleta
+  // da arena alimenta o canvas.
   // =========================================================================
-  let arenaPalette = MAPS ? MAPS.mergeTheme(mapInfo(DEFAULT_MAP_ID)).arena : null;
+  function themeFor(map) {
+    return MAPS ? MAPS.mergeTheme(map) : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {} };
+  }
+  const BASE_THEME = themeFor(mapInfo(DEFAULT_MAP_ID));
+  let arenaPalette = BASE_THEME.arena;
 
   function activeMapId() {
     const raw = S.room && S.room.settings && S.room.settings.mapId;
     return cleanMapId(raw || DEFAULT_MAP_ID);
   }
-  function applyMapTheme(mapId, force) {
-    const id = cleanMapId(mapId || activeMapId());
-    const map = mapInfo(id);
-    const theme = MAPS ? MAPS.mergeTheme(map) : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {} };
+  function writeThemeVars(theme, images) {
     const L = theme.lobby || {};
     const M = theme.match || {};
-    const lobbyBg = mapAssetUrl(map, 'lobbyBg');
-    const wideBg = mapAssetUrl(map, 'matchUltrawide');
-    const portraitBg = mapAssetUrl(map, 'matchPortrait');
+    const img = images || {};
     const vars = {
       '--th-bg': L.bg, '--th-bg2': L.bg2, '--th-surface': L.surface, '--th-surface-strong': L.surfaceStrong,
       '--th-surface2': L.surface2, '--th-border': L.border, '--th-border-strong': L.borderStrong,
@@ -346,9 +347,9 @@
       '--th-glow-a': L.glowA, '--th-glow-b': L.glowB, '--th-scrim': L.scrim,
       '--m-hud-surface': M.hudSurface, '--m-hud-border': M.hudBorder, '--m-accent': M.accent,
       '--m-accent-text': M.accentText, '--m-text': M.text, '--m-muted': M.muted,
-      '--lobby-bg-img': lobbyBg ? `url("${lobbyBg}")` : 'none',
-      '--match-bg-wide': wideBg ? `url("${wideBg}")` : 'none',
-      '--match-bg-portrait': portraitBg ? `url("${portraitBg}")` : 'none',
+      '--lobby-bg-img': img.lobby ? `url("${img.lobby}")` : 'none',
+      '--match-bg-wide': img.wide ? `url("${img.wide}")` : 'none',
+      '--match-bg-portrait': img.portrait ? `url("${img.portrait}")` : 'none',
     };
     const root = document.documentElement;
     for (const k of Object.keys(vars)) {
@@ -356,7 +357,26 @@
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta && L.bg) meta.setAttribute('content', L.bg);
-    arenaPalette = theme.arena;
+    arenaPalette = theme.arena || arenaPalette;
+  }
+  function applyBaseTheme(force) {
+    writeThemeVars(BASE_THEME, null);
+    const changed = S.themeMapId !== '' || !!force;
+    S.themeMapId = '';
+    if (changed) {
+      arenaChrome = '';
+      if (typeof setupCanvas === 'function') setupCanvas();
+    }
+  }
+  function applyMapTheme(mapId, force) {
+    const id = cleanMapId(mapId || activeMapId());
+    const map = mapInfo(id);
+    const theme = themeFor(map);
+    writeThemeVars(theme, {
+      lobby: mapAssetUrl(map, 'lobbyBg'),
+      wide: mapAssetUrl(map, 'matchUltrawide'),
+      portrait: mapAssetUrl(map, 'matchPortrait'),
+    });
     const changed = id !== S.themeMapId || !!force;
     S.themeMapId = id;
     if (changed) {
@@ -988,7 +1008,8 @@
     if (S.screen === name) return;
     S.screen = name;
     document.body.dataset.screen = name;
-    applyMapTheme(activeMapId());
+    if (name === 'menu') applyBaseTheme();
+    else applyMapTheme(activeMapId());
     for (const s of ['menu', 'lobby', 'game']) {
       $('screen-' + s).classList.toggle('active', s === name);
     }
@@ -1910,27 +1931,14 @@
   }
 
   // -------------------------------------------------------------------------
-  // Modal único de configurações da sala: usado para criar a sala (todas as
-  // opções antes de entrar) e, no lobby, pelo botão "Configurações da sala".
+  // Configurações da sala: modal disponível SOMENTE no lobby, pelo botão
+  // "Configurações da sala" (o anfitrião). A sala é criada direto do menu
+  // com os padrões — não existe configuração antes da sala existir.
   // -------------------------------------------------------------------------
-  function openCreateRoomModal() {
-    if (S.inviteCode) exitInviteMode();
-    S.roomCfg = { open: true, mode: 'create', ...DEFAULT_SETTINGS };
-    renderRoomCfgModal();
-    $('roomCfgModal').classList.remove('hidden');
-    setTimeout(() => {
-      const first = document.querySelector('#roomCfgVis .vis-opt.active');
-      if (first) {
-        try { first.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
-      }
-      $('roomCfgModal').querySelector('.room-cfg-card').scrollTop = 0;
-    }, 40);
-  }
-
   function openEditRoomModal() {
-    if (!S.room || !S.you || S.room.hostId !== S.you.id) return;
+    if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') return;
     const s = readSettings(S.room.settings);
-    S.roomCfg = { open: true, mode: 'edit', ...s };
+    S.roomCfg = { open: true, ...s };
     renderRoomCfgModal();
     $('roomCfgModal').classList.remove('hidden');
     setTimeout(() => {
@@ -1948,15 +1956,27 @@
     if (modal) modal.classList.add('hidden');
   }
 
+  // Barrinha do tempo limite: 1:00–3:00, de 30 em 30 s (passo = opções - 1).
+  function setRoomCfgTime(sec) {
+    const cur = cleanTimeLimitSec(sec);
+    S.roomCfg.timeLimitSec = cur;
+    const slider = $('roomCfgTime');
+    if (!slider) return;
+    const min = Number(slider.min);
+    const max = Number(slider.max);
+    const pct = max > min ? ((cur - min) / (max - min)) * 100 : 0;
+    slider.value = String(cur);
+    slider.style.setProperty('--fill', pct.toFixed(2) + '%');
+    slider.setAttribute('aria-valuetext', formatClock(cur * 1000));
+    const out = $('roomCfgTimeValue');
+    if (out) out.textContent = formatClock(cur * 1000);
+    for (const tick of document.querySelectorAll('#roomCfgTimeTicks [data-cfg-time-tick]')) {
+      tick.classList.toggle('active', Number(tick.getAttribute('data-cfg-time-tick')) === cur);
+    }
+  }
+
   function renderRoomCfgModal() {
     const cfg = S.roomCfg;
-    const editing = cfg.mode === 'edit';
-    $('roomCfgEyebrow').textContent = editing ? 'CONFIGURAÇÕES DA SALA' : 'CRIAR SALA';
-    $('roomCfgTitle').textContent = editing ? 'Configurações da sala' : 'Criar uma nova sala';
-    $('roomCfgSub').textContent = editing
-      ? 'Altere quem pode entrar e assistir, o mapa e o tempo limite. As mudanças valem para todos.'
-      : 'Escolha como a sala começa. Você pode mudar tudo depois no lobby.';
-    $('btnRoomCfgConfirm').textContent = editing ? 'Salvar alterações' : 'Criar sala';
     const opts = document.querySelectorAll('#roomCfgVis [data-cfg-vis]');
     for (const btn of opts) {
       const active = btn.getAttribute('data-cfg-vis') === cfg.visibility;
@@ -1965,7 +1985,7 @@
     }
     $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
     $('cfgAllowJoin').checked = !!cfg.allowJoin;
-    // Mapa (cards com miniatura) e tempo limite (1:00–3:00, de 30 em 30 s).
+    // Mapa (cards com miniatura) e tempo limite (barra 1:00–3:00).
     const mapSel = $('roomCfgMap');
     if (mapSel) {
       const maps = MAPS ? MAPS.listMaps() : [mapInfo(DEFAULT_MAP_ID)];
@@ -1984,43 +2004,36 @@
     }
     const timeSel = $('roomCfgTime');
     if (timeSel) {
-      const curT = cleanTimeLimitSec(cfg.timeLimitSec);
-      timeSel.innerHTML = TIME_LIMIT_OPTIONS_SEC.map((sec) => {
-        const on = sec === curT;
-        return `<button type="button" class="time-opt${on ? ' active' : ''}" data-cfg-time="${sec}" aria-pressed="${on ? 'true' : 'false'}">${formatClock(sec * 1000)}</button>`;
-      }).join('');
+      timeSel.min = String(TIME_LIMIT_OPTIONS_SEC[0]);
+      timeSel.max = String(TIME_LIMIT_OPTIONS_SEC[TIME_LIMIT_OPTIONS_SEC.length - 1]);
+      const step = TIME_LIMIT_OPTIONS_SEC.length > 1 ? Math.min(...TIME_LIMIT_OPTIONS_SEC.slice(1).map((v, i) => Math.abs(v - TIME_LIMIT_OPTIONS_SEC[i]))) : 30;
+      timeSel.step = String(step);
+      const ticks = $('roomCfgTimeTicks');
+      if (ticks) {
+        ticks.innerHTML = TIME_LIMIT_OPTIONS_SEC.map((v) => `<span class="time-tick" data-cfg-time-tick="${v}">${formatClock(v * 1000)}</span>`).join('');
+      }
     }
+    setRoomCfgTime(cfg.timeLimitSec);
   }
 
   function confirmRoomCfg() {
     const cfg = S.roomCfg;
     if (!cfg.open) return;
     soundUnlock();
-    if (cfg.mode === 'edit') {
-      if (!S.room || !S.you || S.room.hostId !== S.you.id) {
-        closeRoomCfgModal();
-        return;
-      }
+    if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') {
       closeRoomCfgModal();
-      const settings = {
-        visibility: cfg.visibility,
-        allowSpectators: !!cfg.allowSpectators,
-        allowJoin: !!cfg.allowJoin,
-        mapId: cleanMapId(cfg.mapId),
-        timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
-      };
-      sendMsg({ t: 'settings', settings });
-      toast('Configurações da sala salvas.', 1900);
       return;
     }
     closeRoomCfgModal();
-    startCreate({
+    const settings = {
       visibility: cfg.visibility,
       allowSpectators: !!cfg.allowSpectators,
       allowJoin: !!cfg.allowJoin,
       mapId: cleanMapId(cfg.mapId),
       timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
-    });
+    };
+    sendMsg({ t: 'settings', settings });
+    toast('Configurações da sala salvas.', 1900);
   }
 
   function startJoin(code) {
@@ -7050,7 +7063,7 @@
   // Inicialização
   // =========================================================================
   function init() {
-    applyMapTheme(DEFAULT_MAP_ID, true);
+    applyBaseTheme(true);
     const savedName = storeGet('bombarena_name') || '';
     S.profile.name = savedName;
     S.profile.char = CHARS[storeGet('bombarena_char')] ? storeGet('bombarena_char') : 'robo';
@@ -7130,7 +7143,7 @@
       if (e.target === $('helpModal')) closeHelp();
     });
 
-    // modal de configurações da sala (criar sala / editar no lobby)
+    // modal de configurações da sala (somente no lobby)
     $('roomCfgVis').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-cfg-vis]');
       if (!btn) return;
@@ -7149,12 +7162,12 @@
       S.roomCfg.mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
       renderRoomCfgModal();
     });
-    $('roomCfgTime').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-cfg-time]');
-      if (!btn) return;
-      S.roomCfg.timeLimitSec = cleanTimeLimitSec(btn.getAttribute('data-cfg-time'));
-      renderRoomCfgModal();
-    });
+    const onTimeSlide = (e) => {
+      const slider = e.target.closest && e.target.closest('#roomCfgTime');
+      if (slider) setRoomCfgTime(slider.value);
+    };
+    $('roomCfgTime').addEventListener('input', onTimeSlide);
+    $('roomCfgTime').addEventListener('change', onTimeSlide);
     $('btnRoomCfgConfirm').addEventListener('click', confirmRoomCfg);
     $('btnRoomCfgCancel').addEventListener('click', closeRoomCfgModal);
     $('btnRoomCfgClose').addEventListener('click', closeRoomCfgModal);
@@ -7162,11 +7175,11 @@
       if (e.target === $('roomCfgModal')) closeRoomCfgModal();
     });
 
-    // menu principal: só os dois botões grandes
+    // menu principal: só os dois botões grandes. "Criar Sala" cria a sala na
+    // hora com os padrões (público, espectadores/entrada liberados, Arena
+    // Voltaica, 3:00) e leva direto ao lobby — as configurações ficam lá.
     $('btnMenuCreate').addEventListener('click', () => {
-      soundUnlock();
-      if (!ensureName(true)) return;
-      openCreateRoomModal();
+      startCreate(DEFAULT_SETTINGS);
     });
     $('btnMenuJoin').addEventListener('click', openJoinPanel);
     $('btnJoinBack').addEventListener('click', () => {
@@ -7206,9 +7219,7 @@
     $('btnInviteCreate').addEventListener('click', () => {
       exitInviteMode();
       setMenuMsg('');
-      soundUnlock();
-      if (!ensureName(true)) return;
-      openCreateRoomModal();
+      startCreate(DEFAULT_SETTINGS);
     });
     $('formInvite').addEventListener('submit', (e) => {
       e.preventDefault();
