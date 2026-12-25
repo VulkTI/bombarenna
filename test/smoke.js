@@ -399,8 +399,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.2.4',
-    'healthz informa a versão do jogo (v1.5.2.4)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.5.3',
+    'healthz informa a versão do jogo (v1.5.3)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -418,8 +418,9 @@ async function testRoomWithBots() {
     'healthz informa tetos: +velocidade 3, +alcance 3 acúmulos/máx. 4, +bomba inalterado 5 extras'
   );
   assert(
-    health.maxNukeStacks === 3 && health.nukeRadius === 2 && health.nukeHoldMs === 700 && health.nukeTargetMaxDist === 6 && health.nukeBlastCells === 13,
-    'healthz informa regras do NUKE'
+    health.maxNukeStacks === 3 && health.nukeRadius === 2 && health.nukeRadiusStep === 0.5 && health.nukeRadiusMax === 3.5 &&
+      health.nukeHoldMs === 450 && health.nukeTargetMaxDist === 6 && health.nukeBlastCells === 13,
+    'healthz informa regras do NUKE (0,45 s, raio base 2 + 0,5 por +alcance até 3,5)'
   );
 
   // Limpeza: sair encerra a sala (sem ficar em carência)
@@ -2272,92 +2273,75 @@ async function testV15PowerupCapsAndNukeFlow() {
     );
     assert(P(sS2).speed === 2, 'v1.5: +velocidade sobe 1 -> 2 (3,5)');
 
-    // 4) 3º NUKE em (3,5): quebra 2 's' e 4 'b' na ordem (1,5),(2,5),(4,5),(5,5),(3,6),(3,7)
+    // 4) 3º NUKE em (3,5): com o +alcance ativo (range 4) o raio cresce para
+    // 2 + 0,5·3 = 3,5 casas; quebra os tijolos no círculo maior, revelando
+    // +velocidade (1,4)/(5,4) e vários +bomba.
     a.drain();
     a.send({ t: 'nuke', x: 3, y: 5, req: 4 });
     const sd4 = await waitDrop(4, 'nuke', 'drop NUKE 3');
-    assert(P(sd4).nuke === 1 && P(sd4).activeDefault === 1, 'v1.5: 3º NUKE gasta mais 1 carga de NUKE (2 -> 1)');
-    await dash([3, 5], [3, 4], [3, 3], [3, 2]);
+    const bNuke3 = sd4.bombs.find((b) => b.kind === 'nuke' && b.x === 3 && b.y === 5);
+    assert(
+      P(sd4).nuke === 1 && P(sd4).activeDefault === 1 && bNuke3 && bNuke3.range === 3.5,
+      'v1.5.3: 3º NUKE gasta 1 carga (2 -> 1) e, com range 4, é lançado com raio 3,5 (2 + 0,5·3)'
+    );
+    await dash([3, 5], [3, 4], [3, 3], [3, 2], [3, 1]);
     await waitBoom(3, 5, 'nuke', 'explosão NUKE 3');
     await waitClear('fim explosão NUKE 3');
     a.drain();
-    await walkCells([3, 2], [3, 3], [3, 4], [3, 5], [2, 5]);
+    await walkCells([3, 1], [3, 2], [3, 3], [2, 3], [1, 3], [1, 4]);
     const sS3 = await a.waitState(
-      (m) => P(m).speed === 3 && !m.powerups.some((u) => u.x === 2 && u.y === 5),
-      2500,
-      'coleta +velocidade em (2,5)'
+      (m) => P(m).speed === 3 && !m.powerups.some((u) => u.x === 1 && u.y === 4),
+      3000,
+      'coleta +velocidade em (1,4)'
     );
-    assert(P(sS3).speed === 3, 'v1.5: +velocidade sobe 2 -> 3 (2,5), máximo de 3 níveis');
+    assert(P(sS3).speed === 3, 'v1.5: +velocidade sobe 2 -> 3 (1,4), máximo de 3 níveis');
     a.drain();
-    await walkCells([2, 5], [1, 5]);
+    await walkCells([1, 4], [1, 3], [2, 3], [3, 3], [4, 3], [5, 3], [5, 4]);
     const sS4 = await a.waitState(
-      (m) => P(m).speed === 3 && !m.powerups.some((u) => u.x === 1 && u.y === 5),
-      2500,
-      'coleta 4º +velocidade capado em (1,5)'
+      (m) => P(m).speed === 3 && !m.powerups.some((u) => u.x === 5 && u.y === 4),
+      3000,
+      'coleta 4º +velocidade capado em (5,4)'
     );
-    assert(P(sS4).speed === 3 && !sS4.powerups.some((u) => u.x === 1 && u.y === 5), 'v1.5: 4º acúmulo de +velocidade é coletado mas não passa de 3');
+    assert(P(sS4).speed === 3 && !sS4.powerups.some((u) => u.x === 5 && u.y === 4), 'v1.5: 4º acúmulo de +velocidade é coletado mas não passa de 3');
     a.drain();
-    await walkCells([1, 5], [2, 5], [3, 5], [4, 5]);
+    await walkCells([5, 4], [5, 5], [4, 5], [3, 5], [2, 5], [1, 5], [1, 6]);
     const sB1 = await a.waitState(
-      (m) => P(m).extra === 1 && P(m).bombs === 2 && !m.powerups.some((u) => u.x === 4 && u.y === 5),
-      2500,
-      'coleta +bomba em (4,5)'
+      (m) => P(m).extra === 5 && P(m).bombs === 6 && !m.powerups.some((u) => u.x === 1 && u.y === 6),
+      4000,
+      'coleta +bombas até (1,6)'
     );
-    assert(P(sB1).extra === 1 && P(sB1).bombs === 2, 'v1.5: 1º +bomba vira 1 extra (2 bombas no total)');
+    assert(P(sB1).extra === 5 && P(sB1).bombs === 6, 'v1.5: 5 +bombas no caminho (5,5),(4,5),(2,5),(1,5),(1,6) acumulam 5 extras (6 bombas)');
     a.drain();
-    await walkCells([4, 5], [5, 5]);
-    const sB2 = await a.waitState(
-      (m) => P(m).extra === 2 && P(m).bombs === 3 && !m.powerups.some((u) => u.x === 5 && u.y === 5),
-      2500,
-      'coleta +bomba em (5,5)'
-    );
-    assert(P(sB2).extra === 2 && P(sB2).bombs === 3, 'v1.5: 2º +bomba acumula (2 extras, 3 bombas)');
-    a.drain();
-    await walkCells([5, 5], [4, 5], [3, 5], [3, 6]);
-    const sB3 = await a.waitState(
-      (m) => P(m).extra === 3 && P(m).bombs === 4 && !m.powerups.some((u) => u.x === 3 && u.y === 6),
-      2500,
-      'coleta +bomba em (3,6)'
-    );
-    assert(P(sB3).extra === 3 && P(sB3).bombs === 4, 'v1.5: 3º +bomba acumula (3 extras, 4 bombas)');
-    a.drain();
-    await walkCells([3, 6], [3, 7]);
-    const sB4 = await a.waitState(
-      (m) => P(m).extra === 4 && P(m).bombs === 5 && !m.powerups.some((u) => u.x === 3 && u.y === 7),
-      2500,
-      'coleta +bomba em (3,7)'
-    );
-    assert(P(sB4).extra === 4 && P(sB4).bombs === 5, 'v1.5: 4º +bomba acumula (4 extras, 5 bombas)');
-
-    // 5) 4º NUKE em (3,7): última carga; quebra 6 'b' na ordem (1,7),(2,7),(4,7),(5,7),(3,8),(3,9)
-    a.drain();
-    a.send({ t: 'nuke', x: 3, y: 7, req: 5 });
-    const sd5 = await waitDrop(5, 'nuke', 'drop NUKE 4');
-    assert(P(sd5).nuke === 0 && P(sd5).activeDefault === 1, 'v1.5: 4º NUKE zera as cargas de NUKE (1 -> 0)');
-    await dash([3, 7], [3, 6], [3, 5], [3, 4]);
-    await waitBoom(3, 7, 'nuke', 'explosão NUKE 4');
-    await waitClear('fim explosão NUKE 4');
-    a.drain();
-    await walkCells([3, 4], [3, 5], [3, 6], [3, 7], [3, 8]);
-    const sB5 = await a.waitState(
-      (m) => P(m).extra === 5 && P(m).bombs === 6 && P(m).nuke === 0 && !m.powerups.some((u) => u.x === 3 && u.y === 8),
-      2500,
-      'coleta 5º +bomba em (3,8)'
-    );
-    assert(P(sB5).extra === 5 && P(sB5).bombs === 6 && P(sB5).nuke === 0, 'v1.5: 5º +bomba acumula (5 extras, 6 bombas) e o NUKE segue zerado');
-    a.drain();
-    await walkCells([3, 8], [3, 9]);
+    await walkCells([1, 6], [1, 5], [2, 5], [3, 5], [3, 6]);
     const sB6 = await a.waitState(
-      (m) => P(m).extra === 5 && P(m).bombs === 6 && !m.powerups.some((u) => u.x === 3 && u.y === 9),
-      2500,
-      'coleta 6º +bomba capado em (3,9)'
+      (m) => P(m).extra === 5 && P(m).bombs === 6 && !m.powerups.some((u) => u.x === 3 && u.y === 6),
+      3000,
+      'coleta 6º +bomba capado em (3,6)'
     );
     assert(
-      P(sB6).extra === 5 && P(sB6).bombs === 6 && !sB6.powerups.some((u) => u.x === 3 && u.y === 9),
+      P(sB6).extra === 5 && P(sB6).bombs === 6 && !sB6.powerups.some((u) => u.x === 3 && u.y === 6),
       'v1.5: 6º +bomba é coletado mas o estoque extra continua limitado a 5 (comportamento antigo, não 3)'
     );
 
-    // 6) Reset por rodada: bomba padrão em (3,9) mata Ana (alcance 4 ainda ativo); Bia vence e a rodada 2 zera tudo
+    // 5) 4º NUKE em (3,7): última carga; com +alcance (range 4) o raio também
+    // é 3,5. Ana foge para (3,3), fora do círculo (dy = -4 > 3,5).
+    a.drain();
+    a.send({ t: 'nuke', x: 3, y: 7, req: 5 });
+    const sd5 = await waitDrop(5, 'nuke', 'drop NUKE 4');
+    const bNuke4 = sd5.bombs.find((b) => b.kind === 'nuke' && b.x === 3 && b.y === 7);
+    assert(
+      P(sd5).nuke === 0 && P(sd5).activeDefault === 1 && bNuke4 && bNuke4.range === 3.5,
+      'v1.5: 4º NUKE zera as cargas de NUKE (1 -> 0) e mantém o raio 3,5 com range 4'
+    );
+    await dash([3, 6], [3, 5], [3, 4], [3, 3]);
+    const sBoom4 = await waitBoom(3, 7, 'nuke', 'explosão NUKE 4');
+    await waitClear('fim explosão NUKE 4');
+    assert(
+      P(sBoom4).alive === true && P(sBoom4).nuke === 0 && P(sBoom4).extra === 5,
+      'v1.5: Ana escapa do 4º NUKE em (3,3) (fora do raio 3,5), com 0 cargas e 5 extras guardados'
+    );
+
+    // 6) Reset por rodada: bomba padrão em (3,3) mata Ana (alcance 4 ainda ativo); Bia vence e a rodada 2 zera tudo
     a.drain();
     a.send({ t: 'bomb', req: 6 });
     const sd6 = await waitDrop(6, 'default', 'bomba padrão após as cargas de NUKE');
@@ -2548,6 +2532,168 @@ async function testV15NukeThrowValidation() {
   });
 }
 
+// [14] v1.5.3: anfitrião remove humano no lobby, Maga com recarga de 8 s e
+// NUKE com raio ampliado por +alcance (2 + 0,5 por carga) no servidor.
+async function testV153LobbyRemoveMagaNukeRange() {
+  console.log('\n[14] v1.5.3: remover humano no lobby, Maga 8 s e raio do NUKE com +alcance');
+  const kinds = ['f', 'n', 'n', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b'];
+  await withTestServer(3994, {
+    ARENA_BRICK_CHANCE: '1',
+    ARENA_POWERUP_CHANCE: '1',
+    ARENA_POWERUP_KINDS: kinds.join(','),
+    ARENA_FUSE_MS: '1500',
+    ARENA_RANGE_MS: '60000',
+    ARENA_SPEED_MS: '60000',
+    ARENA_WALL_START_MS: '120000',
+    ARENA_SHRINK_START_MS: '240000',
+  }, async ({ url }) => {
+    const HOST = 'v153host123';
+    const GUEST = 'v153guest12';
+    const THIRD = 'v153third12';
+    const a = await TestClient.connect(url);
+    a.send({ t: 'create', name: 'Ana', pid: HOST, char: 'robo' });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana v1.5.3');
+    const b = await TestClient.connect(url);
+    b.send({ t: 'join', room: ja.code, name: 'Bia', pid: GUEST, char: 'maga' });
+    await b.waitFor((m) => m.t === 'joined', 3000, 'joined Bia v1.5.3');
+    const c = await TestClient.connect(url);
+    c.send({ t: 'join', room: ja.code, name: 'Caio', pid: THIRD, char: 'robo' });
+    const jc = await c.waitFor((m) => m.t === 'joined', 3000, 'joined Caio v1.5.3');
+    assert(jc.players.length === 3 && jc.you.host === false && jc.hostId === HOST, 'v1.5.3: sala com 3 humanos começa com Ana anfitriã');
+
+    // Não-anfitrião não remove ninguém; anfitrião não remove a si mesmo
+    b.drain();
+    b.send({ t: 'removePlayer', id: THIRD });
+    a.drain();
+    a.send({ t: 'removePlayer', id: HOST });
+    await sleep(220);
+    assert(
+      a.lastRoom.players.length === 3 && a.lastRoom.players.some((p) => p.id === THIRD) && !c.closed && !c.queue.some((m) => m.t === 'kicked'),
+      'v1.5.3: não-anfitrião não remove humano e o anfitrião não consegue remover a si mesmo'
+    );
+
+    // Anfitrião remove Caio (humano): Caio recebe kicked e a vaga some para os demais
+    a.drain();
+    c.drain();
+    a.send({ t: 'removePlayer', id: THIRD });
+    const kicked = await c.waitFor((m) => m.t === 'kicked' && m.code === 'REMOVED', 3000, 'kicked REMOVED de Caio');
+    const room2 = await a.waitFor(
+      (m) => m.t === 'room' && m.players.length === 2 && !m.players.some((p) => p.id === THIRD),
+      3000,
+      'sala sem Caio'
+    );
+    const bRoom = await b.waitFor(
+      (m) => m.t === 'room' && m.players.length === 2 && !m.players.some((p) => p.id === THIRD),
+      3000,
+      'Bia vê sala sem Caio'
+    );
+    assert(
+      kicked.msg && /removido/i.test(kicked.msg) && room2.players.length === 2 && bRoom.players.length === 2 &&
+        room2.players.some((p) => p.id === HOST) && room2.players.some((p) => p.id === GUEST),
+      'v1.5.3: anfitrião remove jogador humano no lobby; removido recebe kicked e a sala fica com os demais'
+    );
+    await sleep(220);
+    assert(c.closed === true, 'v1.5.3: conexão do jogador removido é encerrada pelo servidor');
+
+    // Inicia a partida: remoção fora do lobby é ignorada
+    a.send({ t: 'start' });
+    const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início partida v1.5.3');
+    const P = (m, id) => m.players.find((p) => p.id === id);
+    assert(P(s0, HOST).alive && P(s0, GUEST).alive, 'v1.5.3: partida começa com os 2 humanos restantes');
+    a.drain();
+    b.drain();
+    a.send({ t: 'removePlayer', id: GUEST });
+    await sleep(200);
+    assert(
+      a.lastRoom.players.length === 2 && b.lastRoom.players.length === 2 && !b.closed && !b.queue.some((m) => m.t === 'kicked'),
+      'v1.5.3: removePlayer é ignorado fora da fase lobby'
+    );
+
+    // Maga (Bia) com recarga padrão de 8 s
+    b.drain();
+    b.send({ t: 'ability', dir: 3 });
+    const sBlink = await b.waitState((m) => m.fx && m.fx.some((f) => f.k === 'blink' && f.id === GUEST), 2000, 'blink da Maga 8 s');
+    const bia = P(sBlink, GUEST);
+    assert(
+      bia.abilityCd > 7000 && bia.abilityCd <= 8000,
+      `v1.5.3: Salto Arcano da Maga entra em recarga padrão de 8 s (abilityCd=${bia.abilityCd})`
+    );
+
+    // ANA (Robô, spawn 1,1): coleta +alcance e NUKE e lança com o buff ativo
+    const walkCells = async (...cells) => {
+      for (let i = 0; i + 1 < cells.length; i++) {
+        await stepToCell(a, cells[i], cells[i + 1], i === 0 ? 70 : 0);
+      }
+    };
+    const dash = async (...cells) => {
+      for (let i = 0; i + 1 < cells.length; i++) {
+        await stepToCell(a, cells[i], cells[i + 1], 0);
+      }
+    };
+    const waitDrop = (req, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'drop' && f.req === req && f.kind === kind), 2500, label);
+    const waitBoom = (x, y, kind, label) =>
+      a.waitState((m) => m.fx && m.fx.some((f) => f.k === 'boom' && f.kind === kind && f.x === x && f.y === y), 3500, label);
+    const waitClear = (label) => a.waitState((m) => m.bombs.length === 0 && m.flames.length === 0 && m.now > 0, 9000, label);
+
+    // 1) bomba padrão em (2,1) quebra o tijolo (3,1) -> revela 'f' (+alcance)
+    await walkCells([1, 1], [2, 1]);
+    a.drain();
+    a.send({ t: 'bomb', req: 1 });
+    await waitDrop(1, 'default', 'bomba 1 v1.5.3');
+    await dash([2, 1], [1, 1], [1, 2]);
+    await waitBoom(2, 1, 'default', 'explosão 1 v1.5.3');
+    await waitClear('fim explosão 1 v1.5.3');
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1]);
+    const sF = await a.waitState((m) => P(m, HOST).range === 2 && !m.powerups.some((u) => u.x === 3 && u.y === 1), 2500, 'coleta +alcance (3,1)');
+    assert(P(sF, HOST).range === 2 && P(sF, HOST).nuke === 0, 'v1.5.3: Ana coleta +alcance em (3,1) e fica com alcance 2');
+
+    // 2) bomba padrão em (3,1) com alcance 2 quebra (3,2) e (4,1) -> revela 2 NUKEs
+    a.drain();
+    a.send({ t: 'bomb', req: 2 });
+    await waitDrop(2, 'default', 'bomba 2 v1.5.3');
+    await dash([3, 1], [2, 1], [1, 1], [1, 2]);
+    await waitBoom(3, 1, 'default', 'explosão 2 v1.5.3');
+    await waitClear('fim explosão 2 v1.5.3');
+    a.drain();
+    await walkCells([1, 2], [1, 1], [2, 1], [3, 1], [4, 1]);
+    const sN = await a.waitState((m) => P(m, HOST).nuke === 1 && !m.powerups.some((u) => u.x === 4 && u.y === 1), 2500, 'coleta NUKE (4,1)');
+    assert(P(sN, HOST).nuke === 1 && P(sN, HOST).range === 2, 'v1.5.3: Ana coleta 1 carga de NUKE em (4,1) com +alcance ativo (range 2)');
+
+    // 3) volta para (3,1) e lança o NUKE em (4,1): raio 2 + 0,5*1 = 2,5
+    await walkCells([4, 1], [3, 1]);
+    a.drain();
+    a.send({ t: 'nuke', x: 4, y: 1, req: 3 });
+    const sDrop = await waitDrop(3, 'nuke', 'drop NUKE 2,5');
+    const bNuke = sDrop.bombs.find((bb) => bb.kind === 'nuke' && bb.x === 4 && bb.y === 1);
+    assert(bNuke && bNuke.range === 2.5, `v1.5.3: NUKE lançado com +alcance (range 2) tem raio 2,5 (obtido ${bNuke && bNuke.range})`);
+    await dash([3, 1], [2, 1], [1, 1]);
+    const sBoom = await waitBoom(4, 1, 'nuke', 'explosão NUKE raio 2,5');
+    const boomFx = sBoom.fx.find((f) => f.k === 'boom' && f.kind === 'nuke' && f.x === 4 && f.y === 1);
+    const flames = sBoom.flames.map((f) => f.x + ',' + f.y);
+    assert(
+      boomFx.range === 2.5 && flames.includes('3,3') && flames.includes('5,3') && flames.includes('4,3'),
+      'v1.5.3: explosão do NUKE com +alcance cobre o círculo de raio 2,5 (inclui (3,3) e (5,3), além do raio 2)'
+    );
+    const at = (x, y) => sBoom.map[y * 15 + x];
+    assert(
+      at(3, 3) === '0' && at(5, 3) === '0' && at(4, 3) === '0' && at(3, 2) === '0',
+      'v1.5.3: tijolos (3,3), (4,3), (5,3) e (3,2) são destruídos pelo NUKE de raio 2,5'
+    );
+    const aliveAna = P(sBoom, HOST);
+    assert(aliveAna && aliveAna.alive === true && aliveAna.nuke === 0 && aliveAna.activeDefault === 0, 'v1.5.3: Ana escapa do próprio NUKE e a carga é consumida');
+
+    // (a Bia está viva; encerra a sala no fim)
+    for (const cl of [a, b]) {
+      try { cl.send({ t: 'leave' }); } catch (_) { /* ignora */ }
+    }
+    await sleep(120);
+    for (const cl of [a, b]) cl.close();
+    await sleep(200);
+  });
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -2570,8 +2716,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=24/.test(htmlText) && /game\.js\?v=24/.test(htmlText), 'assets do HTML usam cache-busting ?v=24 (v1.5.2.4)');
-    assert(/id="versionTag"[^>]*>v1\.5\.2\.4<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.2.4');
+    assert(/style\.css\?v=25/.test(htmlText) && /game\.js\?v=25/.test(htmlText), 'assets do HTML usam cache-busting ?v=25 (v1.5.3)');
+    assert(/id="versionTag"[^>]*>v1\.5\.3<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.5.3');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -2644,8 +2790,17 @@ async function main() {
       'v1.5.1.1: a dica do botão de bomba não repete "E habilidade" (sem duplicata nos botões de ação)'
     );
     assert(
-      /segure o botão de bomba por 0,7 s/.test(htmlText) && /círculo de raio 2 casas/.test(htmlText) && /até <b>3<\/b> cargas/.test(htmlText),
-      'v1.5.0: ajuda explica o NUKE (segurar 0,7 s, círculo de raio 2 casas e até 3 cargas)'
+      /segure o botão de bomba por 0,45 s/.test(htmlText) && /círculo de raio 2 casas/.test(htmlText) && /até <b>3<\/b> cargas/.test(htmlText) &&
+        /\+0,5 casa por carga de \+alcance/.test(htmlText) && !/0,7 s/.test(htmlText),
+      'v1.5.3: ajuda explica o NUKE (segurar 0,45 s, círculo base de raio 2 que cresce +0,5 casa por +alcance e até 3 cargas)'
+    );
+    assert(
+      /recarga de 8 s/.test(htmlText) && !/recarga de 4,5 s/.test(htmlText),
+      'v1.5.3: ajuda da Maga informa a recarga de 8 s'
+    );
+    assert(
+      /o <b>anfitrião<\/b> também pode <b>remover jogadores humanos<\/b>/.test(htmlText),
+      'v1.5.3: ajuda informa que o anfitrião pode remover jogadores humanos no lobby pelo ✕'
     );
     assert(
       /Cada acúmulo é limitado a <b>3×<\/b>/.test(htmlText) && /o HUD não mostra mais indicadores de power-ups/.test(htmlText) &&
@@ -2679,13 +2834,13 @@ async function main() {
         const artRes = await fetch(BASE + `/bots/${ch}-${lv}.svg`);
         const artBody = await artRes.text();
         const artOk = artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') &&
-          /<svg[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Boneco de Neve|Maga)"/.test(artBody) &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Boneco de Neve|Maga)"/.test(artBody) &&
           !/<script|<image|href="http|xlink:href/.test(artBody);
         assert(artOk, `v1.5.2: arte do bot ${ch} ${lv} é SVG 128×128 autocontido e com aria-label`);
         const icoRes = await fetch(BASE + `/bots/icons/${ch}-${lv}.svg`);
         const icoBody = await icoRes.text();
         const icoOk = icoRes.ok && /image\/svg\+xml/.test(icoRes.headers.get('content-type') || '') &&
-          /<svg[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Boneco de Neve|da Maga) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
+          /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Boneco de Neve|da Maga) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
           !/<script|<image|href="http|xlink:href/.test(icoBody);
         assert(icoOk, `v1.5.2: ícone do bot ${ch} ${lv} é SVG 64×64 autocontido e com aria-label`);
       }
@@ -2700,7 +2855,11 @@ async function main() {
     for (const ch of ['robo', 'neve', 'maga']) {
       const artRes = await fetch(BASE + `/chars/${ch}.svg`);
       const body = await artRes.text();
-      assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') && /<svg[\s\S]*<\/svg>/.test(body), `arte do personagem ${ch} é servida como SVG`);
+      assert(
+        artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(body) && /<svg[\s\S]*<\/svg>/.test(body),
+        `arte do personagem ${ch} é servida como SVG 128×128 com width/height explícitos`
+      );
       if (ch === 'neve') assert(/id="hat"/.test(body) && /url\(#hat\)/.test(body), 'arte do Boneco de Neve ganha cartola (v1.4.1)');
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
@@ -2773,11 +2932,11 @@ async function main() {
     );
     // v1.5.0: regras do NUKE e tetos de acúmulo no servidor
     assert(
-      /NUKE_BLAST_DELTAS\.push\(\[ndx, ndy\]\)/.test(serverSource) && /kind === 'nuke'/.test(serverSource) &&
+      /deltas\.push\(\[ndx, ndy\]\)/.test(serverSource) && /NUKE_BLAST_DELTAS = nukeBlastDeltas\(NUKE_RADIUS\)/.test(serverSource) && /kind === 'nuke'/.test(serverSource) &&
         /case 'nuke'/.test(serverSource) && /p\.nuke = Math\.min\(MAX_NUKE_STACKS/.test(serverSource) &&
         /MAX_SPEED = 3/.test(serverSource) && /MAX_RANGE_STACKS = 3/.test(serverSource) &&
         /MAX_RANGE = 1 \+ MAX_RANGE_STACKS/.test(serverSource) && /MAX_NUKE_STACKS = 3/.test(serverSource),
-      'v1.5.0: servidor valida o NUKE (círculo dx²+dy²≤4, case nuke) e limita +velocidade/+alcance a 3 acúmulos e NUKE a 3 cargas'
+      'v1.5.0/v1.5.3: servidor valida o NUKE (círculo dx²+dy²≤raio², case nuke) e limita +velocidade/+alcance a 3 acúmulos e NUKE a 3 cargas'
     );
     assert(
       /frozenBombBlocking/.test(gameJsText) && /BUMP_SEND_MS/.test(gameJsText) && /msg\.bump = 1/.test(gameJsText) &&
@@ -2825,13 +2984,50 @@ async function main() {
         !/const label = p\.name/.test(gameJsText),
       'v1.5.0: HUD sem indicadores de power-ups, selo da sala e apelido flutuante sobre o mapa'
     );
-    // v1.5.0: NUKE no cliente (carga de 0,7 s, raio 2, alvo até 6 casas, prévia e corpo)
+    // v1.5.0/v1.5.3: NUKE no cliente (carga de 0,45 s, raio 2 + 0,5 por +alcance, alvo até 6 casas, prévia e explosão)
     assert(
-      /NUKE_HOLD_MS = 700/.test(gameJsText) && /NUKE_RADIUS = 2/.test(gameJsText) && /NUKE_TARGET_MAX_DIST = 6/.test(gameJsText) &&
+      /NUKE_HOLD_MS = 450/.test(gameJsText) && /NUKE_RADIUS = 2/.test(gameJsText) && /NUKE_RADIUS_STEP = 0\.5/.test(gameJsText) &&
+        /NUKE_RADIUS_MAX = NUKE_RADIUS \+ NUKE_RADIUS_STEP \* 3/.test(gameJsText) && /NUKE_TARGET_MAX_DIST = 6/.test(gameJsText) &&
+        /function nukeBlastCells\(radius\)/.test(gameJsText) && /function nukeRadiusForPlayer\(me\)/.test(gameJsText) &&
+        /const range = kind === 'nuke' \? nukeRadiusForPlayer\(me\) : \(me\.range \|\| 1\)/.test(gameJsText) &&
+        /range: nukeRadiusForPlayer\(me\),\s*\n\s*kind: 'nuke'/.test(gameJsText) &&
+        /drawNukePreview\(snap, cx, cy, b\.x, b\.y, left, now, frozen, b\.range\)/.test(gameJsText) &&
+        /for \(const \[dx, dy\] of nukeBlastCells\(nr\)\)/.test(gameJsText) &&
+        /const nr = Number\(f\.range\) > 0 \? Number\(f\.range\) : NUKE_RADIUS/.test(gameJsText) &&
         /NUKE_BLAST_CELLS/.test(gameJsText) && /sendNukeAt/.test(gameJsText) &&
         /t: 'nuke'/.test(gameJsText) && /pendingNuke/.test(gameJsText) && /updateNukeHold/.test(gameJsText) &&
-        /nuke-armed/.test(gameJsText) && /drawNukePreview/.test(gameJsText),
-      'v1.5.0: cliente implementa o NUKE (0,7 s de carga, raio 2, alvo até 6 casas, prévia e explosão)'
+        /nuke-armed/.test(gameJsText) && /drawNukePreview/.test(gameJsText) &&
+        /segure 0,45 s para lançar/.test(gameJsText) && !/segure 0,7 s/.test(gameJsText) &&
+        /abilityDesc: '[^']*Recarga: 8 s\.'/.test(gameJsText) && /cooldownMs: 8000, range: 3/.test(gameJsText),
+      'v1.5.3: cliente usa carga de 0,45 s, raio do NUKE 2 + 0,5 por +alcance (prévia, explosão e anéis) e Maga com recarga de 8 s'
+    );
+    // v1.5.3: servidor com raio dinâmico do NUKE por +alcance
+    assert(
+      /NUKE_RADIUS_STEP = 0\.5/.test(serverSource) && /function nukeBlastDeltas\(radius\)/.test(serverSource) &&
+        /function nukeRadiusFor\(p\)/.test(serverSource) &&
+        /const range = kind === 'nuke' \? nukeRadiusFor\(p\) : p\.range/.test(serverSource) &&
+        /for \(const \[dx, dy\] of nukeBlastDeltas\(bomb\.range \|\| NUKE_RADIUS\)\)/.test(serverSource) &&
+        /for \(const \[dx, dy\] of nukeBlastDeltas\(b\.range \|\| NUKE_RADIUS\)\)/.test(serverSource) &&
+        /range: nukeNext \? nukeRadiusFor\(p\) : p\.range/.test(serverSource) &&
+        /NUKE_HOLD_MS = 450/.test(serverSource) && /envNumber\('ARENA_MAGA_CD_MS', 8000\)/.test(serverSource) &&
+        /nukeRadiusStep: NUKE_RADIUS_STEP/.test(serverSource) && /nukeRadiusMax: NUKE_RADIUS \+ NUKE_RADIUS_STEP \* MAX_RANGE_STACKS/.test(serverSource),
+      'v1.5.3: servidor calcula o raio do NUKE (2 + 0,5 por carga de +alcance) na bomba, explosão, mapa de perigo e prévia de segurança, com Maga 8 s e carga 0,45 s'
+    );
+    // v1.5.3: botão de remover jogador humano no lobby (anfitrião, exceto ele mesmo)
+    assert(
+      /isHost && !isSelf/.test(gameJsText) && /data-remove-bot="\$\{p\.isBot \? '1' : '0'\}"/.test(gameJsText) &&
+        /title="\$\{p\.isBot \? 'Remover bot' : 'Remover jogador'\}"/.test(gameJsText) &&
+        /const isBot = remove\.getAttribute\('data-remove-bot'\) === '1'/.test(gameJsText) &&
+        /sendMsg\(\{ t: isBot \? 'removeBot' : 'removePlayer', id: rid \}\)/.test(gameJsText) &&
+        /case 'removePlayer':/.test(serverSource) && /room\.hostId !== p\.id \|\| room\.phase !== 'lobby'/.test(serverSource) &&
+        /target\.isBot \|\| target\.id === p\.id/.test(serverSource) && /send\(tws, \{ t: 'kicked', code: 'REMOVED'/.test(serverSource),
+      'v1.5.3: anfitrião tem botão ✕ nos cards de humanos no lobby e envia removePlayer; servidor valida e notifica o removido com kicked'
+    );
+    // v1.5.3: engrenagem de áudio não dispara som_ligar.ogg
+    assert(
+      /\$\('btnSettings'\)\.addEventListener\('click', \(\) => \{\s*\n\s*soundUnlock\(\);\s*\n\s*openAudioModal\(\);\s*\n\s*\}\);/.test(gameJsText) &&
+        !/openAudioModal\(\);[^}]{0,80}Sound\.ui\('soundOn'\)/.test(gameJsText),
+      'v1.5.3: abrir as configurações de áudio (engrenagem) não toca som_ligar.ogg'
     );
     // v1.5.2: animações do NUKE — círculo vermelho expandindo até o círculo
     // da área, anel interno girando e bomba (PNG) caindo do céu na 2ª metade
@@ -2880,10 +3076,11 @@ async function main() {
         /if \(frozen\) drawFrozenOverlay\(cx, cy - 34, 26, left, now\)/.test(gameJsText),
       'v1.5.2: bomba só aparece no céu (com sombra) na metade do pavio, entra pelo lado mais próximo do alvo, segue trajetória curva e gira até apontar para baixo (π/2) no impacto; congelada o gelo envolve o corpo'
     );
-    // v1.5.2.1 (hotfix celular): segurar 0,7 s no toque não pode ser cancelado
-    // pelo toque longo do iOS/WebKit; touchstart não-passivo com preventDefault
-    // nos botões de bomba + -webkit-touch-callout/-webkit-user-select no CSS,
-    // e etiqueta visível no toque com a instrução de segurar 0,7 s.
+    // v1.5.2.1 (hotfix celular): toque longo não pode cancelar a carga do NUKE;
+    // touchstart não-passivo com preventDefault nos botões de bomba +
+    // -webkit-touch-callout/-webkit-user-select no CSS.
+    // v1.5.3: a etiqueta de texto que ensinava a segurar/lançar o NUKE no
+    // celular (::before em body.touch .bomb-btn.nuke-armed) foi removida.
     assert(
       /btn\.addEventListener\('touchstart', \(e\) => \{\s*if \(e\.cancelable\) e\.preventDefault\(\);\s*\}, \{ passive: false \}\);/.test(gameJsText) &&
         /btn\.addEventListener\('pointerdown'/.test(gameJsText) &&
@@ -2897,9 +3094,9 @@ async function main() {
     assert(
       /\.bomb-btn \{[\s\S]*?-webkit-touch-callout: none;[\s\S]*?-webkit-user-drag: none;/.test(cssNukeMobile) &&
         /\.touch-controls \{[\s\S]*?touch-action: none;[\s\S]*?-webkit-touch-callout: none;/.test(cssNukeMobile) &&
-        /body\.touch \.bomb-btn\.nuke-armed::before \{[\s\S]*?content: 'segure 0,7 s p\/ lançar';[\s\S]*?right: calc\(100% \+ 10px\);[\s\S]*?bottom: 12px;[\s\S]*?pointer-events: none;/.test(cssNukeMobile) &&
-        /@media \(orientation: landscape\) \{\s*body\.touch \.bomb-btn\.nuke-armed::before \{\s*right: 0;\s*bottom: calc\(100% \+ 9px\);/.test(cssNukeMobile),
-      'v1.5.2.1: CSS do toque bloqueia callout/seleção no botão de bomba e mostra a etiqueta "segure 0,7 s p/ lançar" com o NUKE armado (ao lado em retrato, acima em paisagem)'
+        !/body\.touch \.bomb-btn\.nuke-armed::before/.test(cssNukeMobile) &&
+        !/segure 0,7 s p\/ lançar/.test(cssNukeMobile) && !/segure 0,45 s p\/ lançar/.test(cssNukeMobile),
+      'v1.5.3: CSS do toque mantém o bloqueio de callout/seleção no botão de bomba, mas remove a etiqueta de texto que ensinava a segurar/lançar o NUKE no celular'
     );
     // v1.5.2: arte/ícones próprios dos bots por personagem × dificuldade
     // v1.5.2.4: canvas usa sprites de arena sem fundo de card; lobby/HUD mantêm os ícones
@@ -2920,10 +3117,10 @@ async function main() {
         const arenaRes = await fetch(BASE + `/bots/arena/${ch}-${lv}.svg`);
         const arenaBody = await arenaRes.text();
         const arenaOk = arenaRes.ok && /image\/svg\+xml/.test(arenaRes.headers.get('content-type') || '') &&
-          /<svg[^>]*viewBox="0 0 128 128"/.test(arenaBody) && /aria-label="[^"]+"/.test(arenaBody) &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(arenaBody) && /aria-label="[^"]+"/.test(arenaBody) &&
           !/<script|<image|href="http|xlink:href/.test(arenaBody) &&
           !/<circle[^>]*\br="60"/.test(arenaBody) && !/<ellipse[^>]*\brx="60"/.test(arenaBody);
-        assert(arenaOk, `v1.5.2.4: sprite de arena do bot ${ch} ${lv} é SVG 128×128 autocontido e sem fundo circular de card`);
+        assert(arenaOk, `v1.5.3: sprite de arena do bot ${ch} ${lv} é SVG 128×128 com width/height explícitos (sem distorção no canvas) e sem fundo circular de card`);
       }
     }
     assert(
@@ -3169,6 +3366,7 @@ async function main() {
     await testTemporaryPowerups();
     await testV15PowerupCapsAndNukeFlow();
     await testV15NukeThrowValidation();
+    await testV153LobbyRemoveMagaNukeRange();
 
     assert(!exited, 'servidor não caiu durante os testes');
     console.log(`\nTodos os ${passed} testes passaram.`);

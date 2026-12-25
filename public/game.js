@@ -11,8 +11,10 @@
   const W = COLS * TILE;
   const H = ROWS * TILE;
   const FUSE_MS = 2200;
-  const NUKE_HOLD_MS = 700; // v1.5: segurar o botão de bomba p/ lançar o NUKE
-  const NUKE_RADIUS = 2; // raio (em casas) da explosão do NUKE
+  const NUKE_HOLD_MS = 450; // v1.5: segurar o botão de bomba p/ lançar o NUKE (0,45 s desde a v1.5.3)
+  const NUKE_RADIUS = 2; // raio base (em casas) da explosão do NUKE
+  const NUKE_RADIUS_STEP = 0.5; // v1.5.3: +0,5 casa de raio por carga de +alcance no lançamento
+  const NUKE_RADIUS_MAX = NUKE_RADIUS + NUKE_RADIUS_STEP * 3;
   // v1.5.2: animações do NUKE (substituem o corpo esférico piscando no chão)
   const NUKE_AREA_GROW_MS = 650; // círculo vermelho surge e expande até o anel da área
   const NUKE_FALL_START_MS = FUSE_MS / 2; // bomba nuclear aparece no céu na metade do pavio
@@ -26,12 +28,30 @@
   const NUKE_IMG_NOSE_ANGLE = (150.79 * Math.PI) / 180;
   const NUKE_IMG_NOSE_LEN = 0.5491;
   const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
-  const NUKE_BLAST_CELLS = [];
-  for (let ndy = -NUKE_RADIUS; ndy <= NUKE_RADIUS; ndy++) {
-    for (let ndx = -NUKE_RADIUS; ndx <= NUKE_RADIUS; ndx++) {
-      if (ndx * ndx + ndy * ndy <= NUKE_RADIUS * NUKE_RADIUS) NUKE_BLAST_CELLS.push([ndx, ndy]);
+  const NUKE_BLAST_CACHE = new Map();
+  function nukeBlastCells(radius) {
+    const r = Number(radius) > 0 ? Number(radius) : NUKE_RADIUS;
+    const key = r.toFixed(2);
+    let cells = NUKE_BLAST_CACHE.get(key);
+    if (!cells) {
+      cells = [];
+      const lim = Math.ceil(r);
+      for (let ndy = -lim; ndy <= lim; ndy++) {
+        for (let ndx = -lim; ndx <= lim; ndx++) {
+          if (ndx * ndx + ndy * ndy <= r * r + 1e-9) cells.push([ndx, ndy]);
+        }
+      }
+      NUKE_BLAST_CACHE.set(key, cells);
     }
+    return cells;
   }
+  // v1.5.3: raio do NUKE = 2 + 0,5 por carga de +alcance ativa (range 1..4 → 2..3,5).
+  function nukeRadiusForPlayer(me) {
+    const range = me && Number.isFinite(Number(me.range)) ? Number(me.range) : 1;
+    const stacks = Math.max(0, Math.min(3, Math.round(range) - 1));
+    return NUKE_RADIUS + NUKE_RADIUS_STEP * stacks;
+  }
+  const NUKE_BLAST_CELLS = nukeBlastCells(NUKE_RADIUS);
   const FLAME_MS = 480;
   const TARGET = 3;
   const T_WALL = 1;
@@ -122,8 +142,8 @@
       id: 'maga', name: 'Maga', icon: '🧙', art: 'chars/maga.svg',
       ability: 'blink', abilityName: 'Salto Arcano', abilityIcon: '✨',
       abilityShort: 'Teleporta até 3 casas pelo cenário.',
-      abilityDesc: 'Teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas. Recarga: 4,5 s.',
-      cooldownMs: 4500, range: 3,
+      abilityDesc: 'Teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas. Recarga: 8 s.',
+      cooldownMs: 8000, range: 3,
     },
   };
   const CHAR_ORDER = ['robo', 'neve', 'maga'];
@@ -2550,9 +2570,11 @@
       const avatar = p.isBot
         ? `<button class="avatar has-art slot-bot-icon" type="button" data-bot-edit="${esc(p.id)}" title="Trocar dificuldade do bot" aria-label="Trocar dificuldade de ${esc(p.name)}">${avatarImg}</button>`
         : `<div class="avatar has-art" aria-hidden="true">${avatarImg}</div>`;
+      // v1.5.3: o anfitrião também pode remover jogadores humanos no lobby
+      // (exceto ele mesmo); o botão ✕ fica igual ao dos bots.
       const removeBtn =
-        isHost && p.isBot
-          ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" title="Remover bot" aria-label="Remover ${esc(p.name)}">✕</button>`
+        isHost && !isSelf
+          ? `<button class="slot-remove" type="button" data-remove="${esc(p.id)}" data-remove-bot="${p.isBot ? '1' : '0'}" title="${p.isBot ? 'Remover bot' : 'Remover jogador'}" aria-label="Remover ${esc(p.name)}">✕</button>`
           : '';
       // v1.4.2: o ícone de arrastar é sempre o ÚLTIMO à direita do card
       // (depois do botão de remover bot, quando existe).
@@ -2924,7 +2946,7 @@
   // Botão de bomba (teclado, mouse e toque): afunda ao pressionar e SÓ planta
   // a bomba ao soltar. Segurar não planta, e um pointercancel/blur cancela sem
   // plantar. O mapa guarda cada fonte pressionada (tecla ou ponteiro).
-  // v1.5 (NUKE): com carga armada, segurar por 0,7 s lança o NUKE na casa onde
+  // v1.5 (NUKE): com carga armada, segurar por 0,45 s lança o NUKE na casa onde
   // o jogador estava ao COMEÇAR a segurar; o anel de carga enche no sentido
   // horário e some ao lançar/cancelar. Soltar antes cancela a carga e planta a
   // bomba normalmente.
@@ -3055,7 +3077,7 @@
     if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
     // A bomba padrão tem prioridade; com ela em campo, a próxima usa o estoque
     // extra (+bomba), que não recarrega. O NUKE só é lançado ao segurar o
-    // botão por 0,7 s (sendNukeAt); o toque rápido planta sempre bomba comum
+    // botão por 0,45 s (sendNukeAt); o toque rápido planta sempre bomba comum
     // (o servidor faz a mesma escolha em placeBomb).
     const kind = st.defaultReady > 0 ? 'default' : 'extra';
     const L = S.local;
@@ -3067,7 +3089,7 @@
     if (bombAtLocal(S.snap, cx, cy)) return;
     L.bombReq += 1;
     const req = L.bombReq;
-    const range = kind === 'nuke' ? NUKE_RADIUS : (me.range || 1);
+    const range = kind === 'nuke' ? nukeRadiusForPlayer(me) : (me.range || 1);
     L.bombs.push({
       req,
       x: cx,
@@ -3097,8 +3119,9 @@
   }
 
   // v1.5: lança o NUKE na casa-alvo capturada quando o botão começou a ser
-  // segurado (0,7 s). O cliente prevê localmente (mesmo pavio da bomba padrão,
-  // raio 2, cai do céu); o servidor só valida e confirma no snapshot. Recusa
+  // segurado (0,45 s). O cliente prevê localmente (mesmo pavio da bomba padrão,
+  // raio 2 + 0,5 por carga de +alcance, cai do céu); o servidor só valida e
+  // confirma no snapshot. Recusa
   // chega em bombDenied e desfaz a previsão pelo req.
   function sendNukeAt(tx, ty) {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
@@ -3133,7 +3156,7 @@
       req,
       x: tx,
       y: ty,
-      range: NUKE_RADIUS,
+      range: nukeRadiusForPlayer(me),
       kind: 'nuke',
       char: me.char || 'robo',
       placedAt: now,
@@ -3948,12 +3971,14 @@
       if (f.k === 'boom') {
         if (booms++ < 3) Sound.boom();
         if (f.kind === 'nuke') {
-          // v1.5: explosão do NUKE — círculo de raio 2 casas (o servidor manda
-          // as casas em chamas), tremor maior, ondas de choque e destroços.
+          // v1.5: explosão do NUKE — círculo do raio da bomba (2 + 0,5 por
+          // carga de +alcance; o servidor manda as casas em chamas), tremor
+          // maior, ondas de choque e destroços.
+          const nr = Number(f.range) > 0 ? Number(f.range) : NUKE_RADIUS;
           S.shake = Math.max(S.shake, 17);
-          S.rings.push({ x: cx, y: cy, r: 12, maxR: TILE * (NUKE_RADIUS + 0.55), life: 0, maxLife: 0.62, color: '255, 160, 70', width: 11 });
-          S.rings.push({ x: cx, y: cy, r: 6, maxR: TILE * (NUKE_RADIUS + 0.05), life: 0, maxLife: 0.4, color: '255, 246, 214', width: 7 });
-          S.rings.push({ x: cx, y: cy, r: 4, maxR: TILE * (NUKE_RADIUS + 1.1), life: 0, maxLife: 0.85, color: '255, 96, 52', width: 4.5 });
+          S.rings.push({ x: cx, y: cy, r: 12, maxR: TILE * (nr + 0.55), life: 0, maxLife: 0.62, color: '255, 160, 70', width: 11 });
+          S.rings.push({ x: cx, y: cy, r: 6, maxR: TILE * (nr + 0.05), life: 0, maxLife: 0.4, color: '255, 246, 214', width: 7 });
+          S.rings.push({ x: cx, y: cy, r: 4, maxR: TILE * (nr + 1.1), life: 0, maxLife: 0.85, color: '255, 96, 52', width: 4.5 });
           addParticles(44, cx, cy, ['#fff8dc', '#ffd23f', '#ff9a2e', '#ff5a2e', '#6f3a24'], {
             shape: 'spark', speedMin: 180, speedMax: 540, gravity: 200, lifeMin: 0.28, lifeMax: 0.8, sizeMin: 3, sizeMax: 6.5,
           });
@@ -4884,7 +4909,7 @@
     ctx.fill();
   }
 
-  // v1.5: área de explosão do NUKE (círculo de raio 2 casas) marcada no mapa
+  // v1.5: área de explosão do NUKE (círculo de raio 2 + 0,5 por +alcance) marcada no mapa
   // enquanto o pavio corre — casas afetadas + círculo tracejado.
   // v1.5.2: um círculo vermelho surge e se expande até ficar do tamanho do
   // círculo tracejado da área; o anel interno de arcos fica girando (horário)
@@ -4933,7 +4958,7 @@
     ctx.restore();
   }
 
-  function drawNukePreview(snap, cx, cy, bx, by, left, now, frozen) {
+  function drawNukePreview(snap, cx, cy, bx, by, left, now, frozen, radiusCells) {
     // v1.5.2: progresso do círculo vermelho (surge em 0 e expande até `radius`)
     const ageRaw = FUSE_MS - left;
     const age = frozen ? FUSE_MS : Math.max(0, Math.min(FUSE_MS, ageRaw));
@@ -4941,14 +4966,16 @@
     // pulso integrado pela idade do pavio (1,27 Hz → 4,46 Hz), não pelo uptime
     const pulse = 0.5 + 0.5 * Math.sin(age * (0.008 + (0.01 * age) / FUSE_MS));
     const alpha = 0.2 + 0.28 * pulse + urgency * 0.22;
-    // raio do círculo tracejado (o "outro círculo" da área de explosão)
-    const radius = NUKE_RADIUS * TILE + Math.sin(now * 0.006) * 1.6;
+    // raio do círculo tracejado (o "outro círculo" da área de explosão),
+    // crescendo +0,5 casa por carga de +alcance (v1.5.3)
+    const nr = Number(radiusCells) > 0 ? Number(radiusCells) : NUKE_RADIUS;
+    const radius = nr * TILE + Math.sin(now * 0.006) * 1.6;
     const growT = frozen ? 1 : Math.min(1, age / NUKE_AREA_GROW_MS);
     const grow = 1 - Math.pow(1 - growT, 3);
     const redR = radius * grow;
     ctx.save();
-    // casas do círculo (dx²+dy² <= 4), ignorando paredes fixas e limites
-    for (const [dx, dy] of NUKE_BLAST_CELLS) {
+    // casas do círculo (dx²+dy² <= raio²), ignorando paredes fixas e limites
+    for (const [dx, dy] of nukeBlastCells(nr)) {
       const x = bx + dx;
       const y = by + dy;
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
@@ -4985,7 +5012,7 @@
       }
       ctx.restore();
     }
-    // círculo tracejado de raio 2 casas
+    // círculo tracejado do raio da área (2 a 3,5 casas)
     ctx.strokeStyle = `rgba(255, 150, 66, ${0.45 + alpha * 0.45})`;
     ctx.lineWidth = 2.4;
     ctx.setLineDash([10, 7]);
@@ -5104,11 +5131,11 @@
       const flashing = !frozen && left < 520 && Math.sin(now * 0.04) > 0;
 
       if (b.kind === 'nuke') {
-        // v1.5: NUKE — círculo de raio 2 no chão durante todo o pavio.
+        // v1.5: NUKE — círculo do raio da bomba no chão durante todo o pavio.
         // v1.5.2: círculo vermelho expandindo + anel girando; a bomba (PNG)
         // só aparece no céu na metade do pavio e cai girando até o impacto,
         // substituindo o antigo corpo esférico piscando no chão.
-        drawNukePreview(snap, cx, cy, b.x, b.y, left, now, frozen);
+        drawNukePreview(snap, cx, cy, b.x, b.y, left, now, frozen, b.range);
         drawNukeFalling(cx, cy, left, frozen, now);
         // v1.5.2: congelada, o bloco de gelo envolve o corpo da bomba (não só o bico)
         if (frozen) drawFrozenOverlay(cx, cy - 34, 26, left, now);
@@ -6241,7 +6268,7 @@
       b.el.title = canPlay
         ? ready > 0
           ? armed
-            ? `NUKE ×${nukeLeft}: segure 0,7 s para lançar · solte para plantar (${ready} pronta${plural})`
+            ? `NUKE ×${nukeLeft}: segure 0,45 s para lançar · solte para plantar (${ready} pronta${plural})`
             : `Plantar bomba (${ready} pronta${plural})`
           : armed
             ? `Recarregando… NUKE ×${nukeLeft} armado`
@@ -6569,10 +6596,10 @@
     });
     // v1.5: engrenagem no topo direito abre o modal de áudio (volume geral,
     // música e efeitos; clicar no ícone de cada faixa alterna o mudo).
+    // v1.5.3: abrir as configurações de áudio não toca som_ligar.ogg.
     $('btnSettings').addEventListener('click', () => {
       soundUnlock();
       openAudioModal();
-      Sound.ui('soundOn');
     });
     $('btnAudioClose').addEventListener('click', closeAudioModal);
     $('audioModal').addEventListener('click', (e) => {
@@ -6728,7 +6755,9 @@
       }
       const remove = e.target.closest && e.target.closest('[data-remove]');
       if (remove) {
-        sendMsg({ t: 'removeBot', id: remove.getAttribute('data-remove') });
+        const rid = remove.getAttribute('data-remove');
+        const isBot = remove.getAttribute('data-remove-bot') === '1';
+        sendMsg({ t: isBot ? 'removeBot' : 'removePlayer', id: rid });
         return;
       }
       const botEdit = e.target.closest && e.target.closest('[data-bot-edit]');
@@ -6851,7 +6880,7 @@
     for (const id of ['touchBomb', 'bombBtn']) {
       const btn = $(id);
       if (!btn) continue;
-      // v1.5.2.1 (celular): no iOS/WebKit o toque longo de 0,7 s no botão podia
+      // v1.5.2.1 (celular): no iOS/WebKit o toque longo no botão podia
       // abrir a lupa/seleção e disparar pointercancel, cancelando a carga do
       // NUKE antes do lançamento. Cancelar o touchstart (não-passivo) junto com
       // -webkit-touch-callout/-webkit-user-select no CSS mantém o dedo preso ao

@@ -40,18 +40,37 @@ const MAX_RANGE_STACKS = 3;
 const MAX_RANGE = 1 + MAX_RANGE_STACKS;
 const MAX_BOMBS = 6;
 const MAX_EXTRAS = MAX_BOMBS - 1; // bombas extras que podem ficar guardadas
-// v1.5: NUKE substitui a bomba padrão. O jogador segura o botão por 0,7 s para
-// lançá-la na casa-alvo; a explosão cobre um círculo de raio 2 casas.
+// v1.5: NUKE substitui a bomba padrão. O jogador segura o botão por 0,45 s para
+// lançá-la na casa-alvo; a explosão cobre um círculo de raio 2 casas, que cresce
+// +0,5 casa por carga de +alcance ativa no lançamento (máx. 3,5 com 3 cargas).
 const MAX_NUKE_STACKS = 3;
 const NUKE_RADIUS = 2;
-const NUKE_HOLD_MS = 700;
+const NUKE_RADIUS_STEP = 0.5;
+const NUKE_HOLD_MS = 450;
 const NUKE_TARGET_MAX_DIST = 6;  // distância máx. (Manhattan) entre jogador e alvo
-const NUKE_BLAST_DELTAS = [];
-for (let ndy = -NUKE_RADIUS; ndy <= NUKE_RADIUS; ndy++) {
-  for (let ndx = -NUKE_RADIUS; ndx <= NUKE_RADIUS; ndx++) {
-    if (ndx * ndx + ndy * ndy <= NUKE_RADIUS * NUKE_RADIUS) NUKE_BLAST_DELTAS.push([ndx, ndy]);
+const NUKE_BLAST_CACHE = new Map();
+function nukeBlastDeltas(radius) {
+  const r = Number(radius) > 0 ? Number(radius) : NUKE_RADIUS;
+  const key = r.toFixed(2);
+  let deltas = NUKE_BLAST_CACHE.get(key);
+  if (!deltas) {
+    deltas = [];
+    const lim = Math.ceil(r);
+    for (let ndy = -lim; ndy <= lim; ndy++) {
+      for (let ndx = -lim; ndx <= lim; ndx++) {
+        if (ndx * ndx + ndy * ndy <= r * r + 1e-9) deltas.push([ndx, ndy]);
+      }
+    }
+    NUKE_BLAST_CACHE.set(key, deltas);
   }
+  return deltas;
 }
+function nukeRadiusFor(p) {
+  const range = p && Number.isFinite(Number(p.range)) ? Number(p.range) : 1;
+  const stacks = Math.max(0, Math.min(MAX_RANGE_STACKS, Math.round(range) - 1));
+  return NUKE_RADIUS + NUKE_RADIUS_STEP * stacks;
+}
+const NUKE_BLAST_DELTAS = nukeBlastDeltas(NUKE_RADIUS);
 let POWERUP_CHANCE = 0.36;
 
 // Movimento contínuo (por pixel): cada jogador tem uma caixa de colisão
@@ -109,7 +128,7 @@ const CHARS = {
     id: 'maga',
     ability: 'blink',
     range: 3,
-    cooldownMs: Math.max(0, envNumber('ARENA_MAGA_CD_MS', 4500)),
+    cooldownMs: Math.max(0, envNumber('ARENA_MAGA_CD_MS', 8000)),
   },
 };
 function cleanChar(v) {
@@ -338,6 +357,8 @@ const server = http.createServer((req, res) => {
       maxExtraBombs: MAX_EXTRAS,
       maxNukeStacks: MAX_NUKE_STACKS,
       nukeRadius: NUKE_RADIUS,
+      nukeRadiusStep: NUKE_RADIUS_STEP,
+      nukeRadiusMax: NUKE_RADIUS + NUKE_RADIUS_STEP * MAX_RANGE_STACKS,
       nukeHoldMs: NUKE_HOLD_MS,
       nukeTargetMaxDist: NUKE_TARGET_MAX_DIST,
       nukeBlastCells: NUKE_BLAST_DELTAS.length,
@@ -1306,7 +1327,7 @@ function nearestCell(p) {
 }
 
 function spawnBomb(room, p, now, kind, x, y, rid) {
-  const range = kind === 'nuke' ? NUKE_RADIUS : p.range;
+  const range = kind === 'nuke' ? nukeRadiusFor(p) : p.range;
   const id = ++bombSeq;
   room.bombs.push({
     id,
@@ -1339,7 +1360,7 @@ function placeBomb(room, p, now, req) {
   if (p.activeBombs >= MAX_BOMBS) return false;
   // A bomba padrão tem prioridade; quando ela está em recarga, uma bomba do
   // estoque extra (+bomba) é consumida — extras não recarregam. O NUKE só é
-  // lançado ao segurar o botão por 0,7 s (placeNuke); o toque rápido planta
+  // lançado ao segurar o botão por 0,45 s (placeNuke); o toque rápido planta
   // sempre uma bomba comum.
   let kind;
   if ((p.activeDefault || 0) < 1) kind = 'default';
@@ -1354,7 +1375,7 @@ function placeBomb(room, p, now, req) {
 }
 
 // v1.5: valida e planta o NUKE na casa-alvo capturada quando o botão começou a
-// ser segurado. O cliente decide o momento (0,7 s); o servidor confere que o
+// ser segurado. O cliente decide o momento (0,45 s); o servidor confere que o
 // jogador está vivo, tem NUKE, o slot padrão está livre e o alvo é uma casa
 // vazia, sem bomba, a uma distância razoável do jogador.
 function nukeTargetCell(room, p, msg) {
@@ -1641,10 +1662,10 @@ function processExplosions(room, now) {
       }
     };
     if (bomb.kind === 'nuke') {
-      // v1.5: NUKE cobre o círculo de raio 2 casas (dx²+dy² <= 4). Paredes
-      // fixas e limites só ficam de fora; tijolos são destruídos e bombas no
-      // círculo entram em reação em cadeia.
-      for (const [dx, dy] of NUKE_BLAST_DELTAS) {
+      // v1.5: NUKE cobre um círculo (raio base 2 + 0,5 por carga de +alcance
+      // capturada no lançamento). Paredes fixas e limites só ficam de fora;
+      // tijolos são destruídos e bombas no círculo entram em reação em cadeia.
+      for (const [dx, dy] of nukeBlastDeltas(bomb.range || NUKE_RADIUS)) {
         const x = bomb.x + dx;
         const y = bomb.y + dy;
         if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
@@ -1747,7 +1768,7 @@ function killCheck(room, now) {
 // - Boneco de Neve: congela uma bomba próxima por 3 s (ela explode ao fim do
 //   prazo) e, andando contra ela, empurra a bomba congelada 1 casa a cada 0,75 s.
 // - Maga: teleporta até 3 casas na direção do olhar, atravessando paredes,
-//   tijolos e bombas (recarga de 4,5 s).
+//   tijolos e bombas (recarga de 8 s).
 // ---------------------------------------------------------------------------
 function abilityDir(p, msg) {
   const d = Number(msg && msg.dir);
@@ -2150,9 +2171,9 @@ function dangerMap(room, extraBomb, now) {
   for (const b of bombs) {
     const t = b.explodeAt;
     if (b.kind === 'nuke') {
-      // v1.5: área de explosão do NUKE é o círculo de raio 2 (paredes fixas e
-      // limites ficam de fora; tijolos e casas além deles são atingidos).
-      for (const [dx, dy] of NUKE_BLAST_DELTAS) {
+      // v1.5: área de explosão do NUKE é o círculo do raio da bomba (paredes
+      // fixas e limites ficam de fora; tijolos e casas além deles são atingidos).
+      for (const [dx, dy] of nukeBlastDeltas(b.range || NUKE_RADIUS)) {
         const x = b.x + dx;
         const y = b.y + dy;
         if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
@@ -2182,7 +2203,7 @@ function canBombSafely(room, p, now) {
   const ghost = {
     x: p.cx,
     y: p.cy,
-    range: nukeNext ? NUKE_RADIUS : p.range,
+    range: nukeNext ? nukeRadiusFor(p) : p.range,
     explodeAt: now + FUSE_MS,
     kind: nukeNext ? 'nuke' : 'default',
   };
@@ -2654,6 +2675,26 @@ function handleMessage(ws, msg, now) {
       return;
     }
 
+    // v1.5.3: o anfitrião pode remover um jogador humano da sala no lobby,
+    // como já faz com os bots. O removido recebe 'kicked' e a vaga é liberada.
+    case 'removePlayer': {
+      if (room.hostId !== p.id || room.phase !== 'lobby') return;
+      const target = room.players.get(String(msg.id));
+      if (!target || target.isBot || target.id === p.id) return;
+      const tws = target.ws;
+      target.ws = null;
+      target.connected = false;
+      if (tws) {
+        if (tws.roomCode === room.code) tws.roomCode = null;
+        if (tws.pid === target.id) tws.pid = null;
+        if (tws.role === 'player') tws.role = null;
+        send(tws, { t: 'kicked', code: 'REMOVED', msg: 'Você foi removido da sala pelo anfitrião.' });
+        try { tws.close(4002, 'Removido da sala'); } catch (_) { /* ignora */ }
+      }
+      removePlayer(room, target);
+      return;
+    }
+
     case 'setBotLevel': {
       // v1.4.2.6: clicar no ícone do bot (no card) troca a dificuldade dele sem
       // remover/recriar; qualquer jogador do lobby pode fazer isso.
@@ -2779,7 +2820,7 @@ function handleMessage(ws, msg, now) {
     }
 
     case 'nuke': {
-      // v1.5: lançamento do NUKE (segurar o botão por 0,7 s no cliente). O
+      // v1.5: lançamento do NUKE (segurar o botão por 0,45 s no cliente). O
       // servidor só valida (vivo, tem NUKE, slot padrão livre, alvo razoável).
       const req = Number.isInteger(msg.req) && msg.req > 0 ? msg.req : null;
       const deny = () => {
