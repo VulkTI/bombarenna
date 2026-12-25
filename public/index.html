@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -325,13 +325,13 @@
     </div>
   </div>
 
-  <!-- ============================ CONFIGURAÇÕES DA SALA (criar/editar) ============================ -->
+  <!-- ============================ CONFIGURAÇÕES DA SALA (somente no lobby) ============================ -->
   <div class="modal hidden" id="roomCfgModal" role="dialog" aria-modal="true" aria-labelledby="roomCfgTitle">
     <div class="modal-card room-cfg-card">
       <button class="modal-close" id="btnRoomCfgClose" type="button" aria-label="Fechar">✕</button>
-      <span class="eyebrow" id="roomCfgEyebrow">CRIAR SALA</span>
+      <span class="eyebrow" id="roomCfgEyebrow">CONFIGURAÇÕES DA SALA</span>
       <h2 id="roomCfgTitle">Configurações da sala</h2>
-      <p class="muted" id="roomCfgSub">Escolha como a sala começa. Você pode mudar tudo depois no lobby.</p>
+      <p class="muted" id="roomCfgSub">Altere quem pode entrar e assistir, o mapa e o tempo limite. As mudanças valem para todos.</p>
 
       <div class="cfg-section">
         <div class="cfg-label">Visibilidade</div>
@@ -361,8 +361,15 @@
 
       <div class="cfg-section">
         <div class="cfg-label">Tempo limite da rodada</div>
-        <p class="cfg-help">Se o tempo zerar com 2 ou mais jogadores vivos, a rodada termina empatada e ninguém pontua. As paredes azuis e o fechamento da arena acompanham o tempo escolhido.</p>
-        <div class="time-picker" id="roomCfgTime" role="group" aria-label="Tempo limite da rodada"></div>
+        <p class="cfg-help">Arraste a barra para a esquerda ou para a direita: o tempo muda de 30 em 30 s. Se zerar com 2 ou mais jogadores vivos, a rodada termina empatada e ninguém pontua. As paredes azuis e o fechamento da arena acompanham o tempo escolhido.</p>
+        <div class="time-slider" id="roomCfgTimeSlider">
+          <div class="time-slider-head">
+            <span class="time-slider-label">Duração da rodada</span>
+            <output class="time-slider-value" id="roomCfgTimeValue" for="roomCfgTime">3:00</output>
+          </div>
+          <input type="range" class="time-range" id="roomCfgTime" min="60" max="180" step="30" value="180" aria-label="Tempo limite da rodada (de 1:00 a 3:00, de 30 em 30 s)" aria-valuetext="3:00">
+          <div class="time-ticks" id="roomCfgTimeTicks" aria-hidden="true"></div>
+        </div>
       </div>
 
       <div class="cfg-section">
@@ -381,7 +388,7 @@
 
       <div class="modal-actions room-cfg-actions">
         <button class="btn ghost" id="btnRoomCfgCancel" type="button">Cancelar</button>
-        <button class="btn primary big" id="btnRoomCfgConfirm" type="button">Criar sala</button>
+        <button class="btn primary big" id="btnRoomCfgConfirm" type="button">Salvar alterações</button>
       </div>
     </div>
   </div>
@@ -502,7 +509,7 @@
         <div class="help-item"><b>🤖 Bots e dificuldades</b><span>No lobby, cada <b>vaga livre</b> pode virar um bot: o anfitrião toca na vaga e escolhe <b>Fácil</b>, <b>Médio</b> ou <b>Difícil</b> — cada nível tem um robô com arte própria e um estilo de jogo. Cada bot entra com um <b>personagem aleatório</b> (Robô, Boneco de Neve ou Maga) e, ao fim da partida, tem chance de trocar de personagem. Dá para remover o bot (✕) e colocar outro na mesma vaga; para trocar a dificuldade de um bot que já está no lobby, clique no ícone dele no card (abre este seletor). No lobby, o <b>anfitrião</b> também pode <b>remover jogadores humanos</b> pelo botão <b>✕</b> no card deles (o próprio anfitrião não tem ✕). Não existe mais botão “Adicionar bot”: basta tocar na vaga livre. Cada nível vale por uma <b>precisão</b> (0 a 1): <b>Fácil 0,35</b>, <b>Médio 0,60</b> e <b>Difícil 0,80</b> — quanto maior, mais perto do ótimo o bot joga (reação, mira, fuga, uso de habilidades e do NUKE); todos andam na mesma velocidade dos humanos.</span></div>
         <div class="help-item"><b>⠿ Arrastar cards no lobby</b><span>Não existe mais botão de troca: <b>arraste o card</b> sobre outro card para trocar de lugar (o ícone ⠿ é sempre o último à direita do card). Com um <b>bot</b> a troca é instantânea, arrastando tanto o card do jogador quanto o do bot; com outro <b>jogador</b>, ele recebe uma <b>notificação</b> no canto superior direito para <b>Aceitar</b> ou <b>Recusar</b> a troca, com um som de alerta mais suave (sem modal: o lobby continua livre; a cor e o ponto de partida acompanham a vaga). Toda troca com vaga ocupada toca o som de troca de personagem ao ser concluída. O <b>anfitrião</b> arrasta qualquer card (o próprio, o de outro jogador ou o de um bot) para uma vaga livre e aparece com uma coroa inline ao lado do nome no card; os demais jogadores arrastam o próprio card.</span></div>
         <div class="help-item"><b>🚪 Sair de verdade</b><span>Para sair da sala ou da partida use o botão <b>Sair</b>, o gesto de <b>voltar</b> do celular ou o botão de <b>voltar</b> do navegador: um aviso pergunta se você quer mesmo sair, para não sair sem querer.</span></div>
-        <div class="help-item"><b>🏠 Salas e espectadores</b><span>Ao criar uma sala, o modal <b>Configurações da sala</b> reúne todas as opções: <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores. No lobby, o anfitrião reabre esse modal pelo botão <b>⚙ Configurações da sala</b> e pode remover jogadores humanos pelo <b>✕</b> no card deles. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
+        <div class="help-item"><b>🏠 Salas e espectadores</b><span>Ao clicar em <b>Criar Sala</b>, a sala já é criada com as opções padrão (pública, espectadores e entrada liberados, mapa Arena Voltaica e 3:00) e você cai no lobby como anfitrião — não há configuração antes de criar a sala. No lobby, o botão <b>⚙ Configurações da sala</b> abre o modal com todas as opções: <b>Pública</b> (qualquer um entra), <b>Código</b> (só por link/código) ou <b>Privada</b> (só entra ou assiste com autorização do anfitrião), além de permitir ou bloquear espectadores e novos jogadores, escolher o mapa e ajustar o tempo limite numa barra (1:00–3:00, de 30 em 30 s). O anfitrião também pode remover jogadores humanos pelo <b>✕</b> no card deles. Partidas públicas em andamento podem ser assistidas na seção “Partidas ao vivo”.</span></div>
         <div class="help-item"><b>🔊 Volume e mudo</b><span>O botão de som na barra superior liga e desliga todo o áudio. A engrenagem <b>⚙</b> no canto superior direito abre as configurações de áudio, com barras separadas para <b>volume geral</b>, <b>música</b> e <b>efeitos sonoros</b>; cada passo de uma barra toca um tique no volume ajustado, e tocar no ícone ao lado de cada barra silencia aquela faixa (no volume geral, silencia tudo). Os volumes ficam salvos neste navegador.</span></div>
         <div class="help-item"><b>🏆 Placar da partida</b><span>O HUD da partida mostra os cards dos jogadores com o ícone do personagem, a coroa ao lado do nome do anfitrião, as vitórias (pontinhos e placar) e o estado vivo/eliminado — sem indicadores de power-ups nem informações da sala. O apelido flutuante sobre o mapa também fica escondido durante a partida.</span></div>
         <div class="help-item"><b>📱 Tela cheia no celular</b><span>No celular, ao criar ou entrar numa sala o jogo abre em <b>tela cheia</b> (some a barra do navegador) quando o aparelho permite. O botão de tela cheia na barra superior entra e sai do modo tela cheia: em tela cheia ele mostra o <b>ícone de sair da tela cheia</b> (setas para dentro), visível também no celular. No computador ele também funciona (equivale ao F11). No celular a página não rola: o menu e a partida cabem inteiros na tela, em pé ou deitado. No iPhone, o Safari não libera tela cheia para sites: toque em <b>Compartilhar → Adicionar à Tela de Início</b> e abra o jogo pelo ícone para ficar sem a barra do navegador.</span></div>
@@ -516,6 +523,6 @@
 
   <script src="/shared/rules.js"></script>
   <script src="/shared/maps.js"></script>
-  <script src="game.js?v=26"></script>
+  <script src="game.js?v=27"></script>
 </body>
 </html>

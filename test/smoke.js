@@ -3848,7 +3848,7 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=26/.test(htmlText) && /game\.js\?v=26/.test(htmlText), 'assets do HTML usam cache-busting ?v=26 (v1.6.0)');
+    assert(/style\.css\?v=27/.test(htmlText) && /game\.js\?v=27/.test(htmlText), 'assets do HTML usam cache-busting ?v=27 (v1.6.0, snapshot_2)');
     assert(/id="versionTag"[^>]*>v1\.6\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.6.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
@@ -4560,7 +4560,7 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js"><\/script>\s*<script src="\/shared\/maps\.js"><\/script>\s*<script src="game\.js\?v=26">/.test(htmlText),
+        /<script src="\/shared\/rules\.js"><\/script>\s*<script src="\/shared\/maps\.js"><\/script>\s*<script src="game\.js\?v=27">/.test(htmlText),
       'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js antes de game.js'
     );
     assert(
@@ -4588,18 +4588,50 @@ async function main() {
       /function renderRoomCfgModal/.test(gameJsText) && /function confirmRoomCfg/.test(gameJsText) && /timeLimitSec/.test(gameJsText) &&
         /mapId/.test(gameJsText) && /function applyMapTheme/.test(gameJsText) &&
         /--th-accent/.test(cssText) && /\.map-bg\s*\{/.test(cssText) && /\.map-picker\s*\{/.test(cssText) &&
-        /\.map-opt-thumb\s*\{/.test(cssText) && /\.time-picker\s*\{/.test(cssText) && /\.lobby-map-row\s*\{/.test(cssText) &&
+        /\.map-opt-thumb\s*\{/.test(cssText) && /\.time-slider\s*\{/.test(cssText) && /\.time-range\s*\{/.test(cssText) && /\.lobby-map-row\s*\{/.test(cssText) &&
         /\.round-clock\s*\{/.test(cssText) && /\.event-badge\.blue\s*\{/.test(cssText) && /@keyframes bluePulse/.test(cssText) &&
         /\.map-opt\.active\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText),
       'v1.6: modal da sala tem seletores de mapa (miniatura) e tempo, lobby mostra mapa/tempo, tema aplica variáveis CSS e estilos de badge azul/relógio existem'
     );
     assert(
-      /\.map-opt-check\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText) && /\.time-opt\.active\s*\{[\s\S]*?background: var\(--th-accent\)/.test(cssText) &&
+      /\.map-opt-check\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText) && /\.time-tick\.active\s*\{[^}]*color:\s*var\(--th-accent\)/.test(cssText) &&
+        /\.time-range::-webkit-slider-thumb\s*\{/.test(cssText) &&
         /\.map-opt-thumb \{ width: 112px; height: 63px; \}/.test(cssText) &&
         /body\.touch \.bomb-btn \{ --bomb-size: 86px; \}/.test(cssText) &&
         /body\.touch \.joystick \{ --joy-size: 144px; \}/.test(cssText) &&
         /body\.touch \.ability-btn\.touch-ability \{ --ability-size: 72px; \}/.test(cssText),
       'v1.6: no celular os botões de toque em paisagem cresceram (joystick 144 px, bomba 86 px, habilidade 72 px) e os seletores têm estado ativo no tema'
+    );
+
+    // v1.6 snapshot_2: sala criada direto (sem configurar antes), configurações
+    // só no lobby, tempo por barra arrastável, tema do mapa só dentro da sala,
+    // arena centralizada e selo de eventos sem vazar da coluna.
+    assert(
+      /id="btnRoomCfgConfirm"[^>]*>Salvar alterações<\/button>/.test(htmlText) &&
+        !/Criar uma nova sala/.test(htmlText + '\n' + gameJsText) && !/openCreateRoomModal/.test(gameJsText) &&
+        !/mode:\s*'create'/.test(gameJsText) && !/data-cfg-time="/.test(gameJsText) &&
+        /btnMenuCreate'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*startCreate\(DEFAULT_SETTINGS\);/.test(gameJsText) &&
+        /btnInviteCreate'\)\.addEventListener\('click',[\s\S]{0,220}?startCreate\(DEFAULT_SETTINGS\);/.test(gameJsText) &&
+        /S\.room\.phase !== 'lobby'/.test(gameJsText) &&
+        /id="roomCfgModal"[\s\S]*?CONFIGURAÇÕES DA SALA[\s\S]*?Altere quem pode entrar e assistir/.test(htmlText),
+      'snapshot_2: "Criar Sala" cria a sala direto com os padrões (sem modal antes); configurações da sala só existem no lobby, em modo edição'
+    );
+    assert(
+      /<input type="range" class="time-range" id="roomCfgTime" min="60" max="180" step="30" value="180"/.test(htmlText) &&
+        /id="roomCfgTimeValue"/.test(htmlText) && /id="roomCfgTimeTicks"/.test(htmlText) &&
+        /function setRoomCfgTime/.test(gameJsText) && /timeSel\.step = String\(step\)/.test(gameJsText) &&
+        /\$\('roomCfgTime'\)\.addEventListener\('input', onTimeSlide\)/.test(gameJsText) && !/time-opt/.test(cssText) && !/time-picker/.test(cssText) &&
+        /\.time-range\s*\{[\s\S]*?linear-gradient\(90deg, var\(--th-accent\)/.test(cssText),
+      'snapshot_2: tempo limite é uma barra (input range 60–180 s, passo 30 s) arrastável, com valor e marcos 1:00–3:00 atualizados ao vivo'
+    );
+    assert(
+      /function applyBaseTheme/.test(gameJsText) && /applyBaseTheme\(true\)/.test(gameJsText) &&
+        /if \(name === 'menu'\) applyBaseTheme\(\);/.test(gameJsText) && /--lobby-bg-img': img\.lobby \?/.test(gameJsText) &&
+        /body:not\(\.touch\) \.game-layout\s*\{[\s\S]*?align-items:\s*center;[\s\S]*?flex:\s*1 1 auto;/.test(cssText) &&
+        /body:not\(\.touch\) \.game-side\s*\{[\s\S]*?flex:\s*0 0 240px;/.test(cssText) &&
+        /body:not\(\.touch\) \.bomb-dock\s*\{[^}]*width:\s*240px;/.test(cssText) &&
+        /body:not\(\.touch\) \.game-side \.event-badge\s*\{[^}]*white-space:\s*normal;/.test(cssText),
+      'snapshot_2: menu usa tema base sem arte de mapa (mapa só dentro da sala), layout desktop centraliza o conjunto e a arena, e o selo de eventos quebra linha na coluna'
     );
 
     // Seleção opcional para depuração: SMOKE_ONLY=11,10 roda só esses blocos

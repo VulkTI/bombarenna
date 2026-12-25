@@ -68,8 +68,9 @@ body {
   overflow-x: hidden;
 }
 
-/* Fundo do mapa escolhido: arte do lobby no menu/lobby e arte de partida
-   (ultrawide no desktop/paisagem, retrato no celular em pé) durante o jogo. */
+/* Fundo do mapa escolhido: só aparece DENTRO da sala (arte do lobby no lobby
+   e arte de partida — ultrawide no desktop/paisagem, retrato no celular em pé
+   — durante o jogo). No menu fica a paleta base, sem arte de mapa. */
 .map-bg {
   position: fixed;
   inset: 0;
@@ -1414,32 +1415,82 @@ body.slot-dragging {
 }
 .map-opt.active .map-opt-check { opacity: 1; transform: scale(1); }
 
-.time-picker {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 7px;
+/* Tempo limite: barrinha arrastável (1:00–3:00, de 30 em 30 s). */
+.time-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  background: rgba(8, 11, 26, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
-.time-opt {
-  appearance: none;
-  padding: 11px 4px;
-  border-radius: 13px;
-  border: 1.5px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.035);
-  color: #dbe2ff;
+.time-slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.time-slider-label { font-size: 0.82rem; font-weight: 800; color: var(--th-text-muted); }
+.time-slider-value {
   font-family: var(--font-title);
-  font-size: 1.05rem;
+  font-size: 1.5rem;
   font-weight: 800;
+  line-height: 1;
+  color: var(--th-accent);
   font-variant-numeric: tabular-nums;
+  min-width: 3.3ch;
+  text-align: right;
+}
+.time-range {
+  --fill: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 8px 0 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--th-accent) 0%, var(--th-accent-strong) var(--fill), rgba(255, 255, 255, 0.14) var(--fill));
+  outline: none;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, color 0.15s ease;
+  touch-action: pan-x;
 }
-.time-opt:hover { background: rgba(255, 255, 255, 0.08); transform: translateY(-1px); }
-.time-opt.active {
-  border-color: var(--th-accent);
-  background: var(--th-accent);
-  color: var(--th-accent-text);
-  box-shadow: 0 8px 20px -10px var(--th-glow-a);
+.time-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff2c4, var(--th-accent) 60%, var(--th-accent-strong));
+  border: 2px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), 0 0 0 4px rgba(255, 176, 46, 0.14);
+  cursor: grab;
 }
+.time-range::-webkit-slider-thumb:active { cursor: grabbing; }
+.time-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff2c4, var(--th-accent) 60%, var(--th-accent-strong));
+  border: 2px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), 0 0 0 4px rgba(255, 176, 46, 0.14);
+  cursor: grab;
+}
+.time-range:focus-visible { outline: 3px solid rgba(255, 176, 32, 0.72); outline-offset: 6px; }
+.time-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--th-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.time-tick { flex: 1 1 0; text-align: center; transition: color 0.15s ease; }
+.time-tick:first-child { text-align: left; }
+.time-tick:last-child { text-align: right; }
+.time-tick.active { color: var(--th-accent); }
 .cfg-help {
   margin: -2px 0 2px;
   font-size: 0.78rem;
@@ -1744,13 +1795,23 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   body:not(.touch) #screen-game { max-width: 1280px; }
   body:not(.touch) .game-layout {
     flex-direction: row;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
     gap: 18px;
+    /* ocupa toda a altura livre da tela para centralizar o conjunto
+       (placar + arena + bomba) verticalmente, inclusive em ultrawide. */
+    flex: 1 1 auto;
+    min-height: 0;
   }
+  /* O selo de eventos pode ter duas contagens ("Arena em Xs · Parede em Ys")
+     e não cabe numa linha na coluna lateral: quebra em duas linhas dentro do
+     próprio selo em vez de vazar para fora dele. */
+  body:not(.touch) .game-side .event-badge { white-space: normal; flex-wrap: wrap; }
+  /* Coluna lateral e dock com a mesma largura (240 px): a arena fica
+     exatamente no centro horizontal da tela, e não deslocada para a direita. */
   body:not(.touch) .game-side {
-    flex: 0 0 272px;
-    width: 272px;
+    flex: 0 0 240px;
+    width: 240px;
     flex-direction: column;
     flex-wrap: nowrap;
     align-items: stretch;
@@ -1846,7 +1907,7 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
     min-width: 0;
   }
   body:not(.touch) .game-main .arena-shell { flex: 0 1 auto; min-width: 0; }
-  body:not(.touch) .bomb-dock { flex-direction: column; gap: 10px; flex: none; }
+  body:not(.touch) .bomb-dock { flex-direction: column; gap: 10px; flex: none; width: 240px; padding: 0 16px; }
   body:not(.touch) .bomb-hint { display: inline-flex; }
   body:not(.touch) .keys-hint { display: none; }
 }
@@ -1891,6 +1952,7 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
   display: inline-flex;
   align-items: center;
   max-width: 100%;
+  min-width: 0;
   padding: 8px 13px;
   border-radius: 999px;
   background: rgba(74, 168, 255, 0.1);
@@ -3089,8 +3151,12 @@ kbd {
   .map-opt-txt b { font-size: 1rem; }
   .map-opt-txt small { font-size: 0.72rem; }
   .map-opt-check { width: 24px; height: 24px; margin-right: 2px; font-size: 0.82rem; }
-  .time-picker { gap: 5px; }
-  .time-opt { padding: 12px 2px; font-size: 0.98rem; border-radius: 11px; }
+  .time-slider { padding: 11px 12px 9px; gap: 6px; }
+  .time-slider-value { font-size: 1.35rem; }
+  .time-range { height: 11px; margin: 8px 0 5px; }
+  .time-range::-webkit-slider-thumb { width: 30px; height: 30px; }
+  .time-range::-moz-range-thumb { width: 26px; height: 26px; }
+  .time-ticks { font-size: 0.68rem; padding: 0 6px; }
   .cfg-help { font-size: 0.74rem; }
   .room-cfg-card .vis-picker { grid-template-columns: 1fr; }
   .vis-picker { grid-template-columns: 1fr; }
