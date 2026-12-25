@@ -5,11 +5,39 @@
   // =========================================================================
   // Constantes
   // =========================================================================
-  const TILE = 48;
-  const COLS = 15;
-  const ROWS = 13;
+  // Regras e mapas vêm de /shared/rules.js e /shared/maps.js (mesma fonte do
+  // servidor). Os fallbacks mantêm o cliente funcionando se o script faltar.
+  const RULES = (window.Bombarena && window.Bombarena.rules) || null;
+  const MAPS = (window.Bombarena && window.Bombarena.maps) || null;
+  const TILE = RULES ? RULES.TILE : 48;
+  const COLS = RULES ? RULES.COLS : 15;
+  const ROWS = RULES ? RULES.ROWS : 13;
   const W = COLS * TILE;
   const H = ROWS * TILE;
+  const TIME_LIMIT_OPTIONS_SEC = RULES ? RULES.TIME_LIMIT_OPTIONS_SEC : [60, 90, 120, 150, 180];
+  const DEFAULT_TIME_LIMIT_SEC = RULES ? RULES.DEFAULT_TIME_LIMIT_SEC : 180;
+  const DEFAULT_MAP_ID = MAPS ? MAPS.DEFAULT_MAP_ID : 'arena-voltaica';
+  function cleanTimeLimitSec(v) {
+    const n = Number(v);
+    return TIME_LIMIT_OPTIONS_SEC.indexOf(n) !== -1 ? n : DEFAULT_TIME_LIMIT_SEC;
+  }
+  function cleanMapId(v) {
+    if (MAPS) return MAPS.cleanMapId(v);
+    return typeof v === 'string' && v ? v : DEFAULT_MAP_ID;
+  }
+  function mapInfo(id) {
+    if (MAPS) return MAPS.getMap(id);
+    return { id: DEFAULT_MAP_ID, name: 'Arena Voltaica', tagline: '', description: '', assets: {}, arena: {}, lobby: {}, match: {} };
+  }
+  function mapAssetUrl(mapOrId, key) {
+    if (MAPS) return MAPS.assetUrl(mapOrId, key);
+    return '';
+  }
+  function formatClock(ms) {
+    if (RULES) return RULES.formatClock(ms);
+    const total = Math.max(0, Math.ceil(Number(ms) / 1000));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
   const FUSE_MS = 2200;
   const NUKE_HOLD_MS = 450; // v1.5: segurar o botão de bomba p/ lançar o NUKE (0,45 s desde a v1.5.3)
   const NUKE_RADIUS = 2; // raio base (em casas) da explosão do NUKE
@@ -81,7 +109,7 @@
   }
   const NUKE_BLAST_CELLS = nukeBlastCellsAt((Math.floor(COLS / 2) + 0.5) * TILE, (Math.floor(ROWS / 2) + 0.5) * TILE, NUKE_RADIUS);
   const FLAME_MS = 480;
-  const TARGET = 3;
+  const TARGET = RULES ? RULES.MATCH_TARGET : 3;
   const T_WALL = 1;
   const T_BRICK = 2;
   const STEP_BASE = 300; // ms por casa no nível de velocidade 0 (o servidor manda o valor real)
@@ -92,7 +120,7 @@
   const JOY_DEAD = 0.16; // zona morta do joystick (fração do raio útil) — pequena para responder logo
   const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
-  const WALL_WARN_MS = 1000; // aviso (tremor) antes da parede fixa sumir
+  const WALL_WARN_MS = 3000; // aviso azul antes de cada parede subir
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
   const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
   // v1.4.2.5: ordem visual dos cards do lobby no grid 2×2, espelhando os cantos
@@ -177,7 +205,10 @@
   const CHAR_ORDER = ['robo', 'neve', 'maga'];
   const charInfo = (id) => CHARS[id] || CHARS.robo;
   const charArtUrl = (id) => charInfo(id).art;
-  const DEFAULT_SETTINGS = { visibility: 'public', allowSpectators: true, allowJoin: true };
+  const DEFAULT_SETTINGS = {
+    visibility: 'public', allowSpectators: true, allowJoin: true,
+    mapId: DEFAULT_MAP_ID, timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+  };
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -197,6 +228,7 @@
     lastRound: -1,
     inviteCode: '', // código do convite (?sala=XXXX) quando o menu está no modo convite
     eventSig: '',
+    clockSig: '',
     profile: { name: '', char: 'robo' },
     nameForced: false,
     swapReq: null, // pedido de troca de vaga recebido no lobby { id, fromId, fromName, fromSlot }
@@ -254,9 +286,10 @@
     particles: [],
     rings: [],
     floaters: [],
-    wallGhosts: [],
+    blueWalls: new Set(), // casas de paredes azuis que já subiram nesta rodada
     blinkGhosts: [], // vultos da Maga que ficam para trás no Salto Arcano
     shake: 0,
+    themeMapId: '',
   };
 
   // =========================================================================
@@ -284,6 +317,54 @@
     }
   }
 
+  // =========================================================================
+  // Tema visual do mapa (paleta + artes de fundo). O mapa vem de
+  // room.settings.mapId; no menu usamos o mapa padrão. As cores viram
+  // variáveis CSS no <html> e a paleta da arena alimenta o canvas.
+  // =========================================================================
+  let arenaPalette = MAPS ? MAPS.mergeTheme(mapInfo(DEFAULT_MAP_ID)).arena : null;
+
+  function activeMapId() {
+    const raw = S.room && S.room.settings && S.room.settings.mapId;
+    return cleanMapId(raw || DEFAULT_MAP_ID);
+  }
+  function applyMapTheme(mapId, force) {
+    const id = cleanMapId(mapId || activeMapId());
+    const map = mapInfo(id);
+    const theme = MAPS ? MAPS.mergeTheme(map) : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {} };
+    const L = theme.lobby || {};
+    const M = theme.match || {};
+    const lobbyBg = mapAssetUrl(map, 'lobbyBg');
+    const wideBg = mapAssetUrl(map, 'matchUltrawide');
+    const portraitBg = mapAssetUrl(map, 'matchPortrait');
+    const vars = {
+      '--th-bg': L.bg, '--th-bg2': L.bg2, '--th-surface': L.surface, '--th-surface-strong': L.surfaceStrong,
+      '--th-surface2': L.surface2, '--th-border': L.border, '--th-border-strong': L.borderStrong,
+      '--th-text': L.text, '--th-text-muted': L.textMuted, '--th-accent': L.accent, '--th-accent-strong': L.accentStrong,
+      '--th-accent-text': L.accentText, '--th-accent-soft': L.accentSoft, '--th-secondary': L.secondary,
+      '--th-secondary-soft': L.secondarySoft, '--th-success': L.success, '--th-danger': L.danger, '--th-info': L.info,
+      '--th-glow-a': L.glowA, '--th-glow-b': L.glowB, '--th-scrim': L.scrim,
+      '--m-hud-surface': M.hudSurface, '--m-hud-border': M.hudBorder, '--m-accent': M.accent,
+      '--m-accent-text': M.accentText, '--m-text': M.text, '--m-muted': M.muted,
+      '--lobby-bg-img': lobbyBg ? `url("${lobbyBg}")` : 'none',
+      '--match-bg-wide': wideBg ? `url("${wideBg}")` : 'none',
+      '--match-bg-portrait': portraitBg ? `url("${portraitBg}")` : 'none',
+    };
+    const root = document.documentElement;
+    for (const k of Object.keys(vars)) {
+      if (vars[k] != null && vars[k] !== '') root.style.setProperty(k, vars[k]);
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && L.bg) meta.setAttribute('content', L.bg);
+    arenaPalette = theme.arena;
+    const changed = id !== S.themeMapId || !!force;
+    S.themeMapId = id;
+    if (changed) {
+      arenaChrome = '';
+      if (typeof setupCanvas === 'function') setupCanvas();
+    }
+  }
+
   function randomPid() {
     const bytes = new Uint8Array(10);
     if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
@@ -295,36 +376,36 @@
 
   // =========================================================================
   // Som (WebAudio): efeitos, música da partida e loop de vitória em OGG
-  // Os arquivos ficam em sons/ogg/*.ogg (servidos em /sons/*.ogg) e são decodificados uma única vez.
+  // Os arquivos ficam em public/assets/audio/*.ogg (servidos em /assets/audio/*.ogg;
+  // /sons/*.ogg continua como alias legado) e são decodificados uma única vez.
   // =========================================================================
   const SOUND_FILES = {
-    drop: 'sons/bomba_plantar.ogg',
-    boom: 'sons/bomba_explodir.ogg',
-    brick: 'sons/tijolo_quebrar.ogg',
-    pickup_f: 'sons/powerup_alcance.ogg',
-    pickup_b: 'sons/powerup_bomba.ogg',
-    pickup_s: 'sons/powerup_velocidade.ogg',
-    burn: 'sons/powerup_queimar.ogg',
-    die: 'sons/jogador_morrer.ogg',
-    unwall: 'sons/parede_sumir.ogg',
-    seal: 'sons/arena_fechar.ogg',
-    tick: 'sons/tick.ogg',
-    roundWin: 'sons/rodada_vitoria.ogg',
-    roundLose: 'sons/rodada_derrota.ogg',
-    champion: 'sons/jogo_vitoria.ogg',
-    loseGame: 'sons/jogo_derrota.ogg',
-    soundOn: 'sons/som_ligar.ogg',
-    charSelect: 'sons/selecao_personagem.ogg',
-    shieldBreak: 'sons/escudo_quebrar.ogg',
-    shieldEnd: 'sons/escudo_expirar.ogg',
-    swapAlert: 'sons/alerta_troca.ogg',
-    music: 'sons/bombarena_partida.ogg',
+    drop: 'assets/audio/bomba_plantar.ogg',
+    boom: 'assets/audio/bomba_explodir.ogg',
+    brick: 'assets/audio/tijolo_quebrar.ogg',
+    pickup_f: 'assets/audio/powerup_alcance.ogg',
+    pickup_b: 'assets/audio/powerup_bomba.ogg',
+    pickup_s: 'assets/audio/powerup_velocidade.ogg',
+    burn: 'assets/audio/powerup_queimar.ogg',
+    die: 'assets/audio/jogador_morrer.ogg',
+    seal: 'assets/audio/arena_fechar.ogg',
+    tick: 'assets/audio/tick.ogg',
+    roundWin: 'assets/audio/rodada_vitoria.ogg',
+    roundLose: 'assets/audio/rodada_derrota.ogg',
+    champion: 'assets/audio/jogo_vitoria.ogg',
+    loseGame: 'assets/audio/jogo_derrota.ogg',
+    soundOn: 'assets/audio/som_ligar.ogg',
+    charSelect: 'assets/audio/selecao_personagem.ogg',
+    shieldBreak: 'assets/audio/escudo_quebrar.ogg',
+    shieldEnd: 'assets/audio/escudo_expirar.ogg',
+    swapAlert: 'assets/audio/alerta_troca.ogg',
+    music: 'assets/audio/bombarena_partida.ogg',
   };
   // Ganhos relativos sugeridos em sons/LEIA-ME.md
   const SOUND_GAIN = {
     drop: 0.6, boom: 1.0, brick: 0.5,
     pickup_f: 0.55, pickup_b: 0.55, pickup_s: 0.55, burn: 0.5,
-    die: 0.65, unwall: 0.6, seal: 0.75, tick: 1.0,
+    die: 0.65, seal: 0.75, tick: 1.0,
     roundWin: 0.65, roundLose: 0.5, champion: 0.8, loseGame: 0.7,
     // A música da partida é contínua e com pico cheio; fica bem abaixo dos
     // efeitos para não abafar explosões, bombas e avisos.
@@ -727,7 +808,6 @@
     },
     burn() { this.play('burn'); },
     die() { this.play('die'); },
-    unwall() { this.play('unwall'); },
     seal() { this.play('seal'); },
     tick() { this.play('tick'); },
     // v1.5.2.4: prévia do tique nas barras de volume. O ganho usa direto o
@@ -908,6 +988,7 @@
     if (S.screen === name) return;
     S.screen = name;
     document.body.dataset.screen = name;
+    applyMapTheme(activeMapId());
     for (const s of ['menu', 'lobby', 'game']) {
       $('screen-' + s).classList.toggle('active', s === name);
     }
@@ -1693,12 +1774,16 @@
     const host = r.hostName ? esc(r.hostName) : 'Anônimo';
     const specHtml = r.spectators ? `<span class="room-meta-item" title="Espectadores assistindo">👁 ${r.spectators}</span>` : '';
     const badges = stateBadgeHtml(r, live);
+    const map = mapInfo(cleanMapId(r.mapId));
+    const time = r.timeLimitSec ? `<span class="room-meta-item" title="Tempo limite da rodada">⏱ ${formatClock(r.timeLimitSec * 1000)}</span>` : '';
     return `<div class="room-item ${r.inGame ? 'in-game' : ''} ${r.visibility === 'private' ? 'private' : ''}">
       <div class="room-item-main">
         <div class="room-badges">${badges}</div>
         <div class="room-host">${live ? `Sala <b>${esc(r.code)}</b> · ` : ''}Anfitrião <b>${host}</b></div>
         <div class="room-meta">
           <span class="room-meta-item" title="Jogadores">👥 ${r.players}/${r.max}</span>
+          <span class="room-meta-item" title="Mapa">🗺️ ${esc(map.name)}</span>
+          ${time}
           ${live && r.alive != null ? `<span class="room-meta-item" title="Jogadores vivos">❤ ${r.alive} vivos</span>` : ''}
           ${live && r.round ? `<span class="room-meta-item">Rodada ${r.round}</span>` : ''}
           ${specHtml}
@@ -1782,7 +1867,7 @@
     S.particles.length = 0;
     S.rings.length = 0;
     S.floaters.length = 0;
-    S.wallGhosts.length = 0;
+    S.blueWalls.clear();
     S.blinkGhosts.length = 0;
     S.shake = 0;
     cancelSlotDrag();
@@ -1869,7 +1954,7 @@
     $('roomCfgEyebrow').textContent = editing ? 'CONFIGURAÇÕES DA SALA' : 'CRIAR SALA';
     $('roomCfgTitle').textContent = editing ? 'Configurações da sala' : 'Criar uma nova sala';
     $('roomCfgSub').textContent = editing
-      ? 'Altere quem pode entrar e assistir. As mudanças valem na hora para todos.'
+      ? 'Altere quem pode entrar e assistir, o mapa e o tempo limite. As mudanças valem para todos.'
       : 'Escolha como a sala começa. Você pode mudar tudo depois no lobby.';
     $('btnRoomCfgConfirm').textContent = editing ? 'Salvar alterações' : 'Criar sala';
     const opts = document.querySelectorAll('#roomCfgVis [data-cfg-vis]');
@@ -1880,6 +1965,31 @@
     }
     $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
     $('cfgAllowJoin').checked = !!cfg.allowJoin;
+    // Mapa (cards com miniatura) e tempo limite (1:00–3:00, de 30 em 30 s).
+    const mapSel = $('roomCfgMap');
+    if (mapSel) {
+      const maps = MAPS ? MAPS.listMaps() : [mapInfo(DEFAULT_MAP_ID)];
+      const curMap = cleanMapId(cfg.mapId);
+      mapSel.innerHTML = maps
+        .map((m) => {
+          const on = m.id === curMap;
+          const thumb = mapAssetUrl(m, 'thumb');
+          return `<button type="button" class="map-opt${on ? ' active' : ''}" data-cfg-map="${esc(m.id)}" aria-pressed="${on ? 'true' : 'false'}">
+            <span class="map-opt-thumb">${thumb ? `<img src="${esc(thumb)}" alt="" width="160" height="90" loading="lazy">` : '<span class="map-opt-noimg" aria-hidden="true">🗺️</span>'}</span>
+            <span class="map-opt-txt"><b>${esc(m.name)}</b><small>${esc(m.tagline || m.description || '')}</small></span>
+            <span class="map-opt-check" aria-hidden="true">✓</span>
+          </button>`;
+        })
+        .join('');
+    }
+    const timeSel = $('roomCfgTime');
+    if (timeSel) {
+      const curT = cleanTimeLimitSec(cfg.timeLimitSec);
+      timeSel.innerHTML = TIME_LIMIT_OPTIONS_SEC.map((sec) => {
+        const on = sec === curT;
+        return `<button type="button" class="time-opt${on ? ' active' : ''}" data-cfg-time="${sec}" aria-pressed="${on ? 'true' : 'false'}">${formatClock(sec * 1000)}</button>`;
+      }).join('');
+    }
   }
 
   function confirmRoomCfg() {
@@ -1896,6 +2006,8 @@
         visibility: cfg.visibility,
         allowSpectators: !!cfg.allowSpectators,
         allowJoin: !!cfg.allowJoin,
+        mapId: cleanMapId(cfg.mapId),
+        timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
       };
       sendMsg({ t: 'settings', settings });
       toast('Configurações da sala salvas.', 1900);
@@ -1906,6 +2018,8 @@
       visibility: cfg.visibility,
       allowSpectators: !!cfg.allowSpectators,
       allowJoin: !!cfg.allowJoin,
+      mapId: cleanMapId(cfg.mapId),
+      timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
     });
   }
 
@@ -2173,6 +2287,8 @@
       visibility: s.visibility === 'code' || s.visibility === 'private' ? s.visibility : 'public',
       allowSpectators: s.allowSpectators !== false,
       allowJoin: s.allowJoin !== false,
+      mapId: cleanMapId(s.mapId),
+      timeLimitSec: cleanTimeLimitSec(s.timeLimitSec),
     };
   }
 
@@ -2196,6 +2312,7 @@
     document.body.classList.remove('spectating');
     S.you = { id: msg.you.id, host: !!msg.you.host };
     S.room = roomFromMsg(msg);
+    applyMapTheme(S.room.settings.mapId);
     const me = S.room.players.find((p) => p.id === msg.you.id);
     const name = me ? me.name : profileName();
     S.session = { code: msg.code, pid: msg.you.id, name };
@@ -2272,6 +2389,7 @@
   function handleRoom(msg) {
     if (!S.room || msg.code !== S.room.code) return;
     S.room = roomFromMsg(msg);
+    applyMapTheme(S.room.settings.mapId);
     // Para não-anfitrião / espectador a lista de pedidos não vem no payload.
     if (!(S.you && S.room.hostId === S.you.id)) S.room.requests = [];
     if (S.you) S.you.host = msg.hostId === S.you.id;
@@ -2311,7 +2429,7 @@
       S.particles.length = 0;
       S.rings.length = 0;
       S.floaters.length = 0;
-      S.wallGhosts.length = 0;
+      S.blueWalls.clear();
       S.blinkGhosts.length = 0;
       S.shake = 0;
       S.remote.clear();
@@ -2321,8 +2439,9 @@
     reconcileLocalBombs(snap, now);
     syncMatchAudio(snap);
     processFx(snap, now);
+    // renderHud só refaz o layout (fitArena) quando o HUD muda de verdade;
+    // não forçamos leitura de layout a cada snapshot (20 Hz).
     renderHud(snap);
-    fitArena();
     renderOverlay(snap);
     updateEventBadge(now);
   }
@@ -2465,10 +2584,12 @@
 
   function lobbySettingsHtml(room, isHost) {
     const s = readSettings(room.settings);
+    const map = mapInfo(s.mapId);
     const title = s.visibility === 'public' ? 'Sala pública' : s.visibility === 'code' ? 'Sala por código' : 'Sala privada';
     const sub = isHost
-      ? 'Tudo da sala fica reunido em um único lugar: visibilidade, espectadores e entrada de novos jogadores.'
+      ? 'Tudo da sala fica reunido em um único lugar: visibilidade, espectadores, entrada de novos jogadores, mapa e tempo limite.'
       : 'Estas são as configurações escolhidas pelo anfitrião.';
+    const thumb = mapAssetUrl(map, 'thumb');
     return `<div class="settings-summary">
         <div class="settings-summary-head">
           <div class="settings-head">
@@ -2477,6 +2598,19 @@
             <p class="muted">${sub}</p>
           </div>
           ${isHost ? '<button class="btn primary settings-open-btn" type="button" data-open-settings>⚙ Configurações da sala</button>' : ''}
+        </div>
+        <div class="lobby-map-row">
+          ${thumb ? `<img class="lobby-map-thumb" src="${esc(thumb)}" alt="" width="144" height="81" loading="lazy">` : ''}
+          <div class="lobby-map-txt">
+            <span class="eyebrow">MAPA</span>
+            <b>${esc(map.name)}</b>
+            <small>${esc(map.tagline || map.description || '')}</small>
+          </div>
+          <div class="lobby-time-box" title="Tempo limite da rodada">
+            <span class="eyebrow">TEMPO LIMITE</span>
+            <b>⏱ ${formatClock(s.timeLimitSec * 1000)}</b>
+            <small>Empate se zerar com 2+ vivos</small>
+          </div>
         </div>
         <div class="badge-row">
           <span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>
@@ -2802,7 +2936,7 @@
     const champion = snap.championId ? snap.players.find((p) => p.id === snap.championId) : null;
     const me = you && snap.players.find((p) => p.id === you.id);
     const scoresSig = snap.players.map((p) => p.id + ':' + p.score + ':' + p.conn).join(',');
-    const sig = [snap.phase, snap.round, snap.winnerId, snap.championId, host, target, S.room && S.room.hostId, scoresSig, S.spectator ? 1 : 0].join('|');
+    const sig = [snap.phase, snap.round, snap.winnerId, snap.championId, snap.lastRoundReason || '', host, target, S.room && S.room.hostId, scoresSig, S.spectator ? 1 : 0].join('|');
     if (sig === S.overlaySig && !ov.classList.contains('hidden')) return;
     S.overlaySig = sig;
     S.overlayKind = snap.phase;
@@ -2811,7 +2945,11 @@
     let title = '';
     let sub = '';
     if (snap.phase === 'roundEnd') {
-      if (!winner) {
+      if (!winner && snap.lastRoundReason === 'timeout') {
+        emoji = '⏱️';
+        title = 'Tempo esgotado!';
+        sub = 'A rodada terminou empatada — ninguém pontua.';
+      } else if (!winner) {
         emoji = '🤝';
         title = 'Empate!';
         sub = 'Ninguém sobreviveu a essa rodada.';
@@ -2874,8 +3012,9 @@
     updateOverlayCountdown();
   }
 
-  // Aviso dos eventos da arena: contagem para as paredes sumirem e para a
-  // arena começar a fechar até 5x5 (usa o relógio local para descer suave).
+  // Aviso dos eventos da arena: contagem para o fechamento em anéis (T/3 a
+  // 2T/3) e para as paredes azuis (marcação de 3 s, uma a cada 4 s, de 3T/4
+  // até T − 3 s). Usa o relógio local para descer suave entre snapshots.
   function updateEventBadge(now) {
     const badge = $('eventBadge');
     if (!badge) return;
@@ -2885,35 +3024,79 @@
       if (S.eventSig !== '') {
         S.eventSig = '';
         badge.classList.add('hidden');
+        badge.classList.remove('warn', 'blue');
+        fitArena();
       }
       return;
     }
     const elapsed = Math.max(0, now - S.snapAt);
-    const wallMs = ev.wallIn != null ? Math.max(0, ev.wallIn - elapsed) : null;
     const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
+    const walls = ev.walls || {};
+    const pending = walls.pending || null;
+    const wallMs = pending
+      ? Math.max(0, (pending.in != null ? pending.in : 0) - elapsed)
+      : walls.nextIn != null
+        ? Math.max(0, walls.nextIn - elapsed)
+        : null;
     const sec = (ms) => Math.ceil(ms / 1000);
-    let text;
+    const parts = [];
     let warn = false;
-    if (ev.done) {
-      text = `Arena fechada ${ev.w}×${ev.h}`;
-    } else if (ev.shrinking) {
-      text = `Arena ${ev.w}×${ev.h} · fecha em ${sec(shrinkMs || 0)}s`;
-      warn = (shrinkMs || 0) <= 3000;
-    } else {
-      const wallTxt = wallMs == null ? 'Paredes abertas' : `Parede em ${sec(wallMs)}s`;
-      const shrinkTxt = shrinkMs == null ? '' : ` · Arena em ${sec(shrinkMs)}s`;
-      text = `🧱 ${wallTxt}${shrinkTxt}`;
-      warn = (shrinkMs || 0) <= 5000;
+    if (shrinkMs != null) {
+      if (ev.shrinking) parts.push(`⛔ Arena ${ev.w}×${ev.h}: fecha em ${sec(shrinkMs)}s`);
+      else parts.push(`⛔ Arena em ${sec(shrinkMs)}s`);
+      if (shrinkMs <= 5000) warn = true;
+    } else if (ev.done) {
+      parts.push(`Arena fechada ${ev.w}×${ev.h}`);
     }
+    if (pending) {
+      parts.push(`🧱 Parede azul em ${sec(wallMs || 0)}s`);
+      if ((wallMs || 0) <= 3000) warn = true;
+    } else if (wallMs != null) {
+      parts.push(`🧱 Parede em ${sec(wallMs)}s`);
+      if (wallMs <= 4000) warn = true;
+    }
+    const text = parts.length ? parts.join(' · ') : `Arena ${ev.w}×${ev.h}`;
     const sig = text + (warn ? '|w' : '');
     if (sig === S.eventSig) return;
     S.eventSig = sig;
     badge.classList.remove('hidden');
     badge.classList.toggle('warn', warn);
+    badge.classList.toggle('blue', !!pending);
     $('eventText').textContent = text;
     badge.title =
-      'Eventos da arena: após um tempo as paredes fixas somem e depois a arena fecha até 5×5. ' +
-      'Quem for pego pela parede é esmagado.';
+      'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
+      'De 3/4 do tempo até 3 s antes do fim, paredes azuis sobem uma a cada 4 s, marcadas em azul por 3 s antes. ' +
+      'Quem for pego por um anel ou por uma parede azul é esmagado. Se o tempo zerar com 2+ vivos, a rodada empata.';
+    // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
+    // duas linhas no celular, o HUD cresce e a arena precisa se reajustar.
+    fitArena();
+  }
+
+  // Relógio da rodada (tempo restante até o limite escolhido pelo anfitrião).
+  function updateRoundClock(now) {
+    const el = $('roundClock');
+    if (!el) return;
+    const snap = S.snap;
+    const ev = snap && snap.phase === 'playing' && S.screen === 'game' ? snap.event : null;
+    if (!ev || ev.limitIn == null) {
+      if (S.clockSig !== '') {
+        S.clockSig = '';
+        el.classList.add('hidden');
+        el.classList.remove('warn');
+      }
+      return;
+    }
+    const elapsed = Math.max(0, now - S.snapAt);
+    const left = Math.max(0, ev.limitIn - elapsed);
+    const text = '⏱ ' + formatClock(left);
+    const warn = left <= 10000;
+    const sig = text + (warn ? '|w' : '');
+    if (sig === S.clockSig) return;
+    S.clockSig = sig;
+    el.classList.remove('hidden');
+    el.classList.toggle('warn', warn);
+    el.textContent = text;
+    el.title = `Tempo restante da rodada (limite ${formatClock(ev.limitMs || 0)}). Se zerar com 2 ou mais jogadores vivos, a rodada empata.`;
   }
 
   function updateOverlayCountdown() {
@@ -2923,7 +3106,9 @@
     if (S.lastCountSec === sec) return;
     S.lastCountSec = sec;
     const sub = $('ovSub');
-    const text = sec <= 0 ? 'Começando a próxima rodada…' : `Próxima rodada em ${sec}s`;
+    const snap = S.snap;
+    const drawTimeout = !!(snap && snap.phase === 'roundEnd' && snap.lastRoundReason === 'timeout' && !snap.winnerId);
+    const text = sec <= 0 ? 'Começando a próxima rodada…' : drawTimeout ? `Empate no tempo — próxima rodada em ${sec}s` : `Próxima rodada em ${sec}s`;
     if (sub.textContent !== text) sub.textContent = text;
     if (sec > 0 && sec <= 3) Sound.tick();
   }
@@ -3837,31 +4022,52 @@
   // literalmente andando contra ela: caixa encostada na casa da bomba e
   // vetor de movimento apontando para essa casa. Parado ao lado/olhando para
   // ela não empurra. Retorna a direção (1-4) do empurrão ou 0.
+  // v1.6: mesma geometria do servidor (frozenBombAhead): acha a bomba
+  // congelada que a caixa está empurrando pela borda na direção do movimento,
+  // mesmo quando o centro do Boneco de Neve está na casa vizinha em diagonal
+  // (encostado numa quina da bomba). Antes só olhava a casa do centro + 1.
   function frozenBombBlocking(snap, L, ux, uy) {
     if (!snap || !Array.isArray(snap.bombs)) return 0;
     const dir = facingFromVec({ x: ux, y: uy });
     const dv = DIR_VEC[dir];
     if (!dv) return 0;
     if (dv[0] ? ux * dv[0] < 0.25 : uy * dv[1] < 0.25) return 0;
-    const cx = Math.floor(L.x / TILE);
-    const cy = Math.floor(L.y / TILE);
-    const bx = cx + dv[0];
-    const by = cy + dv[1];
-    let frozen = false;
+    const [dx, dy] = dv;
+    let reachLo = L.x - HALF;
+    let reachHi = L.x + HALF;
+    let perpLo = L.y - HALF;
+    let perpHi = L.y + HALF;
+    if (dx > 0) reachHi += 3.1;
+    else if (dx < 0) reachLo -= 3.1;
+    else if (dy > 0) perpHi += 3.1;
+    else perpLo -= 3.1;
+    let best = 0;
+    let bestOverlap = 0;
     for (let i = 0; i < snap.bombs.length; i++) {
       const b = snap.bombs[i];
-      if (b.x === bx && b.y === by && b.frozen) {
-        frozen = true;
-        break;
+      if (!b.frozen) continue;
+      const x0 = b.x * TILE;
+      const x1 = x0 + TILE;
+      const y0 = b.y * TILE;
+      const y1 = y0 + TILE;
+      const bx = x0 + TILE / 2;
+      const by = y0 + TILE / 2;
+      if (dx !== 0 ? dx * (bx - L.x) <= 0.5 : dy * (by - L.y) <= 0.5) continue;
+      let along;
+      let overlap;
+      if (dx !== 0) {
+        along = Math.min(reachHi, x1) - Math.max(reachLo, x0);
+        overlap = Math.min(L.y + HALF, y1) - Math.max(L.y - HALF, y0);
+      } else {
+        along = Math.min(perpHi, y1) - Math.max(perpLo, y0);
+        overlap = Math.min(L.x + HALF, x1) - Math.max(L.x - HALF, x0);
+      }
+      if (along > 0.05 && overlap > 0.05 && overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = dir;
       }
     }
-    if (!frozen) return 0;
-    const touching =
-      dv[0] > 0 ? L.x + HALF >= bx * TILE - 3 :
-      dv[0] < 0 ? L.x - HALF <= (bx + 1) * TILE + 3 :
-      dv[1] > 0 ? L.y + HALF >= by * TILE - 3 :
-      L.y - HALF <= (by + 1) * TILE + 3;
-    return touching ? dir : 0;
+    return best;
   }
 
   // Avança a simulação local um quadro (dtMs em milissegundos).
@@ -4190,19 +4396,22 @@
         });
         S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.45, color: rgb, width: 5 });
         S.shake = Math.max(S.shake, 4.5);
-      } else if (f.k === 'unwall') {
-        Sound.unwall();
-        S.shake = Math.max(S.shake, 3.4);
-        // VFX de desmanche: parede-fantasma encolhendo + ondas de choque, poeira e estilhaços
-        S.wallGhosts.push({ x: f.x, y: f.y, life: 0, maxLife: 0.46 });
-        S.rings.push({ x: cx, y: cy, r: 8, maxR: TILE * 1.45, life: 0, maxLife: 0.5, color: '176, 214, 255', width: 4 });
-        S.rings.push({ x: cx, y: cy, r: 4, maxR: TILE * 0.95, life: 0, maxLife: 0.34, color: '255, 255, 255', width: 2.5 });
-        addParticles(12, cx, cy, ['rgba(190, 210, 240, 0.75)', 'rgba(120, 145, 190, 0.65)', 'rgba(80, 100, 140, 0.55)'], {
-          shape: 'circle', speedMin: 20, speedMax: 90, up: 30, gravity: -40, lifeMin: 0.4, lifeMax: 0.75, sizeMin: 6, sizeMax: 14, jitter: 24,
-        });
-        addParticles(26, cx, cy, ['#9bb4d8', '#6f86aa', '#d6e2f5', '#4d6288'], {
-          speedMin: 60, speedMax: 235, up: 115, gravity: 760, lifeMin: 0.45, lifeMax: 0.9, sizeMin: 4, sizeMax: 9, jitter: 24,
-        });
+      } else if (f.k === 'wallRise') {
+        // Paredes azuis acabaram de subir: registra para o desenho com brilho
+        // azul e solta ondas/partículas elétricas nas casas.
+        Sound.seal();
+        S.shake = Math.max(S.shake, 3);
+        const cells = f.cells || [];
+        for (let i = 0; i < cells.length; i++) {
+          const c = cells[i];
+          S.blueWalls.add(c.x + ',' + c.y);
+          const sx = (c.x + 0.5) * TILE;
+          const sy = (c.y + 0.5) * TILE;
+          S.rings.push({ x: sx, y: sy, r: 8, maxR: TILE * 1.15, life: 0, maxLife: 0.42, color: '110, 200, 255', width: 3.5 });
+          addParticles(10, sx, sy, ['#bfe9ff', '#6cc8ff', '#a7c4ff', '#ffffff'], {
+            shape: 'circle', speedMin: 30, speedMax: 150, up: 70, gravity: 260, lifeMin: 0.35, lifeMax: 0.7, sizeMin: 2.5, sizeMax: 5.5, jitter: 22,
+          });
+        }
       } else if (f.k === 'shrink') {
         Sound.seal();
         S.shake = Math.max(S.shake, 3);
@@ -4262,10 +4471,6 @@
       S.floaters[i].life += dt;
       if (S.floaters[i].life >= S.floaters[i].maxLife) S.floaters.splice(i, 1);
     }
-    for (let i = S.wallGhosts.length - 1; i >= 0; i--) {
-      S.wallGhosts[i].life += dt;
-      if (S.wallGhosts[i].life >= S.wallGhosts[i].maxLife) S.wallGhosts.splice(i, 1);
-    }
     for (let i = S.blinkGhosts.length - 1; i >= 0; i--) {
       const g = S.blinkGhosts[i];
       if (g.delay > 0) { g.delay -= dt; continue; }
@@ -4282,6 +4487,13 @@
   const ctx = canvas.getContext('2d');
   let dpr = 1;
   let bgCanvas = null;
+  // Cache do tabuleiro estático (paredes + tijolos + paredes azuis já subidas)
+  // em um canvas offscreen. O draw() por frame faz só 2 drawImage (fundo +
+  // tabuleiro) em vez de ~157 desenhos por frame; o cache é refeito quando o
+  // mapa muda (tijolo destruído, anel fechado, parede azul) ou o tema troca.
+  let boardCanvas = null;
+  let boardSig = '';
+  const boardCtxProxy = { current: null };
 
   function rr(x, y, w, h, r) {
     const rad = Math.min(r, w / 2, h / 2);
@@ -4301,16 +4513,35 @@
     return (h >>> 0) / 4294967296;
   }
 
+  // Paleta ativa da arena (tema do mapa) com fallback seguro.
+  let tileSprites = null;
+  function arenaColors() {
+    const A = arenaPalette || {};
+    return {
+      floor: A.floor || '#111a33', floorAlt: A.floorAlt || '#1a2848',
+      floorShine: A.floorShine || '#3b5688', floorShade: A.floorShade || '#080d1d',
+      grid: A.grid || 'rgba(140, 170, 255, 0.10)', border: A.border || '#5b70a8',
+      borderBright: A.borderBright || '#a7c4ff', borderGlow: A.borderGlow || 'rgba(126, 158, 255, 0.42)',
+      shadow: A.shadow || 'rgba(3, 5, 14, 0.62)',
+      wall: A.wall || { top: '#3b4f82', mid: '#273761', bottom: '#151f3d', outline: '#070b1b', highlight: '#9bb8ff', detail: '#ffb23e', stud: '#c3d1fa' },
+      brick: A.brick || { top: '#f2a33b', topAlt: '#db8126', bottom: '#8e3d1f', mortar: '#4a1c15', highlight: '#ffd782', shade: '#612619', outline: '#210c0e' },
+    };
+  }
+
+  // Fundo da arena pré-renderizado (uma vez por tema): piso, grade, ruído e
+  // vinheta. O fundo do mapa (arte do cenário) fica na página, atrás do canvas.
   function buildBackground() {
+    if (!document.createElement) return;
     bgCanvas = document.createElement('canvas');
     bgCanvas.width = Math.round(W * dpr);
     bgCanvas.height = Math.round(H * dpr);
     const b = bgCanvas.getContext('2d');
+    const C = arenaColors();
     b.setTransform(dpr, 0, 0, dpr, 0, 0);
     const g = b.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#16273f');
-    g.addColorStop(0.5, '#101d32');
-    g.addColorStop(1, '#0c1526');
+    g.addColorStop(0, C.floor);
+    g.addColorStop(0.5, C.floorAlt);
+    g.addColorStop(1, C.floorShade);
     b.fillStyle = g;
     b.fillRect(0, 0, W, H);
 
@@ -4318,19 +4549,24 @@
       for (let x = 0; x < COLS; x++) {
         const px = x * TILE;
         const py = y * TILE;
-        b.fillStyle = (x + y) % 2 === 0 ? 'rgba(255, 255, 255, 0.024)' : 'rgba(0, 0, 0, 0.075)';
-        b.fillRect(px, py, TILE, TILE);
         const h = hash2(x, y);
-        b.fillStyle = 'rgba(160, 205, 255, 0.06)';
+        b.globalAlpha = (x + y) % 2 === 0 ? 0.35 : 0.22;
+        b.fillStyle = (x + y) % 2 === 0 ? C.floorAlt : C.floorShade;
+        b.fillRect(px, py, TILE, TILE);
+        b.globalAlpha = 0.12;
+        b.fillStyle = C.floorShine;
         b.fillRect(px + 6 + h * 28, py + 8 + hash2(x + 3, y + 5) * 28, 3, 3);
-        b.fillStyle = 'rgba(0, 0, 0, 0.17)';
+        b.fillStyle = C.floorShade;
+        b.globalAlpha = 0.28;
         b.fillRect(px + 26 - h * 18, py + 28 + hash2(x + 7, y + 2) * 10, 2.5, 2.5);
-        b.fillStyle = 'rgba(255, 220, 170, 0.04)';
+        b.globalAlpha = 0.1;
+        b.fillStyle = C.floorShine;
         b.fillRect(px + 32 + h * 8, py + 10 + hash2(x + 1, y + 9) * 24, 2, 2);
       }
     }
+    b.globalAlpha = 1;
 
-    b.strokeStyle = 'rgba(255, 255, 255, 0.028)';
+    b.strokeStyle = C.grid;
     b.lineWidth = 1;
     b.beginPath();
     for (let x = 1; x < COLS; x++) {
@@ -4343,9 +4579,19 @@
     }
     b.stroke();
 
+    // Moldura interna na cor do tema (dá contraste ao piso sem arte pesada).
+    b.strokeStyle = C.border;
+    b.lineWidth = 4;
+    b.strokeRect(2, 2, W - 4, H - 4);
+    b.strokeStyle = C.borderBright;
+    b.globalAlpha = 0.35;
+    b.lineWidth = 1.5;
+    b.strokeRect(6.5, 6.5, W - 13, H - 13);
+    b.globalAlpha = 1;
+
     const v = b.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.9);
     v.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    v.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
+    v.addColorStop(1, C.shadow);
     b.fillStyle = v;
     b.fillRect(0, 0, W, H);
   }
@@ -4354,104 +4600,260 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
+    boardSig = '';
     buildBackground();
+    buildTileSprites();
   }
-  setupCanvas();
+
+  // Cache do tabuleiro: assinatura = tema + dpr + mapa + paredes azuis.
+  function ensureBoardCanvas(snap) {
+    const blue = S.blueWalls;
+    let blueSig = '';
+    if (blue && blue.size) {
+      const arr = [];
+      for (const k of blue) arr.push(k);
+      arr.sort();
+      blueSig = arr.join(';');
+    }
+    const sig = (S.themeMapId || '') + '|' + dpr + '|' + snap.map + '|' + blueSig;
+    if (boardCanvas && boardSig === sig) return boardCanvas;
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    if (!boardCanvas || boardCanvas.width !== Math.round(W * dpr) || boardCanvas.height !== Math.round(H * dpr)) {
+      boardCanvas = document.createElement('canvas');
+      boardCanvas.width = Math.round(W * dpr);
+      boardCanvas.height = Math.round(H * dpr);
+    }
+    const b = boardCanvas.getContext('2d');
+    if (!b) return null;
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.clearRect(0, 0, boardCanvas.width, boardCanvas.height);
+    b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    boardCtxProxy.current = b;
+    try {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const t = snap.map.charCodeAt(y * COLS + x) - 48;
+          if (t === T_WALL) drawWall(x, y, blue && blue.has(x + ',' + y));
+          else if (t === T_BRICK) drawBrick(x, y);
+        }
+      }
+    } finally {
+      boardCtxProxy.current = null;
+    }
+    boardSig = sig;
+    return boardCanvas;
+  }
+
+  // -------------------------------------------------------------------------
+  // Peças do cenário (pré-renderizadas por tema em sprites 2x)
+  // -------------------------------------------------------------------------
+  function pathRound(g, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + rad, y);
+    g.arcTo(x + w, y, x + w, y + h, rad);
+    g.arcTo(x + w, y + h, x, y + h, rad);
+    g.arcTo(x, y + h, x, y, rad);
+    g.arcTo(x, y, x + w, y, rad);
+    g.closePath();
+  }
+
+  function paintWallSprite(g, blue) {
+    const C = arenaColors();
+    const Wp = C.wall;
+    const px = 0, py = 0;
+    g.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    pathRound(g, px + 5, py + 7, TILE - 8, TILE - 8, 10);
+    g.fill();
+    const grad = g.createLinearGradient(px, py, px, py + TILE);
+    grad.addColorStop(0, Wp.top);
+    grad.addColorStop(0.45, Wp.mid);
+    grad.addColorStop(1, Wp.bottom);
+    g.fillStyle = grad;
+    pathRound(g, px + 2, py + 2, TILE - 4, TILE - 4, 10);
+    g.fill();
+    g.strokeStyle = Wp.outline;
+    g.lineWidth = 2;
+    g.stroke();
+    g.save();
+    g.globalAlpha = 0.38;
+    g.fillStyle = Wp.highlight;
+    pathRound(g, px + 7, py + 5, TILE - 14, 5, 3);
+    g.fill();
+    g.restore();
+    g.save();
+    g.globalAlpha = 0.34;
+    g.fillStyle = Wp.outline;
+    pathRound(g, px + 11, py + 14, TILE - 22, TILE - 25, 6);
+    g.fill();
+    g.globalAlpha = 0.2;
+    g.strokeStyle = Wp.highlight;
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.restore();
+    // Rebites
+    g.save();
+    g.globalAlpha = 0.62;
+    g.fillStyle = Wp.stud;
+    for (const [ox, oy] of [[12, 37], [36, 37]]) {
+      g.beginPath();
+      g.arc(px + ox, py + oy, 2, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+    // Detalhe (núcleo âmbar do tema) no centro
+    g.save();
+    g.globalAlpha = 0.85;
+    g.fillStyle = Wp.detail;
+    g.beginPath();
+    g.arc(px + 24, py + 24.5, blue ? 3.2 : 2.2, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 0.45;
+    g.strokeStyle = Wp.detail;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(px + 16, py + 24.5);
+    g.lineTo(px + 20.5, py + 24.5);
+    g.moveTo(px + 27.5, py + 24.5);
+    g.lineTo(px + 32, py + 24.5);
+    g.stroke();
+    g.restore();
+    if (blue) {
+      // Parede azul (evento): contorno elétrico brilhante e faíscas.
+      g.save();
+      g.strokeStyle = '#8fdcff';
+      g.lineWidth = 2.6;
+      g.shadowColor = 'rgba(90, 200, 255, 0.95)';
+      g.shadowBlur = 9;
+      pathRound(g, px + 2.5, py + 2.5, TILE - 5, TILE - 5, 10);
+      g.stroke();
+      g.strokeStyle = 'rgba(225, 248, 255, 0.9)';
+      g.lineWidth = 1.1;
+      g.shadowBlur = 0;
+      pathRound(g, px + 5, py + 5, TILE - 10, TILE - 10, 8);
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  function paintBrickSprite(g, alt) {
+    const C = arenaColors();
+    const Bp = C.brick;
+    const px = 0, py = 0;
+    g.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    pathRound(g, px + 4, py + 6, TILE - 8, TILE - 8, 8);
+    g.fill();
+    const grad = g.createLinearGradient(px, py, px, py + TILE);
+    grad.addColorStop(0, alt ? Bp.topAlt : Bp.top);
+    grad.addColorStop(1, Bp.bottom);
+    g.fillStyle = grad;
+    pathRound(g, px + 3, py + 3, TILE - 6, TILE - 6, 8);
+    g.fill();
+    g.save();
+    pathRound(g, px + 3, py + 3, TILE - 6, TILE - 6, 8);
+    g.clip();
+    g.strokeStyle = Bp.mortar;
+    g.globalAlpha = 0.72;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(px + 3, py + 24);
+    g.lineTo(px + 45, py + 24);
+    g.moveTo(px + 24, py + 3);
+    g.lineTo(px + 24, py + 24);
+    g.moveTo(px + 12, py + 24);
+    g.lineTo(px + 12, py + 46);
+    g.moveTo(px + 36, py + 24);
+    g.lineTo(px + 36, py + 46);
+    g.stroke();
+    g.globalAlpha = 0.3;
+    g.fillStyle = Bp.highlight;
+    pathRound(g, px + 6, py + 5, TILE - 14, 4, 2);
+    g.fill();
+    g.globalAlpha = 0.22;
+    g.fillStyle = Bp.shade;
+    g.fillRect(px + 3, py + 40, TILE - 6, 6);
+    g.restore();
+    g.strokeStyle = Bp.outline;
+    g.lineWidth = 2;
+    pathRound(g, px + 3, py + 3, TILE - 6, TILE - 6, 8);
+    g.stroke();
+  }
+
+  function buildTileSprites() {
+    if (typeof document === 'undefined' || !document.createElement) return;
+    const SCALE = 2;
+    const mk = (fn) => {
+      const c = document.createElement('canvas');
+      c.width = TILE * SCALE;
+      c.height = TILE * SCALE;
+      const g = c.getContext('2d');
+      g.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+      fn(g);
+      return c;
+    };
+    tileSprites = {
+      wall: mk((g) => paintWallSprite(g, false)),
+      wallBlue: mk((g) => paintWallSprite(g, true)),
+      brick0: mk((g) => paintBrickSprite(g, false)),
+      brick1: mk((g) => paintBrickSprite(g, true)),
+    };
+  }
+
+  function drawWall(x, y, blue) {
+    const c = boardCtxProxy.current || ctx;
+    const px = x * TILE;
+    const py = y * TILE;
+    const spr = tileSprites && (blue ? tileSprites.wallBlue : tileSprites.wall);
+    if (spr) {
+      c.drawImage(spr, px, py, TILE, TILE);
+      return;
+    }
+    // Fallback mínimo (sem sprites): bloco sólido nas cores do tema.
+    const Wp = arenaColors().wall;
+    c.fillStyle = Wp.mid;
+    c.beginPath();
+    c.rect(px + 2, py + 2, TILE - 4, TILE - 4);
+    c.fill();
+  }
 
   // -------------------------------------------------------------------------
   // Peças do cenário
   // -------------------------------------------------------------------------
-  function drawWall(x, y, warnT, now) {
-    const px = x * TILE;
-    const py = y * TILE;
-    const w = warnT || 0;
-    ctx.save();
-    if (w > 0) {
-      // Parede prestes a sumir: tremor com amplitude que aumenta até 1 s.
-      const t = now || performance.now();
-      const amp = 0.35 + 4.8 * Math.pow(w, 1.7);
-      const ox = Math.sin(t * 0.085 + x * 2.3 + y * 1.1) * amp + Math.sin(t * 0.21) * amp * 0.35;
-      const oy = Math.cos(t * 0.095 + y * 1.9 + x * 0.7) * amp * 0.85 + Math.cos(t * 0.19) * amp * 0.3;
-      ctx.translate(ox, oy);
-    }
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-    rr(px + 5, py + 7, TILE - 8, TILE - 8, 10);
-    ctx.fill();
-    const g = ctx.createLinearGradient(px, py, px, py + TILE);
-    g.addColorStop(0, '#627ca7');
-    g.addColorStop(0.45, '#3f5479');
-    g.addColorStop(1, '#243553');
-    ctx.fillStyle = g;
-    rr(px + 2, py + 2, TILE - 4, TILE - 4, 10);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(8, 13, 28, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(200, 224, 255, 0.3)';
-    rr(px + 7, py + 5, TILE - 14, 5, 3);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(8, 14, 30, 0.3)';
-    rr(px + 11, py + 14, TILE - 22, TILE - 25, 6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(205, 225, 255, 0.42)';
-    for (const [ox, oy] of [[12, 37], [36, 37]]) {
-      ctx.beginPath();
-      ctx.arc(px + ox, py + oy, 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(px + 20, py + 24.5);
-    ctx.lineTo(px + 28, py + 24.5);
-    ctx.moveTo(px + 24, py + 20.5);
-    ctx.lineTo(px + 24, py + 28.5);
-    ctx.stroke();
-    if (w > 0) {
-      // Rachaduras e brilho avermelhado crescendo com o aviso.
-      const crack = Math.min(1, w * 1.15);
-      ctx.strokeStyle = `rgba(255, 132, 82, ${0.28 + 0.6 * w})`;
-      ctx.lineWidth = 1.4 + 1.4 * w;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(px + 9, py + 9);
-      ctx.lineTo(px + 15 + crack * 3, py + 17);
-      ctx.lineTo(px + 12, py + 23);
-      ctx.lineTo(px + 20 + crack * 2, py + 32 + crack * 5);
-      ctx.moveTo(px + 39, py + 8);
-      ctx.lineTo(px + 32 - crack * 2, py + 16);
-      ctx.lineTo(px + 38, py + 24);
-      ctx.lineTo(px + 31, py + 33 + crack * 4);
-      ctx.moveTo(px + 8, py + 36);
-      ctx.lineTo(px + 16, py + 39 - crack * 2);
-      ctx.stroke();
-      ctx.lineCap = 'butt';
-      ctx.strokeStyle = `rgba(255, 76, 54, ${0.22 + 0.55 * w})`;
-      ctx.lineWidth = 2;
-      rr(px + 2, py + 2, TILE - 4, TILE - 4, 10);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // Parede-fantasma que encolhe logo após sumir (parte do VFX de desmanche).
-  function drawWallGhosts() {
-    for (const g of S.wallGhosts) {
-      const t = Math.min(1, g.life / g.maxLife);
-      const ease = 1 - Math.pow(1 - t, 2);
-      const cx = (g.x + 0.5) * TILE;
-      const cy = (g.y + 0.5) * TILE;
+  // Aviso azul das paredes que vão subir: a casa fica marcada por 3 s com
+  // preenchimento azul, a parede-fantasma subindo de baixo para cima e uma
+  // borda pulsante. A posição e o tempo vêm de ev.walls.pending.
+  function drawWallMarkers(ev, now) {
+    const pending = ev && ev.walls && ev.walls.pending;
+    const cells = pending && pending.cells;
+    if (!cells || !cells.length) return;
+    const warnMs = ev.wallWarnMs || WALL_WARN_MS;
+    const elapsed = Math.max(0, now - S.snapAt);
+    const rem = Math.max(0, (pending.in != null ? pending.in : 0) - elapsed);
+    const t = Math.max(0, Math.min(1, 1 - rem / Math.max(1, warnMs)));
+    const pulse = 0.5 + 0.5 * Math.sin(now * (0.006 + 0.018 * t));
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      const px = c.x * TILE;
+      const py = c.y * TILE;
+      ctx.fillStyle = 'rgba(54, 146, 255, ' + (0.14 + 0.18 * t).toFixed(3) + ')';
+      ctx.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
+      const h = 4 + (TILE - 4) * t;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - t) * 0.85;
-      ctx.translate(cx, cy - ease * 10);
-      const sc = 1 - ease * 0.45;
-      ctx.scale(sc, sc);
-      ctx.translate(-cx, -cy);
-      drawWall(g.x, g.y, 0, 0);
+      ctx.beginPath();
+      ctx.rect(px, py + TILE - h, TILE, h);
+      ctx.clip();
+      ctx.globalAlpha = 0.3 + 0.5 * t;
+      if (tileSprites) ctx.drawImage(tileSprites.wallBlue, px, py, TILE, TILE);
+      else {
+        ctx.fillStyle = arenaColors().wall.mid;
+        ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+      }
       ctx.restore();
+      ctx.strokeStyle = 'rgba(120, 208, 255, ' + (0.5 + 0.45 * pulse * t).toFixed(3) + ')';
+      ctx.lineWidth = 2 + 1.6 * t;
+      ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
+      ctx.fillStyle = 'rgba(200, 240, 255, ' + (0.3 + 0.5 * pulse).toFixed(3) + ')';
+      ctx.fillRect(px + 5, py + TILE - h - 2, TILE - 10, 2.5);
     }
   }
 
@@ -4559,61 +4961,22 @@
     ctx.restore();
   }
 
-  // Poeira saindo da parede que está chacoalhando antes de sumir.
-  function emitWallWarnDust(now) {
-    const snap = S.snap;
-    if (!snap || snap.phase !== 'playing' || !snap.event || !snap.event.openingWall) return;
-    const ow = snap.event.openingWall;
-    const warnMs = snap.event.wallWarnMs || WALL_WARN_MS;
-    const rem = Math.max(0, ow.in - (now - S.snapAt));
-    const t = 1 - Math.min(1, rem / warnMs);
-    if (t <= 0.06) return;
-    if (Math.random() > 0.1 + 0.45 * t) return;
-    const cx = (ow.x + 0.5) * TILE + (Math.random() - 0.5) * TILE * 0.72;
-    const cy = (ow.y + 0.5) * TILE + (Math.random() - 0.5) * TILE * 0.72;
-    addParticles(1, cx, cy, ['#9bb4d8', '#6f86aa', '#d6e2f5'], {
-      shape: 'circle', speedMin: 8, speedMax: 38, up: 20, gravity: 160, lifeMin: 0.28, lifeMax: 0.55, sizeMin: 2.5, sizeMax: 5, jitter: 4,
-    });
-  }
-
   function drawBrick(x, y) {
+    const c = boardCtxProxy.current || ctx;
     const px = x * TILE;
     const py = y * TILE;
-    const h = hash2(x * 3 + 1, y * 5 + 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    rr(px + 4, py + 6, TILE - 8, TILE - 8, 8);
-    ctx.fill();
-    const g = ctx.createLinearGradient(px, py, px, py + TILE);
-    g.addColorStop(0, h > 0.5 ? '#d97d4a' : '#cd7040');
-    g.addColorStop(1, '#96421f');
-    ctx.fillStyle = g;
-    rr(px + 3, py + 3, TILE - 6, TILE - 6, 8);
-    ctx.fill();
-    ctx.save();
-    rr(px + 3, py + 3, TILE - 6, TILE - 6, 8);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(72, 26, 10, 0.6)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(px + 3, py + 24);
-    ctx.lineTo(px + 45, py + 24);
-    ctx.moveTo(px + 24, py + 3);
-    ctx.lineTo(px + 24, py + 24);
-    ctx.moveTo(px + 12, py + 24);
-    ctx.lineTo(px + 12, py + 46);
-    ctx.moveTo(px + 36, py + 24);
-    ctx.lineTo(px + 36, py + 46);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 222, 184, 0.24)';
-    rr(px + 6, py + 5, TILE - 14, 4, 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(40, 14, 4, 0.16)';
-    ctx.fillRect(px + 3, py + 40, TILE - 6, 6);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(58, 22, 8, 0.92)';
-    ctx.lineWidth = 2;
-    rr(px + 3, py + 3, TILE - 6, TILE - 6, 8);
-    ctx.stroke();
+    const alt = hash2(x * 3 + 1, y * 5 + 2) > 0.5;
+    const spr = tileSprites && (alt ? tileSprites.brick1 : tileSprites.brick0);
+    if (spr) {
+      c.drawImage(spr, px, py, TILE, TILE);
+      return;
+    }
+    const Bp = arenaColors().brick;
+    c.fillStyle = alt ? Bp.topAlt : Bp.top;
+    c.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+    c.strokeStyle = Bp.outline;
+    c.lineWidth = 2;
+    c.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
   }
 
   function drawPowerups(snap, now) {
@@ -6189,6 +6552,7 @@
   }
 
   function drawParticles() {
+    if (!S.rings.length && !S.particles.length && !S.floaters.length) return;
     for (const r of S.rings) {
       const t = Math.min(1, r.life / r.maxLife);
       const ease = 1 - Math.pow(1 - t, 3);
@@ -6243,6 +6607,7 @@
     }
     ctx.globalAlpha = 1;
 
+    if (!S.floaters.length) return;
     ctx.font = '900 13px "Baloo 2", Nunito, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -6286,24 +6651,22 @@
     ctx.translate(sx, sy);
 
     const ev = snap.phase === 'playing' ? snap.event : null;
-    const ow = ev && ev.openingWall ? ev.openingWall : null;
-    let warnT = 0;
-    if (ow) {
-      const warnMs = ev.wallWarnMs || WALL_WARN_MS;
-      const rem = Math.max(0, (ow.in != null ? ow.in : 0) - (now - S.snapAt));
-      warnT = Math.max(0, Math.min(1, 1 - rem / warnMs));
-    }
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        const t = mapStr.charCodeAt(y * COLS + x) - 48;
-        if (t === T_WALL) {
-          const shaking = ow && ow.x === x && ow.y === y;
-          drawWall(x, y, shaking ? warnT : 0, now);
-        } else if (t === T_BRICK) drawBrick(x, y);
+    const board = ensureBoardCanvas(snap);
+    if (board) {
+      ctx.drawImage(board, 0, 0, W, H);
+    } else {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const t = mapStr.charCodeAt(y * COLS + x) - 48;
+          if (t === T_WALL) drawWall(x, y, S.blueWalls.has(x + ',' + y));
+          else if (t === T_BRICK) drawBrick(x, y);
+        }
       }
     }
-    drawWallGhosts();
-    if (ev) drawShrinkPreview(now);
+    if (ev) {
+      drawWallMarkers(ev, now);
+      drawShrinkPreview(now);
+    }
 
     drawPowerups(snap, now);
     drawNukeChargePreview(snap, now);
@@ -6319,7 +6682,16 @@
   // Loop de animação
   // =========================================================================
   let lastFrame = performance.now();
+  let lastRaf = 0;
+  // Limite de ~75 fps: em monitores de 120/144 Hz o loop não precisa desenhar
+  // duas vezes por quadro (metade do custo sem perda perceptível).
+  const MIN_FRAME_MS = 1000 / 75;
   function frame(now) {
+    if (now - lastRaf < MIN_FRAME_MS) {
+      window.requestAnimationFrame(frame);
+      return;
+    }
+    lastRaf = now;
     const dtMs = Math.min(60, Math.max(1, now - lastFrame));
     lastFrame = now;
     updateFx(dtMs / 1000);
@@ -6328,9 +6700,9 @@
       if (S.snap.phase === 'playing') {
         updateLocalMovement(dtMs, S.snap, now);
         sendLocalMove(false);
-        emitWallWarnDust(now);
       }
       updateEventBadge(now);
+      updateRoundClock(now);
       draw(now, dtMs);
     }
     updateNukeHold(now);
@@ -6678,6 +7050,7 @@
   // Inicialização
   // =========================================================================
   function init() {
+    applyMapTheme(DEFAULT_MAP_ID, true);
     const savedName = storeGet('bombarena_name') || '';
     S.profile.name = savedName;
     S.profile.char = CHARS[storeGet('bombarena_char')] ? storeGet('bombarena_char') : 'robo';
@@ -6769,6 +7142,18 @@
     });
     $('cfgAllowJoin').addEventListener('change', (e) => {
       S.roomCfg.allowJoin = !!e.target.checked;
+    });
+    $('roomCfgMap').addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-cfg-map]');
+      if (!btn) return;
+      S.roomCfg.mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
+      renderRoomCfgModal();
+    });
+    $('roomCfgTime').addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-cfg-time]');
+      if (!btn) return;
+      S.roomCfg.timeLimitSec = cleanTimeLimitSec(btn.getAttribute('data-cfg-time'));
+      renderRoomCfgModal();
     });
     $('btnRoomCfgConfirm').addEventListener('click', confirmRoomCfg);
     $('btnRoomCfgCancel').addEventListener('click', closeRoomCfgModal);

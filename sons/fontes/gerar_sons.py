@@ -2,7 +2,7 @@
 """Gera todos os efeitos sonoros do BombArena (sintetizados com a skill procedural-audio).
 
 Uso (a partir da pasta bomberman/):
-    py sons/fontes/gerar_sons.py            # gera tudo em sons/ogg e sons/mp3
+    py sons/fontes/gerar_sons.py            # gera os OGGs em public/assets/audio e MP3s em sons/mp3
     py sons/fontes/gerar_sons.py --png      # alem dos audios, salva previews em tmp_sfx/*.png
 
 Requisitos: Python 3 com numpy e soundfile, e o script mc_sound.py da skill procedural-audio.
@@ -10,7 +10,7 @@ O caminho do mc_sound.py pode ser definido pela variavel de ambiente MC_SOUND; p
 ~/.config/opencode/skills/procedural-audio/scripts/mc_sound.py.
 
 Saida:
-    sons/ogg/<nome>.ogg   (OGG Vorbis 44,1 kHz)  <- usados pelo jogo em /sons/*.ogg
+    public/assets/audio/<nome>.ogg   (OGG Vorbis 44,1 kHz)  <- usados pelo jogo em /assets/audio/*.ogg
     sons/mp3/<nome>.mp3   (MP3 44,1 kHz, nao versionado)
     fontes: sons/fontes/*.song  +  receitas/ajustes definidos neste script
 """
@@ -29,7 +29,7 @@ ROOT = SONS.parent
 TMP = ROOT / "tmp_sfx"
 RAW = TMP / "raw"      # saidas cruas de sfx/render
 FINAL = TMP / "final"  # WAVs finais (camada/mixagem/normalizacao)
-OUT_OGG = SONS / "ogg"
+OUT_OGG = ROOT / "public" / "assets" / "audio"
 OUT_MP3 = SONS / "mp3"
 
 SKILL_PY = Path(os.environ.get(
@@ -231,7 +231,7 @@ for name in ORDER:
     rms = 10 * np.log10(np.mean(x ** 2))
     print(f"{name:<22} {len(x) / sr:5.2f}s {x.shape[1]:>2} {pk:>10.1f} {rms:>9.1f}")
     if WANT_PNG:
-        png = OUT_OGG / (name + ".png")
+        png = TMP / (name + ".png")
         run(["plot", str(wav), "-o", str(png), "--width", "900", "--height", "360"])
 
 print(f"\n[OK] {len(ORDER)} sons -> {OUT_OGG} e {OUT_MP3}")

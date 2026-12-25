@@ -8,12 +8,12 @@ para Ré maior/Re menor para combinar com a música.
 
 ```
 bomberman/sons/
-  ogg/<nome>.ogg      OGG Vorbis 44,1 kHz — usados pelo jogo, servidos em /sons/*.ogg
+  ../public/assets/audio/<nome>.ogg   OGG Vorbis 44,1 kHz — usados pelo jogo, servidos em /assets/audio/*.ogg (/sons/*.ogg é alias legado)
   fontes/             scores .song dos jingles + gerar_sons.py (regera tudo)
   LEIA-ME.md
 ```
 
-O jogo usa **somente OGG** (`bomberman/sons/ogg/*.ogg`, 44,1 kHz, mono para sons do mundo e
+O jogo usa **somente OGG** (`bomberman/public/assets/audio/*.ogg`, 44,1 kHz, mono para sons do mundo e
 estéreo para jingles/UI/música). Os antigos `.mp3` foram removidos do projeto. A pasta `sons/`
 fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.md`.
 
@@ -28,7 +28,7 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `bomba_plantar` | `Sound.drop()` | `fx.k === 'drop'` (bomba plantada) | baque surdo + clique de gatilho | 0,20 s | mono |
 | `bomba_explodir` | `Sound.boom()` | `fx.k === 'boom'` (explosão; até 3 por quadro) | receita `explosion` (low 60, 1,05 s) | 1,05 s | mono |
 | `tijolo_quebrar` | `Sound.brick()` | `fx.k === 'brick'` (tijolo destruído; até 5 por quadro) | estilhaço + mini explosão + impacto | 0,42 s | mono |
-| `parede_sumir` | `Sound.unwall()` | `fx.k === 'unwall'` (pilar de pedra some após 30 s) | estilhaço cristalino + mini explosão + impacto | 0,41 s | mono |
+| `parede_sumir` | (sem uso na v1.6) | não toca: o evento de abertura de paredes fixas (`unwall`) foi removido na v1.6; o arquivo continua na pasta por compatibilidade | estilhaço cristalino + mini explosão + impacto | 0,41 s | mono |
 | `arena_fechar` | `Sound.seal()` | `fx.k === 'shrink'` (arena fecha pelas bordas após 60 s) | impacto grave + portão pesado fechando | 1,00 s | mono |
 | `escudo_quebrar` | `Sound.shieldBreak()` | `fx.k === 'shieldBreak'` (Campo de Força do Robô absorve 1 explosão e se estilhaça) | estilhaço de vidro em duas camadas (`glass_break` base 3100 e 1900) + baque grave (`impact` low 135) | 0,51 s | mono |
 | `escudo_expirar` | `Sound.shieldEnd()` | `fx.k === 'shieldEnd'` (Campo de Força do Robô expira naturalmente, sem ser atingido) | sino descendente F#5→D5→A4 (triangle + sine grave A3) + chirp `teleport` discreto (`--pitch -10`); pico −4 dBFS | 0,84 s | mono |
@@ -44,8 +44,8 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `bombarena_partida` | `Sound.startMusic()` (loop) | música da partida: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema em Ré menor, 144 BPM | ~120 s (loop) | estéreo |
 
 Cobertura: todos os métodos do objeto `Sound` (`drop`, `boom`, `brick`, `pickup`, `burn`,
-`die`, `roundWin`, `roundLose`, `startVictory`/`stopVictory`, `loseGame`, `tick`, `unwall`,
-`seal`, `ui`, `charSelect`, `shieldBreak`, `shieldEnd`, `swapAlert`) + a música da partida
+`die`, `roundWin`, `roundLose`, `startVictory`/`stopVictory`, `loseGame`, `tick`,
+`seal` (também usado para as paredes azuis que sobem, `fx.k === 'wallRise'`, v1.6; `unwall` não existe mais), `ui`, `charSelect`, `shieldBreak`, `shieldEnd`, `swapAlert`) + a música da partida
 (`startMusic`/`stopMusic`). `pickup` tem três sons distintos (um por power-up).
 
 ### Fim de rodada x fim de jogo
@@ -157,16 +157,16 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
   Requer Python 3 com `numpy` e `soundfile`, e o script `mc_sound.py` da skill `procedural-audio`
   (procura em `~/.config/opencode/skills/procedural-audio/scripts/mc_sound.py`; dá para apontar
   outro caminho com a variável de ambiente `MC_SOUND`). O script grava direto em
-  `sons/ogg/` (e em `sons/mp3/` e `tmp_sfx/`, que não são versionados — só os `.ogg` de
-  `sons/ogg/` ficam no projeto).
+  `public/assets/audio/` (e em `sons/mp3/` e `tmp_sfx/`, que não são versionados — só os `.ogg` de
+  `public/assets/audio/` ficam no projeto).
 
 ## Integração (feita)
 
-Os arquivos usados pelo jogo ficam em `bomberman/sons/ogg/` (os 20 efeitos/jingles/UI +
+Os arquivos usados pelo jogo ficam em `bomberman/public/assets/audio/` (os 20 efeitos/jingles/UI +
 `bombarena_partida.ogg` = 21 OGGs; o `som_desligar.ogg` foi removido na v1.5.2.4; o score da
 música fica em `sons/fontes/bombarena_partida.song`, e há também os scores
 `selecao_personagem.song`, `alerta_troca.song`, `escudo_expirar.song` e `tick.song`).
-O `server.js` serve essa pasta em `/sons/*.ogg` (mapeando para `sons/ogg/`), com
+O `server.js` serve essa pasta em `/assets/audio/*.ogg` (e mantém `/sons/*.ogg` como alias legado), com
 `Content-Type: audio/ogg` e cache de 1 dia. No cliente (`public/game.js`), o objeto `Sound`:
 
 - cria o `AudioContext` no carregamento (suspenso) e baixa/decodifica todos os arquivos uma vez
