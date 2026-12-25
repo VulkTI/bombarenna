@@ -13,8 +13,8 @@
   const FUSE_MS = 2200;
   const NUKE_HOLD_MS = 450; // v1.5: segurar o botão de bomba p/ lançar o NUKE (0,45 s desde a v1.5.3)
   const NUKE_RADIUS = 2; // raio base (em casas) da explosão do NUKE
-  const NUKE_RADIUS_STEP = 0.5; // v1.5.3: +0,5 casa de raio por carga de +alcance no lançamento
-  const NUKE_RADIUS_MAX = NUKE_RADIUS + NUKE_RADIUS_STEP * 3;
+  const NUKE_RADIUS_STEP = 0.25; // v2: +0,25 casa de raio por carga de +alcance no lançamento
+  const NUKE_RADIUS_MAX = NUKE_RADIUS + NUKE_RADIUS_STEP * 3; // 2,75 com 3 cargas
   // v1.5.2: animações do NUKE (substituem o corpo esférico piscando no chão)
   const NUKE_AREA_GROW_MS = 650; // círculo vermelho surge e expande até o anel da área
   const NUKE_FALL_START_MS = FUSE_MS / 2; // bomba nuclear aparece no céu na metade do pavio
@@ -29,34 +29,62 @@
   const NUKE_IMG_NOSE_LEN = 0.5491;
   const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
   const NUKE_BLAST_CACHE = new Map();
-  function nukeBlastCells(radius) {
+  // v2: cobertura do NUKE medida do centro exato (ex, ey em px — o ponto
+  // capturado no início da carga de 0,45 s) até o centro de cada casa: a casa
+  // entra se a distância for <= raio*TILE (+epsilon); paredes fixas ficam de
+  // fora quando o mapa é informado. Espelha nukeBlastCellsAt do servidor.
+  function nukeBlastCellsAt(ex, ey, radius, map) {
     const r = Number(radius) > 0 ? Number(radius) : NUKE_RADIUS;
-    const key = r.toFixed(2);
-    let cells = NUKE_BLAST_CACHE.get(key);
-    if (!cells) {
-      cells = [];
-      const lim = Math.ceil(r);
-      for (let ndy = -lim; ndy <= lim; ndy++) {
-        for (let ndx = -lim; ndx <= lim; ndx++) {
-          if (ndx * ndx + ndy * ndy <= r * r + 1e-9) cells.push([ndx, ndy]);
-        }
+    const px = Number.isFinite(Number(ex)) ? Number(ex) : 0;
+    const py = Number.isFinite(Number(ey)) ? Number(ey) : 0;
+    const lim = r * TILE + 1e-6;
+    const cacheKey = map ? '' : r.toFixed(3) + '|' + px.toFixed(2) + '|' + py.toFixed(2);
+    let cells = map ? null : NUKE_BLAST_CACHE.get(cacheKey);
+    if (cells) return cells;
+    cells = [];
+    const c0x = Math.floor(px / TILE);
+    const c0y = Math.floor(py / TILE);
+    const span = Math.ceil(r) + 1;
+    const y0 = Math.max(0, c0y - span);
+    const y1 = Math.min(ROWS - 1, c0y + span);
+    const x0 = Math.max(0, c0x - span);
+    const x1 = Math.min(COLS - 1, c0x + span);
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y + 0.5) * TILE - py;
+      for (let x = x0; x <= x1; x++) {
+        const dx = (x + 0.5) * TILE - px;
+        if (dx * dx + dy * dy > lim * lim) continue;
+        if (map && map.charCodeAt(y * COLS + x) === 49) continue; // '1' = parede fixa
+        cells.push([x, y]);
       }
-      NUKE_BLAST_CACHE.set(key, cells);
+    }
+    if (!map) {
+      if (NUKE_BLAST_CACHE.size >= 600) NUKE_BLAST_CACHE.clear();
+      NUKE_BLAST_CACHE.set(cacheKey, cells);
     }
     return cells;
   }
-  // v1.5.3: raio do NUKE = 2 + 0,5 por carga de +alcance ativa (range 1..4 → 2..3,5).
+  // v2: raio do NUKE = 2 + 0,25 por carga de +alcance ativa (range 1..4 → 2..2,75).
   function nukeRadiusForPlayer(me) {
     const range = me && Number.isFinite(Number(me.range)) ? Number(me.range) : 1;
     const stacks = Math.max(0, Math.min(3, Math.round(range) - 1));
     return NUKE_RADIUS + NUKE_RADIUS_STEP * stacks;
   }
-  const NUKE_BLAST_CELLS = nukeBlastCells(NUKE_RADIUS);
+  // Centro exato em px de uma bomba: o NUKE usa o ponto capturado no lançamento
+  // (ex, ey); bombas comuns ficam sempre no meio da casa atual ((x+0,5)*TILE,
+  // (y+0,5)*TILE), inclusive depois de empurradas congeladas pelo Boneco de Neve.
+  function bombCenterPx(b) {
+    const nuke = !!b && b.kind === 'nuke';
+    const ex = nuke && Number.isFinite(Number(b.ex)) ? Number(b.ex) : (b.x + 0.5) * TILE;
+    const ey = nuke && Number.isFinite(Number(b.ey)) ? Number(b.ey) : (b.y + 0.5) * TILE;
+    return { ex, ey };
+  }
+  const NUKE_BLAST_CELLS = nukeBlastCellsAt((Math.floor(COLS / 2) + 0.5) * TILE, (Math.floor(ROWS / 2) + 0.5) * TILE, NUKE_RADIUS);
   const FLAME_MS = 480;
   const TARGET = 3;
   const T_WALL = 1;
   const T_BRICK = 2;
-  const STEP_BASE = 145; // ms por casa no nível de velocidade 0 (o servidor manda o valor real)
+  const STEP_BASE = 300; // ms por casa no nível de velocidade 0 (o servidor manda o valor real)
   const HALF = 13; // meia largura da caixa de colisão do jogador (px) — igual ao servidor
   const TAP_GRACE_MS = 160; // janela para um toque rápido virar um pequeno deslocamento
   const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de posição
@@ -2986,11 +3014,17 @@
     reconcileLocalBombs(S.snap, now);
     const st = localBombStatus(S.snap, me, now);
     if (st.defaultReady <= 0 || (st.pendingNuke || 0) >= (me.nuke || 0)) return;
-    // Casa do jogador no instante em que o botão começou a ser segurado.
-    const tx = Math.floor(S.local.x / TILE);
-    const ty = Math.floor(S.local.y / TILE);
+    // Centro exato (px) do jogador no instante em que o botão começou a ser
+    // segurado: vira o centro da explosão. A carga congela o jogador
+    // (updateLocalMovement), então o ponto capturado aqui é o mesmo do hold.
+    const ex = S.local.x;
+    const ey = S.local.y;
+    const tx = Math.floor(ex / TILE);
+    const ty = Math.floor(ey / TILE);
     if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return;
-    BombInput.nuke = { source, startedAt: now, x: tx, y: ty };
+    if (S.snap.map && S.snap.map.charCodeAt(ty * COLS + tx) !== 48) return; // '0' = casa livre
+    if (bombAtLocal(S.snap, tx, ty)) return;
+    BombInput.nuke = { source, startedAt: now, ex, ey, x: tx, y: ty };
     for (const el of bombBtnEls()) {
       el.classList.add('charging');
       el.style.setProperty('--charge', '0');
@@ -3017,12 +3051,10 @@
       el.style.setProperty('--charge', t.toFixed(3));
     }
     if (t >= 1) {
-      const tx = n.x;
-      const ty = n.y;
       BombInput.held.delete(n.source);
       syncBombPressedVisual();
       clearNukeCharge();
-      sendNukeAt(tx, ty);
+      sendNukeAt(n.ex, n.ey);
     }
   }
   function bombPress(source) {
@@ -3118,19 +3150,22 @@
     sendMsg({ t: 'bomb', req });
   }
 
-  // v1.5: lança o NUKE na casa-alvo capturada quando o botão começou a ser
-  // segurado (0,45 s). O cliente prevê localmente (mesmo pavio da bomba padrão,
-  // raio 2 + 0,5 por carga de +alcance, cai do céu); o servidor só valida e
-  // confirma no snapshot. Recusa
-  // chega em bombDenied e desfaz a previsão pelo req.
-  function sendNukeAt(tx, ty) {
+  // v2: lança o NUKE no ponto exato (ex, ey em px) capturado quando o botão
+  // começou a ser segurado (0,45 s). O cliente prevê localmente (mesmo pavio
+  // da bomba padrão, raio 2 + 0,25 por carga de +alcance, cai no pixel exato);
+  // o servidor valida e confirma no snapshot. A casa ocupada é
+  // (floor(ex/TILE), floor(ey/TILE)) e a distância máx. é a mesma do servidor.
+  function sendNukeAt(ex, ey) {
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
     if (S.spectator || !S.you || !S.local.active) return;
     if (!Net.ws || Net.ws.readyState !== 1) return;
     if (!$('overlay').classList.contains('hidden')) return;
     const me = localMe();
     if (!me || !me.alive || !me.inRound || (me.nuke || 0) <= 0) return;
-    if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return;
+    if (!Number.isFinite(ex) || !Number.isFinite(ey) || ex < 0 || ey < 0 || ex > W || ey > H) return;
+    const tx = Math.floor(ex / TILE);
+    const ty = Math.floor(ey / TILE);
+    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return;
     const now = performance.now();
     reconcileLocalBombs(S.snap, now);
     const st = localBombStatus(S.snap, me, now);
@@ -3156,6 +3191,8 @@
       req,
       x: tx,
       y: ty,
+      ex,
+      ey,
       range: nukeRadiusForPlayer(me),
       kind: 'nuke',
       char: me.char || 'robo',
@@ -3165,12 +3202,12 @@
     });
     Sound.synth('blink');
     S.rings.push({
-      x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE + 10, r: 9, maxR: 30,
+      x: ex, y: ey + 10, r: 9, maxR: 30,
       life: 0, maxLife: 0.32, color: '255, 170, 70', width: 3,
     });
     bombUi.lastSig = '';
     updateBombUi(now);
-    sendMsg({ t: 'nuke', x: tx, y: ty, req });
+    sendMsg({ t: 'nuke', ex, ey, req });
   }
 
   function joyReset() {
@@ -3439,9 +3476,14 @@
           // Explodiu (ou foi fechada pela arena): o snapshot manda.
           L.bombs.splice(i, 1);
           changed = true;
-        } else if (lb.x !== sb.x || lb.y !== sb.y || lb.range !== sb.range || lb.kind !== (sb.kind || 'default')) {
+        } else if (
+          lb.x !== sb.x || lb.y !== sb.y || lb.range !== sb.range || lb.kind !== (sb.kind || 'default') ||
+          (Number.isFinite(sb.ex) && lb.ex !== sb.ex) || (Number.isFinite(sb.ey) && lb.ey !== sb.ey)
+        ) {
           lb.x = sb.x;
           lb.y = sb.y;
+          if (Number.isFinite(sb.ex)) lb.ex = sb.ex;
+          if (Number.isFinite(sb.ey)) lb.ey = sb.ey;
           lb.range = sb.range;
           lb.kind = sb.kind || lb.kind || 'default';
           lb.char = sb.char || lb.char || 'robo';
@@ -3451,6 +3493,8 @@
         lb.state = 'confirmed';
         lb.x = sb.x;
         lb.y = sb.y;
+        if (Number.isFinite(sb.ex)) lb.ex = sb.ex;
+        if (Number.isFinite(sb.ey)) lb.ey = sb.ey;
         lb.range = sb.range;
         lb.kind = sb.kind || lb.kind || 'default';
         lb.char = sb.char || lb.char || 'robo';
@@ -3513,7 +3557,10 @@
       const lb = local[j];
       if (used.has(lb) || lb.state !== 'pending') continue;
       out.push({
-        x: lb.x, y: lb.y, owner: L.id, range: lb.range, mine: true,
+        x: lb.x, y: lb.y,
+        ex: Number.isFinite(lb.ex) ? lb.ex : (lb.x + 0.5) * TILE,
+        ey: Number.isFinite(lb.ey) ? lb.ey : (lb.y + 0.5) * TILE,
+        owner: L.id, range: lb.range, mine: true,
         left: Math.max(0, lb.explodeAt - now), kind: lb.kind || 'default', char: lb.char || 'robo',
         frozen: false, frozenLeft: 0, predicted: true, pending: true,
       });
@@ -3606,16 +3653,25 @@
     return out;
   }
 
+  // A bomba numa casa que a caixa já ocupava só é ignorada enquanto o passo não
+  // aproxima o centro do jogador dessa casa: dá para sair da bomba plantada sob
+  // os pés, mas não voltar para dentro dela encostando a caixa na fronteira.
+  function bombEscapeAllowed(fromX, fromY, x, y, bx, by) {
+    const x0 = bx * TILE, x1 = x0 + TILE, y0 = by * TILE, y1 = y0 + TILE;
+    const dist = (px, py) => Math.max(0, x0 - px, px - x1) + Math.max(0, y0 - py, py - y1);
+    return dist(x, y) >= dist(fromX, fromY) - 1e-9;
+  }
   // A caixa do jogador só pode ocupar casas livres (paredes/tijolos bloqueiam) e
   // sem bombas, exceto as já ignoradas (a bomba de onde ele está saindo).
-  function canOccupyLocal(snap, x, y, ignore) {
+  function canOccupyLocal(snap, x, y, ignore, fromX, fromY) {
     if (x < HALF || y < HALF || x > W - HALF || y > H - HALF) return false;
     const c = boxCells(x, y);
     for (let cy = c.t; cy <= c.b; cy++) {
       for (let cx = c.l; cx <= c.r; cx++) {
         if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
         if (snap.map.charCodeAt(cy * COLS + cx) !== 48) return false; // '0' = casa livre
-        if (bombAtLocal(snap, cx, cy) && !ignore.has(cx + ',' + cy)) return false;
+        if (bombAtLocal(snap, cx, cy) &&
+          !(ignore.has(cx + ',' + cy) && bombEscapeAllowed(fromX, fromY, x, y, cx, cy))) return false;
       }
     }
     return true;
@@ -3670,14 +3726,14 @@
     if (horizontal) {
       const signD = vx >= 0 ? 1 : -1;
       const dx = signD * s;
-      if (canOccupyLocal(snap, x + dx, y, ignore)) return null; // não está bloqueado nesse eixo
+      if (canOccupyLocal(snap, x + dx, y, ignore, x, y)) return null; // não está bloqueado nesse eixo
       const pref = Math.abs(vy) > 0.05 ? (vy > 0 ? 1 : -1) : 0;
       for (const sign of [1, -1]) {
         let need = -1;
         let free = true;
         for (let d = probeStep; d <= maxProbe; d += probeStep) {
-          if (!canOccupyLocal(snap, x, y + sign * d, ignore)) { free = false; break; }
-          if (canOccupyLocal(snap, x + dx, y + sign * d, ignore)) { need = d; break; }
+          if (!canOccupyLocal(snap, x, y + sign * d, ignore, x, y)) { free = false; break; }
+          if (canOccupyLocal(snap, x + dx, y + sign * d, ignore, x, y)) { need = d; break; }
         }
         if (!free || need < 0) continue;
         const score = need - (sign === pref ? 0.5 : 0);
@@ -3685,18 +3741,18 @@
       }
       if (!best) return null;
       const ny = y + best.sign * Math.min(s, best.need);
-      return canOccupyLocal(snap, x, ny, ignore) ? { x, y: ny } : null;
+      return canOccupyLocal(snap, x, ny, ignore, x, y) ? { x, y: ny } : null;
     }
     const signD = vy >= 0 ? 1 : -1;
     const dy = signD * s;
-    if (canOccupyLocal(snap, x, y + dy, ignore)) return null;
+    if (canOccupyLocal(snap, x, y + dy, ignore, x, y)) return null;
     const pref = Math.abs(vx) > 0.05 ? (vx > 0 ? 1 : -1) : 0;
     for (const sign of [1, -1]) {
       let need = -1;
       let free = true;
       for (let d = probeStep; d <= maxProbe; d += probeStep) {
-        if (!canOccupyLocal(snap, x + sign * d, y, ignore)) { free = false; break; }
-        if (canOccupyLocal(snap, x + sign * d, y + dy, ignore)) { need = d; break; }
+        if (!canOccupyLocal(snap, x + sign * d, y, ignore, x, y)) { free = false; break; }
+        if (canOccupyLocal(snap, x + sign * d, y + dy, ignore, x, y)) { need = d; break; }
       }
       if (!free || need < 0) continue;
       const score = need - (sign === pref ? 0.5 : 0);
@@ -3704,7 +3760,7 @@
     }
     if (!best) return null;
     const nx = x + best.sign * Math.min(s, best.need);
-    return canOccupyLocal(snap, nx, y, ignore) ? { x: nx, y } : null;
+    return canOccupyLocal(snap, nx, y, ignore, x, y) ? { x: nx, y } : null;
   }
 
   // Move a simulação local no vetor unitário (vx, vy) por até `dist` px, em
@@ -3731,7 +3787,7 @@
       let ny = L.y;
       let moved = 0;
       // 1) anda no vetor pedido (reto, diagonal ou ângulo do joystick)
-      if (canOccupyLocal(snap, L.x + dx, L.y + dy, ignore)) {
+      if (canOccupyLocal(snap, L.x + dx, L.y + dy, ignore, L.x, L.y)) {
         kind = 1;
         nx = L.x + dx;
         ny = L.y + dy;
@@ -3744,11 +3800,11 @@
         // 2) desliza nos eixos livres (projeta o vetor na superfície)
         let movedX = false;
         let movedY = false;
-        if (Math.abs(dx) > 0.0001 && canOccupyLocal(snap, L.x + dx, L.y, ignore)) {
+        if (Math.abs(dx) > 0.0001 && canOccupyLocal(snap, L.x + dx, L.y, ignore, L.x, L.y)) {
           nx = L.x + dx;
           movedX = true;
         }
-        if (Math.abs(dy) > 0.0001 && canOccupyLocal(snap, nx, L.y + dy, ignore)) {
+        if (Math.abs(dy) > 0.0001 && canOccupyLocal(snap, nx, L.y + dy, ignore, L.x, L.y)) {
           ny = L.y + dy;
           movedY = true;
         }
@@ -3966,14 +4022,19 @@
     let booms = 0;
     let bricks = 0;
     for (const f of fx) {
-      const cx = (f.x + 0.5) * TILE;
-      const cy = (f.y + 0.5) * TILE;
+      const cellCx = (f.x + 0.5) * TILE;
+      const cellCy = (f.y + 0.5) * TILE;
+      // v2: estouro e queda do NUKE usam o centro exato em px (ex, ey) enviado
+      // pelo servidor; os demais efeitos ficam no centro da casa.
+      const pxCenter = (f.k === 'boom' || f.k === 'drop') && Number.isFinite(f.ex) && Number.isFinite(f.ey);
+      const cx = pxCenter ? f.ex : cellCx;
+      const cy = pxCenter ? f.ey : cellCy;
       if (f.k === 'boom') {
         if (booms++ < 3) Sound.boom();
         if (f.kind === 'nuke') {
-          // v1.5: explosão do NUKE — círculo do raio da bomba (2 + 0,5 por
-          // carga de +alcance; o servidor manda as casas em chamas), tremor
-          // maior, ondas de choque e destroços.
+          // v2: explosão do NUKE — círculo do raio da bomba (2 + 0,25 por
+          // carga de +alcance; o servidor manda as casas em chamas) centrado
+          // no pixel exato (ex, ey), tremor maior, ondas de choque e destroços.
           const nr = Number(f.range) > 0 ? Number(f.range) : NUKE_RADIUS;
           S.shake = Math.max(S.shake, 17);
           S.rings.push({ x: cx, y: cy, r: 12, maxR: TILE * (nr + 0.55), life: 0, maxLife: 0.62, color: '255, 160, 70', width: 11 });
@@ -4909,7 +4970,8 @@
     ctx.fill();
   }
 
-  // v1.5: área de explosão do NUKE (círculo de raio 2 + 0,5 por +alcance) marcada no mapa
+  // v2: área de explosão do NUKE (círculo de raio 2 + 0,25 por +alcance, medido
+  // do centro exato em px) marcada no mapa
   // enquanto o pavio corre — casas afetadas + círculo tracejado.
   // v1.5.2: um círculo vermelho surge e se expande até ficar do tamanho do
   // círculo tracejado da área; o anel interno de arcos fica girando (horário)
@@ -4958,7 +5020,11 @@
     ctx.restore();
   }
 
-  function drawNukePreview(snap, cx, cy, bx, by, left, now, frozen, radiusCells) {
+  // v2: prévia do NUKE durante o pavio, centrada no pixel exato (cx, cy) do
+  // lançamento. O círculo vermelho expande, o tracejado/arcos giram e as casas
+  // cobertas vêm de nukeBlastCellsAt(cx, cy, raio, map) — a mesma regra por
+  // centro de casa do servidor (inclusive o formato deslocado em pixel).
+  function drawNukePreview(snap, cx, cy, left, now, frozen, radiusCells) {
     // v1.5.2: progresso do círculo vermelho (surge em 0 e expande até `radius`)
     const ageRaw = FUSE_MS - left;
     const age = frozen ? FUSE_MS : Math.max(0, Math.min(FUSE_MS, ageRaw));
@@ -4967,19 +5033,16 @@
     const pulse = 0.5 + 0.5 * Math.sin(age * (0.008 + (0.01 * age) / FUSE_MS));
     const alpha = 0.2 + 0.28 * pulse + urgency * 0.22;
     // raio do círculo tracejado (o "outro círculo" da área de explosão),
-    // crescendo +0,5 casa por carga de +alcance (v1.5.3)
+    // crescendo +0,25 casa por carga de +alcance (v2)
     const nr = Number(radiusCells) > 0 ? Number(radiusCells) : NUKE_RADIUS;
     const radius = nr * TILE + Math.sin(now * 0.006) * 1.6;
     const growT = frozen ? 1 : Math.min(1, age / NUKE_AREA_GROW_MS);
     const grow = 1 - Math.pow(1 - growT, 3);
     const redR = radius * grow;
     ctx.save();
-    // casas do círculo (dx²+dy² <= raio²), ignorando paredes fixas e limites
-    for (const [dx, dy] of nukeBlastCells(nr)) {
-      const x = bx + dx;
-      const y = by + dy;
-      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
-      if (snap.map && snap.map.charCodeAt(y * COLS + x) === 49) continue; // '1' = parede fixa
+    // casas cobertas: centro da casa a <= raio*TILE do centro exato do NUKE
+    // (paredes fixas e limites ficam de fora, como no servidor)
+    for (const [x, y] of nukeBlastCellsAt(cx, cy, nr, snap.map)) {
       ctx.fillStyle = `rgba(255, 112, 48, ${alpha * 0.26})`;
       rr(x * TILE + 2.5, y * TILE + 2.5, TILE - 5, TILE - 5, 6);
       ctx.fill();
@@ -5012,7 +5075,7 @@
       }
       ctx.restore();
     }
-    // círculo tracejado do raio da área (2 a 3,5 casas)
+    // círculo tracejado do raio da área (2,0 a 2,75 casas; +0,25 por carga)
     ctx.strokeStyle = `rgba(255, 150, 66, ${0.45 + alpha * 0.45})`;
     ctx.lineWidth = 2.4;
     ctx.setLineDash([10, 7]);
@@ -5115,11 +5178,84 @@
     ctx.restore();
   }
 
+  // v2: prévia ao vivo durante a carga do NUKE (0,45 s): mira no pixel exato
+  // capturado no início do hold, círculo tracejado do raio efetivo e casas
+  // cobertas no ponto — o jogador vê exatamente onde a explosão vai cair.
+  function drawNukeChargePreview(snap, now) {
+    const n = BombInput.nuke;
+    if (!n) return;
+    if (S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
+    const me = localMe();
+    if (!me || !me.alive || !me.inRound) return;
+    const nr = nukeRadiusForPlayer(me);
+    const ex = n.ex;
+    const ey = n.ey;
+    const t = Math.min(1, Math.max(0, (now - n.startedAt) / NUKE_HOLD_MS));
+    const radius = nr * TILE;
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.012);
+    ctx.save();
+    // casas cobertas no ponto capturado (mesma regra por centro do servidor)
+    for (const [x, y] of nukeBlastCellsAt(ex, ey, nr, snap.map)) {
+      ctx.fillStyle = `rgba(255, 128, 54, ${(0.15 + 0.1 * pulse).toFixed(3)})`;
+      rr(x * TILE + 2.5, y * TILE + 2.5, TILE - 5, TILE - 5, 6);
+      ctx.fill();
+    }
+    // círculo tracejado da área
+    ctx.strokeStyle = `rgba(255, 172, 84, ${(0.68 + 0.27 * t).toFixed(3)})`;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([9, 7]);
+    ctx.lineDashOffset = -now * 0.04;
+    ctx.beginPath();
+    ctx.arc(ex, ey, Math.max(4, radius - 9), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // mira no centro exato: anel + 4 traços + ponto central
+    ctx.strokeStyle = 'rgba(255, 238, 196, 0.96)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 10.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    for (let a = 0; a < 4; a++) {
+      const dx = Math.cos((a * Math.PI) / 2);
+      const dy = Math.sin((a * Math.PI) / 2);
+      ctx.moveTo(ex + dx * 6, ey + dy * 6);
+      ctx.lineTo(ex + dx * 17, ey + dy * 17);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 92, 60, 0.98)';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    // anel de progresso da carga (0 → 1 em 0,45 s)
+    ctx.strokeStyle = 'rgba(255, 184, 84, 0.92)';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
+    ctx.stroke();
+    ctx.restore();
+    // rótulo curto acima do ponto
+    ctx.save();
+    ctx.font = '800 11px Nunito, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(20, 12, 6, 0.75)';
+    ctx.strokeText('NUKE', ex, ey - 26);
+    ctx.fillStyle = 'rgba(255, 234, 194, 0.96)';
+    ctx.fillText('NUKE', ex, ey - 26);
+    ctx.restore();
+  }
+
   function drawBombs(snap, now) {
     // Inclui as bombas previstas localmente que o snapshot ainda não confirmou.
     for (const b of mergeBombsForLocal(snap, now)) {
-      const cx = (b.x + 0.5) * TILE;
-      const cy = (b.y + 0.5) * TILE;
+      // v2: centro exato em px — o NUKE guarda o ponto capturado no lançamento;
+      // a bomba comum fica no meio da casa (ex/ey = (x+0,5)*TILE).
+      const cen = bombCenterPx(b);
+      const cx = cen.ex;
+      const cy = cen.ey;
       const left = Math.max(0, b.left);
       const frozen = !!b.frozen && left > 0;
       const ch = charInfo(b.char).id;
@@ -5135,7 +5271,7 @@
         // v1.5.2: círculo vermelho expandindo + anel girando; a bomba (PNG)
         // só aparece no céu na metade do pavio e cai girando até o impacto,
         // substituindo o antigo corpo esférico piscando no chão.
-        drawNukePreview(snap, cx, cy, b.x, b.y, left, now, frozen, b.range);
+        drawNukePreview(snap, cx, cy, left, now, frozen, b.range);
         drawNukeFalling(cx, cy, left, frozen, now);
         // v1.5.2: congelada, o bloco de gelo envolve o corpo da bomba (não só o bico)
         if (frozen) drawFrozenOverlay(cx, cy - 34, 26, left, now);
@@ -5188,18 +5324,12 @@
         drawPlayer(p, L.x, L.y, L.moving, L.walk / TILE, now, L.dir || p.dir);
         continue;
       }
-      // Demais jogadores (outros humanos e bots): alvo do snapshot + suavização.
-      let tx;
-      let ty;
+      // Demais jogadores (outros humanos e bots): posição contínua x/y do
+      // snapshot (em px) + a mesma suavização; a animação de andar vem do
+      // deslocamento suavizado (bots e humanos usam o mesmo ramo).
+      const tx = Number.isFinite(p.x) ? p.x : (p.cx + 0.5) * TILE;
+      const ty = Number.isFinite(p.y) ? p.y : (p.cy + 0.5) * TILE;
       const gridMoving = p.nx !== p.cx || p.ny !== p.cy;
-      if (p.bot) {
-        const t = gridMoving ? Math.min(1, Math.max(0, (p.prog + elapsed) / (p.step || STEP_BASE))) : 0;
-        tx = (p.cx + (p.nx - p.cx) * t + 0.5) * TILE;
-        ty = (p.cy + (p.ny - p.cy) * t + 0.5) * TILE;
-      } else {
-        tx = Number.isFinite(p.x) ? p.x : (p.cx + 0.5) * TILE;
-        ty = Number.isFinite(p.y) ? p.y : (p.cy + 0.5) * TILE;
-      }
       let r = S.remote.get(p.id);
       if (!r) {
         r = { x: tx, y: ty, walk: 0, moving: false };
@@ -5217,7 +5347,7 @@
       }
       const moved = Math.hypot(r.x - px, r.y - py);
       if (moved > 0.05) r.walk += moved;
-      const moving = moved > 0.05 || (p.bot && gridMoving);
+      const moving = moved > 0.05 || gridMoving;
       r.moving = moving;
       drawPlayer(p, r.x, r.y, moving, r.walk / TILE, now);
     }
@@ -6176,6 +6306,7 @@
     if (ev) drawShrinkPreview(now);
 
     drawPowerups(snap, now);
+    drawNukeChargePreview(snap, now);
     drawBombs(snap, now);
     drawBlinkGhosts(now);
     drawPlayers(snap, now, dtMs);

@@ -15,7 +15,8 @@ const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WS_URL = `ws://127.0.0.1:${PORT}`;
 const TILE = 48;
-const SPEED0 = TILE / 145; // px/ms no nível de velocidade 0 (mesma conta do servidor)
+const STEP_BASE0 = 300; // ms por casa no nível de velocidade 0 (STEP_BASE padrão do servidor)
+const SPEED0 = TILE / STEP_BASE0; // px/ms no nível de velocidade 0 (mesma conta do servidor)
 
 let passed = 0;
 
@@ -180,7 +181,7 @@ async function withTestServer(port, env, fn) {
   const url = `ws://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(port), ...env },
+    env: { ...process.env, ARENA_BOT_PRECISION: '', PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -217,7 +218,7 @@ async function walkPx(client, from, to, opts = {}) {
     travelled = Math.min(total, travelled + chunk);
     const t = travelled / total;
     client.move({ x: round2(fx + (tx - fx) * t), y: round2(fy + (ty - fy) * t), dir });
-    if (travelled < total - 0.01) await sleep(stepMs);
+    await sleep(stepMs);
   }
 }
 
@@ -316,23 +317,25 @@ async function testRoomWithBots() {
   const tpPos = biaOf(sTp);
   assert(tpPos.x === 648 && tpPos.y === 504 && tpPos.cy === 10, 'servidor recusa teleporte/salto acima da velocidade');
 
-  // Volta ao spawn e testa movimento horizontal por pixel até a casa (12,11)
-  await sleep(150);
-  b.move({ x: 648, y: 552, dir: 2 });
+  // Volta ao spawn e testa movimento horizontal por pixel até a casa (12,11).
+  // Anda em passos parciais como o cliente real (~50 ms): com STEP_BASE=300 o
+  // crédito de rajada é 0,16*260+2 = 43,6 px, então um salto único de 48 px é
+  // recusado pelo servidor (comportamento correto de velocidade).
+  await walkPx(b, [648, 504], [648, 552]);
   await b.waitState((m) => {
     const p = biaOf(m);
     return p && p.y === 552 && p.cx === 13 && p.cy === 11;
   }, 2000, 'Bia de volta ao spawn');
   assert(true, 'Bia volta a andar normalmente após relatos recusados');
   await sleep(150);
-  b.move({ x: 600, y: 552, dir: 3 });
+  await walkPx(b, [648, 552], [600, 552]);
   const sLeft = await b.waitState((m) => {
     const p = biaOf(m);
     return p && p.x === 600 && p.cx === 12 && p.cy === 11;
   }, 2000, 'Bia na casa (12,11)');
   assert(biaOf(sLeft).cx === 12 && biaOf(sLeft).x === 600, 'movimento horizontal por pixel entra na casa (12,11)');
   await sleep(150);
-  b.move({ x: 648, y: 552, dir: 4 });
+  await walkPx(b, [600, 552], [648, 552]);
   await b.waitState((m) => {
     const p = biaOf(m);
     return p && p.x === 648 && p.cx === 13 && p.cy === 11;
@@ -341,7 +344,7 @@ async function testRoomWithBots() {
 
   // Toque rápido: Ana desce ~53 px (um toque curto), para e depois volta ao spawn
   a.drain();
-  a.move({ x: 72, y: 125, dir: 2 });
+  await walkPx(a, [72, 72], [72, 125]);
   const sTap = await a.waitState((m) => {
     const p = anaOf(m);
     return p && p.y === 125 && p.cy === 2;
@@ -351,7 +354,7 @@ async function testRoomWithBots() {
   const tapLater = anaOf(a.lastState);
   assert(tapLater.y === 125 && tapLater.cy === 2, 'Ana permanece parada após o toque curto');
   await sleep(200);
-  a.move({ x: 72, y: 72, dir: 1 });
+  await walkPx(a, [72, 125], [72, 72]);
   await a.waitState((m) => {
     const p = anaOf(m);
     return p && p.y === 72 && p.cy === 1 && p.cx === 1;
@@ -418,9 +421,9 @@ async function testRoomWithBots() {
     'healthz informa tetos: +velocidade 3, +alcance 3 acúmulos/máx. 4, +bomba inalterado 5 extras'
   );
   assert(
-    health.maxNukeStacks === 3 && health.nukeRadius === 2 && health.nukeRadiusStep === 0.5 && health.nukeRadiusMax === 3.5 &&
+    health.maxNukeStacks === 3 && health.nukeRadius === 2 && health.nukeRadiusStep === 0.25 && health.nukeRadiusMax === 2.75 &&
       health.nukeHoldMs === 450 && health.nukeTargetMaxDist === 6 && health.nukeBlastCells === 13,
-    'healthz informa regras do NUKE (0,45 s, raio base 2 + 0,5 por +alcance até 3,5)'
+    'healthz informa regras do NUKE (0,45 s, raio base 2 + 0,25 por +alcance até 2,75, 13 casas no centro)'
   );
 
   // Limpeza: sair encerra a sala (sem ficar em carência)
@@ -506,7 +509,7 @@ async function testBotLevels() {
     'setBotLevel ignora id inexistente e jogador humano'
   );
 
-  // Partida: snapshot traz botLevel e cada nível tem seu ritmo (Fácil 154 ms, Médio 145, Difícil 131)
+  // Partida: snapshot traz botLevel e TODOS andam no mesmo passo (bots e humano: 300 ms; a dificuldade é só de inteligência)
   a.drain();
   b.drain();
   a.send({ t: 'start' });
@@ -516,21 +519,32 @@ async function testBotLevels() {
   assert(sh0 && sh0.bot === true && sh0.botLevel === 'hard', 'snapshot do bot Difícil traz botLevel hard');
   assert(se0 && se0.bot === true && se0.botLevel === 'easy', 'snapshot do bot Fácil traz botLevel easy');
 
+  // v2: bots têm posição contínua em px (x, y) e já saem andando do spawn; o
+  // passo efetivo (step): bots e humano usam a MESMA velocidade base (300 ms/casa);
+  // a dificuldade do bot muda só inteligência/decisão, nunca a velocidade.
+  const sh0Step = sh0.step;
+  const sd0 = s0.players.find((p) => p.id === 'donahost01');
+  assert(
+    sh0Step === 300 && sd0 && sd0.step === 300 && se0.step === 300,
+    `humano e bots andam no mesmo passo base (${sd0 && sd0.step}/${sh0Step}/${se0.step} ms, esperado 300/300/300)`
+  );
   let easyStep = 0;
   let hardStep = 0;
-  const deadline = Date.now() + 4000;
+  const spawnH = sh0.x + ',' + sh0.y;
+  const spawnE = se0.x + ',' + se0.y;
+  const deadline = Date.now() + 5000;
   while (Date.now() < deadline && (!easyStep || !hardStep)) {
     const st = a.lastState;
     if (st && st.players) {
       const h = st.players.find((p) => p.id === hard.id);
       const e = st.players.find((p) => p.id === easy.id);
-      if (h && h.alive && h.prog > 0 && h.step !== 145) hardStep = h.step;
-      if (e && e.alive && e.prog > 0 && e.step !== 145) easyStep = e.step;
+      if (h && h.alive && Number.isFinite(h.x) && h.x + ',' + h.y !== spawnH) hardStep = h.step;
+      if (e && e.alive && Number.isFinite(e.x) && e.x + ',' + e.y !== spawnE) easyStep = e.step;
     }
     if (!easyStep || !hardStep) await sleep(40);
   }
-  assert(hardStep === 131, `bot Difícil anda mais rápido que o humano (passo ${hardStep} ms, esperado 131)`);
-  assert(easyStep === 154, `bot Fácil anda mais devagar que o humano (passo ${easyStep} ms, esperado 154)`);
+  assert(hardStep === 300, `bot Difícil anda no mesmo passo do humano (passo ${hardStep} ms, esperado 300)`);
+  assert(easyStep === 300, `bot Fácil anda no mesmo passo do humano (passo ${easyStep} ms, esperado 300)`);
 
   // Limpeza
   a.send({ t: 'leave' });
@@ -777,7 +791,10 @@ async function testArenaEvents() {
       ARENA_BRICK_CHANCE: '0',
       ARENA_WALL_START_MS: '500',
       ARENA_WALL_EVERY_MS: '100',
-      ARENA_SHRINK_START_MS: '4000',
+      // Passo base 300 ms/casa (mesma velocidade de humanos e bots): Ana anda
+      // 12 casas (~3,6 s) e Bia 11 casas (~3,3 s) até o miolo; o fechamento
+      // começa depois disso, com folga para o jitter dos timers do cliente.
+      ARENA_SHRINK_START_MS: '7000',
       ARENA_SHRINK_STEP_MS: '40',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -1503,11 +1520,14 @@ async function testCharactersAndAbilities() {
   console.log('\n[10] Personagens e habilidades ativas (Robô, Boneco de Neve e Maga)');
   await withTestServer(3997, {
     ARENA_BRICK_CHANCE: '0',
-    ARENA_FUSE_MS: '450',
+    // Passo base 300 ms/casa: andar 1 casa leva 300 ms, então o pavio e o
+    // congelamento têm folga para o Boneco de Neve voltar, congelar, se
+    // aproximar de novo e dar o 2º empurrão antes de a bomba explodir.
+    ARENA_FUSE_MS: '600',
     ARENA_SHIELD_MS: '2000',
     ARENA_ROBO_CD_MS: '700',
-    ARENA_FREEZE_MS: '900',
-    ARENA_PUSH_MS: '140',
+    ARENA_FREEZE_MS: '1500',
+    ARENA_PUSH_MS: '600',
     ARENA_NEVE_CD_MS: '1000',
     ARENA_MAGA_CD_MS: '350',
     ARENA_WALL_START_MS: '60000',
@@ -1517,7 +1537,7 @@ async function testCharactersAndAbilities() {
       Array.isArray(health.chars) && health.chars.length === 3 && ['robo', 'neve', 'maga'].every((c) => health.chars.includes(c)),
       'healthz lista os 3 personagens (robo, neve, maga)'
     );
-    assert(health.freezeMs === 900 && health.pushMs === 140, 'healthz informa tempos de congelar/empurrar do Boneco de Neve');
+    assert(health.freezeMs === 1500 && health.pushMs === 600, 'healthz informa tempos de congelar/empurrar do Boneco de Neve');
     assert(health.shieldExplosions === 1, 'healthz informa que o Campo de Força absorve 1 explosão');
 
     const A = await TestClient.connect(url);
@@ -1600,7 +1620,7 @@ async function testCharactersAndAbilities() {
     B.send({ t: 'ability', dir: 3 });
     const sFrozen = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'freeze' && f.char === 'neve'), 2000, 'congelar bomba');
     const frozenB = sFrozen.bombs.find((b) => b.id === bombB.id);
-    assert(frozenB && frozenB.x === 12 && frozenB.y === 11 && frozenB.frozen === true && frozenB.frozenLeft > 0 && frozenB.frozenLeft <= 900, 'Toque Congelante congela a bomba por 3 s (900 ms no teste)');
+    assert(frozenB && frozenB.x === 12 && frozenB.y === 11 && frozenB.frozen === true && frozenB.frozenLeft > 0 && frozenB.frozenLeft <= 1500, 'Toque Congelante congela a bomba por 3 s (1500 ms no teste)');
     const nf1 = P(sFrozen, NEVE);
     assert(nf1.freezing === true, 'snapshot marca freezing enquanto a bomba congelada está no mapa');
     assert(nf1.abilityCd === 0, 'congelar não inicia a recarga na hora: ela só começa quando a bomba congelada explode (v1.4.1)');
@@ -1642,11 +1662,11 @@ async function testCharactersAndAbilities() {
       'v1.4.2: Boneco de Neve empurra a bomba congelada 1 bloco ao andar/encostar nela (12,11 → 11,11)'
     );
     assert(P(sPush1, NEVE).x === 637 && P(sPush1, NEVE).cx === 13, 'o empurrão não move o Boneco de Neve para a casa da bomba (ele continua encostado)');
-    // Anda até encostar de novo (centro x=589 = borda da casa 11 + 13) e tenta
-    // empurrar de novo. A cadência é pushMs (140 ms no teste; 0,75 s no jogo).
+    // Anda até encostar de novo (centro x=589 = borda da casa 11 + 13) em passos
+    // reais de pixel (1 casa = 300 ms na velocidade base) e tenta empurrar de
+    // novo. A cadência é pushMs (600 ms no teste; 0,75 s no jogo).
     const p1Wall = Date.now();
-    B.move({ x: 589, y: 552, dir: 3 });
-    await sleep(15);
+    await walkPx(B, [637, 552], [589, 552], { stepMs: 50 });
     B.drain();
     B.move({ x: 589, y: 552, dir: 3, bump: 1 });
     await sleep(25);
@@ -1655,14 +1675,14 @@ async function testCharactersAndAbilities() {
         B.lastState.bombs.some((b) => b.id === bombB.id && b.x === 11 && b.y === 11),
       'v1.4.2: empurrão repetido antes da cadência (pushMs) é ignorado'
     );
-    const waitPush = 165 - (Date.now() - p1Wall);
+    const waitPush = 665 - (Date.now() - p1Wall);
     if (waitPush > 0) await sleep(waitPush);
     B.drain();
     B.move({ x: 589, y: 552, dir: 3, bump: 1 });
     const sPush2 = await B.waitState((m) => m.fx && m.fx.some((f) => f.k === 'push' && f.char === 'neve' && f.tx === 10), 1000, 'segundo empurrão manual');
     const pushed2 = sPush2.bombs.find((b) => b.id === bombB.id);
     assert(pushed2 && pushed2.x === 10 && pushed2.y === 11, 'segundo empurrão manual move a bomba congelada mais 1 bloco (11,11 → 10,11)');
-    assert(sPush2.now - sPush1.now >= 140, 'empurrões manuais respeitam a cadência (pushMs; 0,75 s no jogo v1.4.2.6)');
+    assert(sPush2.now - sPush1.now >= 600, 'empurrões manuais respeitam a cadência (pushMs; 0,75 s no jogo v1.4.2.6)');
     // A bomba saiu de alcance/encosto: ficar parado não a move mais.
     await sleep(150);
     assert(
@@ -1935,7 +1955,10 @@ async function testBotRandomCharAndSwap() {
 // [11] Power-ups temporários (+alcance 10 s, +velocidade 7 s) e +bomba extra sem recarga
 async function testTemporaryPowerups() {
   console.log('\n[11] Power-ups temporários e +bomba extra (padrão tem prioridade; extra não recarrega)');
-  const FUSE = 2800;
+  // v2 (STEP_BASE = 300 ms/casa): cada passo caminha 1 casa (300 ms + 70 ms de
+  // pausa). O pavio precisa caber as 7 casas entre a 1ª e a 3ª bomba do bloco 5
+  // (~2,7 s) para a padrão ainda estar ativa quando a 2ª extra é plantada.
+  const FUSE = 3600;
   const RANGE_MS = 700;
   const SPEED_MS = 500;
   await withTestServer(3996, {
@@ -1974,7 +1997,7 @@ async function testTemporaryPowerups() {
     await waitDrop(11, 'default', 'bomba inicial');
     await stepToCell(a, [2, 1], [1, 1]);
     await stepToCell(a, [1, 1], [1, 2]);
-    const sF = await a.waitState((m) => m.powerups.some((u) => u.x === 3 && u.y === 1 && u.k === 'f'), 3500, 'power-up +alcance revelado');
+    const sF = await a.waitState((m) => m.powerups.some((u) => u.x === 3 && u.y === 1 && u.k === 'f'), 5500, 'power-up +alcance revelado');
     assert(sF.powerups.some((u) => u.x === 3 && u.y === 1 && u.k === 'f'), 'tijolo derrubado revela +alcance');
     await waitClear('fim da explosão 1');
     assert(P(a.lastState).alive === true, 'Ana sobrevive à primeira explosão');
@@ -1994,7 +2017,7 @@ async function testTemporaryPowerups() {
     await waitDrop(12, 'default', 'segunda bomba');
     await stepToCell(a, [3, 1], [2, 1]);
     await stepToCell(a, [2, 1], [1, 1]);
-    const sSReveal = await a.waitState((m) => m.powerups.some((u) => u.x === 3 && u.y === 2 && u.k === 's') && m.powerups.some((u) => u.x === 4 && u.y === 1 && u.k === 'b'), 3500, 'power-ups revelados');
+    const sSReveal = await a.waitState((m) => m.powerups.some((u) => u.x === 3 && u.y === 2 && u.k === 's') && m.powerups.some((u) => u.x === 4 && u.y === 1 && u.k === 'b'), 5500, 'power-ups revelados');
     assert(
       sSReveal.powerups.some((u) => u.k === 's' && u.x === 3 && u.y === 2) && sSReveal.powerups.some((u) => u.k === 'b' && u.x === 4 && u.y === 1),
       'bomba revela +velocidade e +bomba em tijolos vizinhos'
@@ -2023,7 +2046,7 @@ async function testTemporaryPowerups() {
     assert(P(sDrop13).extra === 1 && P(sDrop13).activeDefault === 1 && P(sDrop13).active === 1, 'com a padrão pronta, ela é usada primeiro e a extra fica guardada');
     await stepToCell(a, [4, 1], [3, 1]);
     await stepToCell(a, [3, 1], [2, 1]);
-    const sBReveal = await a.waitState((m) => m.powerups.some((u) => u.x === 5 && u.y === 1 && u.k === 'b'), 4000, 'segundo +bomba revelado');
+    const sBReveal = await a.waitState((m) => m.powerups.some((u) => u.x === 5 && u.y === 1 && u.k === 'b'), 5500, 'segundo +bomba revelado');
     assert(sBReveal.powerups.some((u) => u.x === 5 && u.y === 1 && u.k === 'b'), 'explosão revela outro +bomba');
     await waitClear('fim da explosão 3');
     const sAfterDefault = a.lastState;
@@ -2274,15 +2297,15 @@ async function testV15PowerupCapsAndNukeFlow() {
     assert(P(sS2).speed === 2, 'v1.5: +velocidade sobe 1 -> 2 (3,5)');
 
     // 4) 3º NUKE em (3,5): com o +alcance ativo (range 4) o raio cresce para
-    // 2 + 0,5·3 = 3,5 casas; quebra os tijolos no círculo maior, revelando
+    // 2 + 0,25·3 = 2,75 casas; quebra os tijolos no círculo, revelando
     // +velocidade (1,4)/(5,4) e vários +bomba.
     a.drain();
     a.send({ t: 'nuke', x: 3, y: 5, req: 4 });
     const sd4 = await waitDrop(4, 'nuke', 'drop NUKE 3');
     const bNuke3 = sd4.bombs.find((b) => b.kind === 'nuke' && b.x === 3 && b.y === 5);
     assert(
-      P(sd4).nuke === 1 && P(sd4).activeDefault === 1 && bNuke3 && bNuke3.range === 3.5,
-      'v1.5.3: 3º NUKE gasta 1 carga (2 -> 1) e, com range 4, é lançado com raio 3,5 (2 + 0,5·3)'
+      P(sd4).nuke === 1 && P(sd4).activeDefault === 1 && bNuke3 && bNuke3.range === 2.75,
+      'v2: 3º NUKE gasta 1 carga (2 -> 1) e, com range 4, é lançado com raio 2,75 (2 + 0,25·3)'
     );
     await dash([3, 5], [3, 4], [3, 3], [3, 2], [3, 1]);
     await waitBoom(3, 5, 'nuke', 'explosão NUKE 3');
@@ -2324,21 +2347,21 @@ async function testV15PowerupCapsAndNukeFlow() {
     );
 
     // 5) 4º NUKE em (3,7): última carga; com +alcance (range 4) o raio também
-    // é 3,5. Ana foge para (3,3), fora do círculo (dy = -4 > 3,5).
+    // é 2,75. Ana foge para (3,3), fora do círculo (dy = -4 > 2,75).
     a.drain();
     a.send({ t: 'nuke', x: 3, y: 7, req: 5 });
     const sd5 = await waitDrop(5, 'nuke', 'drop NUKE 4');
     const bNuke4 = sd5.bombs.find((b) => b.kind === 'nuke' && b.x === 3 && b.y === 7);
     assert(
-      P(sd5).nuke === 0 && P(sd5).activeDefault === 1 && bNuke4 && bNuke4.range === 3.5,
-      'v1.5: 4º NUKE zera as cargas de NUKE (1 -> 0) e mantém o raio 3,5 com range 4'
+      P(sd5).nuke === 0 && P(sd5).activeDefault === 1 && bNuke4 && bNuke4.range === 2.75,
+      'v2: 4º NUKE zera as cargas de NUKE (1 -> 0) e mantém o raio 2,75 com range 4'
     );
     await dash([3, 6], [3, 5], [3, 4], [3, 3]);
     const sBoom4 = await waitBoom(3, 7, 'nuke', 'explosão NUKE 4');
     await waitClear('fim explosão NUKE 4');
     assert(
       P(sBoom4).alive === true && P(sBoom4).nuke === 0 && P(sBoom4).extra === 5,
-      'v1.5: Ana escapa do 4º NUKE em (3,3) (fora do raio 3,5), com 0 cargas e 5 extras guardados'
+      'v2: Ana escapa do 4º NUKE em (3,3) (fora do raio 2,75), com 0 cargas e 5 extras guardados'
     );
 
     // 6) Reset por rodada: bomba padrão em (3,3) mata Ana (alcance 4 ainda ativo); Bia vence e a rodada 2 zera tudo
@@ -2661,25 +2684,25 @@ async function testV153LobbyRemoveMagaNukeRange() {
     const sN = await a.waitState((m) => P(m, HOST).nuke === 1 && !m.powerups.some((u) => u.x === 4 && u.y === 1), 2500, 'coleta NUKE (4,1)');
     assert(P(sN, HOST).nuke === 1 && P(sN, HOST).range === 2, 'v1.5.3: Ana coleta 1 carga de NUKE em (4,1) com +alcance ativo (range 2)');
 
-    // 3) volta para (3,1) e lança o NUKE em (4,1): raio 2 + 0,5*1 = 2,5
+    // 3) volta para (3,1) e lança o NUKE em (4,1): raio 2 + 0,25*1 = 2,25
     await walkCells([4, 1], [3, 1]);
     a.drain();
     a.send({ t: 'nuke', x: 4, y: 1, req: 3 });
-    const sDrop = await waitDrop(3, 'nuke', 'drop NUKE 2,5');
+    const sDrop = await waitDrop(3, 'nuke', 'drop NUKE 2,25');
     const bNuke = sDrop.bombs.find((bb) => bb.kind === 'nuke' && bb.x === 4 && bb.y === 1);
-    assert(bNuke && bNuke.range === 2.5, `v1.5.3: NUKE lançado com +alcance (range 2) tem raio 2,5 (obtido ${bNuke && bNuke.range})`);
+    assert(bNuke && bNuke.range === 2.25, `v2: NUKE lançado com +alcance (range 2) tem raio 2,25 (obtido ${bNuke && bNuke.range})`);
     await dash([3, 1], [2, 1], [1, 1]);
-    const sBoom = await waitBoom(4, 1, 'nuke', 'explosão NUKE raio 2,5');
+    const sBoom = await waitBoom(4, 1, 'nuke', 'explosão NUKE raio 2,25');
     const boomFx = sBoom.fx.find((f) => f.k === 'boom' && f.kind === 'nuke' && f.x === 4 && f.y === 1);
     const flames = sBoom.flames.map((f) => f.x + ',' + f.y);
     assert(
-      boomFx.range === 2.5 && flames.includes('3,3') && flames.includes('5,3') && flames.includes('4,3'),
-      'v1.5.3: explosão do NUKE com +alcance cobre o círculo de raio 2,5 (inclui (3,3) e (5,3), além do raio 2)'
+      boomFx.range === 2.25 && flames.includes('3,3') && flames.includes('5,3') && flames.includes('4,3'),
+      'v2: explosão do NUKE com +alcance cobre o círculo de raio 2,25 (inclui (3,3) e (5,3), além do raio 2)'
     );
     const at = (x, y) => sBoom.map[y * 15 + x];
     assert(
       at(3, 3) === '0' && at(5, 3) === '0' && at(4, 3) === '0' && at(3, 2) === '0',
-      'v1.5.3: tijolos (3,3), (4,3), (5,3) e (3,2) são destruídos pelo NUKE de raio 2,5'
+      'v2: tijolos (3,3), (4,3), (5,3) e (3,2) são destruídos pelo NUKE de raio 2,25'
     );
     const aliveAna = P(sBoom, HOST);
     assert(aliveAna && aliveAna.alive === true && aliveAna.nuke === 0 && aliveAna.activeDefault === 0, 'v1.5.3: Ana escapa do próprio NUKE e a carga é consumida');
@@ -2694,11 +2717,883 @@ async function testV153LobbyRemoveMagaNukeRange() {
   });
 }
 
+// v2: testes in-process do servidor (require('../server.js') não abre porta nem
+// agenda timers). Cobrem o NUKE fracionário (centro em px, raio 2,00–2,75),
+// validação do alvo, snapshot ex/ey, explosão com tijolos/parede/cadeia,
+// dangerMap fracionário e o anel do fechamento da arena.
+async function testV2NukeFractional() {
+  console.log('\n[15] v2: NUKE fracionário 2,00–2,75 (centro em px), snapshot ex/ey, perigo fracionário e anel da arena');
+  const S = require('../server.js');
+  const T = S.TILE;
+  const cellSet = (cells) => new Set(cells.map(([x, y]) => x + ',' + y));
+  const eqSets = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+  const openMap = () => Array.from({ length: S.ROWS }, (_, y) =>
+    Array.from({ length: S.COLS }, (_, x) =>
+      x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY));
+  const count = (ex, ey, r) => S.nukeBlastCellsAt(ex, ey, r).length;
+
+  // Cobertura medida do centro exato (px) até o centro de cada casa.
+  assert(
+    S.NUKE_RADIUS_STEP === 0.25 && S.NUKE_RADIUS_MAX === 2.75 && S.NUKE_HOLD_MS === 450 && S.NUKE_RADIUS === 2,
+    'v2: constantes do NUKE (raio base 2, passo 0,25, teto 2,75, carga 0,45 s)'
+  );
+  assert(
+    count(7.5 * T, 6.5 * T, 2) === 13 && count(8.5 * T, 6.5 * T, 2) === 13 &&
+      count(7.5 * T, 6.5 * T, 2.25) === 21 && count(7.5 * T, 6.5 * T, 2.5) === 21 && count(7.5 * T, 6.5 * T, 2.75) === 21,
+    'v2: NUKE centralizado no meio da casa cobre 13 casas no raio 2 e 21 nos raios 2,25/2,5/2,75'
+  );
+  assert(
+    count(7 * T, 6 * T, 2) === 12 && count(7 * T, 6 * T, 2.25) === 16 && count(7 * T, 6 * T, 2.75) === 24,
+    'v2: centro na quina exata da casa cobre 12 casas no raio 2, 16 no raio 2,25 e 24 no raio 2,75 (contra 21 centralizado)'
+  );
+  assert(
+    count(7 * T, 6 * T + 0.25 * T, 2) === 14 && count(7 * T, 6 * T + 0.25 * T, 2.75) === 24,
+    'v2: centro fracionário na borda (0; 0,25) cobre 14 casas no raio 2 e 24 no raio 2,75 (formato medido em px, não em casas)'
+  );
+  const mWall = openMap();
+  mWall[6][8] = S.T_WALL;
+  mWall[6][6] = S.T_BRICK;
+  const cw = S.nukeBlastCellsAt(7.5 * T, 6.5 * T, 2, mWall);
+  assert(
+    cw.length === 12 && !cw.some(([x, y]) => x === 8 && y === 6) && cw.some(([x, y]) => x === 6 && y === 6),
+    'v2: nukeBlastCellsAt exclui parede fixa (T_WALL) do círculo e mantém o tijolo (T_BRICK), que será destruído'
+  );
+  const edge = S.nukeBlastCellsAt(0.5 * T, 0.5 * T, 2.75, openMap());
+  assert(
+    edge.length > 0 && edge.every(([x, y]) => x >= 0 && y >= 0 && x < S.COLS && y < S.ROWS) &&
+      S.nukeBlastCellsAt(7.5 * T, 6.5 * T, 2, openMap()).length === 13,
+    'v2: nukeBlastCellsAt nunca sai dos limites do mapa e mantém 13 casas no raio 2 centralizado em mapa aberto'
+  );
+  const rr = (r) => S.nukeRadiusFor({ range: r });
+  assert(
+    rr(1) === 2 && rr(2) === 2.25 && rr(3) === 2.5 && rr(4) === 2.75 && rr(5) === 2.75 && rr(0) === 2 &&
+      rr(undefined) === 2 && S.nukeRadiusFor(undefined) === 2 && S.nukeRadiusFor(null) === 2,
+    'v2: nukeRadiusFor = 2 + 0,25 por carga de +alcance, com teto 2,75 (range 4+) e base 2'
+  );
+  const cd = S.bombCenter({ x: 8, y: 6 });
+  const cn = S.bombCenter({ x: 8, y: 6, kind: 'nuke', ex: 8 * T + 17.3, ey: 6 * T + 30 });
+  const cm = S.bombCenter({ x: 8, y: 6, kind: 'default', ex: 3 * T + 5, ey: 4 * T + 7 });
+  assert(
+    cd.ex === 8.5 * T && cd.ey === 6.5 * T && cn.ex === 8 * T + 17.3 && cn.ey === 6 * T + 30 &&
+      cm.ex === 8.5 * T && cm.ey === 6.5 * T &&
+      S.bombCenter({ x: 8, y: 6, kind: 'nuke', ex: NaN, ey: null }).ex === 8.5 * T,
+    'v2: bombCenter usa ex/ey só para o NUKE (kind nuke) e o meio da casa para bombas comuns (inclusive empurradas)'
+  );
+
+  const room = S.createRoom('V2NUK', { visibility: 'private', allowSpectators: false });
+  try {
+    const now0 = 1000;
+    const p = S.addBot(room, { level: 'hard', char: 'robo' });
+    const q = S.addBot(room, { level: 'hard', char: 'maga' });
+    S.startMatch(room, now0);
+    room.map = openMap();
+    room.powerups = [];
+    room.bricks = [];
+    // bots congelados no lugar durante o teste: 'push' sem caminho não força novo think
+    p.ai.thinkAt = 1e12;
+    q.ai.thinkAt = 1e12;
+    p.ai.mode = 'push';
+    q.ai.mode = 'push';
+    p.ai.path = [];
+    q.ai.path = [];
+    const place = (pl, x, y) => {
+      pl.x = (x + 0.5) * T;
+      pl.y = (y + 0.5) * T;
+      pl.cx = x;
+      pl.cy = y;
+      pl.nx = x;
+      pl.ny = y;
+      pl.prog = 0;
+    };
+    place(p, 7, 6);
+
+    // ---- validação do alvo: nukeTargetCell / placeNuke ----
+    assert(
+      S.nukeTargetCell(room, p, { ex: NaN, ey: 318 }) === null &&
+        S.nukeTargetCell(room, p, { ex: 401, ey: Infinity }) === null &&
+        S.nukeTargetCell(room, p, { ex: -1, ey: 318 }) === null &&
+        S.nukeTargetCell(room, p, { ex: S.COLS * T + 1, ey: 318 }) === null &&
+        S.nukeTargetCell(room, p, { ex: 401, ey: S.ROWS * T + 1 }) === null &&
+        S.nukeTargetCell(room, p, { ex: S.COLS * T, ey: 318 }) === null &&
+        S.nukeTargetCell(room, p, null) === null &&
+        S.nukeTargetCell(room, p, {}) === null,
+      'v2: nukeTargetCell rejeita ex/ey não finitos, fora do mapa (inclusive na borda exata) e mensagem sem alvo'
+    );
+    room.map[5][3] = S.T_WALL;
+    assert(
+      S.nukeTargetCell(room, p, { ex: 3 * T + 5, ey: 5 * T + 5 }) === null &&
+        S.nukeTargetCell(room, p, { x: 3, y: 5 }) === null,
+      'v2: nukeTargetCell rejeita casa que não é T_EMPTY (parede), tanto em px quanto no legado {x,y}'
+    );
+    room.map[5][3] = S.T_EMPTY;
+    room.bombs.push({ id: 777001, x: 8, y: 6, kind: 'default', range: 1, explodeAt: now0 + 99999, exploding: false, ownerId: q.id, owner: q });
+    assert(
+      S.nukeTargetCell(room, p, { ex: 8 * T + 17.3, ey: 6 * T + 30 }) === null &&
+        S.nukeTargetCell(room, p, { x: 8, y: 6 }) === null,
+      'v2: nukeTargetCell rejeita casa que já tem bomba'
+    );
+    room.bombs.length = 0;
+    place(p, 1, 1);
+    assert(
+      S.nukeTargetCell(room, p, { ex: 8 * T + 17.3, ey: 6 * T + 30 }) === null &&
+        S.nukeTargetCell(room, p, { x: 8, y: 6 }) === null &&
+        S.nukeTargetCell(room, p, { x: 7, y: 1 }) !== null &&
+        S.nukeTargetCell(room, p, { x: 8, y: 1 }) === null,
+      'v2: nukeTargetCell exige distância Manhattan <= 6 da casa atual até o alvo (aceita 6, rejeita 7, em px e legado)'
+    );
+    place(p, 7, 6);
+    const tLeg = S.nukeTargetCell(room, p, { x: 8, y: 6 });
+    const tPx = S.nukeTargetCell(room, p, { ex: 8 * T + 17.3, ey: 6 * T + 30 });
+    assert(
+      tLeg.x === 8 && tLeg.y === 6 && tLeg.ex === 8.5 * T && tLeg.ey === 6.5 * T &&
+        tPx.x === 8 && tPx.y === 6 && tPx.ex === 8 * T + 17.3 && tPx.ey === 6 * T + 30 &&
+        S.nukeTargetCell(room, p, { x: 8.5, y: 6 }) === null &&
+        S.nukeTargetCell(room, p, { x: S.COLS, y: 6 }) === null &&
+        S.nukeTargetCell(room, p, { x: 8, y: -1 }) === null,
+      'v2: nukeTargetCell aceita {ex,ey} em px finito (casa = floor(ex/T),floor(ey/T)) e o legado {x,y} inteiro (centro da casa); rejeita legado fracionário/fora do mapa'
+    );
+    p.nuke = 1;
+    room.map[5][3] = S.T_WALL;
+    const badPx = S.placeNuke(room, p, now0, { ex: NaN, ey: 318 }, 11);
+    const badWall = S.placeNuke(room, p, now0, { x: 3, y: 5 }, 11);
+    const badWall2 = S.placeNuke(room, p, now0, { ex: 3 * T + 5, ey: 5 * T + 5 }, 11);
+    const badFar = S.placeNuke(room, p, now0, { ex: S.COLS * T + 1, ey: 6 * T + 30 }, 11);
+    room.map[5][3] = S.T_EMPTY;
+    assert(
+      badPx === false && badWall === false && badFar === false && badWall2 === false && room.bombs.length === 0 &&
+        p.nuke === 1 && p.activeDefault === 0 && p.activeBombs === 0,
+      'v2: placeNuke rejeita alvo inválido (NaN, parede, fora do mapa) sem consumir a carga nem ocupar o slot'
+    );
+
+    // Grava o fx que o broadcastState limpa ao fim de cada tick.
+    const fxLog = [];
+    let fxStore = room.fx;
+    Object.defineProperty(room, 'fx', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return fxStore;
+      },
+      set(v) {
+        if (Array.isArray(fxStore) && fxStore.length) for (const f of fxStore) fxLog.push(f);
+        fxStore = v;
+      },
+    });
+
+    // ---- 1) NUKE em pixel fracionário (raio 2) ----
+    room.map[5][8] = S.T_WALL;
+    room.map[6][9] = S.T_BRICK;
+    room.map[6][10] = S.T_BRICK;
+    const ex1 = 8 * T + 17.3;
+    const ey1 = 6 * T + 30;
+    const expect1 = cellSet(S.nukeBlastCellsAt(ex1, ey1, 2, room.map));
+    assert(
+      expect1.size === 10 && expect1.has('8,6') && !expect1.has('8,5') && expect1.has('9,6') && !expect1.has('10,6'),
+      'v2: círculo do 1º NUKE fracionário (raio 2) cobre 10 casas neste mapa, exclui a parede (8,5) e o tijolo de fora (10,6)'
+    );
+    const ok1 = S.placeNuke(room, p, now0, { ex: ex1, ey: ey1 }, 21);
+    const b1 = room.bombs.find((b) => b.kind === 'nuke');
+    assert(
+      ok1 && b1 && b1.x === 8 && b1.y === 6 && b1.ex === ex1 && b1.ey === ey1 && b1.range === 2 && b1.req === 21 &&
+        p.nuke === 0 && p.activeDefault === 1 && p.activeBombs === 1 && room.devTrace === undefined,
+      'v2: placeNuke cria bomba kind nuke com centro exato ex/ey em px, casa floor(ex/T),floor(ey/T), raio 2, consome a carga e ocupa o slot da padrão (sem trace fora do botlab)'
+    );
+    const snap1 = S.snapshot(room, now0);
+    assert(
+      snap1.bombs.length === 1 && snap1.bombs[0].kind === 'nuke' && snap1.bombs[0].x === 8 && snap1.bombs[0].y === 6 &&
+        snap1.bombs[0].ex === round2(ex1) && snap1.bombs[0].ey === round2(ey1),
+      'v2: snapshot expõe ex/ey (arredondados a 2 casas) e x/y da bomba nuke'
+    );
+    const dropFx = room.fx.find((f) => f.k === 'drop' && f.req === 21);
+    assert(
+      dropFx && dropFx.kind === 'nuke' && dropFx.x === 8 && dropFx.y === 6 && dropFx.ex === ex1 && dropFx.ey === ey1,
+      'v2: fx drop do NUKE carrega x/y da casa e ex/ey do pixel exato'
+    );
+    // Bomba comum de outro bot dentro do círculo: reação em cadeia sem casas extras fora do círculo.
+    const okChain = S.spawnBomb(room, q, now0, 'default', 8, 7, 22);
+    assert(okChain === true && room.bombs.length === 2, 'v2: bomba comum (8,7) dentro do círculo é plantada para a reação em cadeia');
+    place(p, 2, 1); // Ana sai da área antes do estouro
+    room.devTrace = [];
+    const explodeAt = now0 + S.FUSE_MS;
+    S.tickRoom(room, explodeAt);
+    const booms = fxLog.filter((f) => f.k === 'boom');
+    const boomN = booms.find((f) => f.kind === 'nuke');
+    const boomC = booms.find((f) => f.kind === 'default');
+    assert(
+      boomN && boomN.x === 8 && boomN.y === 6 && boomN.ex === ex1 && boomN.ey === ey1 && boomN.range === 2 && boomN.owner === p.id &&
+        boomC && boomC.x === 8 && boomC.y === 7 && boomC.owner === q.id && room.bombs.length === 0,
+      'v2: fx boom do NUKE sai com x/y da casa e ex/ey do centro em px; a bomba comum dentro do círculo estoura em reação em cadeia'
+    );
+    const flameKeys = new Set(room.flames.map((f) => f.x + ',' + f.y));
+    assert(
+      eqSets(flameKeys, expect1) && flameKeys.size === 10,
+      'v2: chamas do NUKE fracionário = exatamente nukeBlastCellsAt(ex, ey, raio, mapa) (10 casas; paredes e limites fora)'
+    );
+    assert(
+      room.map[6][9] === S.T_EMPTY && room.map[6][10] === S.T_BRICK && room.map[5][8] === S.T_WALL &&
+        fxLog.some((f) => f.k === 'brick' && f.x === 9 && f.y === 6) &&
+        !fxLog.some((f) => f.k === 'brick' && f.x === 10 && f.y === 6),
+      'v2: explosão fracionária destrói o tijolo dentro do círculo (9,6), preserva o de fora (10,6) e a parede (8,5)'
+    );
+    const expTr = room.devTrace.filter((e) => e.t === 'explode');
+    const expN = expTr.find((e) => e.kind === 'nuke');
+    const expD = expTr.find((e) => e.kind === 'default');
+    assert(
+      expN && expN.ex === ex1 && expN.ey === ey1 && expN.x === 8 && expN.y === 6 && expN.range === 2 && expN.cells === 10 &&
+        expD && expD.cells === 5 && expD.x === 8 && expD.y === 7 && room.devTrace.some((e) => e.t === 'brick' && e.x === 9 && e.y === 6),
+      'v2: trace (dev-only) explode registra ex/ey/raio/casas do NUKE (10) e da reação em cadeia (5)'
+    );
+    assert(p.alive === true && q.alive === true && p.activeDefault === 0 && p.activeBombs === 0, 'v2: Ana (fora da área) e Bia sobrevivem ao 1º NUKE; slots são liberados');
+
+    // ---- 2) NUKE com +alcance (range 4 -> raio 2,75), alvo legado {x,y} ----
+    const t1 = explodeAt + 100;
+    p.range = 4;
+    p.nuke = 1;
+    place(p, 7, 6);
+    room.devTrace.length = 0;
+    const ok2 = S.placeNuke(room, p, t1, { x: 8, y: 6 }, 22);
+    const b2 = room.bombs.find((b) => b.kind === 'nuke');
+    const snap2 = S.snapshot(room, t1);
+    assert(
+      ok2 && b2 && b2.x === 8 && b2.y === 6 && b2.ex === 8.5 * T && b2.ey === 6.5 * T && b2.range === 2.75 && b2.req === 22 &&
+        p.nuke === 0 &&
+        snap2.bombs.length === 1 && snap2.bombs[0].ex === 8.5 * T && snap2.bombs[0].ey === 6.5 * T && snap2.bombs[0].range === 2.75,
+      'v2: segundo NUKE com +alcance (range 4) tem raio 2,75; o legado {x,y} vira o centro da casa em ex/ey (snapshot confirma)'
+    );
+    const plantTr = room.devTrace.find((e) => e.t === 'plant' && e.kind === 'nuke' && e.id === p.id);
+    assert(
+      plantTr && plantTr.ex === 8.5 * T && plantTr.ey === 6.5 * T && plantTr.range === 2.75,
+      'v2: trace (dev-only) plant registra o NUKE com ex/ey e raio 2,75'
+    );
+    const expect2 = cellSet(S.nukeBlastCellsAt(8.5 * T, 6.5 * T, 2.75, room.map));
+    assert(
+      expect2.size === 20 && expect2.has('10,6') && expect2.has('7,4') && !expect2.has('8,5'),
+      'v2: círculo do NUKE com +alcance (raio 2,75) cobre 20 casas neste mapa (inclui o tijolo (10,6) e exclui a parede (8,5))'
+    );
+    place(p, 2, 1);
+    const boomAt2 = t1 + S.FUSE_MS;
+    S.tickRoom(room, boomAt2);
+    const nukeBooms = fxLog.filter((f) => f.k === 'boom' && f.kind === 'nuke');
+    const boom2 = nukeBooms[nukeBooms.length - 1];
+    const flame2 = new Set(room.flames.map((f) => f.x + ',' + f.y));
+    assert(
+      nukeBooms.length === 2 && boom2 && boom2.x === 8 && boom2.y === 6 && boom2.ex === 8.5 * T && boom2.ey === 6.5 * T && boom2.range === 2.75 &&
+        eqSets(flame2, expect2) && room.map[6][10] === S.T_EMPTY && room.map[5][8] === S.T_WALL,
+      'v2: explosão do NUKE com +alcance (2,75) estoura no centro exato, queima exatamente as 20 casas e destrói o tijolo (10,6)'
+    );
+
+    // ---- 3) dangerMap fracionário: círculo medido do centro ex/ey ----
+    const evSave = room.events;
+    room.events = null;
+    room.flames = [];
+    room.bombs = [];
+    room.powerups = [];
+    const exF = 8 * T + 17.3;
+    const eyF = 6 * T + 30;
+    room.bombs.push({
+      id: 990001, kind: 'nuke', x: 8, y: 6, ex: exF, ey: eyF, range: 2, explodeAt: 5000, exploding: false, ownerId: p.id, owner: p,
+    });
+    const dm = S.dangerMap(room, null, 4000);
+    const expDanger = cellSet(S.nukeBlastCellsAt(exF, eyF, 2, room.map));
+    const markedKeys = [];
+    let markedBad = 0;
+    for (let y = 0; y < S.ROWS; y++) {
+      for (let x = 0; x < S.COLS; x++) {
+        if (dm[y][x] === 5000) markedKeys.push(x + ',' + y);
+        else if (dm[y][x] !== Infinity) markedBad++;
+      }
+    }
+    assert(
+      expDanger.size === 10 && markedBad === 0 && eqSets(new Set(markedKeys), expDanger) &&
+        dm[6][8] === 5000 && dm[6][9] === 5000 && dm[6][10] === Infinity && dm[5][8] === Infinity && dm[2][1] === Infinity,
+      'v2: dangerMap fracionário marca exatamente as 10 casas de nukeBlastCellsAt(ex,ey,2,mapa) no instante da explosão (tijolo fora e parede não)'
+    );
+
+    // ---- 4) anel do fechamento da arena no dangerMap ----
+    room.bombs = [];
+    room.events = { bounds: { l: 4, r: 10, t: 3, b: 9 }, shrinkDone: false, nextShrinkAt: 5000 };
+    const dr = S.dangerMap(room, null, 4000);
+    const ring = new Set();
+    for (let y = 3; y <= 9; y++) {
+      ring.add('4,' + y);
+      ring.add('10,' + y);
+    }
+    for (let x = 4; x <= 10; x++) {
+      ring.add(x + ',3');
+      ring.add(x + ',9');
+    }
+    let ringMarked = 0;
+    let ringOk = true;
+    for (let y = 0; y < S.ROWS; y++) {
+      for (let x = 0; x < S.COLS; x++) {
+        const k = x + ',' + y;
+        if (ring.has(k)) {
+          if (dr[y][x] === 5000) ringMarked++;
+          else ringOk = false;
+        } else if (dr[y][x] !== Infinity) ringOk = false;
+      }
+    }
+    assert(
+      ring.size === 24 && ringMarked === 24 && ringOk && dr[3][4] === 5000 && dr[9][10] === 5000 && dr[4][5] === Infinity && dr[6][7] === Infinity,
+      'v2: dangerMap marca as 24 casas do próximo anel do fechamento (4..10 × 3..9 rumo ao alvo 5×5) com o instante nextShrinkAt e deixa o miolo livre'
+    );
+    room.events = { bounds: { l: 4, r: 10, t: 3, b: 9 }, shrinkDone: true, nextShrinkAt: 5000 };
+    const dd = S.dangerMap(room, null, 4000);
+    room.events = { bounds: { l: 4, r: 10, t: 3, b: 9 }, shrinkDone: false, nextShrinkAt: null };
+    const dn = S.dangerMap(room, null, 4000);
+    assert(
+      dd[3][4] === Infinity && dn[3][4] === Infinity && dd[6][7] === Infinity && dn[6][7] === Infinity,
+      'v2: sem próximo fechamento (shrinkDone ou nextShrinkAt nulo) o dangerMap não marca anel'
+    );
+
+    // ---- 5) fechamento do anel: vira parede, mata quem está no anel (trace die arena) e poupa o miolo ----
+    room.events = {
+      nextWallAt: null, nextShrinkAt: 6000, shrinking: true, shrinkDone: false, wallsOpened: 0,
+      bounds: { l: 4, r: 10, t: 3, b: 9 }, warnWall: null,
+    };
+    room.bombs = [];
+    room.flames = [];
+    room.powerups = [];
+    place(p, 4, 6);
+    place(q, 7, 6);
+    p.alive = true;
+    q.alive = true;
+    room.phase = 'playing';
+    room.devTrace.length = 0;
+    S.tickRoom(room, 6010);
+    const traceOut = room.devTrace.slice();
+    const pDie = traceOut.find((e) => e.t === 'die' && e.id === p.id);
+    const evNow = room.events;
+    assert(
+      p.alive === false && q.alive === true && pDie && pDie.kind === 'arena' && pDie.boom === null &&
+        typeof pDie.at === 'number' && evNow.bounds.l === 5 && evNow.bounds.r === 9 && evNow.bounds.t === 4 && evNow.bounds.b === 8 &&
+        evNow.shrinkDone === true &&
+        room.map[6][4] === S.T_WALL && room.map[6][10] === S.T_WALL && room.map[3][7] === S.T_WALL && room.map[9][7] === S.T_WALL &&
+        room.map[6][7] === S.T_EMPTY &&
+        fxLog.some((f) => f.k === 'shrink' && Array.isArray(f.cells) && f.cells.length === 24 && f.w === 5 && f.h === 5),
+      'v2: fechamento do anel sela 24 casas em paredes (4..10 × 3..9 → 5×5), mata quem está no anel com trace die arena e poupa o miolo'
+    );
+    assert(
+      traceOut.some((e) => e.t === 'die' && e.id === p.id && e.kind === 'arena' && e.x === 4.5 * T && e.y === 6.5 * T) &&
+        room.winnerId === q.id,
+      'v2: vítima do anel registra posição em px no trace e a rodada termina com o sobrevivente do miolo'
+    );
+    room.events = evSave;
+  } finally {
+    delete room.fx;
+    room.fx = [];
+    S.rooms.delete(room.code);
+  }
+}
+
+// v2: botlab headless (scripts/botlab.js) rodando partidas reais com o servidor
+// in-process, clock virtual e seed determinística. Cobre movimento contínuo,
+// habilidades, empurrão da Neve, NUKE com carga >= 0,45 s, fuga e ausência de
+// travamento (stuckPlan baixo, todos andando).
+async function testV2BotlabHeadless() {
+  console.log('\n[16] v2: botlab headless — bots contínuos, habilidades, empurrão, NUKE (hold ≥ 0,45 s) e fuga');
+  const { runBotlab, formatReport } = require('../scripts/botlab.js');
+  const opts = { bots: 4, difficulty: 'hard,easy,medium,hard', chars: 'robo,neve,maga,robo', maxTime: 600000, seed: 5, quiet: true };
+  const t0 = Date.now();
+  const res = await runBotlab(opts);
+  const wallMs = Date.now() - t0;
+  const s = res.summary;
+  const ev = res.events;
+  // Regras, não números congelados de uma execução: a partida roda até o tempo virtual ou até alguém vencer a partida
+  // (fim-de-partida), concluindo rodadas completas. (Mudanças de velocidade/equilíbrio alteram rodadas e contagens.)
+  assert(
+    res.meta && res.meta.tool === 'botlab (dev-only)' && s.seed === 5 && s.virtualMs > 0 && s.virtualMs <= 600000 &&
+      ((s.stopReason === 'tempo' && s.virtualMs === 600000 && s.phase === 'playing') ||
+        (s.stopReason === 'fim-de-partida' && s.phase === 'matchEnd')) &&
+      wallMs < 60000 && s.roundsPlayed >= 1 && s.round >= 1,
+    `v2 botlab: partida headless (seed 5, 4 bots, até 600 s virtuais) roda em ${wallMs} ms reais, conclui ${s.roundsPlayed} rodada(s) e termina por ${s.stopReason === 'fim-de-partida' ? 'fim de partida' : 'tempo'} (${Math.round(s.virtualMs / 1000)} s virtuais)`
+  );
+  // A dificuldade pedida é respeitada; o personagem pode ter sido trocado ao fim da partida (regra do jogo).
+  const validChars = ['robo', 'neve', 'maga'];
+  assert(
+    s.players.length === 4 && s.players.map((p) => p.level).join(',') === 'hard,easy,medium,hard' &&
+      s.players.every((p) => validChars.includes(p.char)),
+    `v2 botlab: dificuldades batem com o pedido (hard,easy,medium,hard) e personagens são válidos (${s.players.map((p) => p.char + '/' + p.level).join(', ')})`
+  );
+  // Movimento contínuo: posições fora do centro da casa nas amostras, curvas e pico de velocidade.
+  const offCenter = (v) => {
+    const r = ((v % 48) + 48) % 48;
+    return Math.abs(r - 24) > 0.15;
+  };
+  const midSamples = res.samples.filter((sm) => sm.p.some((a) => a[4] === 1 && (offCenter(a[1]) || offCenter(a[2])))).length;
+  assert(
+    midSamples > 500 && s.midCellStops > 0 &&
+      s.players.every((p) => p.movedPx > 3000 && p.turns > 0 && p.speedCruiseCellsPerSec > 3 && p.maxSpeedCellsPerSec >= p.speedCruiseCellsPerSec),
+    `v2 botlab: bots andam por pixel (${midSamples} amostras fora do centro da casa, ${s.midCellStops} paradas entre casas) e todos se movimentam (movedPx > 3000, curvas > 0, cruzeiro > 3 casas/s; pico nunca abaixo do cruzeiro)`
+  );
+  // Velocidade: bots não têm bônus de fuga — o cruzeiro é o mesmo do humano (3,33 casas/s no nível 0) e o pico
+  // acima dele só pode vir de +velocidade coletado (os dois lados usam o mesmo stepMsForPlayer). Reação rápida a bombas alheias.
+  assert(
+    s.players.every((p) => Math.abs(p.speedCruiseCellsPerSec - 1000 / 300) < 0.02) &&
+      s.reactionSamples > 50 && s.reactionAvgMs != null && s.reactionAvgMs < 200,
+    `v2 botlab: bots andam no mesmo cruzeiro do humano (3,33 casas/s), sem bônus de fuga (pico ${s.players.map((p) => p.maxSpeedCellsPerSec).join('/')} só por +velocidade) e reagem a bombas alheias (${s.reactionSamples} reações, média ~${s.reactionAvgMs} ms)`
+  );
+  // Sem travamento: stuckPlan baixo por bot e nenhum bot parado muito tempo sem plano.
+  assert(
+    s.stuckPlan <= 20 && s.players.every((p) => p.stuckPlan <= 8) && s.idleWait < 600 &&
+      ev.filter((e) => e.t === 'stuck').length <= 40,
+    `v2 botlab: sem travamento — travado-com-plano=${s.stuckPlan} (máx por bot ${Math.max(...s.players.map((p) => p.stuckPlan))}), parado-sem-plano=${s.idleWait}, replanejamentos por stuck=${ev.filter((e) => e.t === 'stuck').length}`
+  );
+  // Habilidades: todos os três personagens usam a ativa e todas dão certo.
+  const by = s.abilities.byCharWhy;
+  const neve = s.players.find((p) => p.char === 'neve');
+  const maga = s.players.find((p) => p.char === 'maga');
+  const robos = s.players.filter((p) => p.char === 'robo');
+  const magaOk = (by['maga:powerup:ok'] || 0) + (by['maga:cerco:ok'] || 0) + (by['maga:encurralada:ok'] || 0);
+  // Revisão precision/Neve: o Neve só congela com critério (salvar/abater/bloquear)
+  // ou erra pela escada de baixa precisão (congelar-chute = ingênuo; congelar-erro =
+  // alvo pior/empurrar demais). Nada do comportamento antigo ("congelar" genérico) pode voltar.
+  const neveWhys = ['salvar', 'abater', 'bloquear', 'congelar-erro', 'congelar-chute'];
+  const neveValid = neveWhys.reduce((n, w) => n + (by['neve:' + w + ':ok'] || 0), 0);
+  const neveStray = Object.keys(by).filter((k) => k.startsWith('neve:') && !neveWhys.some((w) => k === 'neve:' + w + ':ok'));
+  const neveEv = ev.filter((e) => e.t === 'ability' && e.char === 'neve');
+  const neveErrOk = new Set([null, 'target', 'overpush', 'naive', 'margin']);
+  assert(
+    s.abilities.total >= 20 && s.abilities.ok === s.abilities.total && s.abilities.failed === 0 &&
+      (by['robo:reativo:ok'] || 0) >= 4 && neveValid >= 4 && neveStray.length === 0 && magaOk >= 4 &&
+      robos.every((p) => p.abilityOk >= 2) && maga.abilityOk >= 4 && neve.abilityOk >= 4,
+    `v2 botlab: habilidades usadas por Robô (reativo=${by['robo:reativo:ok'] || 0}), Maga (powerup=${by['maga:powerup:ok'] || 0}, cerco=${by['maga:cerco:ok'] || 0}, encurralada=${by['maga:encurralada:ok'] || 0}) e Neve (${neveWhys.map((w) => w + '=' + (by['neve:' + w + ':ok'] || 0)).join(', ')}) sem falhas (total ${s.abilities.total})`
+  );
+  assert(
+    neveEv.length === neve.abilityOk && neveEv.every((e) => e.ok && neveWhys.includes(e.why) && neveErrOk.has(e.err) &&
+      (e.err === null ? ['salvar', 'abater', 'bloquear'].includes(e.why) : e.err === 'naive' ? e.why === 'congelar-chute' : true) &&
+      e.precision === neve.precision && e.precision === 0.35),
+    `v2 botlab: Neve (easy, precisão 0.35) só usa os motivos novos da IA — critério (salvar/abater/bloquear) ou erro da escada (chute/erro) — com a precisão efetiva registrada no evento (${neveEv.length} eventos)`
+  );
+  // Boneco de Neve: empurrões contabilizados batem com os eventos push do trace
+  // (o empurrão forçado do plano B é verificado deterministicamente no bloco [17]).
+  const pushEv = ev.filter((e) => e.t === 'push');
+  assert(
+    pushEv.length === neve.pushes &&
+      pushEv.every((e) => e.id === neve.id && Array.isArray(e.from) && Array.isArray(e.to) && e.bomb != null) &&
+      neve.abilityOk >= neve.pushes,
+    `v2 botlab: empurrões do Neve batem com os eventos push do trace (${neve.pushes} empurrões, ${pushEv.length} eventos push; empurrão do plano B coberto no bloco [17])`
+  );
+  // NUKE: regras de carga/lançamento/aborto (sem congelar contagens da execução).
+  const launched = s.nukes.list.filter((n) => n.status === 'launched');
+  const aborted = s.nukes.list.filter((n) => n.status === 'aborted');
+  const charging = s.nukes.list.filter((n) => n.status === 'charging');
+  const radii = new Set(launched.map((n) => n.radius));
+  const validRadii = [2, 2.25, 2.5, 2.75];
+  assert(
+    s.nukes.charges >= 1 && s.nukes.launches >= 1 && launched.length === s.nukes.launches &&
+      s.nukes.charges === launched.length + aborted.length + charging.length && s.nukes.aborted === aborted.length &&
+      launched.every((n) => n.heldMs != null && n.heldMs >= 450 && n.launchAt - n.chargeAt >= 450 && n.cells > 0) &&
+      aborted.every((n) => n.heldMs != null && n.heldMs < 450 && n.launchAt == null && n.abortWhy) &&
+      charging.every((n) => n.heldMs == null) &&
+      s.nukes.explosions >= 1 && s.nukes.explosions <= s.nukes.launches &&
+      s.nukes.selfHarm <= 1 && s.nukes.totalVictims >= 0 && s.nukes.totalVictims <= s.nukes.explosions,
+    `v2 botlab: NUKE — ${s.nukes.launches} lançamento(s) de ${s.nukes.charges} carga(s), todos com hold >= 450 ms, ${aborted.length} aborto(s) abaixo de 450 ms sem lançar, ${charging.length} em andamento, ${s.nukes.explosions} explosão(ões), autodano=${s.nukes.selfHarm}, vítimas=${s.nukes.totalVictims}`
+  );
+  assert(
+    launched.every((n) => validRadii.includes(n.radius)) && ev.filter((e) => e.t === 'nukeLaunch').length === launched.length &&
+      ev.filter((e) => e.t === 'nukeCharge').length === s.nukes.charges &&
+      ev.some((e) => e.t === 'nukeCharge' && Math.abs(e.ex - Math.round(e.ex / 24) * 24) > 0.01),
+    `v2 botlab: NUKE usa raios válidos (${[...radii].sort((a, b) => a - b).join('/')} ∈ 2/2,25/2,5/2,75) e captura centro em px fracionário na carga`
+  );
+  const planted = s.plants.default + s.plants.extra + s.plants.nuke;
+  assert(
+    planted > 0 && s.plants.default > 0 && s.plants.extra >= 0 && s.plants.nuke === s.nukes.launches && s.bricksBroken > 0 &&
+      s.deaths >= 0 && s.selfDeaths >= 0 && s.selfDeaths <= s.deaths,
+    `v2 botlab: ${planted} bombas plantadas (${s.plants.default} padrão, ${s.plants.extra} extra, ${s.plants.nuke} NUKE = lançamentos), ${s.bricksBroken} tijolos quebrados, ${s.deaths} mortes (${s.selfDeaths} autodano)`
+  );
+  const rep = formatReport(res);
+  assert(
+    /Botlab \(dev\) — seed=5/.test(rep) && rep.includes(`NUKE: cargas=${s.nukes.charges}`) &&
+      new RegExp(`Habilidades: total=${s.abilities.total} ok=${s.abilities.ok} falhas=0`).test(rep) &&
+      rep.includes(`empurrões=${neve.pushes}`) && /Rodadas:/.test(rep),
+    'v2 botlab: formatReport gera o relatório legível (cabeçalho, rodadas, NUKE, habilidades e empurrões)'
+  );
+  // Segunda seed: repete as mesmas regras e cobre o empurrão da bomba congelada pelo Boneco de Neve.
+  const res3 = await runBotlab({ ...opts, seed: 3 });
+  const l3 = res3.summary.nukes;
+  const aborted3 = l3.list.filter((n) => n.status === 'aborted');
+  const launched3 = l3.list.filter((n) => n.status === 'launched');
+  const charging3 = l3.list.filter((n) => n.status === 'charging');
+  const neve3 = res3.summary.players.find((p) => p.char === 'neve');
+  const pushEv3 = res3.events.filter((e) => e.t === 'push');
+  assert(
+    res3.summary.seed === 3 && res3.summary.roundsPlayed >= 1 && l3.launches >= 1 && launched3.length === l3.launches &&
+      l3.charges === launched3.length + aborted3.length + charging3.length && l3.aborted === aborted3.length &&
+      launched3.every((n) => n.heldMs != null && n.heldMs >= 450 && n.launchAt - n.chargeAt >= 450 && n.cells > 0) &&
+      aborted3.every((n) => n.heldMs != null && n.heldMs < 450 && n.launchAt == null && n.abortWhy) &&
+      charging3.every((n) => n.heldMs == null) && res3.summary.abilities.failed === 0,
+    'v2 botlab: seed 3 repete as regras — todo lançamento com hold >= 450 ms; aborto só com hold < 450 ms e sem lançar; carga em andamento não lança; habilidades sem falha'
+  );
+  assert(
+    pushEv3.length === neve3.pushes &&
+      pushEv3.every((e) => e.id === neve3.id && Array.isArray(e.from) && Array.isArray(e.to) && e.bomb != null) &&
+      neve3.abilityOk >= neve3.pushes && res3.summary.abilities.ok === res3.summary.abilities.total,
+    `v2 botlab: seed 3 — empurrões do Neve batem com os eventos push do trace (${neve3.pushes} empurrões, ${pushEv3.length} eventos push) e todas as habilidades dão certo`
+  );
+}
+
+// [17] Precisão dos bots como fonte única de dificuldade, override de teste,
+// nova IA do Boneco de Neve (critérios A/B/C/D) e NUKE imune ao congelamento.
+async function testPrecisionNeveNuke() {
+  console.log('\n[17] Precisão dos bots (fonte única), IA do Boneco de Neve (A/B/C/D) e NUKE imune');
+  const S = require('../server.js');
+  const T = S.TILE;
+  const NOW0 = 900000;
+  let seqRoom = 0;
+  const emptyMap = () => Array.from({ length: S.ROWS }, (_, y) =>
+    Array.from({ length: S.COLS }, (_, x) =>
+      (x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY)));
+  const wall = (room, x, y) => { room.map[y][x] = S.T_WALL; };
+  const put = (p, x, y) => {
+    p.cx = x; p.cy = y; p.nx = x; p.ny = y;
+    p.x = (x + 0.5) * T; p.y = (y + 0.5) * T;
+  };
+  const lvOf = (precision) => Object.assign({ key: 't', label: 'Teste' }, S.botTraits(precision));
+  const makeRoom = (enemyChar) => {
+    const room = S.createRoom('T' + (++seqRoom), {});
+    const neve = S.addBot(room, { slot: 0, char: 'neve', level: 'medium' });
+    const enemy = S.addBot(room, { slot: 1, char: enemyChar || 'robo', level: 'medium' });
+    S.startRound(room, NOW0 - 5000);
+    room.map = emptyMap();
+    room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+    room.devTrace = [];
+    return { room, neve, enemy };
+  };
+  const addBomb = (room, owner, placedAt, kind, x, y, ex, ey) => {
+    S.spawnBomb(room, owner, placedAt, kind, x, y, null, ex, ey);
+    return room.bombs[room.bombs.length - 1];
+  };
+
+  // --- botTraits: defaults, fórmulas monótonas, limites e segurança ---
+  assert(
+    S.BOT_PRECISION_DEFAULTS.easy === 0.35 && S.BOT_PRECISION_DEFAULTS.medium === 0.6 && S.BOT_PRECISION_DEFAULTS.hard === 0.8,
+    'precisão: defaults combinados Fácil 0,35 · Médio 0,60 · Difícil 0,80 em BOT_PRECISION_DEFAULTS'
+  );
+  const up = ['bombChance', 'chase'];
+  const down = ['reactMin', 'reactMax', 'hesitateChance', 'hesitateMin', 'hesitateMax', 'escapeSlip', 'jitter', 'cdMin', 'cdMax',
+    'nukeMinScore', 'nukePatienceMs', 'nukeDelayMin', 'nukeDelayMax', 'abilityDelay'];
+  let prevT = null, tSane = true, tMono = true, tWhy = '';
+  for (let i = 0; i <= 100; i++) {
+    const t = S.botTraits(i / 100);
+    for (const k of Object.keys(t)) if (!Number.isFinite(t[k])) { tSane = false; tWhy = k + ' não finito em p=' + (i / 100); }
+    if (!(t.reactMin <= t.reactMax && t.hesitateMin <= t.hesitateMax && t.cdMin <= t.cdMax && t.cdMin > 0 && t.cdMax > 0 &&
+      t.nukeDelayMin <= t.nukeDelayMax && t.nukeDelayMin > 0 && t.hesitateChance >= 0 && t.hesitateChance <= 1 &&
+      t.escapeSlip >= 0 && t.escapeSlip <= 1 && t.jitter >= 0 && t.bombChance >= 0.05 && t.bombChance <= 1 &&
+      t.chase >= 0 && t.chase <= 1 && t.nukeMinScore >= 0 && t.abilityDelay > 0 && t.fleeReplanMs > 0 &&
+      t.reactMin > 0 && t.nukePatienceMs > 0 && t.hesitateMin >= 0)) {
+      tSane = false; tWhy = 'limites violados em p=' + (i / 100);
+    }
+    if (prevT) {
+      for (const k of up) if (t[k] < prevT[k] - 1e-12) { tMono = false; tWhy = k + ' caiu em p=' + (i / 100); }
+      for (const k of down) if (t[k] > prevT[k] + 1e-12) { tMono = false; tWhy = k + ' subiu em p=' + (i / 100); }
+    }
+    prevT = t;
+  }
+  assert(tSane, 'botTraits: traços finitos, positivos e dentro dos limites em p=0..1 (passo 0,01)' + (tSane ? '' : ' — ' + tWhy));
+  assert(tMono, 'botTraits: fórmulas monótonas (reação/hesitação/vacilo/jitter/cadência/NUKE/abilityDelay caem; bombChance/chase sobem com p)' + (tMono ? '' : ' — ' + tWhy));
+  const t0 = S.botTraits(0), t1 = S.botTraits(1);
+  assert(
+    t0.reactMin === 560 && t0.reactMax === 820 && t0.bombChance === 0.05 && t0.chase === 0 && t0.cdMin === 3000 && t0.cdMax === 5200 &&
+      t1.reactMin === 160 && t1.reactMax === 260 && t1.bombChance === 1 && t1.chase === 0.78 && t1.hesitateChance === 0 &&
+      t1.escapeSlip === 0 && t1.cdMin === 400 && t1.cdMax === 800 && t1.abilityDelay === 70 && t1.nukeMinScore === 8 &&
+      S.botTraits(NaN).precision === 0 && S.botTraits(-3).precision === 0 && S.botTraits(9).precision === 1,
+    'botTraits: extremos p=0 (560–820 ms, 5% bomba, sem chase) e p=1 (160–260 ms, 100%, sem erros) + clamp seguro fora de [0,1]'
+  );
+  assert(!/pushSkill/.test(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').match(/function botTraits[\s\S]*?function botPrecisionOf/)[0]) &&
+    /BOT_PRECISION_DEFAULTS = \{ easy: 0\.35, medium: 0\.60, hard: 0\.80 \}/.test(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')),
+    'precision é a fonte única: BOT_PRECISION_DEFAULTS + botTraits(p) sem pushSkill');
+
+  // --- D) bomba fresca de inimigo sem plano: perfeito guarda; baixa precisão erra pela escada ---
+  const freshCase = (level) => {
+    const { room, neve, enemy } = makeRoom('robo');
+    put(neve, 5, 5); put(enemy, 6, 8);
+    const now = NOW0 + 1000;
+    enemy.range = 2; enemy.abilityReadyAt = now + 99999;
+    addBomb(room, enemy, now - 200, 'default', 6, 6);
+    put(neve, 5, 5);
+    S.botNeveFreeze(room, neve, now, null, lvOf(level), false);
+    return { frozen: room.bombs[0].frozenUntil > now, trace: room.devTrace.filter((e) => e.t === 'ability') };
+  };
+  let perfectFreezes = 0;
+  for (let i = 0; i < 40; i++) if (freshCase(1).frozen) perfectFreezes++;
+  assert(perfectFreezes === 0, 'Neve D (precision=1): 40/40 guarda a habilidade diante de bomba fresca de inimigo sem plano (não congela por estar na área)');
+  const errRates = {};
+  for (const P of [0.1, 0.35, 0.6, 0.8]) {
+    let c = 0;
+    const tiers = {};
+    for (let i = 0; i < 300; i++) {
+      const r = freshCase(P);
+      if (r.frozen) { c++; const ev = r.trace.find((e) => e.ok); const k = (ev && ev.err) || '?'; tiers[k] = (tiers[k] || 0) + 1; }
+    }
+    errRates[P] = c / 300;
+    assert(!tiers.margin, `Neve D (precision=${P.toFixed(2)}): erros de congelamento usam a escada (skip/target/overpush/naive), não margem`);
+  }
+  assert(
+    errRates[0.1] > errRates[0.35] && errRates[0.35] > errRates[0.6] && errRates[0.6] > errRates[0.8] && errRates[0.8] < 0.2,
+    `Neve D: taxa de congelamento errado cai conforme a precisão sobe (${Object.entries(errRates).map(([k, v]) => k + '→' + (100 * v).toFixed(1) + '%').join(', ')})`
+  );
+
+  // --- D) inimigo já condenado pelo pavio: perfeito não congela; baixa precisão congela por engano ---
+  const doomedCase = (level) => {
+    const { room, neve, enemy } = makeRoom('robo');
+    put(enemy, 5, 10);
+    wall(room, 4, 10); wall(room, 6, 10); wall(room, 5, 11);
+    const now = NOW0 + 1000;
+    enemy.abilityReadyAt = now + 99999;
+    const b = addBomb(room, enemy, now, 'default', 5, 9); // range 1 cobre o dono em (5,10)
+    put(neve, 4, 8);
+    S.botNeveFreeze(room, neve, now, null, lvOf(level), false);
+    return b.frozenUntil > now;
+  };
+  let doomedPerf = 0;
+  for (let i = 0; i < 30; i++) if (doomedCase(1)) doomedPerf++;
+  let doomedLow = 0;
+  for (let i = 0; i < 200; i++) if (doomedCase(0.1)) doomedLow++;
+  assert(doomedPerf === 0 && doomedLow > 20,
+    `Neve D: bomba inimiga que já mataria o dono no pavio atual nunca congela no perfeito (0/30) e às vezes congela com precision=0.10 (${doomedLow}/200 erro visível)`);
+
+  // --- D) NUKE adjacente nunca é congelada pela IA (nem com erro) ---
+  let nukeFrozen = 0, nukeUsed = 0;
+  for (let i = 0; i < 120; i++) {
+    const { room, neve, enemy } = makeRoom('robo');
+    put(neve, 5, 5); put(enemy, 6, 8); enemy.range = 2;
+    const now = NOW0 + 1000;
+    const nb = addBomb(room, enemy, now - 200, 'nuke', 6, 6, 6.5 * T, 6.5 * T);
+    put(neve, 5, 5);
+    S.botNeveFreeze(room, neve, now, null, lvOf(i % 2 ? 1 : 0.1), false);
+    if (nb.frozenUntil > now || nb.explodeAt !== nb.placedAt + S.FUSE_MS) nukeFrozen++;
+    const ev = room.devTrace.find((e) => e.t === 'ability');
+    if (ev && ev.ok) nukeUsed++;
+  }
+  assert(nukeFrozen === 0 && nukeUsed === 0, 'Neve D: a IA nunca congela (nem gasta a habilidade em) bomba NUKE adjacente — 120 tentativas com precision 1.00 e 0.10');
+
+  // --- B) abate forçado: plano validado antes de congelar + executor empurra até F e foge ---
+  const killRoom = (opts = {}) => {
+    const { room, neve, enemy } = makeRoom(opts.enemyChar || 'robo');
+    for (let y = 5; y <= 10; y++) { wall(room, 4, y); wall(room, 6, y); }
+    wall(room, 5, 11);
+    put(neve, 5, 5); put(enemy, 5, 10);
+    const now = NOW0 + 1000;
+    enemy.abilityReadyAt = opts.ready ? 0 : now + 99999;
+    const b = addBomb(room, neve, now, 'default', 5, 6);
+    b.explodeAt = now + 2000;
+    put(neve, 5, 5);
+    return { room, neve, enemy, b, now, danger: S.dangerMap(room, null, now) };
+  };
+  {
+    const { room, neve, enemy, b, now, danger } = killRoom();
+    const plans = S.botNeveKillPlans(room, neve, now, 350, lvOf(1));
+    const best = plans[0];
+    assert(best && best.k === 3 && best.dir === 2 && best.F.x === 5 && best.F.y === 9 && best.enemyIds.length === 1 && best.own === true,
+      'Neve B: plano ótimo validado antes de congelar (própria bomba em (5,6), dir baixo, F=(5,9), 3 empurrões, inimigo condenado)');
+    assert(S.botNeveFindSave(room, neve, now, 350) === null, 'Neve A>B: com fuga a pé disponível, A não se aplica e B é considerado');
+    const res = S.botNeveFreeze(room, neve, now, danger, lvOf(1), true);
+    assert(res === true && b.frozenUntil === now + S.CHARS.neve.freezeMs && b.explodeAt === now + S.CHARS.neve.freezeMs && neve.frozenBombId === b.id &&
+      neve.ai.nevePlan && neve.ai.nevePlan.k === 3 && neve.ai.nevePlan.F.x === 5 && neve.ai.nevePlan.F.y === 9,
+      'Neve B: em perigo sem A (fuga possível), congela a própria bomba com o plano gravado em ai.nevePlan (novo prazo now+3000)');
+    room.lastTick = now;
+    let enemyDeadAt = null;
+    for (let t = now + 50; t <= now + 4200; t += 50) {
+      S.tickRoom(room, t);
+      if (!enemyDeadAt && !enemy.alive) enemyDeadAt = t - now;
+    }
+    const pushYs = room.devTrace.filter((e) => e.t === 'push').map((e) => e.to[1]);
+    assert(pushYs.join(',') === '7,8,9', `Neve B: executor empurra exatamente 3 casas até F (6→7→8→9) e para de empurrar (${pushYs.join(',')})`);
+    assert(neve.alive === true && enemy.alive === false && enemyDeadAt >= 2900 && enemyDeadAt <= 3100,
+      `Neve B: ao condenar o inimigo o bot para de empurrar e foge; inimigo morre na explosão em F (t=+${enemyDeadAt} ms) e o bot sobrevive`);
+  }
+  {
+    const { room, neve, now, danger } = killRoom({ ready: true });
+    const plans = S.botNeveKillPlans(room, neve, now, 350, lvOf(1));
+    const res = S.botNeveFreeze(room, neve, now, danger, lvOf(1), true);
+    assert(plans.length === 0 && res === false && room.bombs[0].frozenUntil === 0,
+      'Neve D: Robô com escudo pronto (1 explosão não basta) não é condenado — não congela');
+    const m = killRoom({ enemyChar: 'maga', ready: true });
+    const plansM = S.botNeveKillPlans(m.room, m.neve, m.now, 350, lvOf(1));
+    assert(plansM.length === 0 && S.botNeveFreeze(m.room, m.neve, m.now, m.danger, lvOf(1), true) === false,
+      'Neve D: Maga com Salto Arcano pronto alcança casa fora da explosão — não congela');
+    const n = killRoom({ enemyChar: 'neve' });
+    const plansN = S.botNeveKillPlans(n.room, n.neve, n.now, 350, lvOf(1));
+    assert(plansN.length === 0, 'Neve D: Neve inimigo que alcança a vizinhança de F poderia empurrar a bomba — sem plano de abate');
+  }
+
+  // --- A) salva-vidas: só congela se cria fuga viável no novo prazo ---
+  const saveRoom = (blockExit) => {
+    const { room, neve, enemy } = makeRoom('robo');
+    for (let x = 2; x <= 9; x++) { wall(room, x, 5); wall(room, x, 7); }
+    if (blockExit) { for (const x of [10, 11, 12]) { wall(room, x, 5); wall(room, x, 7); } wall(room, 10, 6); }
+    put(neve, 6, 6); put(enemy, 13, 11);
+    const now = NOW0 + 1000;
+    enemy.range = 4; enemy.abilityReadyAt = now + 99999;
+    const b = addBomb(room, enemy, now - 1800, 'default', 5, 6); // range 4, explode em now+400
+    b.range = 4;
+    put(neve, 6, 6);
+    return { room, neve, b, now, danger: S.dangerMap(room, null, now) };
+  };
+  {
+    const { room, neve, b, now, danger } = saveRoom(false);
+    const save = S.botNeveFindSave(room, neve, now, 350);
+    assert(save && save.bomb && save.bomb.id === b.id, 'Neve A: sem congelar não há fuga; congelar a bomba que bloqueia cria rota segura dentro do novo prazo');
+    const res = S.botNeveFreeze(room, neve, now, danger, lvOf(1), true);
+    const ev = room.devTrace.find((e) => e.t === 'ability');
+    assert(res === true && b.frozenUntil === now + 3000 && b.explodeAt === now + 3000 && neve.frozenBombId === b.id && !neve.ai.nevePlan &&
+      ev && ev.why === 'salvar' && ev.err === null && ev.bombId === b.id,
+      'Neve A (precision=1): salva-se congelando só a bomba que bloqueia (why=salvar, sem plano B, sem erro)');
+    const blocked = saveRoom(true);
+    assert(S.botNeveFindSave(blocked.room, blocked.neve, blocked.now, 350) === null &&
+      S.botNeveFreeze(blocked.room, blocked.neve, blocked.now, blocked.danger, lvOf(1), true) === false && blocked.b.frozenUntil === 0,
+      'Neve D: se congelar não cria fuga viável, não gasta a habilidade');
+  }
+
+  // --- Humano Neve × NUKE (mesma regra do servidor: nearbyBomb pula NUKE; aviso NUKE_IMMUNE sem gastar/recarregar) ---
+  {
+    const room = S.createRoom('H' + (++seqRoom), {});
+    const neve = S.addHuman(room, 'humneve00001', 'Neve', null, 'neve');
+    const outro = S.addHuman(room, 'humoutro0001', 'Outro', null, 'robo');
+    S.startRound(room, NOW0 - 5000);
+    room.map = emptyMap(); room.bombs = []; room.flames = []; room.fx = []; room.devTrace = [];
+    put(neve, 5, 5); put(outro, 13, 11); neve.dir = 4;
+    const now = NOW0 + 1000;
+    const nuke = addBomb(room, outro, now - 300, 'nuke', 6, 5, 6.5 * T, 5.5 * T);
+    const pavio = nuke.explodeAt;
+    const res = S.useAbility(room, neve, { dir: 4 }, now);
+    assert(
+      res && res.ok === false && res.code === 'NUKE_IMMUNE' && res.msg === 'Não dá para congelar a bomba nuclear.',
+      'NUKE (Neve humano, só NUKE ao alcance): recusa com NUKE_IMMUNE e o aviso "Não dá para congelar a bomba nuclear."'
+    );
+    assert(
+      nuke.explodeAt === pavio && nuke.frozenUntil === 0 && nuke.frozenBy == null && neve.frozenBombId === 0 &&
+        neve.abilityReadyAt === 0 && !room.fx.some((f) => f.k === 'freeze'),
+      'NUKE (Neve humano): pavio e posição intactos, sem frozenUntil, sem travar frozenBombId, sem recarga e sem fx de congelamento'
+    );
+    // Com uma bomba comum vizinha além da NUKE, o Toque Congelante pula a NUKE e congela a comum.
+    const comum = addBomb(room, outro, now - 300, 'default', 5, 6);
+    const res2 = S.useAbility(room, neve, { dir: 4 }, now);
+    assert(
+      res2 && res2.ok === true && comum.frozenUntil === now + S.CHARS.neve.freezeMs && comum.explodeAt === now + S.CHARS.neve.freezeMs &&
+        neve.frozenBombId === comum.id && nuke.frozenUntil === 0 && nuke.explodeAt === pavio && room.fx.some((f) => f.k === 'freeze' && f.id === comum.id),
+      'NUKE (Neve humano): com NUKE na frente e bomba comum vizinha, o Toque Congelante pula a NUKE e congela a comum'
+    );
+  }
+
+  // --- Fuga: caixa encostada numa vizinha perigosa com a casa atual segura ---
+  // Regressão do caso visto in-game com precision=1: parado na fronteira entre
+  // duas casas, o BFS antigo só olhava os vizinhos e o fallback atravessava a
+  // fronteira de volta — o bot oscilava entre as duas casas até o fogo chegar.
+  {
+    const fr = S.createRoom('FLEE1', { visibility: 'private', allowSpectators: false });
+    fr.map = Array.from({ length: S.ROWS }, () => Array(S.COLS).fill(S.T_EMPTY));
+    fr.bombs = [];
+    const now = 50000;
+    const dg = Array.from({ length: S.ROWS }, () => new Float64Array(S.COLS).fill(Infinity));
+    dg[11][13] = now + 2000; // vizinha de baixo (13,11) vai queimar; (13,10) está segura
+    const CC = (c) => (c + 0.5) * S.TILE;
+    const pBot = { char: 'neve', cx: 13, cy: 10, x: CC(13) - 24, y: CC(10) + 1, speed: 0 };
+    const f1 = S.botFleePath(fr, pBot, now, dg);
+    assert(f1.safe === true && f1.cells.length === 1 && f1.cells[0].x === 13 && f1.cells[0].y === 10 && f1.firstDir === 4,
+      'fuga: com a caixa encostada numa vizinha perigosa e a casa atual segura, volta ao centro da própria casa (não oscila na fronteira)');
+    const f2 = S.botFleePath(fr, { ...pBot, x: CC(13), y: CC(10) }, now, dg);
+    assert(f2.safe === true && f2.cells.length === 0, 'fuga: já no centro da casa segura fica parado (caminho vazio)');
+    const dgBad = Array.from({ length: S.ROWS }, () => new Float64Array(S.COLS).fill(Infinity));
+    dgBad[10][13] = now + 500; // agora a própria casa vai queimar
+    const f3 = S.botFleePath(fr, pBot, now, dgBad);
+    assert(f3.safe === true && f3.cells.length >= 1 && !(f3.cells[0].x === 13 && f3.cells[0].y === 10),
+      'fuga: com a própria casa prestes a queimar, o caminho sai para outra casa');
+  }
+
+  // --- Bomba congelada empurrada pelo Neve: o centro visual (ex/ey) acompanha a casa nova ---
+  // Regressão do bug "bloco de bomba sem colisão": depois do empurrão, o snapshot
+  // continuava mandando ex/ey da casa antiga (centro gravado no plantio), então o
+  // cliente desenhava o bloco na casa antiga (onde não havia mais colisão) e o
+  // Neve parecia atravessá-lo ao entrar na casa liberada.
+  {
+    const room = S.createRoom('PUSH' + (++seqRoom), {});
+    const neve = S.addHuman(room, 'hpush0000001', 'Neve', null, 'neve');
+    const outro = S.addHuman(room, 'hpush0000002', 'Outro', null, 'robo');
+    S.startRound(room, NOW0 - 5000);
+    room.map = emptyMap(); room.bombs = []; room.flames = []; room.fx = [];
+    const now = NOW0 + 2000;
+    put(neve, 4, 5); put(outro, 1, 1);
+    const b = addBomb(room, outro, now - 300, 'default', 3, 5);
+    neve.abilityReadyAt = 0;
+    const fr = S.useAbility(room, neve, { dir: 3 }, now);
+    assert(fr && fr.ok === true && b.frozenUntil > now, 'empurrão: Toque Congelante congela a bomba comum vizinha em (3,5)');
+    // Encosta o Neve na borda direita da bomba (como o cliente faz ao andar contra ela) e empurra para a esquerda.
+    neve.x = 4 * T - 13 + 2; neve.y = (5 + 0.5) * T; neve.cx = 4; neve.cy = 5;
+    const before = S.snapshot(room, now + 10).bombs.find((x) => x.id === b.id);
+    const push = S.tryPushFrozenBomb(room, neve, 3, now + 10);
+    const after = S.snapshot(room, now + 20).bombs.find((x) => x.id === b.id);
+    assert(before && before.ex === 3.5 * T && before.ey === 5.5 * T && push && push.ok === true && push.changed === true &&
+      b.x === 2 && b.y === 5 && b.ex === 2.5 * T && b.ey === 5.5 * T &&
+      after && after.x === 2 && after.y === 5 && after.ex === 2.5 * T && after.ey === 5.5 * T,
+      'empurrão: bomba congelada movida de (3,5) para (2,5) tem x/y e centro visual ex/ey no centro da casa nova (snapshot acompanha)');
+    const gameSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'game.js'), 'utf8');
+    const centerFn = (gameSrc.match(/function bombCenterPx\(b\) \{[\s\S]*?\n  \}/) || [''])[0];
+    assert(/kind === 'nuke'/.test(centerFn) && /\(b\.x \+ 0\.5\) \* TILE/.test(centerFn) && /\(b\.y \+ 0\.5\) \* TILE/.test(centerFn),
+      'empurrão: no cliente, bombCenterPx só usa ex/ey do NUKE; bomba comum é sempre desenhada no centro da casa atual (x,y)');
+  }
+
+  // --- Colisão: bomba sob os pés pode ser deixada, mas não reatravessada encostando a caixa ---
+  // Regressão do buraco do "ignore": com a caixa ainda cobrindo a casa da bomba
+  // (ex.: acabou de sair da própria bomba e parou com o centro na casa vizinha),
+  // o passo de volta era aceito e o jogador atravessava a bomba inteira.
+  {
+    const room = S.createRoom('ESC' + (++seqRoom), {});
+    const robo = S.addHuman(room, 'hesc00000001', 'Robo', null, 'robo');
+    S.addHuman(room, 'hesc00000002', 'Outro', null, 'robo');
+    S.startRound(room, NOW0 - 5000);
+    room.map = emptyMap(); room.bombs = []; room.flames = []; room.fx = [];
+    const ws = { roomCode: room.code, pid: robo.id, role: 'player', readyState: 1, send() {} };
+    robo.ws = ws;
+    const move = (seq, x, y, dir, at) => S.handleMessage(ws, { t: 'move', seq, x, y, dir }, at);
+    const now = NOW0 + 2000;
+    put(robo, 3, 5);
+    addBomb(room, robo, now - 100, 'default', 3, 5);
+    move(1, 170, 264, 4, now);
+    assert(robo.x === 170, 'colisão: bomba sob os pés deixa sair andando para a direita');
+    robo.x = 194.5; robo.cx = 4;
+    move(2, 193, 264, 3, now + 30);
+    assert(robo.x === 194.5, 'colisão: com a caixa encostada na casa da bomba (x=194,5) o passo de volta para dentro é recusado');
+    move(3, 196, 264, 4, now + 60);
+    assert(robo.x === 196, 'colisão: o mesmo jogador continua livre para se afastar da bomba');
+    robo.char = 'neve';
+    room.bombs[0].frozenUntil = now + 1000;
+    robo.x = 194.5; robo.cx = 4;
+    move(4, 193, 264, 3, now + 90);
+    assert(robo.x === 194.5, 'colisão: bomba congelada/Neve também não é atravessada quando a caixa só encosta na casa dela');
+  }
+
+  // --- /healthz: precisão efetiva + override ARENA_BOT_PRECISION (clamp/inválido) ---
+  const mainHealth = await (await fetch(BASE + '/healthz')).json();
+  assert(
+    mainHealth.botPrecision && mainHealth.botPrecision.easy === 0.35 && mainHealth.botPrecision.medium === 0.6 && mainHealth.botPrecision.hard === 0.8 &&
+      mainHealth.botPrecisionOverride === null,
+    '/healthz sem override expõe botPrecision {easy:0.35, medium:0.60, hard:0.80} e botPrecisionOverride null'
+  );
+  await withTestServer(3991, { ARENA_BOT_PRECISION: '0.5' }, async ({ health }) => {
+    assert(health.botPrecision.easy === 0.5 && health.botPrecision.medium === 0.5 && health.botPrecision.hard === 0.5 && health.botPrecisionOverride === 0.5,
+      'ARENA_BOT_PRECISION=0.5 aplica 0.5 aos três níveis e aparece em botPrecisionOverride');
+  });
+  await withTestServer(3991, { ARENA_BOT_PRECISION: '7' }, async ({ health }) => {
+    assert(health.botPrecision.easy === 1 && health.botPrecision.hard === 1 && health.botPrecisionOverride === 1,
+      'ARENA_BOT_PRECISION acima de 1 é limitado a 1 (clamp)');
+  });
+  await withTestServer(3991, { ARENA_BOT_PRECISION: '-2' }, async ({ health }) => {
+    assert(health.botPrecision.easy === 0 && health.botPrecision.hard === 0 && health.botPrecisionOverride === 0,
+      'ARENA_BOT_PRECISION negativo é limitado a 0 (clamp)');
+  });
+  await withTestServer(3991, { ARENA_BOT_PRECISION: 'abc' }, async ({ health }) => {
+    assert(health.botPrecision.easy === 0.35 && health.botPrecision.medium === 0.6 && health.botPrecision.hard === 0.8 && health.botPrecisionOverride === null,
+      'ARENA_BOT_PRECISION inválido é ignorado e valem os defaults 0.35/0.60/0.80');
+  });
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), ARENA_BOT_PRECISION: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -2743,6 +3638,19 @@ async function main() {
     assert(
       /se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme o lado em que você encosta/.test(htmlText),
       'ajuda da v1.4.2.6 explica o empurrão desviado quando a bomba congelada está travada numa quina'
+    );
+    // Revisão precision/Neve (sem bump de versão): NUKE imune ao Toque
+    // Congelante e precisão como fonte única da dificuldade dos bots.
+    assert(
+      /imune ao Toque Congelante/.test(htmlText) && /a <b>bomba nuclear é imune<\/b>/.test(htmlText) &&
+        /Não dá para congelar a bomba nuclear/.test(htmlText) && !/congelada pelo Boneco de Neve, fica cravada no alvo/.test(htmlText) &&
+        !/congela uma bomba próxima por 3 s/.test(htmlText),
+      'ajuda: bomba nuclear é imune ao Toque Congelante (não congela nem empurra; aviso sem gastar a habilidade) e o texto antigo de NUKE congelada saiu'
+    );
+    assert(
+      /Cada nível vale por uma <b>precisão<\/b> \(0 a 1\): <b>Fácil 0,35<\/b>, <b>Médio 0,60<\/b> e <b>Difícil 0,80<\/b>/.test(htmlText) &&
+        /todos andam na mesma velocidade dos humanos/.test(htmlText),
+      'ajuda: bots valem por uma precisão (Fácil 0,35 · Médio 0,60 · Difícil 0,80) e andam na mesma velocidade dos humanos'
     );
     assert(
       /Não existe mais botão de troca/.test(htmlText) && /arraste o card/.test(htmlText) && /o ícone ⠿ é sempre o último à direita do card/.test(htmlText) &&
@@ -2791,8 +3699,10 @@ async function main() {
     );
     assert(
       /segure o botão de bomba por 0,45 s/.test(htmlText) && /círculo de raio 2 casas/.test(htmlText) && /até <b>3<\/b> cargas/.test(htmlText) &&
-        /\+0,5 casa por carga de \+alcance/.test(htmlText) && !/0,7 s/.test(htmlText),
-      'v1.5.3: ajuda explica o NUKE (segurar 0,45 s, círculo base de raio 2 que cresce +0,5 casa por +alcance e até 3 cargas)'
+        /\+0,25 casa por carga de \+alcance/.test(htmlText) && /até <b>2,75 casas<\/b>/.test(htmlText) &&
+        /pixel exato/.test(htmlText) && /prévia ao vivo/.test(htmlText) && /toque rápido/.test(htmlText) &&
+        /bomba comum/.test(htmlText) && !/0,7 s/.test(htmlText) && !/\+0,5 casa/.test(htmlText) && !/3,5 casas/.test(htmlText),
+      'v2: ajuda explica o NUKE (segurar 0,45 s, centro no pixel exato, prévia ao vivo durante a carga, toque rápido planta bomba comum, círculo base de raio 2 que cresce +0,25 casa por +alcance até 2,75 e até 3 cargas)'
     );
     assert(
       /recarga de 8 s/.test(htmlText) && !/recarga de 4,5 s/.test(htmlText),
@@ -2930,13 +3840,21 @@ async function main() {
       /const SPAWNS = \[[\s\S]*?\{ x: 1, y: 1,[\s\S]*?\{ x: 13, y: 11,[\s\S]*?\{ x: 13, y: 1,[\s\S]*?\{ x: 1, y: 11,/.test(serverSource),
       'v1.4.2.5: SPAWNS do servidor confirmam 0=sup. esq., 1=inf. dir., 2=sup. dir., 3=inf. esq. (base da ordem visual do lobby)'
     );
-    // v1.5.0: regras do NUKE e tetos de acúmulo no servidor
+    // v1.5.0 / v2: regras do NUKE e tetos de acúmulo no servidor
     assert(
-      /deltas\.push\(\[ndx, ndy\]\)/.test(serverSource) && /NUKE_BLAST_DELTAS = nukeBlastDeltas\(NUKE_RADIUS\)/.test(serverSource) && /kind === 'nuke'/.test(serverSource) &&
+      /function nukeBlastCellsAt\(ex, ey, radius, map\)/.test(serverSource) && /kind === 'nuke'/.test(serverSource) &&
         /case 'nuke'/.test(serverSource) && /p\.nuke = Math\.min\(MAX_NUKE_STACKS/.test(serverSource) &&
         /MAX_SPEED = 3/.test(serverSource) && /MAX_RANGE_STACKS = 3/.test(serverSource) &&
         /MAX_RANGE = 1 \+ MAX_RANGE_STACKS/.test(serverSource) && /MAX_NUKE_STACKS = 3/.test(serverSource),
-      'v1.5.0/v1.5.3: servidor valida o NUKE (círculo dx²+dy²≤raio², case nuke) e limita +velocidade/+alcance a 3 acúmulos e NUKE a 3 cargas'
+      'v1.5.0/v2: servidor valida o NUKE por centro exato (nukeBlastCellsAt, case nuke), limita +velocidade/+alcance a 3 acúmulos e NUKE a 3 cargas'
+    );
+    assert(
+      /const NUKE_RADIUS_STEP = 0\.25/.test(serverSource) && /NUKE_RADIUS_MAX = NUKE_RADIUS \+ NUKE_RADIUS_STEP \* MAX_RANGE_STACKS/.test(serverSource) &&
+        /function nukeRadiusFor\(p\)/.test(serverSource) && /const range = kind === 'nuke' \? nukeRadiusFor\(p\) : p\.range/.test(serverSource) &&
+        /for \(const \[x, y\] of nukeBlastCellsAt\(cen\.ex, cen\.ey, bomb\.range \|\| NUKE_RADIUS, room\.map\)\)/.test(serverSource) &&
+        /function bombCenter\(b\)/.test(serverSource) && /function placeNuke\(room, p, now, msg, req\)/.test(serverSource) &&
+        /function nukeTargetCell\(room, p, msg\)/.test(serverSource) && /NUKE_TARGET_MAX_DIST/.test(serverSource),
+      'v2: servidor usa raio do NUKE 2 + 0,25 por carga (até 2,75), cobertura por centro fracionário e alvo em px {ex, ey} com fallback legado {x, y}'
     );
     assert(
       /frozenBombBlocking/.test(gameJsText) && /BUMP_SEND_MS/.test(gameJsText) && /msg\.bump = 1/.test(gameJsText) &&
@@ -2984,34 +3902,79 @@ async function main() {
         !/const label = p\.name/.test(gameJsText),
       'v1.5.0: HUD sem indicadores de power-ups, selo da sala e apelido flutuante sobre o mapa'
     );
-    // v1.5.0/v1.5.3: NUKE no cliente (carga de 0,45 s, raio 2 + 0,5 por +alcance, alvo até 6 casas, prévia e explosão)
+    // v1.5.0/v2: NUKE no cliente (carga de 0,45 s, raio 2 + 0,25 por +alcance,
+    // centro no pixel exato, prévia ao vivo na carga e prévia do pavio no ponto)
     assert(
-      /NUKE_HOLD_MS = 450/.test(gameJsText) && /NUKE_RADIUS = 2/.test(gameJsText) && /NUKE_RADIUS_STEP = 0\.5/.test(gameJsText) &&
+      /NUKE_HOLD_MS = 450/.test(gameJsText) && /NUKE_RADIUS = 2/.test(gameJsText) && /NUKE_RADIUS_STEP = 0\.25/.test(gameJsText) &&
         /NUKE_RADIUS_MAX = NUKE_RADIUS \+ NUKE_RADIUS_STEP \* 3/.test(gameJsText) && /NUKE_TARGET_MAX_DIST = 6/.test(gameJsText) &&
-        /function nukeBlastCells\(radius\)/.test(gameJsText) && /function nukeRadiusForPlayer\(me\)/.test(gameJsText) &&
+        /function nukeBlastCellsAt\(ex, ey, radius, map\)/.test(gameJsText) && /function bombCenterPx\(b\)/.test(gameJsText) &&
+        /function nukeRadiusForPlayer\(me\)/.test(gameJsText) &&
         /const range = kind === 'nuke' \? nukeRadiusForPlayer\(me\) : \(me\.range \|\| 1\)/.test(gameJsText) &&
         /range: nukeRadiusForPlayer\(me\),\s*\n\s*kind: 'nuke'/.test(gameJsText) &&
-        /drawNukePreview\(snap, cx, cy, b\.x, b\.y, left, now, frozen, b\.range\)/.test(gameJsText) &&
-        /for \(const \[dx, dy\] of nukeBlastCells\(nr\)\)/.test(gameJsText) &&
+        /drawNukePreview\(snap, cx, cy, left, now, frozen, b\.range\)/.test(gameJsText) &&
+        /drawNukeFalling\(cx, cy, left, frozen, now\)/.test(gameJsText) &&
+        /drawNukeChargePreview\(snap, now\)/.test(gameJsText) && /function drawNukeChargePreview\(snap, now\)/.test(gameJsText) &&
+        /for \(const \[x, y\] of nukeBlastCellsAt\(cx, cy, nr, snap\.map\)\)/.test(gameJsText) &&
+        /for \(const \[x, y\] of nukeBlastCellsAt\(ex, ey, nr, snap\.map\)\)/.test(gameJsText) &&
+        !/nukeBlastCells\(/.test(gameJsText) &&
         /const nr = Number\(f\.range\) > 0 \? Number\(f\.range\) : NUKE_RADIUS/.test(gameJsText) &&
-        /NUKE_BLAST_CELLS/.test(gameJsText) && /sendNukeAt/.test(gameJsText) &&
-        /t: 'nuke'/.test(gameJsText) && /pendingNuke/.test(gameJsText) && /updateNukeHold/.test(gameJsText) &&
-        /nuke-armed/.test(gameJsText) && /drawNukePreview/.test(gameJsText) &&
+        /NUKE_BLAST_CELLS/.test(gameJsText) && /sendNukeAt/.test(gameJsText) && /sendNukeAt\(n\.ex, n\.ey\)/.test(gameJsText) &&
+        /t: 'nuke',\s*\n?\s*ex,|sendMsg\(\{ t: 'nuke', ex, ey, req \}\)/.test(gameJsText) && /pendingNuke/.test(gameJsText) &&
+        /updateNukeHold/.test(gameJsText) && /nuke-armed/.test(gameJsText) &&
         /segure 0,45 s para lançar/.test(gameJsText) && !/segure 0,7 s/.test(gameJsText) &&
-        /abilityDesc: '[^']*Recarga: 8 s\.'/.test(gameJsText) && /cooldownMs: 8000, range: 3/.test(gameJsText),
-      'v1.5.3: cliente usa carga de 0,45 s, raio do NUKE 2 + 0,5 por +alcance (prévia, explosão e anéis) e Maga com recarga de 8 s'
+        /abilityDesc: '[^']*Recarga: 8 s\.'/.test(gameJsText) && /cooldownMs: 8000, range: 3/.test(gameJsText) && !/0,5 por carga/.test(gameJsText),
+      'v2: cliente usa carga de 0,45 s, raio do NUKE 2 + 0,25 por +alcance (prévia ao vivo na carga, prévia/explosão/queda/anel no centro exato em px) e Maga com recarga de 8 s'
     );
-    // v1.5.3: servidor com raio dinâmico do NUKE por +alcance
+    // v2: servidor — raio dinâmico, centro fracionário, protocolo px e saúde
     assert(
-      /NUKE_RADIUS_STEP = 0\.5/.test(serverSource) && /function nukeBlastDeltas\(radius\)/.test(serverSource) &&
-        /function nukeRadiusFor\(p\)/.test(serverSource) &&
-        /const range = kind === 'nuke' \? nukeRadiusFor\(p\) : p\.range/.test(serverSource) &&
-        /for \(const \[dx, dy\] of nukeBlastDeltas\(bomb\.range \|\| NUKE_RADIUS\)\)/.test(serverSource) &&
-        /for \(const \[dx, dy\] of nukeBlastDeltas\(b\.range \|\| NUKE_RADIUS\)\)/.test(serverSource) &&
-        /range: nukeNext \? nukeRadiusFor\(p\) : p\.range/.test(serverSource) &&
-        /NUKE_HOLD_MS = 450/.test(serverSource) && /envNumber\('ARENA_MAGA_CD_MS', 8000\)/.test(serverSource) &&
-        /nukeRadiusStep: NUKE_RADIUS_STEP/.test(serverSource) && /nukeRadiusMax: NUKE_RADIUS \+ NUKE_RADIUS_STEP \* MAX_RANGE_STACKS/.test(serverSource),
-      'v1.5.3: servidor calcula o raio do NUKE (2 + 0,5 por carga de +alcance) na bomba, explosão, mapa de perigo e prévia de segurança, com Maga 8 s e carga 0,45 s'
+      /NUKE_RADIUS_STEP = 0\.25/.test(serverSource) && /nukeRadiusStep: NUKE_RADIUS_STEP/.test(serverSource) &&
+        /nukeRadiusMax: NUKE_RADIUS_MAX/.test(serverSource) &&
+        /NUKE_RADIUS_MAX = NUKE_RADIUS \+ NUKE_RADIUS_STEP \* MAX_RANGE_STACKS/.test(serverSource) &&
+        /nukeBlastCells: NUKE_BLAST_CENTERED\.length/.test(serverSource) && /NUKE_HOLD_MS = 450/.test(serverSource) &&
+        /envNumber\('ARENA_MAGA_CD_MS', 8000\)/.test(serverSource),
+      'v2: servidor expõe em /healthz o passo 0,25, o raio máximo 2,75, o raio base 2 e as 13 casas centradas, com Maga 8 s e carga 0,45 s'
+    );
+    // v2: IA dos bots (núcleo contínuo compartilhado, habilidades e NUKE)
+    assert(
+      /function sweepContinuous\(/.test(serverSource) && /function applyClientMove\(/.test(serverSource) &&
+        /function updateBotContinuous\(room, p, now, dt\)/.test(serverSource) && /function botThink\(room, p, now\)/.test(serverSource) &&
+        /function botFollowPath\(room, p, now, dt\)/.test(serverSource) && /function botUseAbility\(/.test(serverSource) &&
+        /function botRoboConsider\(/.test(serverSource) && /function botBlinkBest\(/.test(serverSource) &&
+        /function botNeveFreeze\(/.test(serverSource) && /function botNevePushPlan\(/.test(serverSource) &&
+        /tryPushFrozenBomb\(room, p, dir, now\)/.test(serverSource) && /function botChooseNuke\(/.test(serverSource) &&
+        /function botStartNukeHold\(/.test(serverSource) && /placeNuke\(room, p, now, \{ ex:/.test(serverSource) &&
+        /function dangerMap\(/.test(serverSource) && /function botEscapeInfo\(/.test(serverSource) && /BOT_LEVELS/.test(serverSource),
+      'v2: servidor tem IA de bots com movimento contínuo por waypoints, colisão compartilhada com humanos, habilidades (Robô/Maga/Neve) e NUKE em pixel exato'
+    );
+    // Revisão precision/Neve (sem bump de versão): precisão como fonte única,
+    // override só de teste em /healthz, NUKE imune ao Toque Congelante e a nova
+    // IA do Boneco de Neve (critérios A/B/C/D).
+    const serverNoComments = serverSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    assert(
+      /const BOT_PRECISION_DEFAULTS = \{ easy: 0\.35, medium: 0\.60, hard: 0\.80 \}/.test(serverSource) &&
+        /function botTraits\(precision\)/.test(serverSource) && /process\.env\.ARENA_BOT_PRECISION/.test(serverSource) &&
+        /botPrecision: \{\s*easy: BOT_LEVELS\.easy\.precision/.test(serverSource) && /botPrecisionOverride: BOT_PRECISION_OVERRIDE/.test(serverSource) &&
+        !/pushSkill/.test(serverNoComments) && !/\.skill\b/.test(serverNoComments) && !/stepFactor\s*[=:]/.test(serverNoComments) &&
+        /function botNeveKillPlans\(/.test(serverSource) && /function botNeveFindSave\(/.test(serverSource) &&
+        /function botNeveRunPlan\(/.test(serverSource) && /function botSimBombs\(/.test(serverSource) &&
+        /function botNevePickError\(/.test(serverSource) && /function botEnemyReachable\(/.test(serverSource) &&
+        /function botEnemyShieldReady\(/.test(serverSource) && /function botEnemyReachesNeighbor\(/.test(serverSource),
+      'precision/Neve: BOT_PRECISION_DEFAULTS + botTraits(p) substituem skill/pushSkill, override ARENA_BOT_PRECISION vai para /healthz e o planejador A/B/C/D está no servidor'
+    );
+    assert(
+      /if \(b\.kind === 'nuke'\) continue; \/\/ NUKE é imune ao congelamento/.test(serverSource) &&
+        /code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear\.'/.test(serverSource) &&
+        /function botBombEligibleToFreeze\(b, now\) \{\s*\n\s*return !!b && !b\.exploding && !\(b\.frozenUntil > now\) && b\.kind !== 'nuke'/.test(serverSource) &&
+        /abilityDenied/.test(gameJsText) && /msg && msg\.msg\) toast\(msg\.msg, 2200\)/.test(gameJsText),
+      'nerfe NUKE: useAbility recusa NUKE_IMMUNE sem congelar/recarregar, nearbyBomb pula NUKE, a IA nunca seleciona NUKE e o cliente mostra o aviso existente'
+    );
+    // v2: botlab é ferramenta de desenvolvimento fora do jogo oficial
+    assert(
+      fs.existsSync(path.join(__dirname, '..', 'scripts', 'botlab.js')) &&
+        /"botlab":\s*"node scripts\/botlab\.js"/.test(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) &&
+        !/botlab|BOTLAB|devTrace|traceBot/.test(gameJsText) && /room\.devTrace/.test(serverSource) &&
+        !/devTrace|traceBot/.test(htmlText),
+      'v2: botlab existe em scripts/botlab.js com script npm, é headless e não aparece no cliente/HTML do jogo oficial'
     );
     // v1.5.3: botão de remover jogador humano no lobby (anfitrião, exceto ele mesmo)
     assert(
@@ -3349,24 +4312,35 @@ async function main() {
     }));
     assert(visStates.every((s) => s.html && s.css), 'opções Pública/Código/Privada têm estado ativo estilizado (data-cfg-vis)');
 
-    await testRoomWithBots();
-    await testBotLevels();
-    await testBombPredictionAck();
-    await testTwoHumansFullMatch();
-    await testRoomFullAndLeave();
-    await testLobbyDisconnectFreesSlot();
-    await testArenaEvents();
-    await testSettingsAndPrivateRoom();
-    await testSpectators();
-    await testRoomsApi();
-    await testLobbySwapAndChars();
-    await testCharactersAndAbilities();
-    await testNeveCornerPush();
-    await testBotRandomCharAndSwap();
-    await testTemporaryPowerups();
-    await testV15PowerupCapsAndNukeFlow();
-    await testV15NukeThrowValidation();
-    await testV153LobbyRemoveMagaNukeRange();
+    // Seleção opcional para depuração: SMOKE_ONLY=11,10 roda só esses blocos
+    // (os asserts estáticos acima continuam rodando).
+    const only = (process.env.SMOKE_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const tests = [
+      ['1', testRoomWithBots],
+      ['1b', testBotLevels],
+      ['1c', testBombPredictionAck],
+      ['2', testTwoHumansFullMatch],
+      ['3', testRoomFullAndLeave],
+      ['4', testLobbyDisconnectFreesSlot],
+      ['5', testArenaEvents],
+      ['6', testSettingsAndPrivateRoom],
+      ['7', testSpectators],
+      ['8', testRoomsApi],
+      ['9', testLobbySwapAndChars],
+      ['10', testCharactersAndAbilities],
+      ['10c', testNeveCornerPush],
+      ['10b', testBotRandomCharAndSwap],
+      ['11', testTemporaryPowerups],
+      ['12', testV15PowerupCapsAndNukeFlow],
+      ['13', testV15NukeThrowValidation],
+      ['14', testV153LobbyRemoveMagaNukeRange],
+      ['15', testV2NukeFractional],
+      ['16', testV2BotlabHeadless],
+      ['17', testPrecisionNeveNuke],
+    ];
+    for (const [name, fn] of tests) {
+      if (!only.length || only.includes(name)) await fn();
+    }
 
     assert(!exited, 'servidor não caiu durante os testes');
     console.log(`\nTodos os ${passed} testes passaram.`);

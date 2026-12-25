@@ -31,7 +31,7 @@ const TICK_MS = Math.max(10, envNumber('ARENA_TICK_MS', 50));              // 20
 const GRACE_MS = envNumber('ARENA_GRACE_MS', 25000);          // tempo para reconectar após cair
 const MAX_PLAYERS = 4;
 
-const STEP_BASE = Math.max(10, envNumber('ARENA_STEP_BASE', 145));           // ms por casa no nível de velocidade 0
+const STEP_BASE = Math.max(10, envNumber('ARENA_STEP_BASE', 300));           // ms por casa no nível de velocidade 0
 const STEP_FACTOR = 0.86;        // redução por nível de velocidade
 // v1.5: acúmulos de power-ups limitados a 3x (exceto +bomba, que continua
 // guardando até MAX_EXTRAS). +alcance base é 1, então o efetivo máximo é 4.
@@ -41,36 +41,68 @@ const MAX_RANGE = 1 + MAX_RANGE_STACKS;
 const MAX_BOMBS = 6;
 const MAX_EXTRAS = MAX_BOMBS - 1; // bombas extras que podem ficar guardadas
 // v1.5: NUKE substitui a bomba padrão. O jogador segura o botão por 0,45 s para
-// lançá-la na casa-alvo; a explosão cobre um círculo de raio 2 casas, que cresce
-// +0,5 casa por carga de +alcance ativa no lançamento (máx. 3,5 com 3 cargas).
+// lançá-la no ponto exato (em px) onde começou a segurar; a explosão cobre um
+// círculo de raio 2 casas, que cresce +0,25 casa por carga de +alcance ativa no
+// lançamento (máx. 2,75 com 3 cargas). A cobertura é medida do centro exato do
+// NUKE (px) até o centro de cada casa: a casa entra se a distância for <= raio*TILE.
 const MAX_NUKE_STACKS = 3;
 const NUKE_RADIUS = 2;
-const NUKE_RADIUS_STEP = 0.5;
+const NUKE_RADIUS_STEP = 0.25;
+const NUKE_RADIUS_MAX = NUKE_RADIUS + NUKE_RADIUS_STEP * MAX_RANGE_STACKS; // 2.75
 const NUKE_HOLD_MS = 450;
 const NUKE_TARGET_MAX_DIST = 6;  // distância máx. (Manhattan) entre jogador e alvo
 const NUKE_BLAST_CACHE = new Map();
-function nukeBlastDeltas(radius) {
+const NUKE_BLAST_CACHE_MAX = 600;
+// Casas cobertas pelo NUKE com centro exato (ex, ey em px) e raio em casas:
+// inclui (x, y) se o centro da casa ((x+0.5)*TILE, (y+0.5)*TILE) estiver a uma
+// distância <= raio*TILE + epsilon do centro do NUKE. Paredes fixas (T_WALL)
+// ficam de fora quando o mapa é informado; tijolos e casas livres entram.
+// Centralizado no meio da casa o resultado é idêntico ao círculo por deslocamento
+// de casas (raio 2 = 13 casas); deslocado, o formato muda (ex.: centro na quina
+// da casa: 12 casas no raio 2 e 24 no raio 2,75).
+function nukeBlastCellsAt(ex, ey, radius, map) {
   const r = Number(radius) > 0 ? Number(radius) : NUKE_RADIUS;
-  const key = r.toFixed(2);
-  let deltas = NUKE_BLAST_CACHE.get(key);
-  if (!deltas) {
-    deltas = [];
-    const lim = Math.ceil(r);
-    for (let ndy = -lim; ndy <= lim; ndy++) {
-      for (let ndx = -lim; ndx <= lim; ndx++) {
-        if (ndx * ndx + ndy * ndy <= r * r + 1e-9) deltas.push([ndx, ndy]);
-      }
+  const lim = r * TILE + 1e-6;
+  const c0x = Math.floor(ex / TILE);
+  const c0y = Math.floor(ey / TILE);
+  const cacheKey = map ? '' : r.toFixed(3) + '|' + ex.toFixed(2) + '|' + ey.toFixed(2);
+  let cells = map ? null : NUKE_BLAST_CACHE.get(cacheKey);
+  if (cells) return cells;
+  cells = [];
+  const span = Math.ceil(r) + 1;
+  const y0 = Math.max(0, c0y - span);
+  const y1 = Math.min(ROWS - 1, c0y + span);
+  const x0 = Math.max(0, c0x - span);
+  const x1 = Math.min(COLS - 1, c0x + span);
+  for (let y = y0; y <= y1; y++) {
+    const dy = (y + 0.5) * TILE - ey;
+    for (let x = x0; x <= x1; x++) {
+      const dx = (x + 0.5) * TILE - ex;
+      if (dx * dx + dy * dy > lim * lim) continue;
+      if (map && map[y][x] === T_WALL) continue;
+      cells.push([x, y]);
     }
-    NUKE_BLAST_CACHE.set(key, deltas);
   }
-  return deltas;
+  if (!map) {
+    if (NUKE_BLAST_CACHE.size >= NUKE_BLAST_CACHE_MAX) NUKE_BLAST_CACHE.clear();
+    NUKE_BLAST_CACHE.set(cacheKey, cells);
+  }
+  return cells;
 }
 function nukeRadiusFor(p) {
   const range = p && Number.isFinite(Number(p.range)) ? Number(p.range) : 1;
   const stacks = Math.max(0, Math.min(MAX_RANGE_STACKS, Math.round(range) - 1));
   return NUKE_RADIUS + NUKE_RADIUS_STEP * stacks;
 }
-const NUKE_BLAST_DELTAS = nukeBlastDeltas(NUKE_RADIUS);
+// Centro do NUKE em px: a bomba comum fica sempre no centro da casa atual
+// (x, y) — inclusive depois de empurrada congelada pelo Boneco de Neve —;
+// só o NUKE usa o ponto exato em px (ex, ey) capturado no lançamento.
+function bombCenter(b) {
+  const nuke = !!b && b.kind === 'nuke';
+  const ex = nuke && Number.isFinite(b.ex) ? b.ex : (b.x + 0.5) * TILE;
+  const ey = nuke && Number.isFinite(b.ey) ? b.ey : (b.y + 0.5) * TILE;
+  return { ex, ey };
+}
 let POWERUP_CHANCE = 0.36;
 
 // Movimento contínuo (por pixel): cada jogador tem uma caixa de colisão
@@ -80,6 +112,9 @@ const TILE = 48;
 const HALF = 13;                 // meia largura da caixa de colisão (px)
 const MAP_W = COLS * TILE;
 const MAP_H = ROWS * TILE;
+// Cobertura do NUKE centralizado no meio de uma casa (raio base 2 = 13 casas).
+// Usada no /healthz e como referência de compatibilidade com o formato antigo.
+const NUKE_BLAST_CENTERED = nukeBlastCellsAt(Math.floor(COLS / 2) * TILE + TILE / 2, Math.floor(ROWS / 2) * TILE + TILE / 2, NUKE_RADIUS);
 const MOVE_ALLOW_MS = 260;       // folga na validação de velocidade (jitter/rajadas)
 const MAX_SPECTATORS = 20;
 const REQUEST_TTL_MS = 45000;    // tempo para o anfitrião responder um pedido de entrada
@@ -175,15 +210,82 @@ const SPAWNS = [
 ];
 
 const BOT_NAMES = ['Bit', 'Byte', 'Bug', 'Buzz'];
-// Níveis de dificuldade dos bots. A arte de cada nível fica em public/bots/.
-// easy: reage devagar, erra a fuga às vezes e demora para soltar bombas;
-// medium: comportamento equilibrado (abre caminho, pega power-ups e foge);
-// hard: decide rápido, anda um pouco mais rápido e caça jogadores.
+
+// ---------------------------------------------------------------------------
+// Precisão dos bots (0..1): fonte ÚNICA da dificuldade de inteligência.
+// ---------------------------------------------------------------------------
+// Quanto mais perto de 1, mais perto do jogo perfeito o bot joga; quanto mais
+// perto de 0, mais erra, demora, hesita e desperdiça recursos. Todos os níveis
+// andam na MESMA velocidade dos humanos (sem stepFactor): a precisão só muda
+// decisão/reação. `botTraits(precision)` deriva TODOS os traços por fórmulas
+// monótonas e suaves (seguras em [0,1]) — mudar a dificuldade no futuro é
+// trocar um número só (ou usar ARENA_BOT_PRECISION=0..1 em testes/dev).
+// Valores combinados para o jogo: Fácil 0.35 · Médio 0.60 · Difícil 0.80.
+const BOT_PRECISION_DEFAULTS = { easy: 0.35, medium: 0.60, hard: 0.80 };
+const BOT_PRECISION_OVERRIDE = (() => {
+  const raw = process.env.ARENA_BOT_PRECISION;
+  if (raw == null || String(raw).trim() === '') return null;
+  const v = Number(raw);
+  if (!Number.isFinite(v)) return null;
+  return Math.max(0, Math.min(1, v));
+})();
+function clamp01(v) {
+  const n = Number(v);
+  if (Number.isNaN(n)) return 0;
+  return Math.max(0, Math.min(1, n)); // NaN → 0; ±Infinity → 0/1
+}
+// Fórmulas (q = 1 - p; p = precisão):
+//   reactMin/Max  = 560 - 400·p^1.4  /  820 - 560·p^1.4   (ms)
+//   hesitate      = 0.34·q^1.6 de chance, 80+80·q .. 160+300·q ms
+//   escapeSlip    = 0.5·q^2.2
+//   jitter        = 0.04 + 1.1·q^2
+//   bombChance    = 1 - q^1.2            (0.05..1)
+//   cdMin/cdMax   = 400 + 2600·q^1.4  /  800 + 4400·q^1.6  (ms)
+//   chase         = clamp(1.2·p - 0.42, 0, 1)
+//   nukeMinScore  = 8 + 11·q^1.4
+//   nukePatience  = 2400 + 3600·q^1.3   (ms)
+//   nukeDelay     = 300 + 800·q^1.5 .. 700 + 1700·q^1.5  (ms)
+//   abilityDelay  = 70 + 260·q^1.4      (ms)
+function botTraits(precision) {
+  const p = clamp01(precision);
+  const q = 1 - p;
+  const reactMin = Math.round(560 - 400 * Math.pow(p, 1.4));
+  const reactMax = Math.round(820 - 560 * Math.pow(p, 1.4));
+  const hesitateMin = Math.round(80 + 80 * q);
+  const hesitateMax = Math.round(160 + 300 * q);
+  const cdMin = Math.round(400 + 2600 * Math.pow(q, 1.4));
+  const cdMax = Math.max(cdMin + 100, Math.round(800 + 4400 * Math.pow(q, 1.6)));
+  const nukeDelayMin = Math.round(300 + 800 * Math.pow(q, 1.5));
+  const nukeDelayMax = Math.max(nukeDelayMin + 100, Math.round(700 + 1700 * Math.pow(q, 1.5)));
+  return {
+    precision: p,
+    reactMin, reactMax,
+    hesitateChance: 0.34 * Math.pow(q, 1.6),
+    hesitateMin, hesitateMax,
+    escapeSlip: 0.5 * Math.pow(q, 2.2),
+    jitter: 0.04 + 1.1 * q * q,
+    bombChance: Math.max(0.05, Math.min(1, 1 - Math.pow(q, 1.2))),
+    cdMin, cdMax,
+    chase: Math.max(0, Math.min(1, 1.2 * p - 0.42)),
+    nukeMinScore: 8 + 11 * Math.pow(q, 1.4),
+    nukePatienceMs: Math.round(2400 + 3600 * Math.pow(q, 1.3)),
+    nukeDelayMin, nukeDelayMax,
+    abilityDelay: Math.round(70 + 260 * Math.pow(q, 1.4)),
+    fleeReplanMs: 110,
+  };
+}
+function makeBotLevel(key, label, precision) {
+  const value = BOT_PRECISION_OVERRIDE != null ? BOT_PRECISION_OVERRIDE : precision;
+  return Object.assign({ key, label }, botTraits(value));
+}
 const BOT_LEVELS = {
-  easy: { key: 'easy', label: 'Fácil', bombChance: 0.36, cdMin: 2400, cdMax: 4200, escapeSlip: 0.24, chase: 0, jitter: 0.7, stepFactor: 1.06 },
-  medium: { key: 'medium', label: 'Médio', bombChance: 0.86, cdMin: 1100, cdMax: 1800, escapeSlip: 0.05, chase: 1.0, jitter: 0.25, stepFactor: 1.0 },
-  hard: { key: 'hard', label: 'Difícil', bombChance: 1, cdMin: 450, cdMax: 850, escapeSlip: 0, chase: 0.75, jitter: 0.04, stepFactor: 0.9 },
+  easy: makeBotLevel('easy', 'Fácil', BOT_PRECISION_DEFAULTS.easy),
+  medium: makeBotLevel('medium', 'Médio', BOT_PRECISION_DEFAULTS.medium),
+  hard: makeBotLevel('hard', 'Difícil', BOT_PRECISION_DEFAULTS.hard),
 };
+function botPrecisionOf(lv) {
+  return lv && Number.isFinite(Number(lv.precision)) ? clamp01(lv.precision) : 0.6;
+}
 function cleanBotLevel(v) {
   return v === 'easy' || v === 'hard' ? v : 'medium';
 }
@@ -200,19 +302,23 @@ let reqSeq = 0;
 let swapSeq = 0;
 let bombSeq = 0;
 
+// Gancho de diagnóstico para ferramentas de desenvolvimento (scripts/botlab.js):
+// quando room.devTrace é um array, os eventos da partida (bombas, explosões,
+// habilidades, mortes...) são registrados nele. No jogo oficial room.devTrace é
+// undefined e a função não faz nada.
+function traceBot(room, ev) {
+  if (room && room.devTrace) room.devTrace.push(ev);
+}
+
 function stepMsFor(speed) {
   return Math.round(STEP_BASE * Math.pow(STEP_FACTOR, speed));
 }
 
-// Tempo de passo do jogador: humanos usam a velocidade normal; cada nível de
-// bot aplica seu fator (o Difícil é um pouco mais rápido, o Fácil mais lento).
+// Tempo de passo do jogador: bots e humanos usam exatamente a mesma velocidade
+// para o mesmo nível de +velocidade. A dificuldade do bot é só de inteligência
+// (decisão/reação), nunca de velocidade de caminhada.
 function stepMsForPlayer(p) {
-  const base = stepMsFor(p.speed);
-  if (p && p.isBot) {
-    const lv = BOT_LEVELS[p.botLevel];
-    if (lv && lv.stepFactor !== 1) return Math.max(90, Math.round(base * lv.stepFactor));
-  }
-  return base;
+  return stepMsFor(p.speed);
 }
 
 function speedPxPerMs(speed) {
@@ -349,6 +455,14 @@ const server = http.createServer((req, res) => {
       pushMs: CHARS.neve.pushMs,
       shieldExplosions: 1,
       botSwapChance: BOT_CHAR_SWAP_CHANCE,
+      // Precisão efetiva de cada nível (0..1): fonte única da dificuldade dos
+      // bots. ARENA_BOT_PRECISION (teste/dev) sobrescreve os três de uma vez.
+      botPrecision: {
+        easy: BOT_LEVELS.easy.precision,
+        medium: BOT_LEVELS.medium.precision,
+        hard: BOT_LEVELS.hard.precision,
+      },
+      botPrecisionOverride: BOT_PRECISION_OVERRIDE,
       fuseMs: FUSE_MS,
       // v1.5: tetos de acúmulo (3x; +bomba inalterado) e regras do NUKE
       maxSpeedStacks: MAX_SPEED,
@@ -358,10 +472,11 @@ const server = http.createServer((req, res) => {
       maxNukeStacks: MAX_NUKE_STACKS,
       nukeRadius: NUKE_RADIUS,
       nukeRadiusStep: NUKE_RADIUS_STEP,
-      nukeRadiusMax: NUKE_RADIUS + NUKE_RADIUS_STEP * MAX_RANGE_STACKS,
+      nukeRadiusMax: NUKE_RADIUS_MAX,
       nukeHoldMs: NUKE_HOLD_MS,
       nukeTargetMaxDist: NUKE_TARGET_MAX_DIST,
-      nukeBlastCells: NUKE_BLAST_DELTAS.length,
+      // Cobertura com o NUKE centralizado no meio de uma casa (raio base 2).
+      nukeBlastCells: NUKE_BLAST_CENTERED.length,
     }));
     return;
   }
@@ -515,7 +630,7 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     name,
     isBot,
     botLevel: level,
-    char: isBot ? randomChar() : cleanChar(char),
+    char: isBot ? (char ? cleanChar(char) : randomChar()) : cleanChar(char),
     ws: ws || null,
     connected: true,
     dcAt: 0,
@@ -564,7 +679,7 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     teleportSeq: 0,           // v1.4.1: epoch de teleporte (reconciliação do cliente)
     abilityReadyAt: 0,
     pushReadyAt: 0,
-    ai: isBot ? { level, bombCooldown: 0 } : null,
+    ai: isBot ? makeBotAi(level) : null,
   };
 }
 
@@ -591,7 +706,7 @@ function addBot(room, opts) {
   }
   const level = cleanBotLevel(o.level || o.difficulty);
   const id = 'bot-' + (++botSeq);
-  const p = makePlayer(room, { id, name: 'Bot ' + base, slot, isBot: true, ws: null, botLevel: level, char: 'robo' });
+  const p = makePlayer(room, { id, name: 'Bot ' + base, slot, isBot: true, ws: null, botLevel: level, char: o.char });
   p.connected = true;
   room.players.set(id, p);
   return p;
@@ -718,12 +833,12 @@ function generateMap() {
   return map;
 }
 
-function startMatch(room) {
+function startMatch(room, now) {
   cancelAllSwaps(room, true);
   for (const p of room.players.values()) p.score = 0;
   room.round = 0;
   room.championId = null;
-  startRound(room, Date.now());
+  startRound(room, typeof now === 'number' && Number.isFinite(now) ? now : Date.now());
 }
 
 function startRound(room, now) {
@@ -788,7 +903,7 @@ function startRound(room, now) {
     p.teleportSeq = 0;
     p.abilityReadyAt = 0;
     p.pushReadyAt = 0;
-    if (p.ai) p.ai.bombCooldown = now + 350 + Math.random() * 500;
+    if (p.ai) resetBotAi(p, now);
   }
 
   room.fx.push({ k: 'roundStart', round: room.round });
@@ -1119,12 +1234,15 @@ function tryStartMove(room, p, d) {
   return true;
 }
 
-function collectPowerup(room, p, now) {
-  const idx = room.powerups.findIndex((u) => u.x === p.cx && u.y === p.cy);
+function collectPowerup(room, p, now, cx, cy) {
+  const px = Number.isInteger(cx) ? cx : Math.floor(p.x / TILE);
+  const py = Number.isInteger(cy) ? cy : Math.floor(p.y / TILE);
+  const idx = room.powerups.findIndex((u) => u.x === px && u.y === py);
   if (idx === -1) return;
   updateTemporaryBuffs(room, p, now);
   const u = room.powerups[idx];
   room.powerups.splice(idx, 1);
+  traceBot(room, { t: 'pickup', id: p.id, kind: u.k, x: px, y: py, at: now });
   if (u.k === 'b') {
     // Bomba extra: fica guardada e só é usada quando a padrão está recarregando.
     p.extraBombs = Math.min(MAX_EXTRAS, (p.extraBombs || 0) + 1);
@@ -1141,19 +1259,11 @@ function collectPowerup(room, p, now) {
     // v1.5: NUKE fica armado como arma da bomba padrão (até 3 cargas).
     p.nuke = Math.min(MAX_NUKE_STACKS, (p.nuke || 0) + 1);
   }
-  room.fx.push({ k: 'pickup', x: p.cx, y: p.cy, kind: u.k, id: p.id, char: p.char });
+  room.fx.push({ k: 'pickup', x: px, y: py, kind: u.k, id: p.id, char: p.char });
 }
 
-// Posição (centro, em px) de qualquer jogador: humanos usam x/y contínuos;
-// bots derivam da interpolação casa atual → casa alvo (prog/stepMs).
+// Posição (centro, em px) de qualquer jogador: humanos e bots usam x/y contínuos.
 function playerPos(p) {
-  if (p.isBot) {
-    const t = isMoving(p) ? Math.max(0, Math.min(1, p.prog / p.stepMs)) : 0;
-    return {
-      x: (p.cx + (p.nx - p.cx) * t + 0.5) * TILE,
-      y: (p.cy + (p.ny - p.cy) * t + 0.5) * TILE,
-    };
-  }
   return { x: p.x, y: p.y };
 }
 
@@ -1177,16 +1287,30 @@ function bombsOverlapping(room, x, y) {
   return out;
 }
 
+// A bomba numa casa que a caixa já ocupava ao começar o passo só continua
+// ignorada enquanto o passo não aproxima o centro do jogador dessa casa: o
+// jogador consegue sair (a bomba plantada sob os pés) e nunca voltar para
+// dentro dela — antes bastava encostar a caixa na casa da bomba para atravessá-la.
+function bombEscapeAllowed(fromX, fromY, x, y, bx, by) {
+  const x0 = bx * TILE, x1 = x0 + TILE, y0 = by * TILE, y1 = y0 + TILE;
+  const dist = (px, py) => Math.max(0, x0 - px, px - x1) + Math.max(0, y0 - py, py - y1);
+  return dist(x, y) >= dist(fromX, fromY) - 1e-9;
+}
+
 // A caixa do jogador só pode ocupar casas vazias (paredes/tijolos bloqueiam) e
 // sem bombas, exceto as já ignoradas (a bomba sob o jogador ao sair dela).
-function canOccupy(room, x, y, ignoreBombs) {
+function canOccupy(room, x, y, ignoreBombs, fromX, fromY) {
   if (x < HALF || y < HALF || x > MAP_W - HALF || y > MAP_H - HALF) return false;
   const c = boxCells(x, y);
   for (let cy = c.t; cy <= c.b; cy++) {
     for (let cx = c.l; cx <= c.r; cx++) {
       if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
       if (room.map[cy][cx] !== T_EMPTY) return false;
-      if (bombAt(room, cx, cy) && !(ignoreBombs && ignoreBombs.has(key(cx, cy)))) return false;
+      if (bombAt(room, cx, cy)) {
+        const ignored = ignoreBombs && ignoreBombs.has(key(cx, cy)) &&
+          bombEscapeAllowed(fromX, fromY, x, y, cx, cy);
+        if (!ignored) return false;
+      }
     }
   }
   return true;
@@ -1214,6 +1338,60 @@ function refillMoveTokens(p, now) {
   return cap;
 }
 
+// ---------------------------------------------------------------------------
+// Núcleo de movimento contínuo (px) compartilhado por humanos e bots
+// ---------------------------------------------------------------------------
+// A caixa do jogador (HALF px) anda de (p.x, p.y) até (x, y) em linha reta; a
+// colisão é conferida em amostras de até 6 px com canOccupy/bombsOverlapping
+// (paredes, tijolos, bombas e limites). Com opts.avoidFlames (bots), amostras
+// sobre chamas ativas também são recusadas — o bot nunca pisa no fogo visível.
+function boxInActiveFlames(room, x, y, now) {
+  if (!room.flames.length) return false;
+  const c = boxCells(x, y);
+  for (const f of room.flames) {
+    if (f.until > now && f.x >= c.l && f.x <= c.r && f.y >= c.t && f.y <= c.b) return true;
+  }
+  return false;
+}
+function dirFromVec(dx, dy) {
+  if (!dx && !dy) return 0;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 4 : 3;
+  return dy >= 0 ? 2 : 1;
+}
+function sweepContinuous(room, p, x, y, opts) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x < HALF || y < HALF || x > MAP_W - HALF || y > MAP_H - HALF) return false;
+  const ignore = bombsOverlapping(room, p.x, p.y);
+  const dist = Math.hypot(x - p.x, y - p.y);
+  const steps = Math.max(1, Math.ceil(dist / 6));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const nx = p.x + (x - p.x) * t;
+    const ny = p.y + (y - p.y) * t;
+    if (!canOccupy(room, nx, ny, ignore, p.x, p.y)) return false;
+    if (opts && opts.avoidFlames && boxInActiveFlames(room, nx, ny, opts.now)) return false;
+  }
+  return true;
+}
+// Efetiva a posição contínua já validada por sweepContinuous: atualiza dir 1–4
+// pelo vetor (quando informado), a casa atual (cx, cy = floor(x/TILE, y/TILE)),
+// os campos de grade (nx, ny, prog) e coleta power-up quando a casa muda.
+function commitContinuous(room, p, x, y, dir, now) {
+  const prevCx = Math.floor(p.x / TILE), prevCy = Math.floor(p.y / TILE);
+  p.lastMoveAt = now;
+  p.x = x;
+  p.y = y;
+  if (dir >= 1 && dir <= 4) p.dir = dir;
+  const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+  p.cx = tx;
+  p.cy = ty;
+  p.nx = tx;
+  p.ny = ty;
+  p.prog = 0;
+  if (tx !== prevCx || ty !== prevCy) collectPowerup(room, p, now, tx, ty);
+  return tx !== prevCx || ty !== prevCy;
+}
+
 // Movimento autoritativo do cliente (por pixel): o jogador local simula a
 // posição contínua (60 fps) e envia (x, y) em px. O servidor confere velocidade
 // máxima (crédito de movimento), limites, colisão em amostras do trajeto
@@ -1231,27 +1409,11 @@ function applyClientMove(room, p, msg, now) {
   const dist = Math.hypot(x - p.x, y - p.y);
   if (dist > p.moveTokens + 0.5) return false;
 
-  const ignore = bombsOverlapping(room, p.x, p.y);
-  const steps = Math.max(1, Math.ceil(dist / 6));
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    if (!canOccupy(room, p.x + (x - p.x) * t, p.y + (y - p.y) * t, ignore)) return false;
-  }
+  if (!sweepContinuous(room, p, x, y, null)) return false;
 
   const dir = Number(msg.dir) | 0;
-  const prevCx = p.cx, prevCy = p.cy;
   p.moveTokens -= dist;
-  p.lastMoveAt = now;
-  p.x = x;
-  p.y = y;
-  if (dir >= 1 && dir <= 4) p.dir = dir;
-  const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
-  p.cx = tx;
-  p.cy = ty;
-  p.nx = tx;
-  p.ny = ty;
-  p.prog = 0;
-  if (tx !== prevCx || ty !== prevCy) collectPowerup(room, p, now);
+  commitContinuous(room, p, x, y, dir >= 1 && dir <= 4 ? dir : 0, now);
   // v1.4.2: bump = o Boneco de Neve está andando contra uma bomba congelada
   // (a posição x/y não muda nessa mensagem; o empurrão move a bomba).
   if (msg.bump === true || msg.bump === 1) {
@@ -1270,6 +1432,8 @@ function movementDir(p, now) {
   return 0;
 }
 
+// Movimento legado por grade (não é mais usado pelos bots, que têm o núcleo
+// contínuo próprio; mantido para referência/testes de compatibilidade).
 function updateMovement(room, p, now, dt) {
   if (isMoving(p)) {
     p.prog += dt;
@@ -1278,8 +1442,7 @@ function updateMovement(room, p, now, dt) {
       p.cx = p.nx;
       p.cy = p.ny;
       p.prog = 0;
-      collectPowerup(room, p, now);
-      if (p.isBot) botChoose(room, p, now);
+      collectPowerup(room, p, now, p.cx, p.cy);
       const d = movementDir(p, now);
       if (d && tryStartMove(room, p, d)) {
         p.prog = Math.max(0, Math.min(overflow, p.stepMs - 1));
@@ -1296,7 +1459,6 @@ function updateMovement(room, p, now, dt) {
       }
     }
   } else {
-    if (p.isBot) botChoose(room, p, now);
     const d = movementDir(p, now);
     if (d && tryStartMove(room, p, d)) {
       if (!p.inputDir) {
@@ -1321,18 +1483,26 @@ function bombAt(room, x, y) {
   return null;
 }
 
+// Casa atual do jogador: o chão sob o centro exato da caixa (px). Vale para
+// humanos e bots (que agora andam por pixel).
 function nearestCell(p) {
-  if (isMoving(p) && p.prog / p.stepMs > 0.5) return [p.nx, p.ny];
-  return [p.cx, p.cy];
+  return [Math.floor(p.x / TILE), Math.floor(p.y / TILE)];
 }
 
-function spawnBomb(room, p, now, kind, x, y, rid) {
+// Planta a bomba. Bombas comuns ficam com o centro no meio da casa (x, y);
+// o NUKE guarda também o centro exato em px (ex, ey) capturado no lançamento —
+// a casa ocupada (x, y) é sempre floor(ex/TILE), floor(ey/TILE).
+function spawnBomb(room, p, now, kind, x, y, rid, ex, ey) {
   const range = kind === 'nuke' ? nukeRadiusFor(p) : p.range;
   const id = ++bombSeq;
+  const cenX = kind === 'nuke' && Number.isFinite(ex) ? ex : (x + 0.5) * TILE;
+  const cenY = kind === 'nuke' && Number.isFinite(ey) ? ey : (y + 0.5) * TILE;
   room.bombs.push({
     id,
     x,
     y,
+    ex: cenX,
+    ey: cenY,
     ownerId: p.id,
     owner: p,
     kind,
@@ -1350,7 +1520,9 @@ function spawnBomb(room, p, now, kind, x, y, rid) {
   p.activeBombs += 1;
   if (isDefaultSlot(kind)) p.activeDefault = (p.activeDefault || 0) + 1;
   if (kind === 'nuke') p.nuke = Math.max(0, (p.nuke || 0) - 1);
-  room.fx.push({ k: 'drop', x, y, id: p.id, req: rid, kind, char: p.char || 'robo' });
+  const fxDrop = { k: 'drop', x, y, ex: cenX, ey: cenY, id: p.id, req: rid, kind, char: p.char || 'robo' };
+  room.fx.push(fxDrop);
+  traceBot(room, { t: 'plant', id: p.id, kind, x, y, ex: cenX, ey: cenY, range, at: now });
   return true;
 }
 
@@ -1374,20 +1546,38 @@ function placeBomb(room, p, now, req) {
   return spawnBomb(room, p, now, kind, x, y, rid);
 }
 
-// v1.5: valida e planta o NUKE na casa-alvo capturada quando o botão começou a
-// ser segurado. O cliente decide o momento (0,45 s); o servidor confere que o
-// jogador está vivo, tem NUKE, o slot padrão está livre e o alvo é uma casa
-// vazia, sem bomba, a uma distância razoável do jogador.
+// v1.5: valida o alvo do NUKE capturado quando o botão começou a ser segurado.
+// O cliente decide o momento (0,45 s) e manda o centro exato em px {ex, ey};
+// por compatibilidade, {x, y} (casas) ainda é aceito e vale o centro da casa.
+// O servidor confere que o alvo está dentro do mapa, que a casa resultante
+// (floor(ex/TILE), floor(ey/TILE)) é uma casa vazia e sem bomba, e que a
+// distância Manhattan entre essa casa e a casa atual do jogador é <= 6.
 function nukeTargetCell(room, p, msg) {
-  const x = Number(msg && msg.x);
-  const y = Number(msg && msg.y);
-  if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+  const m = msg && typeof msg === 'object' ? msg : {};
+  const hasPx = m.ex !== undefined || m.ey !== undefined;
+  let ex;
+  let ey;
+  if (hasPx) {
+    ex = Number(m.ex);
+    ey = Number(m.ey);
+    if (!Number.isFinite(ex) || !Number.isFinite(ey)) return null;
+    if (ex < 0 || ey < 0 || ex > MAP_W || ey > MAP_H) return null;
+  } else {
+    const cx = Number(m.x);
+    const cy = Number(m.y);
+    if (!Number.isInteger(cx) || !Number.isInteger(cy)) return null;
+    if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return null;
+    ex = (cx + 0.5) * TILE;
+    ey = (cy + 0.5) * TILE;
+  }
+  const x = Math.floor(ex / TILE);
+  const y = Math.floor(ey / TILE);
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return null;
   if (room.map[y][x] !== T_EMPTY) return null;
   if (bombAt(room, x, y)) return null;
   const [px, py] = nearestCell(p);
   if (Math.abs(x - px) + Math.abs(y - py) > NUKE_TARGET_MAX_DIST) return null;
-  return [x, y];
+  return { x, y, ex, ey };
 }
 
 function placeNuke(room, p, now, msg, req) {
@@ -1398,9 +1588,8 @@ function placeNuke(room, p, now, msg, req) {
   if (p.activeBombs >= MAX_BOMBS) return false;
   const target = nukeTargetCell(room, p, msg);
   if (!target) return false;
-  const [x, y] = target;
   const rid = Number.isInteger(req) && req > 0 ? req : null;
-  return spawnBomb(room, p, now, 'nuke', x, y, rid);
+  return spawnBomb(room, p, now, 'nuke', target.x, target.y, rid, target.ex, target.ey);
 }
 
 function rollPowerup() {
@@ -1415,6 +1604,7 @@ function rollPowerup() {
 function destroyBrick(room, x, y, now) {
   room.map[y][x] = T_EMPTY;
   room.fx.push({ k: 'brick', x, y });
+  traceBot(room, { t: 'brick', x, y, at: now });
   if (Math.random() < POWERUP_CHANCE) {
     room.powerups.push({ x, y, k: rollPowerup(), created: now });
   }
@@ -1459,7 +1649,7 @@ function openFixedWall(room, cell) {
 }
 
 // Fecha uma faixa de casas virando paredes; o que estiver nelas é esmagado/limpo.
-function sealCells(room, cells) {
+function sealCells(room, cells, now) {
   const sealed = new Set(cells.map(([x, y]) => key(x, y)));
   room.bombs = room.bombs.filter((b) => {
     if (!sealed.has(key(b.x, b.y))) return true;
@@ -1488,6 +1678,7 @@ function sealCells(room, cells) {
     const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
     stopPlayer(p);
     room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id, cause: 'wall' });
+    traceBot(room, { t: 'die', id: p.id, at: now, x: pos.x, y: pos.y, by: null, kind: 'arena', boom: null, self: false });
   }
 }
 
@@ -1528,7 +1719,7 @@ function peekNextShrink(room) {
   return cells.length ? { sides, cells } : null;
 }
 
-function nextShrinkStep(room) {
+function nextShrinkStep(room, now) {
   const ev = room.events;
   const b = ev.bounds;
   const target = SHRINK_BOUNDS;
@@ -1543,7 +1734,7 @@ function nextShrinkStep(room) {
   if (sides.includes('r')) b.r -= 1;
   if (sides.includes('t')) b.t += 1;
   if (sides.includes('b')) b.b -= 1;
-  sealCells(room, next.cells);
+  sealCells(room, next.cells, now);
   room.fx.push({ k: 'shrink', cells: next.cells, sides, w: b.r - b.l + 1, h: b.b - b.t + 1 });
 
   if (b.l >= target.l && b.r <= target.r && b.t >= target.t && b.b <= target.b) {
@@ -1590,7 +1781,7 @@ function updateArenaEvents(room, now) {
     }
   }
   if (ev.shrinking && !ev.shrinkDone && now >= ev.nextShrinkAt) {
-    const changed = nextShrinkStep(room);
+    const changed = nextShrinkStep(room, now);
     if (changed && !ev.shrinkDone) ev.nextShrinkAt = now + SHRINK_STEP_MS;
   }
 }
@@ -1662,15 +1853,14 @@ function processExplosions(room, now) {
       }
     };
     if (bomb.kind === 'nuke') {
-      // v1.5: NUKE cobre um círculo (raio base 2 + 0,5 por carga de +alcance
-      // capturada no lançamento). Paredes fixas e limites só ficam de fora;
-      // tijolos são destruídos e bombas no círculo entram em reação em cadeia.
-      for (const [dx, dy] of nukeBlastDeltas(bomb.range || NUKE_RADIUS)) {
-        const x = bomb.x + dx;
-        const y = bomb.y + dy;
-        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+      // v2: NUKE cobre o círculo medido do centro exato (ex, ey em px) — o
+      // ponto onde o lançamento começou — até o centro de cada casa, com raio
+      // 2 + 0,25 por carga de +alcance capturada no lançamento. Paredes fixas e
+      // limites ficam de fora; tijolos são destruídos e bombas no círculo
+      // entram em reação em cadeia.
+      const cen = bombCenter(bomb);
+      for (const [x, y] of nukeBlastCellsAt(cen.ex, cen.ey, bomb.range || NUKE_RADIUS, room.map)) {
         const tile = room.map[y][x];
-        if (tile === T_WALL) continue;
         if (tile === T_BRICK) {
           cells.push([x, y]);
           destroyBrick(room, x, y, now);
@@ -1703,9 +1893,17 @@ function processExplosions(room, now) {
       }
     }
 
-    room.fx.push({ k: 'boom', x: bomb.x, y: bomb.y, range: bomb.range, char: bchar, owner: bomb.ownerId, kind: bomb.kind });
+    const boomCen = bombCenter(bomb);
+    room.fx.push({
+      k: 'boom', x: bomb.x, y: bomb.y, ex: boomCen.ex, ey: boomCen.ey,
+      range: bomb.range, char: bchar, owner: bomb.ownerId, kind: bomb.kind,
+    });
+    traceBot(room, {
+      t: 'explode', bomb: bomb.id, kind: bomb.kind || 'default', owner: bomb.ownerId,
+      x: bomb.x, y: bomb.y, ex: boomCen.ex, ey: boomCen.ey, range: bomb.range, cells: cells.length, at: now,
+    });
     for (const [x, y] of cells) {
-      room.flames.push({ x, y, until: now + FLAME_MS, created: now, char: bchar, owner: bomb.ownerId, boom: bomb.id });
+      room.flames.push({ x, y, until: now + FLAME_MS, created: now, char: bchar, owner: bomb.ownerId, boom: bomb.id, kind: bomb.kind || 'default' });
     }
   }
 }
@@ -1746,10 +1944,17 @@ function killCheck(room, now) {
         p.shieldGraceBoom = boomId;
         p.shieldGraceUntil = now + FLAME_MS + 150;
         room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
+        traceBot(room, { t: 'shieldBreak', id: p.id, at: now, boom: boomId });
         if (!effective.some((f) => (f.boom != null ? f.boom : -1) !== boomId)) continue;
       }
       p.alive = false;
       p.inputDir = 0;
+      const killer = hits.find((f) => f.boom !== grace) || hits[0];
+      traceBot(room, {
+        t: 'die', id: p.id, at: now, x: pos.x, y: pos.y,
+        by: killer ? killer.owner : null, kind: killer ? killer.kind : null,
+        boom: killer ? killer.boom : null, self: !!killer && killer.owner === p.id,
+      });
       const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
       stopPlayer(p);
       room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id });
@@ -1779,6 +1984,9 @@ function abilityDir(p, msg) {
 
 // Bomba congelada (ou não congelada, conforme needFrozen) ao alcance dos
 // gravetos: a casa do jogador ou uma das 8 vizinhas, priorizando a frente.
+// A bomba NUKE nunca entra: ela é imune ao Toque Congelante (nerf v2), então
+// `nearbyBomb` pula NUKEs e, se houver outra bomba comum elegível na mesma
+// vizinhança, é a comum que pode ser escolhida.
 function nearbyBomb(room, p, dir, needFrozen, now) {
   const [px, py] = nearestCell(p);
   const [fdx, fdy] = dirDelta(dir);
@@ -1796,9 +2004,19 @@ function nearbyBomb(room, p, dir, needFrozen, now) {
     seen.add(k);
     const b = bombAt(room, x, y);
     if (!b || b.exploding) continue;
+    if (b.kind === 'nuke') continue; // NUKE é imune ao congelamento
     const frozen = b.frozenUntil > now;
     if (needFrozen != null && frozen !== needFrozen) continue;
     return b;
+  }
+  return null;
+}
+// Existe bomba NUKE (não explodindo) a até 1 casa do jogador? Usada só para
+// dar o aviso específico NUKE_IMMUNE quando não há bomba comum para congelar.
+function adjacentNuke(room, p) {
+  for (const b of room.bombs) {
+    if (!b || b.exploding || b.kind !== 'nuke') continue;
+    if (Math.max(Math.abs(b.x - p.cx), Math.abs(b.y - p.cy)) <= 1) return b;
   }
   return null;
 }
@@ -1860,9 +2078,13 @@ function tryPushFrozenBomb(room, p, dir, now) {
   const ty = by + pdy;
   bomb.x = tx;
   bomb.y = ty;
+  // Centraliza de novo no px: o centro visual (ex/ey) acompanha a casa nova.
+  bomb.ex = (tx + 0.5) * TILE;
+  bomb.ey = (ty + 0.5) * TILE;
   bomb.nextPushAt = now + cfg.pushMs;
   p.dir = pdx > 0 ? 4 : pdx < 0 ? 3 : pdy > 0 ? 2 : 1;
   room.fx.push({ k: 'push', x: bx, y: by, tx, ty, id: bomb.id, owner: p.id, char: 'neve' });
+  traceBot(room, { t: 'push', id: p.id, bomb: bomb.id, from: [bx, by], to: [tx, ty], at: now });
   return { ok: true, changed: true };
 }
 
@@ -1885,8 +2107,34 @@ function useAbility(room, p, msg, now) {
     if (now < (p.abilityReadyAt || 0)) {
       return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
     }
-    const target = nearbyBomb(room, p, dir, false, now);
-    if (!target) return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba para congelá-la.' };
+    // A bomba NUKE é imune ao Toque Congelante (humanos e bots): não pode ser
+    // congelada por nenhuma via, não altera pavio/posição, não gasta a
+    // habilidade, não trava frozenBombId e não entra em recarga.
+    let target = null;
+    const wantId = msg && Number.isInteger(msg.bombId) ? msg.bombId : null;
+    if (wantId != null) {
+      // Alvo explícito (usado pela IA dos bots para escolher a bomba exata):
+      // precisa estar ao alcance (Chebyshev <= 1), vivo, não congelado e não ser
+      // NUKE. É ESTRITO: se o alvo pedido não vale, não troca por outra bomba.
+      const want = room.bombs.find((b) => b.id === wantId);
+      if (want && want.kind === 'nuke') {
+        return { ok: false, code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear.' };
+      }
+      if (want && !want.exploding && !(want.frozenUntil > now) &&
+          Math.max(Math.abs(want.x - p.cx), Math.abs(want.y - p.cy)) <= 1) {
+        target = want;
+      } else {
+        return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba para congelá-la.' };
+      }
+    } else {
+      target = nearbyBomb(room, p, dir, false, now);
+      if (!target) {
+        if (adjacentNuke(room, p)) {
+          return { ok: false, code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear.' };
+        }
+        return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba para congelá-la.' };
+      }
+    }
     target.frozenUntil = now + cfg.freezeMs;
     target.explodeAt = now + cfg.freezeMs; // após o prazo congelada, explode na hora
     target.frozenBy = p.id;
@@ -2012,10 +2260,16 @@ function snapshot(room, now) {
     }),
     bombs: room.bombs.map((b) => {
       const frozen = !!b.frozenUntil && b.frozenUntil > now;
+      const cen = bombCenter(b);
       return {
         id: b.id,
         x: b.x,
         y: b.y,
+        // v2: centro exato em px (o NUKE guarda o ponto capturado no
+        // lançamento; a bomba comum fica no meio da casa). O cliente usa
+        // ex/ey para desenhar a queda, o círculo e o estouro no pixel certo.
+        ex: Math.round(cen.ex * 100) / 100,
+        ey: Math.round(cen.ey * 100) / 100,
         left: Math.max(0, b.explodeAt - now),
         range: b.range,
         owner: b.ownerId,
@@ -2069,9 +2323,10 @@ function tickRoom(room, now) {
     // 0) buffs temporários: +alcance (10 s) e +velocidade (7 s) voltam ao base
     for (const p of room.players.values()) updateTemporaryBuffs(room, p, now);
 
-    // 1) movimento: humanos são simulados no próprio cliente (mensagem 'move'); bots aqui
+    // 1) movimento: humanos são simulados no próprio cliente (mensagem 'move');
+    // bots usam o mesmo núcleo contínuo por pixel, com IA de waypoints aqui.
     for (const p of room.players.values()) {
-      if (p.isBot && p.inRound && p.alive) updateMovement(room, p, now, dt);
+      if (p.isBot && p.inRound && p.alive) updateBotContinuous(room, p, now, dt);
     }
 
     // 1.5) v1.4.2: sem empurrão automático — o Boneco de Neve só empurra a
@@ -2158,10 +2413,110 @@ function tickRoom(room, now) {
 }
 
 // ---------------------------------------------------------------------------
-// IA dos bots
+// IA dos bots (v2: movimento contínuo + habilidades + NUKE)
 // ---------------------------------------------------------------------------
+// Os bots jogam com as mesmas regras dos humanos: andam por pixel com o núcleo
+// contínuo (HALF=13, colisão em amostras <= 6 px, crédito de movimento), param
+// no meio da casa, contornam quinas, coletam power-ups ao mudar de casa, usam
+// habilidades (Robô/Maga/Neve) e o NUKE (carga de 0,45 s parado, centro exato
+// em px). O nível controla só inteligência/decisão: latência de reação,
+// cadência de decisão, hesitações, erros de fuga e a qualidade das escolhas.
+// A velocidade é a mesma dos humanos para todos os níveis — inclusive na fuga
+// (sem bônus de corrida): a única vantagem dos bots é a inteligência deles.
+const BOT_SAFE_EXTRA_MS = 600;            // margem além do maior pavio possível
+const BOT_NUKE_OFFSETS = [0.5, 0.3, 0.7]; // centros fracionários (caixa cabe na casa)
+
+function botLv(p) {
+  return BOT_LEVELS[p.botLevel] || BOT_LEVELS.medium;
+}
+function botReactionMs(lv) {
+  return lv.reactMin + Math.random() * Math.max(0, lv.reactMax - lv.reactMin);
+}
+function botDeadline(now) {
+  return now + Math.max(FUSE_MS, CHARS.neve.freezeMs) + BOT_SAFE_EXTRA_MS;
+}
+function cellCenterPx(cx, cy) {
+  return { x: (cx + 0.5) * TILE, y: (cy + 0.5) * TILE };
+}
+
+function makeBotAi(level) {
+  return {
+    level: cleanBotLevel(level),
+    bombCooldown: 0,
+    thinkAt: 0,
+    path: [],            // waypoints em px (centros de casas; o último pode ser um pixel exato)
+    mode: 'idle',        // 'idle' | 'flee' | 'roam' | 'nukeGo' | 'push'
+    goal: null,
+    waitUntil: 0,        // hesitação: fica parado até este instante
+    lastX: 0,
+    lastY: 0,
+    stuckAt: 0,
+    stuckCount: 0,
+    movedWindow: 0,
+    blockedAt: -1,
+    // habilidades
+    shieldPending: 0,
+    // Neve
+    pushGoal: null,      // { bomb, dir, bx, by, sx, sy }
+    nevePlan: null,      // plano de abate forçado validado antes de congelar (B)
+    // NUKE
+    nukeHold: null,      // { startedAt, ex, ey, dir }
+    nukeGo: null,        // { ex, ey, cx, cy, at }
+    nukeArmedAt: 0,
+    nukeEvalAt: 0,
+    // fuga
+    fleeing: false,
+    slipped: false,
+    slipDir: 0,
+  };
+}
+
+function resetBotAi(p, now) {
+  const level = cleanBotLevel(p.ai && p.ai.level ? p.ai.level : p.botLevel);
+  p.ai = makeBotAi(level);
+  p.ai.bombCooldown = now + 350 + Math.random() * 500;
+  p.ai.thinkAt = now + 100 + Math.random() * 200;
+  p.ai.nukeEvalAt = now + 250;
+  p.ai.lastX = p.x;
+  p.ai.lastY = p.y;
+  p.ai.stuckAt = now;
+  p.inputDir = 0;
+}
+
+// Velocidade efetiva do bot em px/ms: exatamente o mesmo passo do humano
+// (stepMsForPlayer) convertido para pixel, andando ou fugindo (sem bônus).
+function botSpeedPxPerMs(p) {
+  return TILE / stepMsForPlayer(p);
+}
+// Crédito de movimento dos bots: mesma janela MOVE_ALLOW_MS e mesma velocidade
+// máxima dos humanos.
+function refillBotTokens(p, now) {
+  const vmax = botSpeedPxPerMs(p);
+  const cap = vmax * MOVE_ALLOW_MS + 2;
+  const dt = Math.max(0, now - (p.moveTokenAt || now));
+  if (p.moveTokens == null) p.moveTokens = cap;
+  p.moveTokens = Math.min(cap, p.moveTokens + vmax * dt);
+  p.moveTokenAt = now;
+  return cap;
+}
+
+// Mapa de perigo (ms em que cada casa começa a queimar; Infinity = livre).
+// v2: o NUKE marca as casas cobertas pelo círculo medido do centro exato da
+// bomba (ex, ey em px) até o centro da casa — inclusive o alvo em pixel
+// fracionário e as bombas de outros bots/humanos (lidas do snapshot/room).
 function dangerMap(room, extraBomb, now) {
   const d = Array.from({ length: ROWS }, () => new Float64Array(COLS).fill(Infinity));
+  // Fechamento da arena: o próximo anel que vira parede (aviso vermelho) vira
+  // perigo a partir do instante do fechamento — os bots saem do anel antes de
+  // ele fechar, em vez de serem esmagados como qualquer jogador distraído.
+  const evArena = room.events;
+  if (evArena && evArena.bounds && !evArena.shrinkDone && evArena.nextShrinkAt != null) {
+    const shrinkAt = evArena.nextShrinkAt;
+    const next = peekNextShrink(room);
+    if (next) {
+      for (const [x, y] of next.cells) if (shrinkAt < d[y][x]) d[y][x] = shrinkAt;
+    }
+  }
   // Chamas ativas bloqueiam a casa agora (não são "explosão futura"): marca o
   // instante atual, então nunca contam como destino seguro e são desviadas.
   for (const f of room.flames) {
@@ -2171,13 +2526,9 @@ function dangerMap(room, extraBomb, now) {
   for (const b of bombs) {
     const t = b.explodeAt;
     if (b.kind === 'nuke') {
-      // v1.5: área de explosão do NUKE é o círculo do raio da bomba (paredes
-      // fixas e limites ficam de fora; tijolos e casas além deles são atingidos).
-      for (const [dx, dy] of nukeBlastDeltas(b.range || NUKE_RADIUS)) {
-        const x = b.x + dx;
-        const y = b.y + dy;
-        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
-        if (room.map[y][x] === T_WALL) continue;
+      const cen = bombCenter(b);
+      const lim = Number(b.range) > 0 ? b.range : NUKE_RADIUS;
+      for (const [x, y] of nukeBlastCellsAt(cen.ex, cen.ey, lim, room.map)) {
         if (t < d[y][x]) d[y][x] = t;
       }
       continue;
@@ -2188,6 +2539,7 @@ function dangerMap(room, extraBomb, now) {
       for (let i = 1; i <= b.range; i++) {
         const x = b.x + dx * i;
         const y = b.y + dy * i;
+        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
         const tile = room.map[y][x];
         if (tile === T_WALL) break;
         if (t < d[y][x]) d[y][x] = t;
@@ -2198,24 +2550,40 @@ function dangerMap(room, extraBomb, now) {
   return d;
 }
 
-function canBombSafely(room, p, now) {
-  const nukeNext = (p.nuke || 0) > 0 && (p.activeDefault || 0) < 1;
-  const ghost = {
-    x: p.cx,
-    y: p.cy,
-    range: nukeNext ? nukeRadiusFor(p) : p.range,
-    explodeAt: now + FUSE_MS,
-    kind: nukeNext ? 'nuke' : 'default',
-  };
+// Menor instante de perigo entre as casas tocadas pela caixa do jogador.
+function dangerAtBox(danger, x, y) {
+  const c = boxCells(x, y);
+  let m = Infinity;
+  for (let cy = c.t; cy <= c.b; cy++) {
+    for (let cx = c.l; cx <= c.r; cx++) {
+      if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return -Infinity;
+      if (danger[cy][cx] < m) m = danger[cy][cx];
+    }
+  }
+  return m;
+}
+function boxTouchesCellPx(x, y, cx, cy) {
+  const c = boxCells(x, y);
+  return cx >= c.l && cx <= c.r && cy >= c.t && cy <= c.b;
+}
+
+// Dá para plantar (bomba comum ou o NUKE da próxima carga) e ainda escapar a
+// pé? O fantasma da explosão é medido na posição exata (px) do bot.
+function botEscapeInfo(room, p, now, nukeNext) {
+  const pcx = p.cx, pcy = p.cy;
+  const ghost = nukeNext
+    ? { x: pcx, y: pcy, ex: p.x, ey: p.y, range: nukeRadiusFor(p), explodeAt: now + FUSE_MS, kind: 'nuke' }
+    : { x: pcx, y: pcy, range: p.range, explodeAt: now + FUSE_MS, kind: 'default' };
   const danger = dangerMap(room, ghost, now);
   const stepMs = stepMsForPlayer(p);
-  const deadline = now + FUSE_MS + 550;
-  const queue = [{ x: p.cx, y: p.cy, d: 0 }];
-  const seen = new Set([key(p.cx, p.cy)]);
-  while (queue.length) {
-    const cur = queue.shift();
-    if (cur.d > 0 && danger[cur.y][cur.x] > deadline) return true;
-    if (cur.d >= 12) continue;
+  const deadline = botDeadline(now);
+  const queue = [{ x: pcx, y: pcy, d: 0 }];
+  const seen = new Set([key(pcx, pcy)]);
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    if (cur.d > 0 && danger[cur.y][cur.x] > deadline) return { ok: true, steps: cur.d, danger };
+    if (cur.d >= 14) continue;
     for (let dir = 1; dir <= 4; dir++) {
       const [dx, dy] = dirDelta(dir);
       const nx = cur.x + dx;
@@ -2231,110 +2599,146 @@ function canBombSafely(room, p, now) {
       queue.push({ x: nx, y: ny, d: cur.d + 1 });
     }
   }
-  return false;
+  return { ok: false, steps: Infinity, danger };
+}
+
+function canBombSafely(room, p, now) {
+  const nukeNext = (p.nuke || 0) > 0 && (p.activeDefault || 0) < 1;
+  return botEscapeInfo(room, p, now, nukeNext).ok;
+}
+
+// Rota de fuga a pé a partir da casa atual: BFS até a primeira casa sem perigo
+// nenhum (tempo de chegada com margem). Retorna { cells, firstDir, safe }.
+// Sem rota segura, escolhe o corredor que mais atrasa a explosão.
+function botFleePath(room, p, now, danger) {
+  const stepMs = stepMsForPlayer(p);
+  const deadline = botDeadline(now);
+  const scx = p.cx, scy = p.cy;
+  // A casa atual já é segura, mas a caixa do jogador pode estar encostando numa
+  // casa vizinha que vai queimar (o bot parou em cima da fronteira ao fugir).
+  // Não há para onde correr: basta voltar ao centro da casa atual. Sem isso o
+  // BFS só olha os vizinhos, não acha rota segura, e o fallback manda atravessar
+  // a fronteira de volta — o bot oscila entre as duas casas até o fogo chegar.
+  if (danger[scy][scx] > deadline) {
+    const ccx = (scx + 0.5) * TILE, ccy = (scy + 0.5) * TILE;
+    const off = Math.hypot(p.x - ccx, p.y - ccy) > 1.5;
+    const cells = off ? [{ x: scx, y: scy }] : [];
+    const firstDir = off ? (dirFromVec(ccx - p.x, ccy - p.y) || 0) : 0;
+    return { cells, firstDir, safe: true };
+  }
+  const nodes = [];
+  const seen = new Set([key(scx, scy)]);
+  for (let dir = 1; dir <= 4; dir++) {
+    const [dx, dy] = dirDelta(dir);
+    const nx = scx + dx, ny = scy + dy;
+    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+    if (room.map[ny][nx] !== T_EMPTY) continue;
+    if (bombAt(room, nx, ny)) continue;
+    const k = key(nx, ny);
+    if (seen.has(k)) continue;
+    if (danger[ny][nx] <= now + 2 * stepMs + 100) continue;
+    seen.add(k);
+    nodes.push({ x: nx, y: ny, parent: -1, root: nodes.length, dir, d: 1 });
+  }
+  let head = 0;
+  while (head < nodes.length) {
+    const cur = nodes[head];
+    if (danger[cur.y][cur.x] > deadline) {
+      const cells = [];
+      let i = head;
+      while (i >= 0) {
+        cells.push({ x: nodes[i].x, y: nodes[i].y });
+        i = nodes[i].parent;
+      }
+      cells.reverse();
+      return { cells, firstDir: nodes[cur.root].dir, safe: true };
+    }
+    if (cur.d < 18) {
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        if (room.map[ny][nx] !== T_EMPTY) continue;
+        if (bombAt(room, nx, ny)) continue;
+        const k = key(nx, ny);
+        if (seen.has(k)) continue;
+        const arrive = now + (cur.d + 1) * stepMs;
+        if (danger[ny][nx] <= arrive + stepMs + 100) continue;
+        seen.add(k);
+        nodes.push({ x: nx, y: ny, parent: head, root: cur.root, dir, d: cur.d + 1 });
+      }
+    }
+    head++;
+  }
+  // Sem rota 100% segura: corre para a direção que deixa a caixa longe das
+  // chamas pelo maior tempo (avança enquanto o corredor continuar "menos pior").
+  let bestDir = 0;
+  let bestT = -Infinity;
+  let bestLen = 1;
+  for (let dir = 1; dir <= 4; dir++) {
+    const [dx, dy] = dirDelta(dir);
+    const nx = scx + dx, ny = scy + dy;
+    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+    if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+    let t = danger[ny][nx];
+    let len = 1;
+    for (let i = 2; i <= 4; i++) {
+      const mx = scx + dx * i, my = scy + dy * i;
+      if (mx < 0 || my < 0 || mx >= COLS || my >= ROWS) break;
+      if (room.map[my][mx] !== T_EMPTY || bombAt(room, mx, my)) break;
+      if (danger[my][mx] > t + 150) { t = danger[my][mx]; len = i; } else break;
+    }
+    if (t > bestT) { bestT = t; bestDir = dir; bestLen = len; }
+  }
+  if (!bestDir) return { cells: [], firstDir: 0, safe: false };
+  const [dx, dy] = dirDelta(bestDir);
+  const cells = [];
+  for (let i = 1; i <= bestLen; i++) cells.push({ x: scx + dx * i, y: scy + dy * i });
+  return { cells, firstDir: bestDir, safe: false };
 }
 
 function botEscapeDir(room, p, now, danger) {
-  const stepMs = stepMsForPlayer(p);
-  const deadline = now + FUSE_MS + 550;
-  const queue = [{ x: p.cx, y: p.cy, d: 0, first: 0 }];
-  const seen = new Set([key(p.cx, p.cy)]);
-  while (queue.length) {
-    const cur = queue.shift();
-    if (cur.d > 0 && danger[cur.y][cur.x] > deadline) return cur.first;
-    if (cur.d >= 14) continue;
-    for (let dir = 1; dir <= 4; dir++) {
-      const [dx, dy] = dirDelta(dir);
-      const nx = cur.x + dx;
-      const ny = cur.y + dy;
-      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-      if (room.map[ny][nx] !== T_EMPTY) continue;
-      if (bombAt(room, nx, ny)) continue;
-      const k = key(nx, ny);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const arrive = now + (cur.d + 1) * stepMs;
-      if (danger[ny][nx] <= arrive + stepMs + 100) continue;
-      queue.push({ x: nx, y: ny, d: cur.d + 1, first: cur.d === 0 ? dir : cur.first });
-    }
-  }
-  // Sem rota totalmente segura: vai para o vizinho com chamas mais tardias.
-  let bestDir = 0;
-  let bestT = -1;
-  for (let dir = 1; dir <= 4; dir++) {
-    const [dx, dy] = dirDelta(dir);
-    const nx = p.cx + dx;
-    const ny = p.cy + dy;
-    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-    if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
-    const t = danger[ny][nx];
-    if (t > bestT) {
-      bestT = t;
-      bestDir = dir;
-    }
-  }
-  return bestDir;
+  return botFleePath(room, p, now, danger).firstDir;
 }
 
-function botWantsBomb(room, p) {
-  const enemies = new Set();
-  for (const q of room.players.values()) {
-    if (q === p || !q.inRound || !q.alive) continue;
-    enemies.add(key(q.cx, q.cy));
-    if (isMoving(q)) enemies.add(key(q.nx, q.ny));
-  }
-  for (let dir = 1; dir <= 4; dir++) {
-    const [dx, dy] = dirDelta(dir);
-    for (let i = 1; i <= p.range; i++) {
-      const x = p.cx + dx * i;
-      const y = p.cy + dy * i;
-      const tile = room.map[y][x];
-      if (tile === T_WALL) break;
-      if (tile === T_BRICK) return true;
-      if (enemies.has(key(x, y))) return true;
-      if (bombAt(room, x, y)) break;
-    }
-  }
-  return false;
-}
-
+// Existe tijolo destrutível encostado nesta casa? (abrir caminho vale como alvo)
 function adjacentBrick(room, x, y) {
   for (let dir = 1; dir <= 4; dir++) {
     const [dx, dy] = dirDelta(dir);
-    const nx = x + dx;
-    const ny = y + dy;
-    if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_BRICK) return true;
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+    if (room.map[ny][nx] === T_BRICK) return true;
   }
   return false;
 }
 
-function botNavigate(room, p, danger, lv) {
+// Navegação por grade (BFS) só por casas completamente livres de perigo:
+// pontua power-ups (perto), tijolos adjacentes (abrir caminho) e casas
+// adjacentes a inimigos (encurralar, conforme chase/jitter do nível).
+function botNavigatePath(room, p, danger, lv, now) {
   const cfg = lv || BOT_LEVELS.medium;
-  // casas adjacentes a inimigos também são alvos (para chegar perto e cercar)
+  const deadline = botDeadline(now);
   const enemyAdj = new Set();
   if (cfg.chase > 0) {
     for (const q of room.players.values()) {
       if (q === p || !q.inRound || !q.alive) continue;
-      for (const [ex, ey] of [[q.cx, q.cy], [q.nx, q.ny]]) {
-        for (let dir = 1; dir <= 4; dir++) {
-          const [dx, dy] = dirDelta(dir);
-          const nx = ex + dx;
-          const ny = ey + dy;
-          if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_EMPTY) {
-            enemyAdj.add(key(nx, ny));
-          }
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = q.cx + dx, ny = q.cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_EMPTY) {
+          enemyAdj.add(key(nx, ny));
         }
       }
     }
   }
   const powerups = new Set(room.powerups.map((u) => key(u.x, u.y)));
-  const queue = [{ x: p.cx, y: p.cy, d: 0, first: 0 }];
+  const nodes = [{ x: p.cx, y: p.cy, d: 0, parent: -1 }];
   const seen = new Set([key(p.cx, p.cy)]);
-  const options = [];
-  let best = null;
-
-  while (queue.length) {
-    const cur = queue.shift();
+  let head = 0;
+  let bestIdx = -1;
+  let bestScore = Infinity;
+  while (head < nodes.length) {
+    const cur = nodes[head];
     if (cur.d > 0) {
       let score = Infinity;
       if (powerups.has(key(cur.x, cur.y))) score = cur.d;
@@ -2342,65 +2746,1662 @@ function botNavigate(room, p, danger, lv) {
       if (enemyAdj.has(key(cur.x, cur.y))) score = Math.min(score, cur.d * (0.55 + cfg.chase * 0.6) + 1);
       if (score < Infinity) {
         const s = score + Math.random() * cfg.jitter;
-        if (!best || s < best.score) best = { score: s, dir: cur.first };
+        if (s < bestScore) { bestScore = s; bestIdx = head; }
       }
     }
-    if (cur.d >= 40) continue;
+    if (cur.d < 40) {
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        if (room.map[ny][nx] !== T_EMPTY) continue;
+        if (bombAt(room, nx, ny)) continue;
+        if (danger[ny][nx] <= deadline) continue;
+        const k = key(nx, ny);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        nodes.push({ x: nx, y: ny, d: cur.d + 1, parent: head });
+      }
+    }
+    head++;
+  }
+  if (bestIdx === -1) return null;
+  const cells = [];
+  for (let i = bestIdx; i >= 0; i = nodes[i].parent) {
+    if (nodes[i].d === 0) break;
+    cells.push({ x: nodes[i].x, y: nodes[i].y });
+  }
+  cells.reverse();
+  return { cells, goal: cells[cells.length - 1] };
+}
+
+function botNavigate(room, p, danger, lv, now) {
+  const res = botNavigatePath(room, p, danger, lv, now);
+  if (!res || !res.cells.length) return 0;
+  return dirFromVec(res.cells[0].x - p.cx, res.cells[0].y - p.cy);
+}
+
+// Sem alvo (sem tijolo/power-up/inimigo por perto): escolhe um ponto livre a
+// algumas casas de distância e caminha até lá — explora o mapa em vez de ficar
+// parado, mas com pausas naturais entre um destino e outro.
+function botWanderPath(room, p, danger, now) {
+  const deadline = botDeadline(now);
+  const nodes = [{ x: p.cx, y: p.cy, d: 0, parent: -1 }];
+  const seen = new Set([key(p.cx, p.cy)]);
+  const far = [];
+  let head = 0;
+  while (head < nodes.length) {
+    const cur = nodes[head];
+    if (cur.d >= 3) far.push(head);
+    if (cur.d < 8) {
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        if (room.map[ny][nx] !== T_EMPTY) continue;
+        if (bombAt(room, nx, ny)) continue;
+        if (danger[ny][nx] <= deadline) continue;
+        const k = key(nx, ny);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        nodes.push({ x: nx, y: ny, d: cur.d + 1, parent: head });
+      }
+    }
+    head++;
+  }
+  if (!far.length) return null;
+  const pick = far[Math.floor(Math.random() * far.length)];
+  const cells = [];
+  for (let i = pick; i >= 0; i = nodes[i].parent) {
+    if (nodes[i].d === 0) break;
+    cells.push({ x: nodes[i].x, y: nodes[i].y });
+  }
+  cells.reverse();
+  return cells;
+}
+
+// Caminho até uma casa específica (usado para reposicionar o NUKE e para o
+// Boneco de Neve chegar atrás da bomba congelada). [] = já está na casa;
+// null = não dá para chegar a pé por casas livres de perigo.
+function botReachPath(room, p, danger, now, tx, ty) {
+  if (p.cx === tx && p.cy === ty) return [];
+  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
+  if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
+  const deadline = botDeadline(now);
+  const nodes = [{ x: p.cx, y: p.cy, parent: -1 }];
+  const seen = new Set([key(p.cx, p.cy)]);
+  let head = 0;
+  while (head < nodes.length) {
+    const cur = nodes[head];
+    if (cur.x === tx && cur.y === ty) {
+      const cells = [];
+      for (let i = head; i >= 0; i = nodes[i].parent) cells.push({ x: nodes[i].x, y: nodes[i].y });
+      cells.reverse();
+      cells.shift();
+      return cells;
+    }
     for (let dir = 1; dir <= 4; dir++) {
       const [dx, dy] = dirDelta(dir);
-      const nx = cur.x + dx;
-      const ny = cur.y + dy;
+      const nx = cur.x + dx, ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       if (room.map[ny][nx] !== T_EMPTY) continue;
       if (bombAt(room, nx, ny)) continue;
-      if (danger[ny][nx] !== Infinity) continue;
+      if (danger[ny][nx] <= deadline) continue;
       const k = key(nx, ny);
       if (seen.has(k)) continue;
       seen.add(k);
-      if (cur.d === 0) options.push(dir);
-      queue.push({ x: nx, y: ny, d: cur.d + 1, first: cur.d === 0 ? dir : cur.first });
+      nodes.push({ x: nx, y: ny, parent: head });
     }
+    head++;
   }
-  if (best) return best.dir;
-  return options.length ? options[Math.floor(Math.random() * options.length)] : 0;
+  return null;
 }
 
-function botChoose(room, p, now) {
-  const lv = BOT_LEVELS[p.ai.level] || BOT_LEVELS.medium;
-  const danger = dangerMap(room, null, now);
-  const here = danger[p.cy][p.cx];
-  if (here !== Infinity) {
-    // Fácil às vezes entra em pânico e corre para uma saída errada.
-    if (lv.escapeSlip && Math.random() < lv.escapeSlip) {
-      const opts = [];
-      for (let dir = 1; dir <= 4; dir++) {
-        const [dx, dy] = dirDelta(dir);
-        const nx = p.cx + dx;
-        const ny = p.cy + dy;
-        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && room.map[ny][nx] === T_EMPTY && !bombAt(room, nx, ny)) opts.push(dir);
-      }
-      p.inputDir = opts.length ? opts[Math.floor(Math.random() * opts.length)] : botEscapeDir(room, p, now, danger);
-      return;
+// A bomba comum vale a pena? Inimigo dentro do alcance (caixa tocando qualquer
+// casa da linha de fogo) ou tijolo logo à frente (abre caminho/power-up).
+function botWantsBomb(room, p, now) {
+  const enemies = [];
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    enemies.push(q);
+  }
+  for (let dir = 1; dir <= 4; dir++) {
+    const [dx, dy] = dirDelta(dir);
+    for (let i = 1; i <= p.range; i++) {
+      const x = p.cx + dx * i;
+      const y = p.cy + dy * i;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      const tile = room.map[y][x];
+      if (tile === T_WALL) break;
+      if (tile === T_BRICK) return true;
+      for (const q of enemies) if (boxTouchesCellPx(q.x, q.y, x, y)) return true;
+      if (bombAt(room, x, y)) break;
     }
-    p.inputDir = botEscapeDir(room, p, now, danger);
+  }
+  return false;
+}
+
+// Casas cobertas pela explosão de uma bomba já existente (para o congelamento
+// do Boneco de Neve avaliar se ela ajuda a atingir um inimigo).
+function bombBlastCellSet(room, b) {
+  const out = new Set();
+  if (b.kind === 'nuke') {
+    const cen = bombCenter(b);
+    for (const [x, y] of nukeBlastCellsAt(cen.ex, cen.ey, b.range || NUKE_RADIUS, room.map)) out.add(key(x, y));
+    return out;
+  }
+  if (room.map[b.y][b.x] !== T_WALL) out.add(key(b.x, b.y));
+  for (let dir = 1; dir <= 4; dir++) {
+    const [dx, dy] = dirDelta(dir);
+    for (let i = 1; i <= b.range; i++) {
+      const x = b.x + dx * i;
+      const y = b.y + dy * i;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      const tile = room.map[y][x];
+      if (tile === T_WALL) break;
+      out.add(key(x, y));
+      if (tile === T_BRICK) break;
+      if (bombAt(room, x, y)) break;
+    }
+  }
+  return out;
+}
+
+// Avalia um ponto de lançamento do NUKE (centro exato ex, ey em px): inimigos
+// atingidos (peso alto), tijolos que abre, power-ups queimados (evita), se
+// cobre o próprio bot e o bônus de fechamento da arena (região central).
+function botNukeEval(room, p, now, ex, ey, radius) {
+  const cells = nukeBlastCellsAt(ex, ey, radius, room.map);
+  const set = new Set();
+  for (const [x, y] of cells) set.add(y * COLS + x);
+  let enemies = 0;
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    const b = boxCells(q.x, q.y);
+    let hit = false;
+    for (let cy = b.t; cy <= b.b && !hit; cy++) {
+      for (let cx = b.l; cx <= b.r; cx++) if (set.has(cy * COLS + cx)) { hit = true; break; }
+    }
+    if (hit) enemies++;
+  }
+  let bricks = 0;
+  let center = 0;
+  const sb = SHRINK_BOUNDS;
+  for (const [x, y] of cells) {
+    if (room.map[y][x] === T_BRICK) bricks++;
+    if (x >= sb.l && x <= sb.r && y >= sb.t && y <= sb.b) center++;
+  }
+  let lost = 0;
+  for (const u of room.powerups) if (set.has(u.y * COLS + u.x)) lost++;
+  let selfHit = 0;
+  {
+    const b = boxCells(p.x, p.y);
+    outer: for (let cy = b.t; cy <= b.b; cy++) {
+      for (let cx = b.l; cx <= b.r; cx++) if (set.has(cy * COLS + cx)) { selfHit = 1; break outer; }
+    }
+  }
+  const ev = room.events;
+  let closing = 0;
+  if (ev && !ev.shrinkDone) {
+    if (ev.shrinking) closing = 1;
+    else if (ev.nextShrinkAt != null && ev.nextShrinkAt - now < 20000) closing = 0.5;
+  }
+  const score = enemies * 20 + bricks * 1.1 - lost * 4 - selfHit * 2.5 + closing * center * 0.6 + cells.length * 0.04;
+  return { score, enemies, bricks, lost, selfHit, cells: cells.length };
+}
+
+// Casas alcançáveis a pé (por casas livres de perigo) até maxDist passos.
+function botReachableCells(room, p, danger, now, maxDist) {
+  const deadline = botDeadline(now);
+  const queue = [{ x: p.cx, y: p.cy, d: 0 }];
+  const seen = new Set([key(p.cx, p.cy)]);
+  const out = [];
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    out.push(cur);
+    if (cur.d >= maxDist) continue;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+      if (room.map[ny][nx] !== T_EMPTY) continue;
+      if (bombAt(room, nx, ny)) continue;
+      if (danger[ny][nx] <= deadline) continue;
+      const k = key(nx, ny);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      queue.push({ x: nx, y: ny, d: cur.d + 1 });
+    }
+  }
+  return out;
+}
+
+// Escolhe onde lançar o NUKE: testa o ponto exato atual e pontos fracionários
+// (0,3/0,5/0,7) das casas alcançáveis a pé, com o raio efetivo (2,0–2,75).
+// Rejeita se não houver fuga a pé depois da explosão (evita autodano) ou se a
+// pontuação não paga o custo. A paciência do nível vai baixando o limiar com o
+// tempo — o bot não guarda o NUKE para sempre.
+function botChooseNuke(room, p, now, danger, lv) {
+  const radius = nukeRadiusFor(p);
+  let anyEnemy = false;
+  for (const q of room.players.values()) {
+    if (q !== p && q.inRound && q.alive) { anyEnemy = true; break; }
+  }
+  if (!anyEnemy) return null;
+  if (!p.ai.nukeArmedAt) p.ai.nukeArmedAt = now;
+  const waited = now - p.ai.nukeArmedAt;
+  const patience = lv.nukePatienceMs;
+  const relax = Math.max(0, Math.min(1, (waited - patience * 0.5) / patience));
+  const minScore = lv.nukeMinScore * (1 - 0.72 * relax);
+  const reach = botReachableCells(room, p, danger, now, 4);
+  let best = null;
+  for (const c of reach) {
+    for (let oy = 0; oy < BOT_NUKE_OFFSETS.length; oy++) {
+      for (let ox = 0; ox < BOT_NUKE_OFFSETS.length; ox++) {
+        const ex = (c.x + BOT_NUKE_OFFSETS[ox]) * TILE;
+        const ey = (c.y + BOT_NUKE_OFFSETS[oy]) * TILE;
+        const E = botNukeEval(room, p, now, ex, ey, radius);
+        if (E.enemies === 0 && E.bricks === 0) continue;
+        const s = E.score - c.d * 0.45;
+        if (!best || s > best.s) best = { s, ex, ey, cx: c.x, cy: c.y, d: c.d, E };
+      }
+    }
+  }
+  // O pixel exato onde o bot está agora (capturado no início da carga): tem
+  // preferência leve quando o valor é equivalente.
+  {
+    const E = botNukeEval(room, p, now, p.x, p.y, radius);
+    const s = E.score + 0.6;
+    if (!best || s > best.s) best = { s, ex: p.x, ey: p.y, cx: p.cx, cy: p.cy, d: 0, E };
+  }
+  if (!best || best.s < minScore) return null;
+  let ex = best.ex;
+  let ey = best.ey;
+  // Se o melhor ponto é a própria casa e está a poucos pixels do bot, lança do
+  // pixel exato atual (sem andar): a carga congela a posição no início do hold.
+  if (best.d === 0 && Math.hypot(ex - p.x, ey - p.y) <= 13) {
+    ex = p.x;
+    ey = p.y;
+  }
+  const here = best.d === 0 && Math.hypot(ex - p.x, ey - p.y) <= 1;
+  // Precisa existir fuga a pé depois de lançar (mapa de perigo real + NUKE).
+  const ghost = { x: best.cx, y: best.cy, ex, ey, range: radius, explodeAt: now + FUSE_MS, kind: 'nuke' };
+  const dghost = dangerMap(room, ghost, now);
+  const probe = { cx: best.cx, cy: best.cy, x: ex, y: ey, speed: p.speed, isBot: true, botLevel: p.botLevel };
+  const flee = botFleePath(room, probe, now, dghost);
+  if (!flee.safe || !flee.cells.length) return null;
+  return {
+    here, ex, ey, cx: best.cx, cy: best.cy, score: best.s,
+    cells: best.E.cells, enemies: best.E.enemies, bricks: best.E.bricks,
+  };
+}
+
+function botFaceDir(room, p) {
+  let best = null;
+  let bd = Infinity;
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    const d = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+    if (d < bd) { bd = d; best = q; }
+  }
+  if (!best) return p.dir || 2;
+  return dirFromVec(best.x - p.x, best.y - p.y) || 2;
+}
+
+// NUKE do bot: o hold começa no instante do tick (o bot fica imóvel 0,45 s) e
+// só então placeNuke é chamado com o centro exato {ex, ey} capturado no início.
+function botStartNukeHold(room, p, now, ex, ey) {
+  const ai = p.ai;
+  ai.nukeHold = { startedAt: now, ex, ey, dir: botFaceDir(room, p) };
+  ai.mode = 'nukeHold';
+  ai.path.length = 0;
+  ai.nukeGo = null;
+  ai.pushGoal = null;
+  ai.fleeing = false;
+  ai.waitUntil = 0;
+  p.inputDir = 0;
+  p.dir = ai.nukeHold.dir;
+  traceBot(room, { t: 'nukeCharge', id: p.id, ex, ey, radius: nukeRadiusFor(p), at: now });
+}
+
+function botAbortNuke(room, p, now, why) {
+  const h = p.ai.nukeHold;
+  if (!h) return;
+  traceBot(room, { t: 'nukeAbort', id: p.id, ex: h.ex, ey: h.ey, held: now - h.startedAt, why, at: now });
+  p.ai.nukeHold = null;
+  p.ai.mode = 'idle';
+  p.ai.nukeEvalAt = now + 450;
+  p.ai.thinkAt = Math.min(p.ai.thinkAt, now + 50);
+}
+
+function botUpdateNukeHold(room, p, now) {
+  const ai = p.ai;
+  const lv = botLv(p);
+  const h = ai.nukeHold;
+  const held = now - h.startedAt;
+  // fogo chegando no ponto antes de completar a carga: aborta e foge
+  const danger = dangerMap(room, null, now);
+  const hitAt = dangerAtBox(danger, p.x, p.y);
+  if (hitAt <= now + 80) {
+    botAbortNuke(room, p, now, 'fogo');
     return;
   }
-  if (
-    now >= p.ai.bombCooldown &&
-    canPlantBomb(p) &&
-    p.activeBombs < MAX_BOMBS &&
-    botWantsBomb(room, p) &&
-    Math.random() < lv.bombChance &&
-    canBombSafely(room, p, now)
-  ) {
-    if (placeBomb(room, p, now)) {
-      p.ai.bombCooldown = now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
-      const after = dangerMap(room, null, now);
-      p.inputDir = botEscapeDir(room, p, now, after);
+  // baixa precisão: às vezes se atrapalha e solta cedo (não gasta a carga)
+  if (held < NUKE_HOLD_MS - 55 && Math.random() < (1 - botPrecisionOf(lv)) * 0.012) {
+    botAbortNuke(room, p, now, 'hesitou');
+    return;
+  }
+  if (held < NUKE_HOLD_MS) {
+    p.inputDir = 0;
+    return;
+  }
+  const radius = nukeRadiusFor(p);
+  const ok = placeNuke(room, p, now, { ex: h.ex, ey: h.ey }, null);
+  if (!ok) {
+    traceBot(room, { t: 'nukeFail', id: p.id, ex: h.ex, ey: h.ey, at: now });
+    p.ai.nukeHold = null;
+    p.ai.mode = 'idle';
+    p.ai.nukeEvalAt = now + 500;
+    p.ai.thinkAt = Math.min(p.ai.thinkAt, now + 150);
+    return;
+  }
+  const cells = nukeBlastCellsAt(h.ex, h.ey, radius, room.map).length;
+  const bomb = room.bombs[room.bombs.length - 1];
+  traceBot(room, {
+    t: 'nukeLaunch', id: p.id, bomb: bomb ? bomb.id : null, ex: h.ex, ey: h.ey,
+    radius, cells, held: Math.round(held), at: now,
+  });
+  ai.nukeHold = null;
+  ai.nukeArmedAt = 0;
+  ai.nukeEvalAt = now + 800;
+  ai.bombCooldown = Math.max(ai.bombCooldown, now + lv.nukeDelayMin + Math.random() * (lv.nukeDelayMax - lv.nukeDelayMin));
+  // foge na hora com o mapa de perigo real (o próprio NUKE recém-plantado entra)
+  const after = dangerMap(room, null, now);
+  botPlanFlee(room, p, now, after, true);
+  ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+}
+
+// Monta o plano de fuga: caminho por casas seguras até longe de todas as
+// explosões. `immediate` = fuga do próprio plantio (sem erro de deslize).
+function botPlanFlee(room, p, now, danger, immediate) {
+  const ai = p.ai;
+  const lv = botLv(p);
+  let res = botFleePath(room, p, now, danger);
+  // Fácil (escapeSlip) às vezes se atrapalha e escolhe uma saída lateral que
+  // não é a rota segura — desde que não seja entrar em chamas imediatas.
+  if (!immediate && lv.escapeSlip && !ai.slipped && res.cells.length > 1 && Math.random() < lv.escapeSlip) {
+    const opts = [];
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const nx = p.cx + dx, ny = p.cy + dy;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+      if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+      if (danger[ny][nx] <= now + 750) continue;
+      if (nx === res.cells[0].x && ny === res.cells[0].y) continue;
+      opts.push({ x: nx, y: ny });
+    }
+    if (opts.length) {
+      const pick = opts[Math.floor(Math.random() * opts.length)];
+      res = { cells: [pick], firstDir: dirFromVec(pick.x - p.cx, pick.y - p.cy), safe: false };
+      ai.slipped = true;
+      ai.slipDir = res.firstDir;
+      traceBot(room, { t: 'slip', id: p.id, at: now, to: [pick.x, pick.y] });
+    }
+  }
+  ai.path = res.cells.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+  ai.mode = 'flee';
+  ai.fleeing = true;
+  ai.waitUntil = 0;
+  ai.pushGoal = null;
+  ai.nevePlan = null;
+  ai.nukeGo = null;
+  return res;
+}
+
+// Executa uma habilidade pelo mesmo useAbility do servidor e registra no trace
+// de desenvolvimento o sucesso/falha (para o botlab medir uso de habilidades).
+function botUseAbility(room, p, dir, now, meta) {
+  const msg = { dir };
+  if (meta && meta.bombId != null) msg.bombId = meta.bombId; // alvo explícito do Neve
+  const res = useAbility(room, p, msg, now);
+  const ev = {
+    t: 'ability', id: p.id, char: cleanChar(p.char), dir, ok: !!(res && res.ok),
+    code: res && res.code ? res.code : null, at: now,
+  };
+  if (meta) for (const k of Object.keys(meta)) ev[k] = meta[k];
+  traceBot(room, ev);
+  return res;
+}
+
+// ---- Robô: Campo de Força -------------------------------------------------
+// Reativo quando a explosão vai alcançá-lo e não há fuga a pé (agenda o escudo
+// com a latência do nível); preventivo quando vai plantar em local apertado;
+// Fácil/Médio às vezes gastam o escudo mesmo podendo fugir (desperdício).
+function botRoboConsider(room, p, now, lv, trapped) {
+  if (cleanChar(p.char) !== 'robo') return;
+  const ai = p.ai;
+  if ((p.shieldUntil || 0) > now) return;
+  if (now < (p.abilityReadyAt || 0)) return;
+  if (ai.shieldPending && now < ai.shieldPending + 900) return;
+  if (trapped) {
+    ai.shieldSetAt = now;
+    ai.shieldPending = now + lv.abilityDelay + (1 - botPrecisionOf(lv)) * 140;
+    return;
+  }
+  if (Math.random() < (1 - botPrecisionOf(lv)) * 0.6) {
+    ai.shieldSetAt = now;
+    ai.shieldPending = now + lv.abilityDelay;
+  }
+}
+
+function botRoboRiskyPlant(room, p, now, lv, info) {
+  if (cleanChar(p.char) !== 'robo' || !info || !info.ok) return false;
+  if ((p.shieldUntil || 0) > now) return true;
+  if (now < (p.abilityReadyAt || 0)) return false;
+  const stepMs = stepMsForPlayer(p);
+  const margin = FUSE_MS - info.steps * stepMs;
+  if (margin > 650) return false;
+  if (Math.random() > botPrecisionOf(lv)) return false;
+  const res = botUseAbility(room, p, p.dir || 2, now, { why: 'preventivo' });
+  return !!(res && res.ok);
+}
+
+// ---- Maga: Salto Arcano ---------------------------------------------------
+// Avalia as 4 direções: o pouso é a casa vazia/sem bomba mais distante (até 3,
+// atravessando paredes, tijolos e bombas). Escolhe o pouso mais seguro (ou,
+// com objetivo, o mais perto dele) — com baixa habilidade pode escolher outro.
+function botBlinkBest(room, p, now, danger, goal) {
+  const cfg = CHARS.maga;
+  const deadline = botDeadline(now);
+  const px = p.cx, py = p.cy;
+  let best = null;
+  let anySafe = null;
+  for (let dir = 1; dir <= 4; dir++) {
+    const [dx, dy] = dirDelta(dir);
+    let tx = null, ty = null, ti = 0;
+    for (let i = 1; i <= cfg.range; i++) {
+      const x = px + dx * i, y = py + dy * i;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      if (room.map[y][x] === T_EMPTY && !bombAt(room, x, y)) { tx = x; ty = y; ti = i; }
+    }
+    if (tx == null) continue;
+    const d = danger[ty][tx];
+    if (d <= now + 350) continue;
+    const safe = d > deadline;
+    if (safe && !anySafe) anySafe = { dir, tx, ty };
+    let newDist = 0;
+    if (goal) {
+      if (!safe) continue;
+      const curDist = Math.abs(px - goal.x) + Math.abs(py - goal.y);
+      newDist = Math.abs(tx - goal.x) + Math.abs(ty - goal.y);
+      if (newDist >= curDist) continue;
+    }
+    let s = 0;
+    if (safe) s += 1e6 + ti * 30;
+    else s += Math.min(d, deadline) * 0.001 + ti * 10;
+    if (goal) s -= newDist * 10;
+    if (!best || s > best.s) best = { dir, tx, ty, ti, safe, s };
+  }
+  return { best, anySafe };
+}
+
+// ---- Boneco de Neve: Toque Congelante + empurrão (v2: uso perfeito + precision) ----
+// Regras do servidor: só congela bomba comum (a NUKE é imune) a até 1 casa; a
+// bomba congelada explode em freezeMs; empurrar = andar contra ela, 1 casa a
+// cada pushMs; o pavio NÃO renova; outra explosão em cadeia detona a congelada.
+// O planejador "perfeito" só gasta a habilidade quando o uso é comprovadamente
+// útil, nesta ordem:
+//   A) SALVA-VIDAS: sem congelar o bot não tem fuga; congelar a bomba que causa
+//      o bloqueio cria uma rota segura dentro do novo prazo (com margem), e
+//      nenhuma outra bomba o mata antes/junto.
+//   B) ABATE FORÇADO: congela a própria bomba (preferida) ou uma inimiga ao
+//      alcance e empurra por um corredor até uma casa F; o plano inteiro é
+//      validado ANTES de congelar: nº de empurrões × pushMs + chegar ao apoio +
+//      fuga do bot cabe no prazo com margem, TODAS as casas que o inimigo
+//      alcança antes da explosão em F estão cobertas (bomba em F + cadeias, com
+//      blink da Maga e escudo do Robô exigindo 2 explosões) e o bot tem fuga
+//      depois do último empurrão. Nunca congela bomba inimiga que já mataria o
+//      dono no pavio atual; para de empurrar quando a bomba chega em F.
+//   C) BLOQUEIO TÁTICO (raro): bomba prestes a explodir que é o único caminho
+//      de um inimigo até um power-up (ou até o miolo 5×5 no fechamento), com o
+//      bot fora de perigo e sem chance de o dono já estar condenado.
+//   D) Senão, guarda a habilidade. Bombas frescas de inimigo que não ameaçam o
+//      bot e não têm plano de empurrão NÃO são congeladas.
+// `precision` (0..1): perto de 1 o bot executa o plano ótimo; longe de 1 ele
+// erra pela escada: deixa passar, escolhe alvo pior, empurra uma casa a mais,
+// congela "no chute" (heurística antiga, sem plano) ou aceita margem menor.
+const NEVE_SAFETY_MS = 350;      // margem extra de fuga do plano perfeito (ms)
+const NEVE_MAX_PUSHES = 6;       // comprimento máximo do corredor de empurrões
+
+function botCheb(ax, ay, bx, by) {
+  return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+}
+function botBombEligibleToFreeze(b, now) {
+  return !!b && !b.exploding && !(b.frozenUntil > now) && b.kind !== 'nuke' && b.explodeAt > now + 150;
+}
+
+// Simula as bombas da sala com modificações (mover, remover ou mudar o pavio
+// de uma bomba) e reações EM CADEIA: uma bomba atingida pela explosão de outra
+// explode no mesmo instante. Devolve { bombs, danger }: cada bomba com
+// `explodeAt` efetivo e o conjunto de casas `blast`; `danger[y][x]` = instante
+// em que a casa começa a queimar (inclui chamas ativas e o próximo anel do
+// fechamento da arena, como o dangerMap).
+// `mods`: Map(id -> { x?, y?, ex?, ey?, explodeAt?, remove? }).
+function botSimBombs(room, mods, now) {
+  const list = [];
+  for (const b of room.bombs) {
+    if (b.exploding) continue;
+    const m = mods ? mods.get(b.id) : null;
+    if (m && m.remove) continue;
+    const x = m && m.x != null ? m.x : b.x;
+    const y = m && m.y != null ? m.y : b.y;
+    const nuke = b.kind === 'nuke';
+    const ex = m && m.ex != null ? m.ex : nuke && Number.isFinite(b.ex) ? b.ex : (x + 0.5) * TILE;
+    const ey = m && m.ey != null ? m.ey : nuke && Number.isFinite(b.ey) ? b.ey : (y + 0.5) * TILE;
+    list.push({
+      id: b.id, x, y, ex, ey, kind: b.kind || 'default', range: b.range,
+      explodeAt: m && m.explodeAt != null ? m.explodeAt : b.explodeAt,
+      blast: null,
+    });
+  }
+  const bombCells = new Set(list.map((b) => key(b.x, b.y)));
+  for (const b of list) {
+    const set = new Set();
+    if (b.kind === 'nuke') {
+      for (const [x, y] of nukeBlastCellsAt(b.ex, b.ey, b.range || NUKE_RADIUS, room.map)) set.add(key(x, y));
+    } else {
+      set.add(key(b.x, b.y));
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        for (let i = 1; i <= b.range; i++) {
+          const x = b.x + dx * i, y = b.y + dy * i;
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+          const tile = room.map[y][x];
+          if (tile === T_WALL) break;
+          set.add(key(x, y));
+          if (tile === T_BRICK) break;
+          if (bombCells.has(key(x, y))) break; // para na bomba, mas a atinge (cadeia)
+        }
+      }
+    }
+    b.blast = set;
+  }
+  // Reação em cadeia: propaga o menor explodeAt para as bombas atingidas.
+  for (let pass = 0; pass <= list.length; pass++) {
+    let changed = false;
+    for (const a of list) {
+      for (const b of list) {
+        if (a === b || a.explodeAt >= b.explodeAt) continue;
+        if (a.blast.has(key(b.x, b.y))) { b.explodeAt = a.explodeAt; changed = true; }
+      }
+    }
+    if (!changed) break;
+  }
+  // Mapa de perigo (mesma semântica do dangerMap, porém com as bombas simuladas).
+  const danger = Array.from({ length: ROWS }, () => new Float64Array(COLS).fill(Infinity));
+  const evArena = room.events;
+  if (evArena && evArena.bounds && !evArena.shrinkDone && evArena.nextShrinkAt != null) {
+    const shrinkAt = evArena.nextShrinkAt;
+    const next = peekNextShrink(room);
+    if (next) for (const [x, y] of next.cells) if (shrinkAt < danger[y][x]) danger[y][x] = shrinkAt;
+  }
+  for (const f of room.flames) {
+    if (f.until > now && now < danger[f.y][f.x]) danger[f.y][f.x] = now;
+  }
+  for (const b of list) {
+    for (const k of b.blast) {
+      const i = k.indexOf(',');
+      const x = Number(k.slice(0, i));
+      const y = Number(k.slice(i + 1));
+      if (b.explodeAt < danger[y][x]) danger[y][x] = b.explodeAt;
+    }
+  }
+  return { bombs: list, danger };
+}
+
+// Fuga cronometrada a pé partindo de (sx, sy) no instante startTime: procura
+// uma casa que não queime dentro da janela (danger > deadline, isto é, fora de
+// todas as explosões consideradas) chegando antes do fogo em cada casa, com
+// `safetyMs` de margem extra por casa (quanto maior a precisão, mais cedo o bot
+// quer estar a salvo). As bombas de `sim` bloqueiam o caminho.
+function botTimedEscape(room, sx, sy, startTime, sim, stepMs, now, safetyMs, deadline) {
+  const dl = deadline != null ? deadline : botDeadline(now);
+  const margin = safetyMs != null ? safetyMs : 0;
+  if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) return { ok: false, steps: Infinity, path: [] };
+  if (room.map[sy][sx] !== T_EMPTY) return { ok: false, steps: Infinity, path: [] };
+  const danger = sim.danger;
+  const dStart = danger[sy][sx];
+  if (dStart > dl) return { ok: true, steps: 0, path: [] };
+  // A casa inicial vai queimar dentro da janela: o primeiro passo (stepMs) tem
+  // de começar e terminar antes do fogo. A margem de segurança (350 ms no plano
+  // perfeito; reduzida em (1 − precision) × 400 ms) entra aqui também — sem ela
+  // (precisão mínima), basta não estar já em cima do fogo (120 ms).
+  const firstStep = Math.min(stepMs + 40, 120 + Math.max(0, margin));
+  if (dStart <= startTime + firstStep) return { ok: false, steps: Infinity, path: [] };
+  const blocked = new Set(sim.bombs.map((b) => key(b.x, b.y)));
+  blocked.delete(key(sx, sy));
+  const nodes = [{ x: sx, y: sy, parent: -1, d: 0 }];
+  const seen = new Set([key(sx, sy)]);
+  let head = 0;
+  while (head < nodes.length) {
+    const cur = nodes[head];
+    if (cur.d < 18) {
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        if (room.map[ny][nx] !== T_EMPTY) continue;
+        const k = key(nx, ny);
+        if (blocked.has(k) || seen.has(k)) continue;
+        const arrive = startTime + (cur.d + 1) * stepMs;
+        if (arrive >= dl) continue;
+        const dHere = danger[ny][nx];
+        if (dHere <= dl && dHere <= arrive + stepMs + 100 + margin) continue;
+        const idx = nodes.length;
+        nodes.push({ x: nx, y: ny, parent: head, d: cur.d + 1 });
+        seen.add(k);
+        if (dHere > dl) {
+          const path = [];
+          for (let i = idx; i >= 0; i = nodes[i].parent) {
+            path.push({ x: nodes[i].x, y: nodes[i].y });
+            if (nodes[i].parent === -1) break;
+          }
+          path.reverse();
+          return { ok: true, steps: cur.d + 1, path };
+        }
+      }
+    }
+    head++;
+  }
+  return { ok: false, steps: Infinity, path: [] };
+}
+
+// Caminho até uma casa de apoio do empurrão (usado no plano de abate): pode
+// atravessar casas que vão queimar DEPOIS (a bomba congelada explode em
+// freezeMs), desde que cada casa seja alcançada antes de pegar fogo — com a
+// margem `safetyMs`. [] = já está na casa; null = não dá para chegar.
+function botTimedPath(room, p, danger, now, tx, ty, safetyMs) {
+  if (p.cx === tx && p.cy === ty) return [];
+  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
+  if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
+  const stepMs = stepMsForPlayer(p);
+  const margin = safetyMs != null ? safetyMs : 0;
+  const nodes = [{ x: p.cx, y: p.cy, parent: -1, d: 0 }];
+  const seen = new Set([key(p.cx, p.cy)]);
+  let head = 0;
+  while (head < nodes.length) {
+    const cur = nodes[head];
+    if (cur.x === tx && cur.y === ty) {
+      const cells = [];
+      for (let i = head; i >= 0; i = nodes[i].parent) cells.push({ x: nodes[i].x, y: nodes[i].y });
+      cells.reverse();
+      cells.shift();
+      return cells;
+    }
+    if (cur.d < 16) {
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+        const k = key(nx, ny);
+        if (seen.has(k)) continue;
+        const arrive = now + (cur.d + 1) * stepMs;
+        if (danger[ny][nx] <= arrive + 120 + margin) continue; // chega antes de queimar
+        seen.add(k);
+        nodes.push({ x: nx, y: ny, parent: head, d: cur.d + 1 });
+      }
+    }
+    head++;
+  }
+  return null;
+}
+
+// Casas que o inimigo `q` consegue alcançar até o instante T (a pé, na
+// velocidade dele: floor((T-now)/stepMs) passos). Inclui o Salto Arcano da
+// Maga (uma vez, se a recarga estiver pronta até T: vai a qualquer casa vazia
+// e sem bomba a até 3 casas em linha reta, atravessando paredes/tijolos/bombas).
+// Para "morte garantida" o inimigo é tratado como perfeito: anda desde já, na
+// velocidade máxima, sem latência de reação.
+function botEnemyReachable(room, q, now, T, sim) {
+  const stepMs = stepMsForPlayer(q);
+  const total = Math.max(0, Math.floor((T - now) / stepMs));
+  const blocked = new Set(sim.bombs.map((b) => key(b.x, b.y)));
+  const free = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS && room.map[y][x] === T_EMPTY && !blocked.has(key(x, y));
+  const dist = new Map();
+  const queue = [];
+  const push = (x, y, used, d) => {
+    const k = used + ':' + key(x, y);
+    if (dist.has(k)) return;
+    dist.set(k, d);
+    queue.push({ x, y, used, d });
+  };
+  if (q.cx >= 0 && q.cy >= 0 && q.cx < COLS && q.cy < ROWS) push(q.cx, q.cy, 0, 0);
+  const canBlink = cleanChar(q.char) === 'maga' && (q.abilityReadyAt || 0) <= T;
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    if (cur.d >= total) continue;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (free(nx, ny)) push(nx, ny, cur.used, cur.d + 1);
+    }
+    if (canBlink && !cur.used) {
+      for (let dir = 1; dir <= 4; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        for (let i = 1; i <= CHARS.maga.range; i++) {
+          const nx = cur.x + dx * i, ny = cur.y + dy * i;
+          if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) break;
+          if (free(nx, ny)) push(nx, ny, 1, cur.d + 1);
+        }
+      }
+    }
+  }
+  const cells = new Set();
+  for (const k of dist.keys()) cells.add(k.slice(k.indexOf(':') + 1));
+  return cells;
+}
+
+// O inimigo Robô tem escudo disponível no instante T? (ativo até depois de T
+// ou recarga pronta até T: ele pode erguer o escudo antes da explosão).
+function botEnemyShieldReady(q, T) {
+  if (cleanChar(q.char) !== 'robo') return false;
+  if ((q.shieldUntil || 0) > T) return true;
+  return (q.abilityReadyAt || 0) <= T;
+}
+
+// Cobertura letal no instante T: casas atingidas por chamas ATIVAS em T (de
+// alguma explosão que estourou até T e ainda não apagou) e o conjunto de ids
+// de explosões distintas que cobrem cada casa (o Robô com escudo absorve 1
+// explosão; duas explosões diferentes ao mesmo tempo o matam).
+function botLethalCoverageAt(sim, T) {
+  const cov = new Map();
+  for (const b of sim.bombs) {
+    if (!(b.explodeAt <= T && T < b.explodeAt + FLAME_MS)) continue;
+    for (const k of b.blast) {
+      let set = cov.get(k);
+      if (!set) { set = new Set(); cov.set(k, set); }
+      set.add(b.id);
+    }
+  }
+  return cov;
+}
+
+// Um Neve inimigo consegue encostar numa casa vizinha de (tx, ty) a tempo de
+// empurrar a bomba antes dela explodir em T? (empurrar exige ficar a 1 casa de
+// distância; o primeiro empurrão é imediato.)
+function botEnemyReachesNeighbor(room, q, now, T, sim, tx, ty) {
+  const stepMs = stepMsForPlayer(q);
+  const budget = Math.floor((T - now - CHARS.neve.pushMs) / stepMs);
+  if (budget < 0) return false;
+  const nbrs = new Set();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = tx + dx, y = ty + dy;
+    if (x >= 0 && y >= 0 && x < COLS && y < ROWS) nbrs.add(key(x, y));
+  }
+  const blocked = new Set(sim.bombs.map((b) => key(b.x, b.y)));
+  const startK = key(q.cx, q.cy);
+  if (nbrs.has(startK) && !blocked.has(startK)) return true;
+  const seen = new Set([startK]);
+  const queue = [{ x: q.cx, y: q.cy, d: 0 }];
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    if (cur.d >= budget) continue;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+      if (room.map[ny][nx] !== T_EMPTY) continue;
+      const k = key(nx, ny);
+      if (blocked.has(k) || seen.has(k)) continue;
+      if (nbrs.has(k)) return true;
+      seen.add(k);
+      queue.push({ x: nx, y: ny, d: cur.d + 1 });
+    }
+  }
+  return false;
+}
+
+// O dono `q` da bomba `b` já morreria no pavio ATUAL (sem congelar)? Usa a
+// mesma simulação de fuga do inimigo (a pé, blink da Maga, escudo do Robô
+// exigindo 2 explosões e empurrão de um Neve). Se sim, congelar só daria mais
+// tempo e o salvaria — nunca congelar essa bomba.
+function botEnemyDoomedAtFuse(room, q, now, b) {
+  if (!b || b.kind === 'nuke') return false;
+  const T = b.explodeAt;
+  if (!(T > now)) return false;
+  const sim = botSimBombs(room, null, now);
+  if (cleanChar(q.char) === 'neve' && botEnemyReachesNeighbor(room, q, now, T, sim, b.x, b.y)) return false;
+  const reach = botEnemyReachable(room, q, now, T, sim);
+  const cov = botLethalCoverageAt(sim, T);
+  const need = botEnemyShieldReady(q, T) ? 2 : 1;
+  for (const k of reach) {
+    const set = cov.get(k);
+    if (!set || set.size < need) return false;
+  }
+  return true;
+}
+
+// Tempo (ms) estimado, de forma conservadora, até o bot encostar na bomba e o
+// primeiro empurrão sair: andar até a casa de apoio (BFS `walk`) + virar e
+// atravessar a casa até encostar na bomba + 60 ms de folga. Usado tanto na
+// validação do plano (antes de congelar) quanto no executor (a cada decisão),
+// para que um bot no meio da casa não atrase o empurrão além do previsto.
+function botNevePushEta(p, sx, sy, walk, stepMs) {
+  const speed = TILE / stepMs;
+  const inSupport = p.cx === sx && p.cy === sy;
+  const px = inSupport
+    ? TILE - HALF + 4
+    : (walk && walk.length ? walk.length : 1) * TILE + TILE - HALF + 4;
+  return Math.ceil(px / speed) + 60;
+}
+
+// B) Planos de ABATE FORÇADO válidos para as bombas ao alcance do bot.
+// Devolve os planos ordenados do melhor (menos empurrões, bomba própria
+// preferida, mais inimigos condenados, mais margem) para o pior.
+function botNeveKillPlans(room, p, now, safetyMs, lv) {
+  const plans = [];
+  const stepMs = stepMsForPlayer(p);
+  const T = now + CHARS.neve.freezeMs;
+  const deadline = botDeadline(now);
+  const pushMs = CHARS.neve.pushMs;
+  const enemies = [...room.players.values()].filter((q) => q !== p && q.inRound && q.alive);
+  if (!enemies.length) return plans;
+  for (const b of room.bombs) {
+    if (!botBombEligibleToFreeze(b, now)) continue;
+    if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
+    // Regra de ouro: bomba inimiga que já mataria o dono no pavio atual não é congelada.
+    if (b.ownerId !== p.id) {
+      const owner = room.players.get(b.ownerId);
+      if (owner && owner.inRound && owner.alive && botEnemyDoomedAtFuse(room, owner, now, b)) continue;
+    }
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const sx = b.x - dx, sy = b.y - dy;
+      if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) continue;
+      if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) continue;
+      let corridor = 0;
+      for (let k = 1; k <= NEVE_MAX_PUSHES; k++) {
+        const fx = b.x + dx * k, fy = b.y + dy * k;
+        if (fx < 0 || fy < 0 || fx >= COLS || fy >= ROWS) break;
+        if (room.map[fy][fx] !== T_EMPTY || bombAt(room, fx, fy)) break;
+        corridor = k;
+      }
+      if (!corridor) continue;
+      // Caminho até a casa de apoio (atrás da bomba) considerando as OUTRAS bombas.
+      const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now);
+      const walk = botTimedPath(room, p, simOthers.danger, now, sx, sy, safetyMs);
+      if (!walk) continue;
+      const t0 = now + botNevePushEta(p, sx, sy, walk, stepMs); // chegar ao apoio, encostar e empurrar
+      if (simOthers.danger[sy][sx] <= t0 + 120) continue;
+      for (let k = 1; k <= corridor; k++) {
+        const tLast = t0 + (k - 1) * pushMs;
+        if (tLast + Math.max(0, safetyMs) > T) break; // mais empurrões só aumentariam o tempo
+        const Fx = b.x + dx * k, Fy = b.y + dy * k;
+        const sim = botSimBombs(room, new Map([[b.id, {
+          x: Fx, y: Fy, ex: (Fx + 0.5) * TILE, ey: (Fy + 0.5) * TILE, explodeAt: T,
+        }]]), now);
+        // Enquanto espera a recarga do empurrão, o bot fica nas casas B0..B(k-2).
+        let waitSafe = true;
+        for (let i = 0; i <= k - 2; i++) {
+          const wx = b.x + dx * i, wy = b.y + dy * i;
+          const leaveAt = t0 + (i + 1) * pushMs;
+          if (simOthers.danger[wy][wx] <= leaveAt + 120 + Math.min(safetyMs, 150)) { waitSafe = false; break; }
+        }
+        if (!waitSafe) continue;
+        // Depois do último empurrão o bot está em F - 2·dir e precisa ter fuga.
+        const ex = Fx - 2 * dx, ey = Fy - 2 * dy;
+        const esc = botTimedEscape(room, ex, ey, tLast, sim, stepMs, now, safetyMs, deadline);
+        if (!esc.ok) continue;
+        // Outro Neve inimigo ao alcance de encostar na bomba em F poderia empurrá-la: sem garantia.
+        let neveBlocks = false;
+        for (const o of enemies) {
+          if (cleanChar(o.char) !== 'neve') continue;
+          if (botEnemyReachesNeighbor(room, o, now, T, sim, Fx, Fy)) { neveBlocks = true; break; }
+        }
+        if (neveBlocks) continue;
+        // Morte garantida: toda casa alcançável pelo inimigo até T está coberta.
+        const cov = botLethalCoverageAt(sim, T);
+        const deadIds = [];
+        for (const q of enemies) {
+          const reach = botEnemyReachable(room, q, now, T, sim);
+          const need = botEnemyShieldReady(q, T) ? 2 : 1;
+          let dead = true;
+          for (const cell of reach) {
+            const set = cov.get(cell);
+            if (!set || set.size < need) { dead = false; break; }
+          }
+          if (dead) deadIds.push(q.id);
+        }
+        if (!deadIds.length) continue;
+        plans.push({
+          bombId: b.id, dir, dx, dy, k, F: { x: Fx, y: Fy }, startB: { x: b.x, y: b.y },
+          enemyIds: deadIds, t0, tLast, margin: T - tLast, safetyMs, own: b.ownerId === p.id,
+        });
+      }
+    }
+  }
+  plans.sort((a, c) =>
+    (a.k - c.k) || (Number(c.own) - Number(a.own)) || (c.enemyIds.length - a.enemyIds.length) || (c.margin - a.margin));
+  return plans;
+}
+
+// A) SALVA-VIDAS: só devolve uma bomba se o bot NÃO consegue fugir sem congelar
+// e congelá-la (novo prazo = now + freezeMs, com cadeias) cria uma fuga viável
+// com a margem pedida. A bomba escolhida é a de pavio mais apertado que resolve.
+function botNeveFindSave(room, p, now, safetyMs) {
+  const stepMs = stepMsForPlayer(p);
+  const deadline = botDeadline(now);
+  const simNow = botSimBombs(room, null, now);
+  if (botTimedEscape(room, p.cx, p.cy, now, simNow, stepMs, now, safetyMs, deadline).ok) return null;
+  const T = now + CHARS.neve.freezeMs;
+  let best = null;
+  for (const b of room.bombs) {
+    if (!botBombEligibleToFreeze(b, now)) continue;
+    if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
+    if (b.explodeAt >= T) continue; // congelar não aumentaria o prazo
+    // Regra de ouro (D): bomba inimiga que já mataria o dono no pavio atual
+    // não é congelada nem para se salvar — congelar só daria vida extra a ele.
+    if (b.ownerId !== p.id) {
+      const owner = room.players.get(b.ownerId);
+      if (owner && owner.inRound && owner.alive && botEnemyDoomedAtFuse(room, owner, now, b)) continue;
+    }
+    const sim = botSimBombs(room, new Map([[b.id, { explodeAt: T }]]), now);
+    const esc = botTimedEscape(room, p.cx, p.cy, now, sim, stepMs, now, safetyMs, deadline);
+    if (!esc.ok) continue;
+    const score = -b.explodeAt - esc.steps * 15;
+    if (!best || score > best.score) best = { bomb: b, score, steps: esc.steps };
+  }
+  return best;
+}
+
+// Distância (passos) de (sx,sy) até (tx,ty) por casas vazias, considerando as
+// bombas atuais; `openBombId` simula a bomba já explodida (casa liberada).
+function botDistTo(room, sx, sy, tx, ty, openBombId, maxSteps) {
+  if (sx === tx && sy === ty) return 0;
+  const blocked = new Set();
+  for (const b of room.bombs) {
+    if (b.exploding) continue;
+    if (openBombId != null && b.id === openBombId) continue;
+    blocked.add(key(b.x, b.y));
+  }
+  const seen = new Set([key(sx, sy)]);
+  const q = [{ x: sx, y: sy, d: 0 }];
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    if (cur.d >= maxSteps) continue;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+      if (room.map[ny][nx] !== T_EMPTY) continue;
+      const k = key(nx, ny);
+      if (blocked.has(k) || seen.has(k)) continue;
+      const d = cur.d + 1;
+      if (nx === tx && ny === ty) return d;
+      seen.add(k);
+      q.push({ x: nx, y: ny, d });
+    }
+  }
+  return null;
+}
+
+// C) Ganho comprovável do bloqueio: a bomba `b` (prestes a explodir) é o
+// "tampão" que impede um inimigo de alcançar em poucos passos um power-up (ou
+// o miolo 5×5 antes do fechamento). Se a casa da bomba estivesse livre, o
+// inimigo chegaria bem mais rápido (>= 3 passos de diferença) e em <= 6 passos.
+function botNeveBlockGain(room, p, b, now) {
+  const ev = room.events;
+  const shrinkSoon = !!(ev && ev.bounds && !ev.shrinkDone && ev.nextShrinkAt != null && ev.nextShrinkAt - now <= 15000);
+  const inCurBounds = (x, y) => !!(ev && ev.bounds) && x >= ev.bounds.l && x <= ev.bounds.r && y >= ev.bounds.t && y <= ev.bounds.b;
+  const goals = [];
+  const blast = bombBlastCellSet(room, b);
+  for (const u of room.powerups) if (!blast.has(key(u.x, u.y))) goals.push({ x: u.x, y: u.y, shrink: false });
+  if (shrinkSoon) {
+    for (let y = SHRINK_BOUNDS.t; y <= SHRINK_BOUNDS.b; y++) {
+      for (let x = SHRINK_BOUNDS.l; x <= SHRINK_BOUNDS.r; x++) {
+        if (inCurBounds(x, y)) continue;
+        if (room.map[y][x] !== T_EMPTY || bombAt(room, x, y)) continue;
+        goals.push({ x, y, shrink: true });
+      }
+    }
+  }
+  if (!goals.length) return 0;
+  let gain = 0;
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    for (const g of goals) {
+      if (g.shrink && inCurBounds(q.cx, q.cy)) continue;
+      const open = botDistTo(room, q.cx, q.cy, g.x, g.y, b.id, 8);
+      if (open == null || open > 6 || open <= 1) continue;
+      const blocked = botDistTo(room, q.cx, q.cy, g.x, g.y, null, 8);
+      if (blocked != null && blocked <= 6 && blocked - open < 3) continue;
+      gain += g.shrink ? 1 : 2;
+    }
+  }
+  return gain;
+}
+
+// C) BLOQUEIO TÁTICO: só bomba prestes a explodir (congelar estende o bloqueio
+// por ~2 s), com o bot inteiramente fora de perigo na janela, que não seja de
+// um inimigo já condenado (congelar o salvaria) e com ganho comprovável.
+function botNeveFindBlock(room, p, now, safetyMs) {
+  const deadline = botDeadline(now);
+  const T = now + CHARS.neve.freezeMs;
+  let best = null;
+  for (const b of room.bombs) {
+    if (!botBombEligibleToFreeze(b, now)) continue;
+    if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
+    if (b.explodeAt - now >= 900) continue;
+    if (b.ownerId !== p.id) {
+      const owner = room.players.get(b.ownerId);
+      if (owner && owner.inRound && owner.alive && botEnemyDoomedAtFuse(room, owner, now, b)) continue;
+    }
+    const sim = botSimBombs(room, new Map([[b.id, { explodeAt: T }]]), now);
+    if (dangerAtBox(sim.danger, p.x, p.y) <= deadline) continue; // fuga garantida: fora de todo perigo
+    const gain = botNeveBlockGain(room, p, b, now);
+    if (gain <= 0) continue;
+    if (!best || gain > best.gain) best = { bomb: b, gain };
+  }
+  return best;
+}
+
+// Heurística ANTIGA ("no chute"): congela qualquer bomba comum adjacente que
+// tenha inimigo na área de explosão, que ameace o bot com pavio curto ou que
+// seja a própria bomba perto de um inimigo. Hoje só é executada como ERRO de
+// baixa precisão — é exatamente o comportamento que parecia "burro".
+function botNeveNaiveTarget(room, p, now) {
+  let best = null;
+  for (const b of room.bombs) {
+    if (!botBombEligibleToFreeze(b, now)) continue;
+    if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
+    const set = bombBlastCellSet(room, b);
+    let enemiesHit = 0;
+    for (const q of room.players.values()) {
+      if (q === p || !q.inRound || !q.alive) continue;
+      const bc = boxCells(q.x, q.y);
+      let hit = false;
+      for (let cy = bc.t; cy <= bc.b && !hit; cy++) {
+        for (let cx = bc.l; cx <= bc.r; cx++) if (set.has(key(cx, cy))) { hit = true; break; }
+      }
+      if (hit) enemiesHit++;
+    }
+    const bc = boxCells(p.x, p.y);
+    let ownHit = false;
+    for (let cy = bc.t; cy <= bc.b && !ownHit; cy++) {
+      for (let cx = bc.l; cx <= bc.r; cx++) if (set.has(key(cx, cy))) { ownHit = true; break; }
+    }
+    let nearEnemy = 99;
+    if (b.ownerId === p.id) {
+      for (const q of room.players.values()) {
+        if (q === p || !q.inRound || !q.alive) continue;
+        nearEnemy = Math.min(nearEnemy, Math.abs(q.cx - b.x) + Math.abs(q.cy - b.y));
+      }
+    }
+    let score = 0;
+    const delay = b.explodeAt - now;
+    if (enemiesHit > 0) score += 10 + enemiesHit * 3;
+    if (ownHit && delay < 900) score += 8;
+    if (b.ownerId === p.id && nearEnemy >= 1 && nearEnemy <= 4) score += 6;
+    if (score <= 0) continue;
+    if (!best || score > best.score) best = { bomb: b, score };
+  }
+  return best ? best.bomb : null;
+}
+
+// Escada de erros do Neve conforme a precisão: com probabilidade P executa o
+// plano ótimo; com 1 - P sorteia um erro (mais graves e mais frequentes quanto
+// menor a precisão): skip (deixa passar) · target (alvo pior) · overpush
+// (empurra uma casa a mais) · naive (congela no chute, heurística antiga) ·
+// margin (aceita fuga com a margem reduzida em (1 - P) · 400 ms).
+function botNevePickError(lv) {
+  const P = botPrecisionOf(lv);
+  if (Math.random() < P) return null;
+  const q = 1 - P;
+  const table = [
+    ['skip', 1],
+    ['target', 1],
+    ['overpush', 0.6 + 0.8 * q],
+    ['naive', 0.3 + 1.5 * q * q],
+    ['margin', 0.5 + 0.7 * q],
+  ];
+  let total = 0;
+  for (const it of table) total += it[1];
+  let r = Math.random() * total;
+  for (const [tier, weight] of table) {
+    r -= weight;
+    if (r <= 0) return { tier, cut: (1 - P) * 400 };
+  }
+  return { tier: 'skip', cut: (1 - P) * 400 };
+}
+
+// Decide e executa o congelamento. `inDanger` = o bot está no ramo de perigo do
+// botThink: a prioridade é A) salva-vidas e, se ele não se aplica (o bot tem
+// fuga), B) abate forçado — o plano já validado garante a fuga depois do
+// último empurrão. Fora de perigo: B, C) bloqueio tático, D) guardar. Quando o
+// plano B é aceito, grava `p.ai.nevePlan` (executado por botNeveRunPlan) e
+// devolve true.
+function botNeveFreeze(room, p, now, danger, lv, inDanger) {
+  if (cleanChar(p.char) !== 'neve') return false;
+  if (p.frozenBombId) {
+    const cur = room.bombs.find((b) => b.id === p.frozenBombId && !b.exploding);
+    if (cur) return false;
+    p.frozenBombId = 0;
+  }
+  if (now < (p.abilityReadyAt || 0)) return false;
+  const P = botPrecisionOf(lv);
+  const err = botNevePickError(lv);
+  const cut = err && err.tier === 'margin' ? err.cut : 0;
+  const safetyMs = Math.max(0, NEVE_SAFETY_MS - cut);
+  const dirFor = (b) => dirFromVec(b.x - p.cx, b.y - p.cy) || p.dir || 2;
+  const tryFreeze = (b, why, extra) => {
+    if (!b) return false;
+    const meta = Object.assign({
+      why, target: b.id, bombId: b.id, precision: Math.round(P * 100) / 100, err: err ? err.tier : null,
+    }, extra || {});
+    const res = botUseAbility(room, p, dirFor(b), now, meta);
+    return !!(res && res.ok);
+  };
+  const freezeNaive = () => tryFreeze(botNeveNaiveTarget(room, p, now), 'congelar-chute');
+  const randomAdjacent = (exceptId) => {
+    const list = room.bombs.filter((b) =>
+      botBombEligibleToFreeze(b, now) && botCheb(b.x, b.y, p.cx, p.cy) <= 1 && b.id !== exceptId);
+    return list.length ? list[Math.floor(Math.random() * list.length)] : null;
+  };
+  // B) abate forçado: só congela se o plano inteiro já está validado (corredor,
+  // prazo, cobertura letal e fuga do bot). Devolve true quando congelou e
+  // gravou o plano; false quando não havia plano (ou o congelamento falhou).
+  const tryKillPlan = () => {
+    const plans = botNeveKillPlans(room, p, now, safetyMs, lv);
+    if (!plans.length) return false;
+    let plan = plans[0];
+    if (err && err.tier === 'target') {
+      plan = plans[Math.floor(Math.random() * plans.length)]; // alvo pior entre os planos válidos
+    } else if (err && err.tier === 'overpush') {
+      // empurra uma casa a mais do que o necessário, se o corredor permitir
+      const longer = plans.find((pl) => pl.bombId === plan.bombId && pl.dir === plan.dir && pl.k === plan.k + 1);
+      if (longer) plan = longer;
+    }
+    const b = room.bombs.find((x) => x.id === plan.bombId);
+    if (!b) return false;
+    const ok = tryFreeze(b, 'abater', {
+      planK: plan.k, planFx: plan.F.x, planFy: plan.F.y, planEnemies: plan.enemyIds.length,
+    });
+    if (!ok) return false;
+    p.ai.nevePlan = {
+      bombId: plan.bombId, dir: plan.dir, dx: plan.dx, dy: plan.dy,
+      startB: plan.startB, F: plan.F, k: plan.k, enemyIds: plan.enemyIds,
+      safetyMs: plan.safetyMs, frozenAt: now,
+    };
+    return true;
+  };
+
+  if (inDanger) {
+    // Em perigo a prioridade é A) salva-vidas: sem congelar o bot não alcança
+    // uma casa segura antes da explosão; congelar a bomba que bloqueia precisa
+    // criar uma rota segura dentro do novo prazo. Só se A não se aplica (o bot
+    // consegue fugir) é que B) abate forçado é considerado.
+    const save = botNeveFindSave(room, p, now, safetyMs);
+    if (save) {
+      if (!err || err.tier === 'margin') return tryFreeze(save.bomb, 'salvar'); // margin já usada em safetyMs
+      if (err.tier === 'skip') return false; // deixa passar a ação boa
+      if (err.tier === 'naive' || err.tier === 'overpush') return freezeNaive();
+      return tryFreeze(randomAdjacent(save.bomb.id), 'congelar-erro'); // target: alvo pior
+    }
+    if (err && err.tier === 'skip') return false;
+    if (err && err.tier === 'naive') return freezeNaive();
+    if (tryKillPlan()) return true;
+    if (err && (err.tier === 'target' || err.tier === 'overpush')) {
+      return tryFreeze(randomAdjacent(null), 'congelar-erro');
+    }
+    return false; // sem salva-vidas nem plano de abate: foge
+  }
+
+  // Fora de perigo: B) abate forçado, C) bloqueio tático, D) guarda a habilidade.
+  if (err && err.tier === 'naive') return freezeNaive();
+  if (err && err.tier === 'skip') return false;
+  if (tryKillPlan()) return true;
+  if (err && (err.tier === 'target' || err.tier === 'overpush')) {
+    // Não havia plano ótimo: com baixa precisão, congela uma bomba qualquer ao alcance.
+    return tryFreeze(randomAdjacent(null), 'congelar-erro');
+  }
+  const block = botNeveFindBlock(room, p, now, safetyMs);
+  if (block) return tryFreeze(block.bomb, 'bloquear');
+  return false;
+}
+
+// Executor do plano B (abate forçado): leva o bot até a casa de apoio, empurra
+// a bomba congelada pelo corredor até F e confere a cada passo se o plano ainda
+// cabe no prazo e se há fuga depois do último empurrão. Ao chegar em F, para
+// de empurrar (o inimigo já está condenado) e devolve false para o botThink
+// seguir para a fuga. Devolve true quando assumiu o movimento deste think.
+function botNeveRunPlan(room, p, now, danger, lv) {
+  const ai = p.ai;
+  const pg = ai.nevePlan;
+  if (!pg) return false;
+  const b = room.bombs.find((x) => x.id === pg.bombId && !x.exploding && x.frozenUntil > now);
+  if (!b || p.frozenBombId !== b.id) { ai.nevePlan = null; return false; }
+  // Se todos os alvos do plano já morreram, não há mais o que empurrar.
+  const anyAlive = pg.enemyIds.some((id) => {
+    const q = room.players.get(id);
+    return q && q.inRound && q.alive;
+  });
+  if (!anyAlive) { ai.nevePlan = null; ai.pushGoal = null; return false; }
+  const { dx, dy, F, startB, dir } = pg;
+  const pushedNow = (b.x - startB.x) * dx + (b.y - startB.y) * dy;
+  if (!Number.isInteger(pushedNow) || pushedNow < 0 || pushedNow > pg.k) { ai.nevePlan = null; return false; }
+  if (b.x === F.x && b.y === F.y) {
+    // Bomba na casa final: inimigo condenado; para de empurrar e foge.
+    ai.nevePlan = null;
+    ai.pushGoal = null;
+    if (ai.mode === 'push') { ai.mode = 'idle'; ai.path.length = 0; }
+    return false;
+  }
+  const remaining = pg.k - pushedNow;
+  const stepMs = stepMsForPlayer(p);
+  const deadline = botDeadline(now);
+  const T = b.explodeAt; // congelar não renova o pavio
+  if (T <= now + 150) { ai.nevePlan = null; return false; }
+  const pushMs = CHARS.neve.pushMs;
+  const safetyMs = pg.safetyMs != null ? pg.safetyMs : NEVE_SAFETY_MS;
+  const sx = b.x - dx, sy = b.y - dy;
+  if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) { ai.nevePlan = null; return false; }
+  if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) { ai.nevePlan = null; return false; }
+  // As OUTRAS bombas continuam valendo; a congelada do plano não conta como
+  // ameaça enquanto o plano estiver de pé (o timing abaixo garante a saída).
+  const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now);
+  const walk = botTimedPath(room, p, simOthers.danger, now, sx, sy, safetyMs);
+  if (!walk) { ai.nevePlan = null; return false; }
+  // Instante realista do próximo empurrão: quando o bot chega à casa de apoio,
+  // vira e encosta na bomba (estimativa conservadora) ou quando a recarga do
+  // empurrão libera (nextPushAt), o que vier depois. Os empurrões seguintes
+  // saem a cada pushMs.
+  const arrive = now + botNevePushEta(p, sx, sy, walk, stepMs);
+  const t0 = Math.max(arrive, b.nextPushAt || 0);
+  const tLast = t0 + (remaining - 1) * pushMs;
+  if (tLast + Math.max(0, safetyMs) > T) { ai.nevePlan = null; return false; }
+  if (simOthers.danger[sy][sx] <= t0 + 120) { ai.nevePlan = null; return false; }
+  for (let i = pushedNow; i <= pg.k - 2; i++) {
+    const wx = startB.x + dx * i, wy = startB.y + dy * i;
+    const leaveAt = t0 + (i - pushedNow + 1) * pushMs;
+    if (simOthers.danger[wy][wx] <= leaveAt + 120) { ai.nevePlan = null; return false; }
+  }
+  const simFinal = botSimBombs(room, new Map([[b.id, {
+    x: F.x, y: F.y, ex: (F.x + 0.5) * TILE, ey: (F.y + 0.5) * TILE, explodeAt: T,
+  }]]), now);
+  const ex = F.x - 2 * dx, ey = F.y - 2 * dy;
+  const esc = botTimedEscape(room, ex, ey, tLast, simFinal, stepMs, now, safetyMs, deadline);
+  if (!esc.ok) { ai.nevePlan = null; return false; }
+  ai.pushGoal = { bomb: b.id, dir, bx: b.x, by: b.y, sx, sy };
+  ai.mode = 'push';
+  ai.fleeing = false;
+  ai.waitUntil = 0;
+  if (walk.length === 0) {
+    // Já na casa de apoio: espera a cadência do empurrão ou anda contra a bomba.
+    const waitPush = b.nextPushAt && now < b.nextPushAt ? b.nextPushAt - now : 0;
+    if (waitPush > 0) {
+      ai.path.length = 0;
+      ai.waitUntil = now + waitPush + 10;
+      ai.thinkAt = now + waitPush + 20;
+      return true;
+    }
+    ai.path = [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }];
+  } else {
+    ai.path = walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+  }
+  ai.thinkAt = now + 110;
+  return true;
+}
+
+// Compatibilidade (testes/ferramentas): devolve o melhor plano de abate
+// forçado para as bombas atualmente ao alcance do Neve (sem congelar nada).
+function botNevePushPlan(room, p, now, danger, lv) {
+  if (cleanChar(p.char) !== 'neve') return null;
+  const plans = botNeveKillPlans(room, p, now, NEVE_SAFETY_MS, lv || BOT_LEVELS.medium);
+  return plans.length ? plans[0] : null;
+}
+
+// Encostado numa bomba congelada e andando contra ela: chama a mesma regra do
+// servidor (tryPushFrozenBomb). Se ainda houver folga entre a caixa e a casa
+// da bomba, aproxima até tocar a borda antes de empurrar.
+function botNeveBump(room, p, dir, now) {
+  const ai = p.ai;
+  const [dx, dy] = dirDelta(dir);
+  const bx = p.cx + dx, by = p.cy + dy;
+  const bomb = bombAt(room, bx, by);
+  if (!bomb || bomb.exploding || !(bomb.frozenUntil > now)) return false;
+  let res = tryPushFrozenBomb(room, p, dir, now);
+  if (!res.ok) {
+    let tx = p.x, ty = p.y;
+    if (dx > 0) tx = bx * TILE - HALF - 0.02;
+    else if (dx < 0) tx = (bx + 1) * TILE + HALF + 0.02;
+    else if (dy > 0) ty = by * TILE - HALF - 0.02;
+    else ty = (by + 1) * TILE + HALF + 0.02;
+    if (sweepContinuous(room, p, tx, ty, null)) {
+      commitContinuous(room, p, tx, ty, dir, now);
+      res = tryPushFrozenBomb(room, p, dir, now);
+    }
+  }
+  if (res.ok) {
+    ai.thinkAt = Math.min(ai.thinkAt, now + 70);
+    return true;
+  }
+  return false;
+}
+
+// Primeiro power-up alcançável a pé (para a Maga saber se algum ficou
+// inalcançável e vale a pena pular parede/tijolo até ele).
+function botNearestPowerupCell(room, p, danger, now) {
+  const deadline = botDeadline(now);
+  let best = null;
+  let bd = 999;
+  for (const u of room.powerups) {
+    if (danger[u.y][u.x] <= deadline) continue;
+    if (bombAt(room, u.x, u.y)) continue;
+    const d = Math.abs(u.x - p.cx) + Math.abs(u.y - p.cy);
+    if (d >= 1 && d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+
+// Decisão de alto nível (chamada a cada reactMin..reactMax ms conforme o nível).
+function botThink(room, p, now) {
+  const ai = p.ai;
+  const lv = botLv(p);
+  if (ai.nukeHold) return;
+  // já está indo para um ponto de lançamento: mantém o trajeto até a avaliação
+  if (ai.mode === 'nukeGo' && ai.path.length && now < ai.nukeEvalAt) {
+    ai.thinkAt = Math.min(ai.nukeEvalAt, now + 100);
+    return;
+  }
+  const danger = dangerMap(room, null, now);
+  const deadline = botDeadline(now);
+  const char = cleanChar(p.char);
+  let inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
+  // Boneco de Neve com plano de abate forçado (B) já validado e congelado: o
+  // executor assume o movimento (leva à casa de apoio e empurra até F). A bomba
+  // do plano não conta como ameaça enquanto o timing fecha; qualquer outra
+  // bomba/chama/anel que atrapalhe invalida o plano e devolve false, e o fluxo
+  // normal (fuga) segue.
+  if (char === 'neve' && ai.nevePlan) {
+    if (botNeveRunPlan(room, p, now, danger, lv)) return;
+    inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
+  }
+
+  if (inDanger) {
+    // ---- Fuga ----
+    if (char === 'neve') {
+      // A) salva-vidas: só congela se a bomba bloqueia a fuga e congelá-la cria
+      // uma rota segura dentro do novo prazo; depois foge pelo mapa atualizado.
+      // Se A não se aplica, B) abate forçado pode gravar um plano validado
+      // (que já inclui a fuga depois do último empurrão): executa o plano.
+      if (botNeveFreeze(room, p, now, danger, lv, true)) {
+        if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return;
+        botPlanFlee(room, p, now, dangerMap(room, null, now), false);
+        ai.thinkAt = now + 90;
+        return;
+      }
+    }
+    const flee = botFleePath(room, p, now, danger);
+    if (char === 'maga' && (!flee.safe || !flee.cells.length) && now >= (p.abilityReadyAt || 0)) {
+      // encurralada / sem fuga a pé: Salto Arcano para o pouso mais seguro
+      const bb = botBlinkBest(room, p, now, danger, null);
+      if (bb.best) {
+        let dir = bb.best.dir;
+        if (Math.random() > botPrecisionOf(lv) && bb.anySafe && bb.anySafe.dir !== dir) dir = bb.anySafe.dir;
+        const res = botUseAbility(room, p, dir, now, { why: 'encurralada' });
+        if (res && res.ok) {
+          ai.path.length = 0;
+          ai.mode = 'idle';
+          ai.fleeing = false;
+          ai.waitUntil = 0;
+          ai.thinkAt = now + 70 + lv.abilityDelay;
+          return;
+        }
+      }
+    }
+    botRoboConsider(room, p, now, lv, !flee.safe || !flee.cells.length);
+    botPlanFlee(room, p, now, danger, false);
+    ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+    return;
+  }
+
+  // fora de perigo: limpa os estados de fuga
+  ai.fleeing = false;
+  ai.slipped = false;
+  if (ai.mode === 'flee') { ai.mode = 'idle'; ai.path.length = 0; }
+
+  // ---- Boneco de Neve: B) abate forçado · C) bloqueio tático · D) guardar ----
+  if (char === 'neve') {
+    if (botNeveFreeze(room, p, now, danger, lv, false)) {
+      if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return;
+      ai.thinkAt = now + 110;
       return;
     }
   }
-  p.inputDir = botNavigate(room, p, danger, lv);
+
+  // ---- NUKE: avaliar lançamento / reposicionar para um pixel melhor ----
+  if ((p.nuke || 0) > 0 && (p.activeDefault || 0) < 1 && p.activeBombs < MAX_BOMBS &&
+      (now >= ai.nukeEvalAt || ai.mode === 'nukeGo')) {
+    const pick = botChooseNuke(room, p, now, danger, lv);
+    ai.nukeEvalAt = now + 140 + (1 - botPrecisionOf(lv)) * 160;
+    if (pick) {
+      if (pick.here) {
+        // local apertado demais? o Robô pode erguer o escudo antes de começar
+        botRoboRiskyPlant(room, p, now, lv, botEscapeInfo(room, p, now, true));
+        botStartNukeHold(room, p, now, p.x, p.y);
+        ai.thinkAt = now + NUKE_HOLD_MS + 120;
+        return;
+      }
+      if (Math.random() < 0.82 + 0.18 * botPrecisionOf(lv)) {
+        const toCell = botReachPath(room, p, danger, now, pick.cx, pick.cy);
+        if (toCell) {
+          ai.path = toCell.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+          ai.path.push({ x: pick.ex, y: pick.ey });
+          ai.mode = 'nukeGo';
+          ai.nukeGo = { ex: pick.ex, ey: pick.ey, cx: pick.cx, cy: pick.cy, at: now };
+          ai.thinkAt = now + 170;
+          traceBot(room, {
+            t: 'nukeMove', id: p.id, ex: pick.ex, ey: pick.ey, cx: pick.cx, cy: pick.cy, cells: pick.cells,
+            enemies: pick.enemies, bricks: pick.bricks, score: Math.round(pick.score * 10) / 10, at: now,
+          });
+          return;
+        }
+      }
+    } else {
+      ai.nukeGo = null;
+      if (ai.mode === 'nukeGo') { ai.mode = 'idle'; ai.path.length = 0; }
+    }
+  }
+  if ((p.nuke || 0) <= 0 || (p.activeDefault || 0) >= 1) ai.nukeArmedAt = 0;
+
+  // ---- Bomba comum ----
+  if (
+    now >= ai.bombCooldown &&
+    canPlantBomb(p) && p.activeBombs < MAX_BOMBS &&
+    botWantsBomb(room, p, now) &&
+    Math.random() < lv.bombChance
+  ) {
+    const info = botEscapeInfo(room, p, now, false);
+    if (info.ok) {
+      botRoboRiskyPlant(room, p, now, lv, info);
+      if (placeBomb(room, p, now, null)) {
+        ai.bombCooldown = now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
+        const after = dangerMap(room, null, now);
+        botPlanFlee(room, p, now, after, true);
+        ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+        return;
+      }
+    }
+  }
+
+  // ---- Maga: atravessar parede/tijolo rumo a power-up ou sair de cerco ----
+  const nav = botNavigatePath(room, p, danger, lv, now);
+  if (char === 'maga' && now >= (p.abilityReadyAt || 0)) {
+    const navGoalPu = nav && room.powerups.some((u) => u.x === nav.goal.x && u.y === nav.goal.y);
+    if (room.powerups.length && (!nav || !navGoalPu)) {
+      const target = botNearestPowerupCell(room, p, danger, now);
+      if (target && Math.random() < 0.35 + 0.5 * botPrecisionOf(lv)) {
+        const bb = botBlinkBest(room, p, now, danger, target);
+        if (bb.best) {
+          const res = botUseAbility(room, p, bb.best.dir, now, { why: 'powerup', tx: bb.best.tx, ty: bb.best.ty });
+          if (res && res.ok) {
+            ai.path.length = 0; ai.mode = 'idle';
+            ai.thinkAt = now + 70 + lv.abilityDelay;
+            return;
+          }
+        }
+      }
+    } else if (!nav && Math.random() < 0.3 + 0.5 * botPrecisionOf(lv)) {
+      const bb = botBlinkBest(room, p, now, danger, null);
+      if (bb.best && bb.best.safe && bb.best.ti >= 2) {
+        const res = botUseAbility(room, p, bb.best.dir, now, { why: 'cerco', tx: bb.best.tx, ty: bb.best.ty });
+        if (res && res.ok) {
+          ai.path.length = 0; ai.mode = 'idle';
+          ai.thinkAt = now + 70 + lv.abilityDelay;
+          return;
+        }
+      }
+    }
+  }
+
+  // ---- Navegação / exploração ----
+  if (nav && nav.cells.length) {
+    if (!ai.path.length && Math.random() < lv.hesitateChance) {
+      ai.waitUntil = now + lv.hesitateMin + Math.random() * (lv.hesitateMax - lv.hesitateMin);
+      traceBot(room, { t: 'hesitate', id: p.id, ms: Math.round(ai.waitUntil - now), at: now });
+    }
+    ai.path = nav.cells.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+    ai.mode = 'roam';
+    ai.goal = nav.goal;
+  } else {
+    const wander = botWanderPath(room, p, danger, now);
+    ai.path = wander ? wander.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE })) : [];
+    ai.mode = wander ? 'roam' : 'idle';
+    ai.goal = null;
+  }
+  ai.thinkAt = now + botReactionMs(lv);
+}
+
+// Execução por tick (20 Hz): carga do NUKE, escudo agendado, decisão na
+// cadência do nível e o andar contínuo por waypoints até o próximo.
+function updateBotContinuous(room, p, now, dt) {
+  const ai = p.ai;
+  if (ai.nukeHold) {
+    p.inputDir = 0;
+    botUpdateNukeHold(room, p, now);
+    return;
+  }
+  if (ai.shieldPending && now >= ai.shieldPending) {
+    const due = ai.shieldPending;
+    ai.shieldPending = 0;
+    if (now <= due + 900 && (p.shieldUntil || 0) <= now && now >= (p.abilityReadyAt || 0)) {
+      const latency = Math.max(0, Math.round(now - (ai.shieldSetAt != null ? ai.shieldSetAt : now)));
+      botUseAbility(room, p, p.dir || 2, now, { why: 'reativo', latency });
+    }
+  }
+  if (now >= ai.thinkAt) botThink(room, p, now);
+  if (!ai.path.length) {
+    p.inputDir = 0;
+    if (ai.mode === 'flee') ai.thinkAt = Math.min(ai.thinkAt, now + 30);
+    else if (ai.mode === 'idle') ai.thinkAt = Math.min(ai.thinkAt, now + 80);
+    botStuckCheck(room, p, now);
+    return;
+  }
+  if (now < ai.waitUntil) { p.inputDir = 0; return; }
+  botFollowPath(room, p, now, dt);
+  botStuckCheck(room, p, now);
+}
+
+// Anda pelos waypoints do plano consumindo o crédito de movimento do bot, com
+// colisão em amostras de até 6 px (sweepContinuous) e sem parar nas curvas:
+// ao chegar num waypoint, o restante do tempo do tick segue para o próximo.
+function botFollowPath(room, p, now, dt) {
+  const ai = p.ai;
+  const v = botSpeedPxPerMs(p);
+  refillBotTokens(p, now);
+  let budget = Math.min(v * dt, p.moveTokens);
+  let guard = 0;
+  while (budget > 0.02 && ai.path.length && guard++ < 8) {
+    const wp = ai.path[0];
+    const dx = wp.x - p.x, dy = wp.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d <= 0.55) { ai.path.shift(); continue; }
+    const stepLen = Math.min(budget, d);
+    const nx = p.x + (dx / d) * stepLen;
+    const ny = p.y + (dy / d) * stepLen;
+    if (sweepContinuous(room, p, nx, ny, { avoidFlames: true, now })) {
+      commitContinuous(room, p, nx, ny, dirFromVec(dx, dy), now);
+      p.moveTokens -= stepLen;
+      budget -= stepLen;
+      continue;
+    }
+    // bloqueado: tenta deslizar num eixo só (contornar quina) e, para o
+    // Boneco de Neve, empurrar a bomba congelada que estiver à frente.
+    const sgnX = Math.abs(dx) > 0.5 ? Math.sign(dx) : 0;
+    const sgnY = Math.abs(dy) > 0.5 ? Math.sign(dy) : 0;
+    let slid = false;
+    if (sgnX && sgnY) {
+      for (const off of [[sgnX * stepLen * 0.75, 0], [0, sgnY * stepLen * 0.75]]) {
+        const ux = off[0], uy = off[1];
+        if (sweepContinuous(room, p, p.x + ux, p.y + uy, { avoidFlames: true, now })) {
+          const used = Math.hypot(ux, uy);
+          commitContinuous(room, p, p.x + ux, p.y + uy, dirFromVec(ux, uy), now);
+          p.moveTokens -= used;
+          budget -= used;
+          slid = true;
+          break;
+        }
+      }
+    }
+    if (slid) continue;
+    const dir = dirFromVec(dx, dy);
+    if (cleanChar(p.char) === 'neve' && ai.mode === 'push') {
+      const bomb = bombAt(room, p.cx + dirDelta(dir)[0], p.cy + dirDelta(dir)[1]);
+      if (bomb && bomb.frozenUntil > now && botNeveBump(room, p, dir, now)) break;
+    }
+    // bloqueado: replaneja logo (respiro curto para não repetir no mesmo tick)
+    ai.thinkAt = Math.min(ai.thinkAt, now + 45);
+    break;
+  }
+}
+
+// Detecção de travamento: 550 ms tentando andar (plano ativo, sem hesitar) e a
+// posição quase não mudou. Na primeira janela registra e força replanejamento;
+// na segunda descarta o plano e escolhe outro destino.
+function botStuckCheck(room, p, now) {
+  const ai = p.ai;
+  if (!ai.stuckAt) ai.stuckAt = now;
+  if (ai.lastX == null) { ai.lastX = p.x; ai.lastY = p.y; }
+  ai.movedWindow = (ai.movedWindow || 0) + Math.hypot(p.x - ai.lastX, p.y - ai.lastY);
+  ai.lastX = p.x;
+  ai.lastY = p.y;
+  if (now - ai.stuckAt < 550) return;
+  const moved = ai.movedWindow;
+  ai.movedWindow = 0;
+  ai.stuckAt = now;
+  if (ai.mode === 'push' || ai.mode === 'nukeHold' || now < ai.waitUntil) {
+    ai.stuckCount = 0;
+    return;
+  }
+  if (moved < 4 && ai.path.length) {
+    ai.stuckCount = (ai.stuckCount || 0) + 1;
+    traceBot(room, { t: 'stuck', id: p.id, mode: ai.mode, at: now });
+    if (ai.stuckCount >= 2) {
+      ai.path.length = 0;
+      ai.mode = 'idle';
+      ai.stuckCount = 0;
+      ai.thinkAt = now + 40;
+    } else {
+      ai.thinkAt = Math.min(ai.thinkAt, now + 30);
+    }
+  } else {
+    ai.stuckCount = 0;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2983,6 +4984,12 @@ wss.on('connection', (ws) => {
 // ---------------------------------------------------------------------------
 // Temporizadores
 // ---------------------------------------------------------------------------
+// Quando o módulo é importado por ferramentas de desenvolvimento (ex.:
+// scripts/botlab.js) ou testes, nada é agendado nem escutado: o jogo só sobe
+// com `node server.js` (require.main === module). Os timers ficam dentro do
+// bloco abaixo para o servidor oficial funcionar exatamente igual.
+let startServer = null;
+if (require.main === module) {
 // Loop principal do jogo (20 Hz)
 setInterval(() => {
   const now = Date.now();
@@ -3057,4 +5064,85 @@ setInterval(() => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Bombarena rodando em http://localhost:${PORT}`);
 });
+}
+
+// API interna exportada para testes/ferramentas de desenvolvimento
+// (scripts/botlab.js). O jogo oficial não usa estes exports: `node server.js`
+// executa o mesmo fluxo de antes.
+module.exports = {
+  server,
+  wss,
+  rooms,
+  createRoom,
+  addHuman,
+  addBot,
+  removePlayer,
+  startMatch,
+  startRound,
+  abortToLobby,
+  tickRoom,
+  snapshot,
+  broadcastState,
+  handleMessage,
+  placeBomb,
+  placeNuke,
+  nukeTargetCell,
+  spawnBomb,
+  useAbility,
+  tryPushFrozenBomb,
+  dangerMap,
+  canBombSafely,
+  botEscapeDir,
+  botNavigate,
+  botWantsBomb,
+  botFleePath,
+  botNavigatePath,
+  botWanderPath,
+  botReachPath,
+  botThink,
+  botEscapeInfo,
+  botNevePushPlan,
+  botNeveFreeze,
+  botNeveRunPlan,
+  botNeveKillPlans,
+  botNeveFindSave,
+  botSimBombs,
+  botTraits,
+  BOT_PRECISION_DEFAULTS,
+  BOT_PRECISION_OVERRIDE,
+  botBlinkBest,
+  botChooseNuke,
+  botNukeEval,
+  nukeBlastCellsAt,
+  nukeRadiusFor,
+  bombCenter,
+  makeBotAi,
+  resetBotAi,
+  updateBotContinuous,
+  updateMovement,
+  cleanChar,
+  cleanBotLevel,
+  CHARS,
+  BOT_LEVELS,
+  COLS,
+  ROWS,
+  TILE,
+  T_EMPTY,
+  T_WALL,
+  T_BRICK,
+  NUKE_RADIUS,
+  NUKE_RADIUS_STEP,
+  NUKE_RADIUS_MAX,
+  NUKE_HOLD_MS,
+  NUKE_TARGET_MAX_DIST,
+  FUSE_MS,
+  FLAME_MS,
+  TICK_MS,
+  STEP_BASE,
+  ROUND_DELAY_MS,
+  MATCH_TARGET,
+  getFuseMs: () => FUSE_MS,
+  setFuseMs: (v) => { FUSE_MS = v; },
+  stepMsForPlayer,
+};
 
