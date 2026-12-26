@@ -23,6 +23,7 @@
  *   --seed S               semente do PRNG (número ou texto; padrão 1)
  *   --speed X              0 = o mais rápido possível (padrão); 1 = tempo real; 10 = 10×
  *   --sample-ms MS         intervalo das amostras de posição no trace (padrão 100 ms virtuais)
+ *   --time-limit SEG       tempo limite da rodada em segundos (60|90|120|150|180; padrão 90 do servidor)
  *   --out ARQ              grava o trace JSON (meta + summary + events + samples)
  *   --quiet                só imprime o resumo final
  *   --json                 imprime o JSON do resumo em vez do relatório legível
@@ -115,6 +116,7 @@ async function runBotlab(rawOpts) {
       seed: 1,
       speed: 0,
       sampleMs: 100,
+      timeLimitSec: 0,
       quiet: false,
     },
     rawOpts || {}
@@ -141,7 +143,9 @@ async function runBotlab(rawOpts) {
 
   let output;
   try {
-    const room = S.createRoom('LAB', { visibility: 'private', allowSpectators: false });
+    const roomSettings = { visibility: 'private', allowSpectators: false };
+    if (opts.timeLimitSec) roomSettings.timeLimitSec = Number(opts.timeLimitSec);
+    const room = S.createRoom('LAB', roomSettings);
     room.devTrace = [];
     const bots = [];
     for (let i = 0; i < nBots; i++) bots.push(S.addBot(room, { level: levels[i], char: charList[i] }));
@@ -155,6 +159,7 @@ async function runBotlab(rawOpts) {
       options: {
         bots: nBots, difficulty: opts.difficulty, chars: opts.chars, rounds: opts.rounds,
         maxTime: opts.maxTime, sampleMs: opts.sampleMs, speed: opts.speed, fuseMs: T_FUSE,
+        timeLimitSec: room.settings ? room.settings.timeLimitSec : null,
       },
       tickMs: TICK_MS,
     };
@@ -734,6 +739,7 @@ function parseArgs(argv) {
       case 'seed': { const v = next(); o.seed = /^-?\d+$/.test(String(v)) ? Number(v) : String(v); break; }
       case 'speed': o.speed = Number(next()); break;
       case 'sample-ms': o.sampleMs = Number(next()); break;
+      case 'time-limit': case 'time': o.timeLimitSec = Number(next()); break;
       case 'out': o.out = String(next()); break;
       case 'quiet': o.quiet = true; break;
       case 'json': o.json = true; break;
