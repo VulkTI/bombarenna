@@ -1424,8 +1424,9 @@ body.slot-dragging {
 }
 .map-opt.active .map-opt-check { opacity: 1; transform: scale(1); }
 
-/* Tempo limite: barrinha arrastável (1:00–3:00, de 30 em 30 s), com
-   hover-effect no card/thumb e animações de arrastar/soltar. */
+/* Tempo limite: barrinha arrastável (1:30–3:00, de 30 em 30 s), com
+   hover-effect no card/thumb e animações de arrastar/soltar apenas na barra
+   (o card não muda durante o arraste). */
 .time-slider {
   display: flex;
   flex-direction: column;
@@ -1443,12 +1444,6 @@ body.slot-dragging {
   box-shadow: 0 10px 26px -18px var(--th-glow-a), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transform: translateY(-1px);
 }
-.time-slider.dragging {
-  border-color: color-mix(in srgb, var(--th-accent) 72%, transparent);
-  background: rgba(12, 16, 36, 0.8);
-  box-shadow: 0 12px 30px -14px var(--th-glow-a), 0 0 0 3px var(--th-accent-soft);
-  transform: translateY(-1px) scale(1.008);
-}
 .time-slider-head {
   display: flex;
   align-items: baseline;
@@ -1456,8 +1451,7 @@ body.slot-dragging {
   gap: 10px;
 }
 .time-slider-label { font-size: 0.82rem; font-weight: 800; color: var(--th-text-muted); transition: color 0.2s ease; }
-.time-slider:hover .time-slider-label,
-.time-slider.dragging .time-slider-label { color: var(--th-text); }
+.time-slider:hover .time-slider-label { color: var(--th-text); }
 .time-slider-value {
   font-family: var(--font-title);
   font-size: 1.5rem;
@@ -1470,8 +1464,7 @@ body.slot-dragging {
   transition: color 0.18s ease, text-shadow 0.18s ease, transform 0.18s ease;
   transform-origin: right center;
 }
-.time-slider:hover .time-slider-value,
-.time-slider.dragging .time-slider-value {
+.time-slider:hover .time-slider-value {
   text-shadow: 0 0 18px var(--th-glow-a);
 }
 .time-slider-value.pulse { animation: timeValuePulse 0.32s cubic-bezier(0.22, 1.4, 0.36, 1); }

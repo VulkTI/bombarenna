@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -57,7 +57,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.6.0</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.6.1</span>
         </div>
       </div>
       <div class="top-actions">
@@ -361,13 +361,12 @@
 
       <div class="cfg-section" id="roomCfgTimeSection">
         <div class="cfg-label">Tempo limite da rodada</div>
-        <p class="cfg-help">Arraste a barra para a esquerda ou para a direita: o tempo muda de 30 em 30 s (padrão 1:30). Se o tempo zerar, cada jogador que continuar vivo ganha 1 ponto e a rodada termina empatada. As paredes azuis e o fechamento da arena acompanham o tempo escolhido.</p>
         <div class="time-slider" id="roomCfgTimeSlider">
           <div class="time-slider-head">
             <span class="time-slider-label">Duração da rodada</span>
             <output class="time-slider-value" id="roomCfgTimeValue" for="roomCfgTime">1:30</output>
           </div>
-          <input type="range" class="time-range" id="roomCfgTime" min="60" max="180" step="30" value="90" aria-label="Tempo limite da rodada (de 1:00 a 3:00, de 30 em 30 s)" aria-valuetext="1:30">
+          <input type="range" class="time-range" id="roomCfgTime" min="90" max="180" step="30" value="90" aria-label="Tempo limite da rodada (de 1:30 a 3:00, de 30 em 30 s)" aria-valuetext="1:30">
           <div class="time-ticks" id="roomCfgTimeTicks" aria-hidden="true"></div>
         </div>
       </div>
@@ -523,6 +522,6 @@
 
   <script src="/shared/rules.js"></script>
   <script src="/shared/maps.js"></script>
-  <script src="game.js?v=28"></script>
+  <script src="game.js?v=29"></script>
 </body>
 </html>
