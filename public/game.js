@@ -3,6 +3,18 @@
   'use strict';
 
   // =========================================================================
+  // Índice do cliente (ordem do arquivo; prepara a divisão em módulos do rework)
+  // 01 Constantes · 02 Estado global · 03 Armazenamento local · 04 Tema do mapa
+  // 05 MapFx (FX do mapa) · 06 Som · 07 Helpers de interface · 08 Bots (seletor)
+  // 09 Arraste de cards · 10 Personagem/troca de vaga · 11 Aviso de saída
+  // 12 Teclado virtual x modal de nome · 13 Menu/lista de salas · 14 Rede
+  // 15 Lobby · 16 Pedidos do anfitrião · 17 HUD · 18 Overlay · 19 Entrada
+  // 20 Movimento local · 21 Efeitos visuais · 22 Canvas e desenho
+  // 23 Loop de animação · 24 Botões de bomba/habilidade · 25 Teclado
+  // 26 Tela cheia · 27 Inicialização
+  // =========================================================================
+
+  // =========================================================================
   // Constantes
   // =========================================================================
   // Regras e mapas vêm de /shared/rules.js e /shared/maps.js (mesma fonte do
@@ -120,7 +132,6 @@
   const JOY_DEAD = 0.16; // zona morta do joystick (fração do raio útil) — pequena para responder logo
   const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
-  const WALL_WARN_MS = 3000; // aviso azul antes de cada parede subir
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
   const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
   // v1.4.2.5: ordem visual dos cards do lobby no grid 2×2, espelhando os cantos
@@ -287,11 +298,22 @@
     particles: [],
     rings: [],
     floaters: [],
-    blueWalls: new Set(), // casas de paredes azuis que já subiram nesta rodada
+    boltFx: [], // v1.8: impactos do Raio da Arena Voltaica em animação (chegada 3 quadros + explosão)
     blinkGhosts: [], // vultos da Maga que ficam para trás no Salto Arcano
     shake: 0,
     themeMapId: '',
+    // Mapas bloqueados no servidor atual (ex.: Campos Gramados no Render real).
+    // O /healthz informa `lockedMapIds`; no host onrender.com o bloqueio já vale
+    // antes mesmo da resposta da rede.
+    lockedMaps: { 'campos-gramados': /(^|\.)onrender\.com$/i.test(window.location.hostname) },
   };
+  function isMapLocked(id) {
+    return !!(S.lockedMaps && S.lockedMaps[id]);
+  }
+  function allowedMapId(id) {
+    const clean = cleanMapId(id);
+    return isMapLocked(clean) ? DEFAULT_MAP_ID : clean;
+  }
 
   // =========================================================================
   // Armazenamento local (tolerante a bloqueios do navegador)
@@ -344,10 +366,10 @@
   const LAST_MAP_KEY = 'bombarena_last_map';
   function lastUsedMap() {
     const stored = storeSessionGet(LAST_MAP_KEY);
-    return stored ? cleanMapId(stored) : DEFAULT_MAP_ID;
+    return stored ? allowedMapId(stored) : DEFAULT_MAP_ID;
   }
   function rememberMap(mapId) {
-    const id = cleanMapId(mapId);
+    const id = allowedMapId(mapId);
     storeSessionSet(LAST_MAP_KEY, id);
     // Remove a chave legada que versões anteriores gravavam em localStorage.
     storeDel(LAST_MAP_KEY);
@@ -377,7 +399,9 @@
   // da arena alimenta o canvas.
   // =========================================================================
   function themeFor(map) {
-    return MAPS ? MAPS.mergeTheme(map) : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {} };
+    return MAPS
+      ? MAPS.mergeTheme(map)
+      : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {}, event: map.event || null, fx: map.fx || { ambient: 'none' } };
   }
   // Paleta do menu principal = identidade clássica (v1.5.3): azul, roxo e
   // laranja no body + orbes animados. O tema/arte do mapa só é aplicado
@@ -390,15 +414,16 @@
   });
   const BASE_THEME = (() => {
     const t = themeFor(mapInfo(DEFAULT_MAP_ID));
-    return { arena: t.arena, match: t.match, lobby: { ...t.lobby, ...MENU_LOBBY_PALETTE } };
+    return { arena: t.arena, match: t.match, lobby: { ...t.lobby, ...MENU_LOBBY_PALETTE }, fx: t.fx };
   })();
   let arenaPalette = BASE_THEME.arena;
+  let arenaFx = BASE_THEME.fx || { ambient: 'none' };
 
   function activeMapId() {
     const raw = S.room && S.room.settings && S.room.settings.mapId;
     return cleanMapId(raw || DEFAULT_MAP_ID);
   }
-  function writeThemeVars(theme, images) {
+  function writeThemeVars(theme, images, fxMapId) {
     const L = theme.lobby || {};
     const M = theme.match || {};
     const img = images || {};
@@ -422,9 +447,13 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta && L.bg) meta.setAttribute('content', L.bg);
     arenaPalette = theme.arena || arenaPalette;
+    arenaFx = theme.fx && typeof theme.fx === 'object' ? theme.fx : { ambient: 'none' };
+    root.setAttribute('data-ambient', (arenaFx.ambient || 'none'));
+    if (typeof FxSprites !== 'undefined' && FxSprites) FxSprites.configure(fxMapId || '', arenaFx.sprites);
+    if (typeof MapFx !== 'undefined' && MapFx) MapFx.configure(arenaFx);
   }
   function applyBaseTheme(force) {
-    writeThemeVars(BASE_THEME, null);
+    writeThemeVars(BASE_THEME, null, '');
     const changed = S.themeMapId !== '' || !!force;
     S.themeMapId = '';
     if (changed) {
@@ -440,13 +469,964 @@
       lobby: mapAssetUrl(map, 'lobbyBg'),
       wide: mapAssetUrl(map, 'matchUltrawide'),
       portrait: mapAssetUrl(map, 'matchPortrait'),
-    });
+    }, id);
     const changed = id !== S.themeMapId || !!force;
     S.themeMapId = id;
     if (changed) {
       arenaChrome = '';
       if (typeof setupCanvas === 'function') setupCanvas();
     }
+  }
+
+  // =========================================================================
+  // Sprites de FX do mapa (fx.sprites no registro): carregados ao trocar o
+  // tema; quem desenha cai no procedural se o sprite ainda não chegou.
+  // `stamp()` muda a cada imagem carregada (invalida caches de desenho).
+  // =========================================================================
+  const FxSprites = (() => {
+    const imgs = {};
+    let token = 0;
+    let version = 0;
+    let loaded = 0;
+    let currentKey = '';
+    function configure(mapId, sprites) {
+      const id = String(mapId || '');
+      const rels = {};
+      if (id && sprites && typeof sprites === 'object') {
+        for (const k of Object.keys(sprites)) {
+          if (typeof sprites[k] === 'string' && sprites[k]) rels[k] = sprites[k];
+        }
+      }
+      const key = id + '|' + Object.keys(rels).sort().map((k) => k + '=' + rels[k]).join(',');
+      if (key === currentKey) return;
+      currentKey = key;
+      const my = ++token;
+      version++;
+      loaded = 0;
+      for (const k of Object.keys(imgs)) delete imgs[k];
+      for (const k of Object.keys(rels)) {
+        const url = MAPS && MAPS.fxAssetUrl ? MAPS.fxAssetUrl(id, rels[k]) : ('/assets/maps/' + id + '/' + rels[k]);
+        const img = new Image();
+        img.onload = () => {
+          if (my !== token) return;
+          imgs[k] = img;
+          loaded++;
+          version++;
+        };
+        img.onerror = () => {};
+        img.src = url;
+      }
+    }
+    function get(key) {
+      return imgs[key] || null;
+    }
+    function stamp() {
+      return token + ':' + version + ':' + loaded;
+    }
+    return { configure, get, stamp };
+  })();
+
+  // =========================================================================
+  // Camada de FX do mapa (canvas #mapFx, atrás do conteúdo e acima do
+  // .map-bg): anima só o que aparece no jogo e só o que é do mapa atual.
+  //  - gema da Arena Voltaica (fx.gem): sempre ativa durante a partida;
+  //    - ociosa: gema flutua/pulsa e 3 anéis (dourado, lilás/azul e um fio
+  //      dourado externo) orbitam ao redor com runas e cometas;
+  //    - carga (`strikes.pending` do evento `voltaic-gem`): gema mais
+  //      brilhante e anéis girando mais rápido;
+  //    - descarga (`fx.k === 'boltStrike'` → MapFx.strike): clarão branco,
+  //      anéis no pico de velocidade e retorno suave ao estado ocioso.
+  // Pausa fora da tela de jogo e com modal aberto (limpa), em
+  // prefers-reduced-motion (limpa) e congela com aba oculta ou overlay de fim
+  // de rodada. O ambiente (faíscas/pólen) é desenhado no canvas da arena por
+  // drawAmbient(), dentro de draw().
+  // =========================================================================
+  const MapFx = (() => {
+    let cv = null;
+    let c = null;
+    let vw = 0, vh = 0, scale = 0;
+    let fx = null;
+    let charge = 0;
+    let strikeAt = -1e9;
+    let cleared = true;
+    let reduceMotion = false;
+    // Relógio visual próprio: as fases das órbitas são integradas por dt
+    // (limitado), então a velocidade muda na carga/descarga sem saltos e uma
+    // pausa (modal/aba oculta/overlay) não avança os anéis.
+    let lastNow = 0;
+    let orbitPhase = [0.7, 2.4, 4.1];
+    // Rotor do moinho (fx.windmill, Campos Gramados): fase própria integrada
+    // por dt, para girar sempre no mesmo ritmo e congelar em pausas sem saltos.
+    let rotorPhase = 0.34;
+    // Gemas secundárias (fx.gems) e destroços flutuantes (fx.debris): 100%
+    // visuais no cliente, sem relação com o evento do servidor nem com casas.
+    let gems = [];
+    let lastRoundKey = '';
+    const GEM_DISCHARGE_MS = 900; // duração do estado de descarga (clarão + retorno)
+    const GEM_FLASH_MS = 650;     // ondas/raios brancos do impacto
+    // Anéis orbitais: rx em múltiplos de a.r, achatamento (ry/rx), inclinação,
+    // velocidade angular (rad/ms), espessura, cores e runas (diamantes) orbitando.
+    const RINGS = [
+      { rx: 2.25, flat: 0.34, tilt: -0.30, speed: 0.00115, width: 0.070, base: [176, 114, 44], hot: [255, 201, 92], white: [255, 247, 218], violet: false, beads: 2, beadStart: 0.85, beadR: 0.185 },
+      { rx: 1.86, flat: 0.42, tilt: 0.46, speed: -0.00142, width: 0.080, base: [52, 62, 150], hot: [128, 118, 250], white: [234, 230, 255], violet: true, beads: 1, beadStart: 2.2, beadR: 0.185 },
+      { rx: 2.52, flat: 0.25, tilt: 0.11, speed: 0.00082, width: 0.046, base: [118, 92, 136], hot: [255, 220, 150], white: [255, 247, 220], violet: false, beads: 1, beadStart: 4.3, beadR: 0.125 },
+    ];
+    const mq = typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    if (mq) {
+      reduceMotion = !!mq.matches;
+      const onChange = (e) => { reduceMotion = !!e.matches; };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+    function configure(next) {
+      fx = next && typeof next === 'object' ? next : null;
+      charge = 0;
+      strikeAt = -1e9;
+      lastNow = 0;
+      orbitPhase = [0.7, 2.4, 4.1];
+      rotorPhase = fx && fx.windmill && Number.isFinite(fx.windmill.phase0) ? fx.windmill.phase0 : 0.34;
+      cleared = false;
+      buildSecondary();
+    }
+    // --- Gemas secundárias + destroços flutuantes ---------------------------
+    function rand01(seed) {
+      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    }
+    function buildSecondary() {
+      gems = [];
+      lastRoundKey = '';
+      const list = fx && Array.isArray(fx.gems) ? fx.gems : [];
+      for (let i = 0; i < list.length; i++) {
+        const g = list[i];
+        if (!g || typeof g !== 'object') continue;
+        gems.push({
+          def: g, seed: i * 17 + 5, events: 0, mode: 'idle', charge: 0,
+          t0: 0, chargeDur: 1400, disAt: -1e9, nextAt: 0,
+          phases: [0.6 + i * 1.3, 2.1 + i * 0.7, 4.0 + i * 1.1],
+          bob: (i * 2.399) % 6.283,
+        });
+      }
+    }
+    function resetSecondary() {
+      for (let i = 0; i < gems.length; i++) {
+        const g = gems[i];
+        g.mode = 'idle'; g.charge = 0; g.disAt = -1e9; g.nextAt = 0;
+      }
+      lastRoundKey = '';
+    }
+    // Avanço da rodada (0..1): cada snapshot renova S.snapAt e traz quanto falta
+    // no relógio do evento (ev.limitIn), então o tempo decorrido é limitMs − left.
+    function roundProgress(now, ev) {
+      if (!ev || !(ev.limitMs > 0)) return 0;
+      const base = ev.limitIn != null ? ev.limitIn : ev.limitMs;
+      const left = Math.max(0, base - Math.max(0, now - S.snapAt));
+      return Math.max(0, Math.min(1, 1 - left / ev.limitMs));
+    }
+    // Intervalo entre eventos de uma gema: encolhe com o avanço da rodada
+    // (até ~27% do base no fim), com jitter próprio de cada gema/evento.
+    function gemInterval(g, prog, r) {
+      const ev = Array.isArray(g.def.ev) ? g.def.ev : [4, 16, 5];
+      const base = Math.max(2, Number(ev[1]) || 16) * 1000;
+      const jit = Math.max(0, Number(ev[2]) || 0) * 1000;
+      const cur = base * (1 - 0.73 * prog);
+      return Math.max(1800, cur + (r * 2 - 1) * jit);
+    }
+    // Converte px da arte de partida (2048x864 na paisagem/desktop, 1080x1920
+    // no retrato) para px de tela acompanhando o background-size: cover.
+    function artToScreen(ax, ay, art, r) {
+      const portrait = vh > vw;
+      const AW = portrait ? 1080 : 2048;
+      const AH = portrait ? 1920 : 864;
+      const sc = Math.max(vw / AW, vh / AH);
+      const ox = (vw - AW * sc) / 2;
+      const oy = (vh - AH * sc) / 2;
+      return { x: ox + ax * sc, y: oy + ay * sc, s: sc, r: Math.max(10, (r || 14) * sc) };
+    }
+    // Destroços flutuam de leve (sobe/desce) usando os sprites do atlas.
+    function drawDebris(now) {
+      if (!fx || !fx.debris) return;
+      const atlas = FxSprites.get('debris');
+      if (!atlas) return;
+      const portrait = vh > vw;
+      const list = portrait ? fx.debris.portrait : fx.debris.wide;
+      if (!Array.isArray(list) || !list.length) return;
+      const AW = portrait ? 1080 : 2048;
+      const AH = portrait ? 1920 : 864;
+      const sc = Math.max(vw / AW, vh / AH);
+      const ox = (vw - AW * sc) / 2;
+      const oy = (vh - AH * sc) / 2;
+      c.save();
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        if (!d || d.length < 7) continue;
+        const x = ox + d[1] * sc, y = oy + d[2] * sc;
+        const w = d[3] * sc, h = d[4] * sc;
+        if (x + w < -24 || x - w > vw + 24 || y + h < -24 || y - h > vh + 24) continue;
+        const name = String(d[0]);
+        const ph = i * 1.618 + ((name.charCodeAt(0) || 65) % 9) * 0.77 + ((name.charCodeAt(1) || 65) % 5) * 0.31;
+        const per = 3.3 + (i % 5) * 0.46; // s
+        const amp = Math.max(1.4, Math.min(6.5, h * 0.05 + 1.4)); // px de tela
+        const bob = Math.sin(now * (Math.PI * 2 / (per * 1000)) + ph) * amp;
+        c.drawImage(atlas, d[5], d[6], d[3], d[4], x - w / 2, y - h / 2 + bob, w, h);
+      }
+      c.restore();
+    }
+    // Raio roxo visual (como os arcos estáticos da arte): halo + violeta +
+    // núcleo claro, com ziguezague re-sorteado a cada ~60 ms; sai da gema
+    // para fora (direção `aim` ± `spread`) e some — não mira casas do mapa.
+    function drawVisualBolt(g, a, now) {
+      const age = now - g.disAt;
+      if (age < 0 || age > 700) return;
+      const fadeIn = Math.min(1, age / 70);
+      const fadeOut = Math.max(0, 1 - Math.max(0, age - 380) / 320);
+      const alpha = fadeIn * fadeOut;
+      if (alpha <= 0.01) return;
+      const def = g.def;
+      const tick = Math.floor(now / 60);
+      const rnd = (k) => {
+        const x = Math.sin(g.seed * 7.13 + g.events * 3.17 + tick * 2.71 + k * 12.9898) * 43758.5453;
+        return x - Math.floor(x);
+      };
+      const aim = (Number.isFinite(def.aim) ? def.aim : -90) * Math.PI / 180;
+      const spread = (Number.isFinite(def.spread) ? def.spread : 80) * Math.PI / 180;
+      const ang = aim + (rnd(0) * 2 - 1) * spread * 0.5;
+      const len = a.r * (4.4 + 2.6 * rnd(1));
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const nx = -dy, ny = dx;
+      const segs = 9;
+      const pts = [[a.x + dx * a.r * 0.35, a.y + dy * a.r * 0.35]];
+      for (let s = 1; s <= segs; s++) {
+        const f = s / segs;
+        const amp = a.r * (0.20 + 0.80 * f) * 0.85;
+        const j = (rnd(2 + s) * 2 - 1) * amp;
+        pts.push([a.x + dx * len * f + nx * j, a.y + dy * len * f + ny * j]);
+      }
+      const glowRgb = hexToRgb(def.glow || '#a77bff');
+      const k = Math.max(0.7, a.r / 15);
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      const passes = [
+        { w: 8.0 * k, col: glowRgb, a: 0.26 * alpha },
+        { w: 3.4 * k, col: mixRgb(glowRgb, [216, 166, 255], 0.45), a: 0.62 * alpha },
+        { w: 1.35 * k, col: [247, 236, 255], a: 0.92 * alpha },
+      ];
+      for (let p = 0; p < passes.length; p++) {
+        const ps = passes[p];
+        c.strokeStyle = rgba(ps.col, ps.a);
+        c.lineWidth = ps.w;
+        c.beginPath();
+        c.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+        c.stroke();
+      }
+      // 2 ramificações curtas
+      for (let b = 0; b < 2; b++) {
+        const si = 3 + b * 2;
+        const st = pts[Math.min(pts.length - 1, si)];
+        const bang = ang + (b === 0 ? 1 : -1) * (0.45 + 0.5 * rnd(20 + b));
+        const blen = len * (0.22 + 0.14 * rnd(30 + b));
+        c.strokeStyle = rgba(mixRgb(glowRgb, [230, 190, 255], 0.45), 0.55 * alpha);
+        c.lineWidth = 1.6 * k;
+        c.beginPath();
+        c.moveTo(st[0], st[1]);
+        c.lineTo(st[0] + Math.cos(bang) * blen * 0.55 + (rnd(40 + b) - 0.5) * a.r * 0.5,
+                 st[1] + Math.sin(bang) * blen * 0.55 + (rnd(50 + b) - 0.5) * a.r * 0.5);
+        c.lineTo(st[0] + Math.cos(bang) * blen, st[1] + Math.sin(bang) * blen);
+        c.stroke();
+      }
+      c.restore();
+    }
+    // Atualiza (por dt integrado) e desenha as gemas secundárias visíveis.
+    function drawSecondaryGems(now, dt, ev, playing) {
+      if (!gems.length) return;
+      const prog = playing ? roundProgress(now, ev) : 0;
+      for (let gi = 0; gi < gems.length; gi++) {
+        const g = gems[gi];
+        const def = g.def;
+        if (def.art === 'portrait' && vh <= vw) continue;
+        if (def.art === 'wide' && vh > vw) continue;
+        const base = artToScreen(def.x, def.y, def.art, def.r);
+        const a = { x: base.x, y: base.y, r: base.r, s: base.s };
+        // Máquina de estados: idle → charge (~1,2–1,9 s) → discharge (900 ms) → idle
+        let st = g.mode;
+        if (st === 'idle') {
+          g.charge += (0 - g.charge) * (1 - Math.exp(-dt / 160));
+          if (playing && now >= g.nextAt) {
+            g.mode = 'charge'; g.t0 = now; g.charge = 0;
+            g.chargeDur = 1150 + 750 * rand01(g.seed * 3.1 + g.events * 1.7);
+          }
+        } else if (st === 'charge') {
+          if (!playing) {
+            g.mode = 'idle'; g.charge = 0; g.nextAt = now + 2500;
+          } else {
+            const u = Math.min(1, (now - g.t0) / g.chargeDur);
+            const uu = u * u * (3 - 2 * u);
+            g.charge = 0.35 * u + 0.65 * uu;
+            if (u >= 1) { g.mode = 'discharge'; g.disAt = now; g.events++; g.charge = 1; }
+          }
+        } else {
+          const age = now - g.disAt;
+          const left = Math.max(0, 1 - age / GEM_DISCHARGE_MS);
+          g.charge = left;
+          if (!playing || age >= GEM_DISCHARGE_MS) {
+            g.mode = 'idle'; g.charge = 0;
+            const r = rand01(g.seed * 7.3 + g.events * 2.1 + 0.37);
+            g.nextAt = now + 500 + gemInterval(g, roundProgress(now, ev), r);
+          }
+        }
+        st = g.mode;
+        const chargeV = g.charge;
+        const disLeft = st === 'discharge' ? Math.max(0, 1 - (now - g.disAt) / GEM_DISCHARGE_MS) : 0;
+        const disK = Math.pow(disLeft, 1.5);
+        const whiteK = Math.pow(disLeft, 3.2);
+        const pulse = 0.5 + 0.5 * Math.sin(now * 0.0023 + g.bob * 1.9);
+        const boost = 0.55 * chargeV + 0.9 * disK;
+        const spin = 1 + 1.45 * chargeV + 3.0 * disK;
+        for (let i = 0; i < RINGS.length; i++) g.phases[i] += dt * RINGS[i].speed * spin;
+        // flutuação suave (sobe/desce) + leve respiro ao carregar
+        const bobAmp = Math.max(1.5, a.r * 0.17);
+        a.y += Math.sin(now * (0.00125 + (gi % 3) * 0.00017) + g.bob) * bobAmp;
+        const coreRgb = hexToRgb(def.color || '#ffb23e');
+        const glowRgb = hexToRgb(def.glow || '#a77bff');
+        // anéis atrás
+        drawOrbit(c, a, false, g.phases, boost, coreRgb, glowRgb);
+        // halo pulsante (+ clarão na descarga)
+        const gr = a.r * (1.55 + 0.22 * pulse + 0.85 * chargeV * chargeV + 1.0 * disK + 0.8 * whiteK);
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        const grad = c.createRadialGradient(a.x, a.y, 0, a.x, a.y, gr);
+        grad.addColorStop(0, rgba(coreRgb, 0.26 + 0.16 * pulse + 0.32 * chargeV + 0.32 * whiteK));
+        grad.addColorStop(0.45, rgba(glowRgb, 0.13 + 0.08 * pulse + 0.28 * chargeV + 0.28 * whiteK));
+        grad.addColorStop(1, rgba(glowRgb, 0));
+        c.fillStyle = grad;
+        c.beginPath();
+        c.arc(a.x, a.y, gr, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+        // sprite da gema por estado (idle / carga / descarga) + fallback losango
+        const idleSpr = FxSprites.get('gemIdle');
+        const chargeSpr = FxSprites.get('gemCharge');
+        const disSpr = FxSprites.get('gemDischarge');
+        let spr = null, cols = 1, fi = 0;
+        if (st === 'discharge' && disSpr) {
+          spr = disSpr; cols = 12;
+          fi = Math.min(11, Math.max(0, Math.round((1 - disLeft) * 11)));
+        } else if (st === 'charge' && chargeSpr) {
+          spr = chargeSpr; cols = 16;
+          fi = Math.max(0, Math.min(15, Math.round(chargeV * 15)));
+        } else if (idleSpr) {
+          spr = idleSpr; cols = 12;
+          fi = Math.floor(now / 90 + g.seed) % 12;
+        }
+        const sz = a.r * 3.05 * (1 + 0.07 * chargeV + 0.10 * disK);
+        if (spr) {
+          const fw = spr.width / cols;
+          c.save();
+          c.globalCompositeOperation = 'source-over';
+          c.drawImage(spr, fi * fw, 0, fw, spr.height, a.x - sz / 2, a.y - sz / 2, sz, sz);
+          c.restore();
+        } else {
+          const cr = a.r * (0.34 + 0.05 * pulse + 0.10 * chargeV);
+          c.save();
+          c.translate(a.x, a.y);
+          c.rotate(Math.PI / 4 + Math.sin(now * 0.0013 + g.bob) * 0.12);
+          c.fillStyle = rgba(mixRgb(coreRgb, [255, 250, 236], Math.min(1, 0.5 * chargeV)), 0.42 + 0.16 * pulse + 0.3 * chargeV);
+          c.fillRect(-cr, -cr, cr * 2, cr * 2);
+          c.restore();
+        }
+        // anéis na frente
+        drawOrbit(c, a, true, g.phases, boost, coreRgb, glowRgb);
+        // raio roxo visual da descarga
+        if (st === 'discharge') drawVisualBolt(g, a, now);
+        // pequenos arcos elétricos orbitando durante a carga (como na gema principal)
+        if (chargeV > 0.05) {
+          c.save();
+          c.globalCompositeOperation = 'lighter';
+          c.lineCap = 'round';
+          const arcs = 2 + Math.round(chargeV * 2);
+          for (let i = 0; i < arcs; i++) {
+            const ang = (-g.phases[1] * 1.7) * (0.82 + i * 0.24) + i * 2.1;
+            const r0 = a.r * (0.70 + 0.20 * (i % 2));
+            const r1 = r0 + a.r * (0.38 + 0.45 * chargeV) * (0.6 + 0.4 * Math.sin(now * 0.011 + i * 1.7 + g.bob));
+            c.strokeStyle = i % 2 ? rgba(coreRgb, 0.14 + 0.40 * chargeV) : rgba(glowRgb, 0.16 + 0.44 * chargeV);
+            c.lineWidth = 1.0 + chargeV * 1.1;
+            c.beginPath();
+            c.moveTo(a.x + Math.cos(ang) * r0, a.y + Math.sin(ang) * r0);
+            for (let s = 1; s <= 3; s++) {
+              const f = s / 3;
+              const rr = r0 + (r1 - r0) * f;
+              const aa = ang + Math.sin(now * 0.02 + i + s * 2.3 + g.bob) * 0.22 * f;
+              c.lineTo(a.x + Math.cos(aa) * rr, a.y + Math.sin(aa) * rr);
+            }
+            c.stroke();
+          }
+          c.restore();
+        }
+      }
+    }
+    function ensure() {
+      if (!cv) cv = $('mapFx');
+      if (!cv) return false;
+      if (!c) c = cv.getContext('2d');
+      if (!c) return false;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+      if (vw !== w || vh !== h || scale !== dpr) {
+        vw = w; vh = h; scale = dpr;
+        cv.width = Math.round(w * dpr);
+        cv.height = Math.round(h * dpr);
+      }
+      c.setTransform(scale, 0, 0, scale, 0, 0);
+      return true;
+    }
+    function clear() {
+      if (!cleared && c) {
+        c.clearRect(0, 0, vw, vh);
+        cleared = true;
+      }
+      charge = 0;
+      lastNow = 0;
+      resetSecondary();
+    }
+    // Posição da gema na tela acompanhando o background-size: cover do .map-bg
+    // (arte ultrawide 2048x864 na paisagem/desktop; retrato 1080x1920 = 9:16
+    // no celular em pé). x/y/portraitY são % da imagem de fundo da partida.
+    function gemAnchor(gem) {
+      const portrait = vh > vw;
+      const imgAspect = portrait ? 9 / 16 : 2048 / 864;
+      const viewAspect = vw / vh;
+      let rw, rh;
+      if (viewAspect > imgAspect) { rw = vw; rh = vw / imgAspect; }
+      else { rh = vh; rw = vh * imgAspect; }
+      const ox = (vw - rw) / 2, oy = (vh - rh) / 2;
+      const gx = Number.isFinite(gem.x) ? gem.x : 50;
+      const gyRaw = portrait ? gem.portraitY : gem.y;
+      const gy = Number.isFinite(gyRaw) ? gyRaw : (portrait ? 12.5 : 11.5);
+      let r = Math.max(26, Math.min(rw, rh) * 0.05);
+      const x = ox + (gx / 100) * rw;
+      // Em viewports muito baixos (celular deitado) a arte é cortada em cima:
+      // mantém ao menos a gema inteira visível abaixo da borda superior.
+      let y = Math.max(oy + (gy / 100) * rh, r * 1.45);
+      // v1.8.x (fix): no layout de computador a arena ocupa quase toda a altura
+      // e fica por cima do #mapFx; em janelas baixas/largas (widescreen) a arte
+      // cobria a gema superior. Mantém a gema inteira no vão acima da arena,
+      // reduzindo-a se o vão for curto, para não sumir atrás do tabuleiro.
+      if (!portrait && isDesktopLayout()) {
+        const arena = $('arena');
+        const rect = arena ? arena.getBoundingClientRect() : null;
+        if (rect && rect.height > 0 && rect.top > 0) {
+          const gap = 3, topPad = 2, half = 1.18;
+          const avail = rect.top - gap;
+          if (y + r * half > avail) {
+            const usable = Math.max(0, avail - topPad);
+            r = Math.max(8, Math.min(r, usable / (2 * half)));
+            y = avail - r * half;
+          }
+        }
+      }
+      return { x, y, r, portrait };
+    }
+    function strike(now) {
+      strikeAt = now;
+    }
+    function reduced() {
+      return reduceMotion;
+    }
+    function rgba(rgb, a) {
+      return 'rgba(' + Math.round(rgb[0]) + ', ' + Math.round(rgb[1]) + ', ' + Math.round(rgb[2]) + ', ' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
+    }
+    function mixRgb(a, b, t) {
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    }
+    // Ponto do anel elíptico no parâmetro `ang`; devolve também z = sen(ang)
+    // (z < 0 = metade de trás, atrás da gema; z >= 0 = metade da frente).
+    function ringPoint(a, ring, ang) {
+      const rx = a.r * ring.rx, ry = rx * ring.flat;
+      const ex = Math.cos(ang) * rx, ey = Math.sin(ang) * ry;
+      const ct = Math.cos(ring.tilt), st = Math.sin(ring.tilt);
+      return [a.x + ex * ct - ey * st, a.y + ex * st + ey * ct, Math.sin(ang)];
+    }
+    // Brilho ao longo do anel: base discreta + cauda + cabeça do cometa que
+    // percorre a elipse conforme a fase avança.
+    function ringBright(ang, phase, boost) {
+      const d = Math.atan2(Math.sin(ang - phase), Math.cos(ang - phase));
+      const head = Math.exp(-(d * d) / 0.12);
+      const tail = d < 0 && d > -2.3 ? Math.pow(1 + d / 2.3, 2.6) : 0;
+      return 0.30 + 0.16 * boost + 1.05 * head + 0.80 * tail;
+    }
+    function drawStar4(g, x, y, r, rgb, alpha) {
+      if (alpha <= 0.01 || r <= 0.2) return;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.fillStyle = rgba(mixRgb(rgb, [255, 255, 255], 0.55), alpha * 0.55);
+      g.beginPath();
+      g.moveTo(x, y - r); g.lineTo(x + r * 0.28, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.28, y); g.closePath();
+      g.moveTo(x - r, y); g.lineTo(x, y - r * 0.28); g.lineTo(x + r, y); g.lineTo(x, y + r * 0.28); g.closePath();
+      g.fill();
+      g.restore();
+    }
+    // Runa/diamante que viaja junto com o anel (contorno escuro + face clara).
+    function drawBead(g, x, y, s, rgb, alpha, glowRgb) {
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const gg = g.createRadialGradient(x, y, 0, x, y, s * 2.5);
+      gg.addColorStop(0, rgba(mixRgb(rgb, glowRgb, 0.35), 0.5 * alpha));
+      gg.addColorStop(1, rgba(rgb, 0));
+      g.fillStyle = gg;
+      g.beginPath();
+      g.arc(x, y, s * 2.5, 0, Math.PI * 2);
+      g.fill();
+      g.globalCompositeOperation = 'source-over';
+      g.beginPath();
+      g.moveTo(x, y - s); g.lineTo(x + s * 0.78, y); g.lineTo(x, y + s); g.lineTo(x - s * 0.78, y); g.closePath();
+      g.fillStyle = rgba([36, 22, 46], 0.92 * alpha);
+      g.strokeStyle = rgba([36, 22, 46], 0.92 * alpha);
+      g.lineWidth = Math.max(1, s * 0.4);
+      g.fill();
+      g.stroke();
+      const s2 = s * 0.68;
+      g.beginPath();
+      g.moveTo(x, y - s2); g.lineTo(x + s2 * 0.78, y); g.lineTo(x, y + s2); g.lineTo(x - s2 * 0.78, y); g.closePath();
+      g.fillStyle = rgba(mixRgb(rgb, [255, 250, 235], 0.35), alpha);
+      g.fill();
+      g.beginPath();
+      g.arc(x, y, s * 0.22, 0, Math.PI * 2);
+      g.fillStyle = rgba([255, 252, 240], alpha);
+      g.fill();
+      g.restore();
+    }
+    // Desenha metade (traseira ou dianteira) dos 3 anéis orbitais: halo
+    // aditivo + corpo nítido com cometa + runas/diamantes + estrela na cabeça.
+    function drawOrbit(g, a, front, phases, boost, coreRgb, glowRgb) {
+      const segs = 64;
+      for (let ri = 0; ri < RINGS.length; ri++) {
+        const ring = RINGS[ri];
+        const phase = phases[ri];
+        const base = ring.violet ? mixRgb(ring.base, glowRgb, 0.30) : ring.base;
+        const hot = ring.violet ? mixRgb(ring.hot, glowRgb, 0.35) : mixRgb(ring.hot, coreRgb, 0.30);
+        const w = Math.max(1.15, a.r * ring.width);
+        const pts = [];
+        for (let i = 0; i <= segs; i++) {
+          const ang = (i / segs) * Math.PI * 2;
+          const p = ringPoint(a, ring, ang);
+          pts.push({ x: p[0], y: p[1], z: p[2], b: ringBright(ang, phase, boost) });
+        }
+        g.save();
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        // halo aditivo (largo e suave)
+        g.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < segs; i++) {
+          const p0 = pts[i], p1 = pts[i + 1];
+          if (((p0.z + p1.z) * 0.5 >= 0) !== front) continue;
+          const b = Math.min(1.2, (p0.b + p1.b) * 0.5);
+          g.strokeStyle = rgba(hot, (front ? 0.16 : 0.08) * b);
+          g.lineWidth = w * (4.2 + 1.8 * b);
+          g.beginPath();
+          g.moveTo(p0.x, p0.y);
+          g.lineTo(p1.x, p1.y);
+          g.stroke();
+        }
+        // corpo nítido do anel (mais claro/espesso perto da cabeça do cometa)
+        g.globalCompositeOperation = 'source-over';
+        for (let i = 0; i < segs; i++) {
+          const p0 = pts[i], p1 = pts[i + 1];
+          if (((p0.z + p1.z) * 0.5 >= 0) !== front) continue;
+          const b = Math.min(1.25, (p0.b + p1.b) * 0.5);
+          const col = b > 0.8
+            ? mixRgb(hot, ring.white, Math.min(1, (b - 0.8) * 1.25))
+            : mixRgb(base, hot, Math.max(0, (b - 0.3) * 1.6));
+          g.strokeStyle = rgba(col, (0.42 + 0.52 * Math.min(1, b)) * (front ? 1 : 0.78));
+          g.lineWidth = w * (0.72 + 0.62 * Math.min(1, b));
+          g.beginPath();
+          g.moveTo(p0.x, p0.y);
+          g.lineTo(p1.x, p1.y);
+          g.stroke();
+        }
+        g.restore();
+        // estrela de 4 pontas na cabeça do cometa
+        const head = ringPoint(a, ring, phase);
+        if ((head[2] >= 0) === front) drawStar4(g, head[0], head[1], Math.max(2.2, a.r * (0.16 + 0.07 * boost)), hot, front ? 0.95 : 0.55);
+        // runas/diamantes orbitando
+        for (let k = 0; k < ring.beads; k++) {
+          const ang = phase + ring.beadStart + k * (Math.PI * 2 / ring.beads) + ri * 0.8;
+          const bp = ringPoint(a, ring, ang);
+          if ((bp[2] >= 0) !== front) continue;
+          drawBead(g, bp[0], bp[1], a.r * ring.beadR * (front ? 1 : 0.78), hot, front ? 0.96 : 0.55, glowRgb);
+        }
+      }
+    }
+    // v1.8: trajeto do raio que sai da gema e atinge a casa alvo. Devolve
+    // pontos em coordenadas de tela (CSS px); a mesma polilinha é desenhada
+    // no #mapFx (fora da arena) e no canvas da arena (sobre o tabuleiro).
+    function beamPath(cellX, cellY, now, salt) {
+      if (!fx || !fx.gem) return null;
+      const el = $('arena');
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      if (!(rect.width > 0) || !(rect.height > 0)) return null;
+      const a = gemAnchor(fx.gem);
+      const bx = rect.left + (((cellX + 0.5) * TILE) / W) * rect.width;
+      const by = rect.top + (((cellY + 0.5) * TILE) / H) * rect.height;
+      const dx = bx - a.x, dy = by - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      // Re-sorteia o ziguezague a cada ~60 ms para o arco "crepitar".
+      const seed = Math.floor(now / 60) * 0.731 + cellX * 13.7 + cellY * 7.3 + (salt || 0) * 4.19;
+      const segs = 12;
+      const amp = Math.min(34, Math.max(10, len * 0.045));
+      const pts = [[a.x, a.y]];
+      for (let s = 1; s < segs; s++) {
+        const f = s / segs;
+        const env = Math.sin(f * Math.PI);
+        const j1 = Math.sin(seed * 1.7 + s * 2.31) * 0.62 + Math.sin(seed * 0.93 + s * 4.7) * 0.38;
+        pts.push([a.x + dx * f + nx * j1 * amp * env, a.y + dy * f + ny * j1 * amp * env]);
+      }
+      pts.push([bx, by]);
+      return { ax: a.x, ay: a.y, bx, by, pts, nx, ny, dx, dy, len, seed };
+    }
+    // v1.8: raio branco/prateado saindo da gema até a casa alvo, só no
+    // impacto (S.boltFx, ~640 ms). A marcação de 2 s antes do impacto não
+    // dispara feixe nenhum — só o destaque branco na casa alvo.
+    function boltBeams(now, ev) {
+      if (!fx || !fx.gem) return [];
+      const out = [];
+      const active = S.boltFx && Array.isArray(S.boltFx) ? S.boltFx : [];
+      for (let i = 0; i < active.length; i++) {
+        const f = active[i];
+        const age = now - f.at;
+        if (age < 0 || age > 640) continue;
+        const fade = age < 180 ? 0.55 + 0.45 * (age / 180) : Math.max(0, 1 - (age - 180) / 440);
+        out.push({
+          x: f.x, y: f.y, salt: 11 + i,
+          width: (f.weak ? 2.8 : 3.8) + (age < 180 ? 1.8 * (age / 180) : 0.6 * fade),
+          alpha: Math.max(0, fade) * 0.98, branches: 3,
+        });
+      }
+      return out;
+    }
+    // Retângulo da arte de fundo desenhada com background-size: cover (mesma
+    // matemática do CSS do .map-bg), para ancorar o rotor do moinho na arte.
+    function coverRect(imgAspect) {
+      const de = typeof document !== 'undefined' ? document.documentElement : null;
+      const cw = (de && de.clientWidth) || vw;
+      const ch = (de && de.clientHeight) || vh;
+      const viewAspect = cw / ch;
+      let rw, rh;
+      if (viewAspect > imgAspect) { rw = cw; rh = cw / imgAspect; }
+      else { rh = ch; rw = ch * imgAspect; }
+      return { x: (cw - rw) / 2, y: (ch - rh) / 2, w: rw, h: rh, cw, ch };
+    }
+    // Moinho animado (Campos Gramados): as velas saíram da arte de partida
+    // para não sobrepor; o rotor (fx/windmill-rotor.webp, eixo no centro do
+    // quadro) gira no eixo pintado na torre. Ancoras em fração da arte:
+    // cx = centro horizontal, baseY/h = base e altura do moinho na arte
+    // (16:9 na largura, 9:16 no retrato — mesma troca do @media orientation).
+    function drawWindmill(dt, frozen) {
+      const wm = fx && fx.windmill;
+      if (!wm) return;
+      const spr = FxSprites.get(wm.spriteKey || 'windmillRotor');
+      if (!spr) return;
+      const portrait = vh > vw;
+      const art = portrait ? wm.portrait : wm.wide;
+      if (!art) return;
+      const rc = coverRect(portrait ? 9 / 16 : 16 / 9);
+      const hPx = art.h * rc.h;
+      const side = wm.rotor * hPx;
+      const hubX = rc.x + art.cx * rc.w;
+      const hubY = rc.y + (art.baseY - wm.hub * art.h) * rc.h;
+      if (hubX + side * 0.5 < 0 || hubX - side * 0.5 > rc.cw || hubY + side * 0.5 < 0 || hubY - side * 0.5 > rc.ch) return;
+      const p0 = Number.isFinite(wm.phase0) ? wm.phase0 : 0.34;
+      if (frozen) {
+        rotorPhase = p0;
+      } else {
+        const speed = Number.isFinite(wm.speed) ? wm.speed : 0.8;
+        rotorPhase = (rotorPhase + dt * 0.001 * speed) % (Math.PI * 2);
+      }
+      c.save();
+      c.translate(hubX, hubY);
+      c.rotate(rotorPhase);
+      c.drawImage(spr, -side / 2, -side / 2, side, side);
+      c.restore();
+    }
+    function frame(now) {
+      const hasGem = !!(fx && fx.gem);
+      const hasWindmill = !!(fx && fx.windmill);
+      if (!hasGem && !hasWindmill) return clear();
+      if (S.screen !== 'game') return clear();
+      if (typeof document !== 'undefined') {
+        // Aba oculta ou overlay de fim de rodada: congela sem avançar o
+        // relógio das órbitas (retoma de onde parou quando voltar).
+        if (document.hidden) { lastNow = 0; return; }
+        if (document.querySelector && document.querySelector('.modal:not(.hidden)')) {
+          // O moinho faz parte do cenário: congela em vez de sumir com as velas.
+          if (!hasGem && hasWindmill) { lastNow = 0; return; }
+          return clear();
+        }
+        const ov = document.getElementById('overlay');
+        if (ov && !ov.classList.contains('hidden')) { lastNow = 0; return; }
+      }
+      if (reduceMotion) {
+        // Movimento reduzido: sem giro; o rotor fica parado na pose da arte.
+        if (hasGem || !hasWindmill) return clear();
+        if (!ensure()) return;
+        cleared = false;
+        c.clearRect(0, 0, vw, vh);
+        drawWindmill(0, true);
+        return;
+      }
+      if (!ensure()) return;
+      cleared = false;
+      c.clearRect(0, 0, vw, vh);
+
+      // dt limitado: retomar depois de pausa/aba oculta não dá salto nos anéis.
+      let dt = lastNow > 0 ? now - lastNow : 16.7;
+      if (!(dt > 0)) dt = 16.7;
+      if (dt > 50) dt = 50;
+      lastNow = now;
+
+      if (hasWindmill) drawWindmill(dt, false);
+      if (!hasGem) return;
+
+      const gem = fx.gem;
+      const a = gemAnchor(gem);
+      const snap = S.snap;
+      const ev = snap && snap.phase === 'playing' ? snap.event : null;
+      // Rodada nova (muda o número da rodada ou entra/sai de 'playing'): reinicia
+      // o agendamento das gemas secundárias; snapshots da mesma rodada (20 Hz,
+      // S.snapAt renova a cada um, e o mapa muda a cada tijolo explodido) não
+      // reiniciam nada.
+      const roundKey = snap && snap.phase === 'playing' ? String(snap.round) : '';
+      if (roundKey !== lastRoundKey) {
+        lastRoundKey = roundKey;
+        for (let i = 0; i < gems.length; i++) {
+          const g = gems[i];
+          const evd = Array.isArray(g.def.ev) ? g.def.ev : [4, 16, 5];
+          g.mode = 'idle'; g.charge = 0; g.disAt = -1e9;
+          g.nextAt = now + ((Number(evd[0]) || 4) + i * 1.1) * 1000;
+        }
+      }
+      // 0) Destroços flutuantes + gemas secundárias (só visuais: não disparam
+      // evento do servidor nem miram casas; pausam junto com o resto do MapFx).
+      drawDebris(now);
+      drawSecondaryGems(now, dt, ev, !!ev);
+      // v1.8: a gema carrega enquanto há marcação pendente do raio (fila
+      // `strikes.pending`); a mais antiga manda no carregamento.
+      let target = 0;
+      if (ev && ev.kind === 'voltaic-gem' && ev.strikes && Array.isArray(ev.strikes.pending) && ev.strikes.pending.length) {
+        const p = ev.strikes.pending[0];
+        const elapsed = Math.max(0, now - S.snapAt);
+        const rem = Math.max(0, (p.in != null ? p.in : 0) - elapsed);
+        const warnMs = ev.strikes.warnMs || (RULES ? RULES.BOLT_WARN_MS : 2000);
+        target = Math.max(0, Math.min(1, 1 - rem / Math.max(1, warnMs)));
+      }
+      charge += (target - charge) * (1 - Math.exp(-dt / 120));
+      if (charge < 0.002) charge = 0;
+
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.0022);
+      const sinceStrike = now - strikeAt;
+      const flash = sinceStrike >= 0 && sinceStrike < GEM_FLASH_MS ? 1 - sinceStrike / GEM_FLASH_MS : 0;
+      // Descarga: energia que acelera os anéis (pico no impacto, decai até 900 ms)
+      // e clarão branco (bem mais curto) que clareia gema/halo.
+      const disLeft = sinceStrike >= 0 && sinceStrike < GEM_DISCHARGE_MS ? 1 - sinceStrike / GEM_DISCHARGE_MS : 0;
+      const disK = Math.pow(disLeft, 1.5);
+      const whiteK = Math.pow(disLeft, 3.2);
+      const boost = 0.6 * charge + 0.9 * disK;
+      const spin = 1 + 1.4 * charge + 3.0 * disK;
+      for (let i = 0; i < RINGS.length; i++) orbitPhase[i] += dt * RINGS[i].speed * spin;
+      const glowRgb = hexToRgb(gem.glow || '#a77bff');
+      const coreRgb = hexToRgb(gem.color || '#ffb23e');
+
+      // 1) Metade de trás dos anéis orbitais (atrás da gema).
+      drawOrbit(c, a, false, orbitPhase, boost, coreRgb, glowRgb);
+
+      // 2) Halo aditivo da gema + clarão branco da descarga.
+      const gr = a.r * (1.55 + 0.2 * pulse + 0.9 * charge * charge + 0.9 * flash + 1.0 * disK);
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      const grad = c.createRadialGradient(a.x, a.y, 0, a.x, a.y, gr);
+      grad.addColorStop(0, rgba(coreRgb, 0.30 + 0.18 * pulse + 0.34 * charge + 0.36 * flash + 0.30 * whiteK));
+      grad.addColorStop(0.45, rgba(glowRgb, 0.14 + 0.09 * pulse + 0.30 * charge + 0.28 * flash + 0.30 * whiteK));
+      grad.addColorStop(1, rgba(glowRgb, 0));
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(a.x, a.y, gr, 0, Math.PI * 2);
+      c.fill();
+      if (whiteK > 0.012) {
+        const wr = a.r * (2.2 + 2.8 * (1 - whiteK));
+        const wg = c.createRadialGradient(a.x, a.y, 0, a.x, a.y, wr);
+        wg.addColorStop(0, `rgba(255, 255, 255, ${(0.85 * whiteK).toFixed(3)})`);
+        wg.addColorStop(0.38, `rgba(255, 250, 240, ${(0.48 * whiteK).toFixed(3)})`);
+        wg.addColorStop(1, 'rgba(255, 245, 230, 0)');
+        c.fillStyle = wg;
+        c.beginPath();
+        c.arc(a.x, a.y, wr, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+
+      // 3) Gema: sprites dedicados por estado (descarga > carga > ociosa),
+      // com fallback no losango âmbar procedural se a imagem não carregou.
+      const idleSpr = FxSprites.get('gemIdle');
+      const chargeSpr = FxSprites.get('gemCharge');
+      const disSpr = FxSprites.get('gemDischarge');
+      const charging = target > 0.001 || charge > 0.05;
+      let spr = null, cols = 1, fi = 0;
+      if (sinceStrike >= 0 && sinceStrike < GEM_DISCHARGE_MS && disSpr) {
+        spr = disSpr; cols = 12;
+        fi = Math.min(11, Math.max(0, Math.round((sinceStrike / GEM_DISCHARGE_MS) * 11)));
+      } else if (charging && chargeSpr) {
+        spr = chargeSpr; cols = 16;
+        fi = Math.max(0, Math.min(15, Math.round(charge * 15)));
+      } else if (idleSpr) {
+        spr = idleSpr; cols = 12;
+        fi = Math.floor(now / 90) % 12;
+      }
+      if (spr) {
+        const fw = spr.width / cols;
+        const sz = a.r * 3.15 * (1 + 0.07 * charge + 0.09 * disK);
+        c.save();
+        c.globalCompositeOperation = 'source-over';
+        c.drawImage(spr, fi * fw, 0, fw, spr.height, a.x - sz / 2, a.y - sz / 2, sz, sz);
+        c.restore();
+      } else {
+        // Núcleo âmbar pulsante (diamante) — dá vida à gema da arte.
+        const coreR = a.r * (0.34 + 0.05 * pulse + 0.09 * charge + 0.06 * disK);
+        const body = mixRgb(coreRgb, [255, 250, 236], Math.min(1, 0.55 * charge + 0.9 * whiteK));
+        c.save();
+        c.translate(a.x, a.y);
+        c.rotate(Math.PI / 4 + Math.sin(now * 0.0013) * 0.12);
+        c.fillStyle = rgba(body, 0.38 + 0.16 * pulse + 0.30 * charge + 0.35 * whiteK);
+        c.fillRect(-coreR, -coreR, coreR * 2, coreR * 2);
+        c.fillStyle = rgba(mixRgb(body, [255, 255, 255], 0.55), 0.24 + 0.18 * pulse + 0.35 * charge + 0.40 * whiteK);
+        c.fillRect(-coreR * 0.42, -coreR * 0.42, coreR * 0.84, coreR * 0.84);
+        c.restore();
+      }
+
+      // 4) Metade da frente dos anéis (por cima da gema) — o "abraço" orbital.
+      drawOrbit(c, a, true, orbitPhase, boost, coreRgb, glowRgb);
+
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+
+      // 5) Arcos elétricos orbitando a gema: mais numerosos/fortes na carga e
+      // acompanham a velocidade das órbitas (fase integrada, sem saltos).
+      const arcCount = 3 + Math.round(charge * 3);
+      c.lineCap = 'round';
+      for (let i = 0; i < arcCount; i++) {
+        const ang = ((i % 2 ? -orbitPhase[1] : orbitPhase[0]) * 1.7) * (0.82 + i * 0.2) + i * 2.1;
+        const r0 = a.r * (0.74 + 0.25 * (i % 2));
+        const r1 = r0 + a.r * (0.42 + 0.5 * charge + 0.25 * disK) * (0.6 + 0.4 * Math.sin(now * 0.011 + i * 1.7));
+        c.strokeStyle = i % 2
+          ? rgba(coreRgb, 0.16 + 0.42 * charge + 0.25 * disK)
+          : rgba(glowRgb, 0.18 + 0.46 * charge + 0.25 * disK);
+        c.lineWidth = 1.3 + charge * 1.2 + 0.5 * disK;
+        c.beginPath();
+        c.moveTo(a.x + Math.cos(ang) * r0, a.y + Math.sin(ang) * r0);
+        for (let s = 1; s <= 3; s++) {
+          const f = s / 3;
+          const rr = r0 + (r1 - r0) * f;
+          const aa = ang + Math.sin(now * 0.02 + i + s * 2.3) * 0.22 * f;
+          c.lineTo(a.x + Math.cos(aa) * rr, a.y + Math.sin(aa) * rr);
+        }
+        c.stroke();
+      }
+
+      // 6) v1.8: raio saindo da gema até o bloco marcado/alvo (branco/prateado).
+      // Aqui no #mapFx aparece o trecho fora da arena; o trecho sobre o
+      // tabuleiro é desenhado no canvas da arena com a MESMA polilinha.
+      const beams = boltBeams(now, ev);
+      for (let i = 0; i < beams.length; i++) {
+        const b = beams[i];
+        const beam = beamPath(b.x, b.y, now, b.salt);
+        if (beam) strokeGemBolt(c, beam, (sx, sy) => [sx, sy], b.width, b.alpha, b.branches);
+      }
+
+      // 7) Disparo: clarão, anéis e raios brancos/prateados descendo em direção à
+      // arena (v1.8: o VFX do raio é 100% branco/prateado, sem matiz da gema).
+      if (flash > 0) {
+        const fr = a.r * (1.2 + (1 - flash) * 5.5);
+        c.strokeStyle = `rgba(255, 255, 255, ${(0.6 * flash).toFixed(3)})`;
+        c.lineWidth = 2 + 5 * flash;
+        c.beginPath();
+        c.arc(a.x, a.y, fr, 0, Math.PI * 2);
+        c.stroke();
+        c.strokeStyle = `rgba(214, 222, 235, ${(0.55 * flash).toFixed(3)})`;
+        c.lineWidth = 2 + 3 * flash;
+        c.beginPath();
+        c.arc(a.x, a.y, fr * 0.62, 0, Math.PI * 2);
+        c.stroke();
+        for (let i = 0; i < 4; i++) {
+          const bx = a.x + (i - 1.5) * a.r * 0.55;
+          const len = vh * (0.18 + 0.16 * ((i * 7 + 3) % 4) / 3) * (0.6 + 0.4 * flash);
+          c.strokeStyle = i % 2
+            ? `rgba(255, 255, 255, ${(0.7 * flash).toFixed(3)})`
+            : `rgba(222, 228, 238, ${(0.65 * flash).toFixed(3)})`;
+          c.lineWidth = 2.4 + 2 * flash;
+          c.beginPath();
+          c.moveTo(bx, a.y);
+          for (let s = 1; s <= 5; s++) {
+            const f = s / 5;
+            const jx = Math.sin(now * 0.05 + i * 3.1 + s * 5.7) * a.r * 0.35 * (1 - f * 0.5);
+            c.lineTo(bx + jx + (i - 1.5) * a.r * 0.16 * f, a.y + len * f);
+          }
+          c.stroke();
+        }
+      }
+      c.restore();
+    }
+    return { configure, frame, strike, reduced, beamPath, boltBeams };
+  })();
+
+  // v1.8: desenha uma polilinha de raio da gema até o alvo (branco/prateado):
+  // halo prateado externo, brilho intermediário e núcleo branco, mais
+  // ramificações curtas. `toLocal(x, y)` converte px de tela no canvas destino.
+  function strokeGemBolt(g, beam, toLocal, width, alpha, branches) {
+    if (!beam || !(alpha > 0.01)) return;
+    g.save();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (let pass = 0; pass < 3; pass++) {
+      g.strokeStyle = pass === 0
+        ? `rgba(170, 181, 200, ${(alpha * 0.3).toFixed(3)})`
+        : pass === 1
+          ? `rgba(224, 230, 240, ${(alpha * 0.58).toFixed(3)})`
+          : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+      g.lineWidth = pass === 0 ? width * 4.2 : pass === 1 ? width * 2.1 : width;
+      g.beginPath();
+      for (let i = 0; i < beam.pts.length; i++) {
+        const p = toLocal(beam.pts[i][0], beam.pts[i][1]);
+        if (i === 0) g.moveTo(p[0], p[1]);
+        else g.lineTo(p[0], p[1]);
+      }
+      g.stroke();
+    }
+    const count = branches == null ? 2 : branches;
+    for (let b = 0; b < count; b++) {
+      const sign = b % 2 === 0 ? 1 : -1;
+      const start = beam.pts[Math.min(beam.pts.length - 1, Math.floor(beam.pts.length * (0.36 + 0.18 * b)))];
+      const blen = Math.min(58, Math.max(16, beam.len * 0.085)) * (1 + 0.3 * (b % 2));
+      const along = beam.dx / beam.len, across = beam.dy / beam.len;
+      const bend = Math.sin(beam.seed + b * 2.7) * blen * 0.32;
+      const p1s = [start[0] + beam.nx * sign * blen * 0.55 + along * blen * 0.45, start[1] + beam.ny * sign * blen * 0.55 + across * blen * 0.45];
+      const p2s = [p1s[0] + beam.nx * sign * blen * 0.32 + along * blen * 0.4 - across * bend, p1s[1] + beam.ny * sign * blen * 0.32 + across * blen * 0.4 + along * bend];
+      const p0 = toLocal(start[0], start[1]);
+      const p1 = toLocal(p1s[0], p1s[1]);
+      const p2 = toLocal(p2s[0], p2s[1]);
+      g.strokeStyle = `rgba(236, 240, 248, ${(alpha * 0.6).toFixed(3)})`;
+      g.lineWidth = Math.max(0.8, width * 0.55);
+      g.beginPath();
+      g.moveTo(p0[0], p0[1]);
+      g.lineTo(p1[0], p1[1]);
+      g.lineTo(p2[0], p2[1]);
+      g.stroke();
+    }
+    g.restore();
   }
 
   function randomPid() {
@@ -484,6 +1464,10 @@
     shieldEnd: 'assets/audio/escudo_expirar.ogg',
     swapAlert: 'assets/audio/alerta_troca.ogg',
     music: 'assets/audio/bombarena_partida.ogg',
+    // v1.8: impacto do Raio da Arena Voltaica — estalo do raio + trovão
+    // (gerados por scripts/gen-sons-raio.py).
+    boltStrike: 'assets/audio/raio_atingir.ogg',
+    thunder: 'assets/audio/trovao.ogg',
   };
   // Ganhos relativos sugeridos em sons/LEIA-ME.md
   const SOUND_GAIN = {
@@ -502,8 +1486,13 @@
     // v1.5.1: alerta suave de pedido de troca de lugar (pico -7 dBFS já é discreto)
     swapAlert: 0.5,
     music: 0.25,
+    // v1.8: estalo seco do raio (pico −1,1 dBFS) e trovão encorpado de 3,4 s;
+    // o trovão fica um pouco abaixo para não abafar a gema nem os outros SFX.
+    boltStrike: 0.95, thunder: 0.8,
   };
   const MASTER_GAIN = 0.85;
+  // v1.8: atraso do trovão em relação ao estalo do raio (s).
+  const BOLT_THUNDER_DELAY = 0.1;
 
   // v1.5: preferências de áudio (volume geral, música e efeitos + mudo por
   // faixa). O mudo geral continua sendo S.soundOn (sincronizado com a chave
@@ -575,10 +1564,28 @@
     buffers: new Map(),
     loading: new Map(),
     previewTickNodes: [],
+    active: new Set(),
     musicNode: null,
     victoryNode: null,
+    defeatNode: null,
     musicWanted: false,
     victoryPlayed: false,
+
+    track(handle) {
+      if (!handle || !handle.src || !handle.gain) return handle;
+      this.active.add(handle);
+      const done = () => this.active.delete(handle);
+      try {
+        handle.src.addEventListener('ended', done, { once: true });
+      } catch (_) {
+        const prev = handle.src.onended;
+        handle.src.onended = function () {
+          done();
+          if (typeof prev === 'function') prev.apply(this, arguments);
+        };
+      }
+      return handle;
+    },
 
     init() {
       if (this.ctx) return;
@@ -698,8 +1705,11 @@
         g.gain.value = o.gain != null ? o.gain : (SOUND_GAIN[name] != null ? SOUND_GAIN[name] : 0.6);
         src.connect(g);
         g.connect(bus);
-        src.start(0);
-        return { src, gain: g };
+        // `delay` (s) atrasa o início sem segurar nó nenhum: é o que faz o
+        // trovão entrar logo depois do estalo do raio.
+        const handle = this.track({ src, gain: g, oneShot: true });
+        src.start(o.delay > 0 ? ctx.currentTime + o.delay : 0);
+        return handle;
       } catch (_) {
         return null;
       }
@@ -724,7 +1734,7 @@
         g.gain.exponentialRampToValueAtTime(Math.max(0.0002, target), t0 + Math.max(0.02, fadeIn));
         src.connect(g);
         g.connect(this.musicBus || this.master);
-        const handle = { src, gain: g };
+        const handle = this.track({ src, gain: g, loop: true });
         src.onended = () => {
           if (this.musicNode === handle) this.musicNode = null;
         };
@@ -737,15 +1747,27 @@
 
     stopNode(handle, fade) {
       if (!handle || !this.ctx) return null;
+      if (handle.stopped) return null;
+      handle.stopped = true;
+      this.active.delete(handle);
       try {
         const ctx = this.ctx;
         const t = ctx.currentTime;
-        const f = Math.max(0.04, fade == null ? 0.25 : fade);
+        const f = fade == null ? 0.25 : Math.max(0, fade);
         const g = handle.gain.gain;
         g.cancelScheduledValues(t);
         g.setValueAtTime(Math.max(0.0001, g.value), t);
-        g.exponentialRampToValueAtTime(0.0001, t + f);
-        handle.src.stop(t + f + 0.03);
+        if (f <= 0) {
+          g.setValueAtTime(0.0001, t);
+          try {
+            handle.src.stop(t);
+          } catch (_) {
+            handle.src.stop(t + 0.005);
+          }
+        } else {
+          g.exponentialRampToValueAtTime(0.0001, t + f);
+          handle.src.stop(t + f + 0.03);
+        }
       } catch (_) {
         /* já parado */
       }
@@ -807,10 +1829,25 @@
       this.victoryPlayed = false;
       if (this.victoryNode) this.victoryNode = this.stopNode(this.victoryNode, fade == null ? 0.2 : fade);
     },
+    stopDefeat(fade) {
+      if (this.defeatNode) this.defeatNode = this.stopNode(this.defeatNode, fade == null ? 0.2 : fade);
+    },
 
     stopAllLoops(fade) {
       this.stopMusic(fade);
       this.stopVictory(fade);
+      this.stopDefeat(fade);
+    },
+
+    // Para TODOS os sons em reprodução no instante (música, jingles, efeitos
+    // já disparados, trovão atrasado e sínteses): usado ao sair da partida.
+    stopAll(fade) {
+      this.stopAllLoops(fade == null ? 0 : fade);
+      for (const h of Array.from(this.active)) this.stopNode(h, fade == null ? 0 : fade);
+      for (const src of this.previewTickNodes.splice(0)) {
+        try { src.stop(); } catch (_) { /* já parado */ }
+      }
+      if (fade == null) this.active.clear();
     },
 
     setEnabled(on) {
@@ -851,11 +1888,11 @@
     boom() { this.play('boom'); },
     // Efeitos sintetizados das habilidades (sem arquivos extras): ondas curtas
     // de osciladores para escudo, congelamento, empurrão, teleporte e recusa.
-    synth(kind) {
+    synth(kind, delay) {
       if (!this.ctx || !this.master || !AudioState.sfxAudible()) return;
       try {
         const ctx = this.ctx;
-        const t0 = ctx.currentTime + 0.005;
+        const t0 = ctx.currentTime + 0.005 + Math.max(0, delay || 0);
         const specs = {
           cast: [[520, 780, 0.12, 'triangle', 0.16]],
           shield: [[300, 720, 0.22, 'sine', 0.2], [900, 1250, 0.16, 'triangle', 0.1]],
@@ -863,6 +1900,11 @@
           push: [[180, 420, 0.11, 'sawtooth', 0.12]],
           blink: [[980, 320, 0.18, 'sine', 0.18], [1540, 660, 0.16, 'triangle', 0.08]],
           deny: [[220, 150, 0.16, 'square', 0.1]],
+          gem: [[1400, 220, 0.28, 'sawtooth', 0.13], [880, 160, 0.26, 'triangle', 0.12]],
+          // v1.8: reserva sintetizada do impacto do raio, usada só enquanto
+          // raio_atingir.ogg / trovao.ogg ainda não estão decodificados.
+          bolt: [[72, 34, 0.55, 'sawtooth', 0.24], [1500, 160, 0.2, 'square', 0.11], [430, 68, 0.34, 'triangle', 0.16]],
+          thunder: [[92, 40, 2.2, 'sawtooth', 0.16], [62, 36, 2.8, 'triangle', 0.24], [150, 50, 0.9, 'triangle', 0.12]],
         };
         const list = specs[kind] || specs.cast;
         for (let i = 0; i < list.length; i++) {
@@ -878,12 +1920,33 @@
           g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
           osc.connect(g);
           g.connect(this.sfxBus || this.master);
+          this.track({ src: osc, gain: g, oneShot: true });
           osc.start(st);
           osc.stop(st + dur + 0.02);
         }
       } catch (_) {
         /* ignora */
       }
+    },
+    // v1.8: impacto do Raio da Arena Voltaica. O estalo do raio toca na hora
+    // (raio_atingir.ogg), o trovão entra ~100 ms depois (trovao.ogg) e a gema
+    // continua por cima. Enquanto um arquivo não estiver decodificado, usa a
+    // síntese de reserva e dispara o carregamento para os próximos raios.
+    boltStrike() {
+      if (!this.ctx || !this.master || !AudioState.sfxAudible()) return;
+      if (this.buffers.has('boltStrike')) {
+        this.play('boltStrike');
+      } else {
+        this.load('boltStrike');
+        this.synth('bolt');
+      }
+      if (this.buffers.has('thunder')) {
+        this.play('thunder', { delay: BOLT_THUNDER_DELAY });
+      } else {
+        this.load('thunder');
+        this.synth('thunder', BOLT_THUNDER_DELAY);
+      }
+      this.synth('gem');
     },
     brick() { this.play('brick'); },
     pickup(kind) {
@@ -941,7 +2004,12 @@
     },
     roundWin() { this.play('roundWin'); },
     roundLose() { this.play('roundLose'); },
-    loseGame() { this.play('loseGame'); },
+    // Jingle de derrota: fica rastreado como o de vitória para parar na hora
+    // em que o anfitrião começa outra partida ou o jogador sai da partida.
+    loseGame() {
+      this.stopDefeat(0);
+      this.defeatNode = this.play('loseGame');
+    },
     charSelect() { this.play('charSelect'); },
     shieldBreak() { this.play('shieldBreak'); },
     shieldEnd() { this.play('shieldEnd'); },
@@ -957,14 +2025,19 @@
   // jogo o campeão ouve jogo_vitoria uma única vez (sem loop).
   function syncMatchAudio(snap) {
     if (!snap) {
-      Sound.stopAllLoops();
+      Sound.stopAll(0);
       return;
     }
     const inGame = S.screen === 'game';
     if (inGame && (snap.phase === 'playing' || snap.phase === 'roundEnd')) {
+      // Nova partida (inclusive quando o anfitrião reinicia logo após o
+      // fim de jogo): corta vitória/derrota e começa a trilha do zero.
+      Sound.stopVictory(0);
+      Sound.stopDefeat(0);
       Sound.startMusic();
     } else {
       Sound.stopMusic();
+      if (!(inGame && snap.phase === 'matchEnd')) Sound.stopDefeat();
     }
     if (inGame && snap.phase === 'matchEnd') {
       const won = !!(S.you && snap.championId && snap.championId === S.you.id);
@@ -1083,6 +2156,8 @@
 
   function showScreen(name) {
     if (S.screen === name) return;
+    // Ao deixar a tela de partida (lobby/menu) nenhum som dela continua.
+    if (S.screen === 'game' && name !== 'game') Sound.stopAll(0);
     S.screen = name;
     document.body.dataset.screen = name;
     if (name === 'menu') applyBaseTheme();
@@ -1230,10 +2305,15 @@
     }
   }
 
+  // v1.7.0: ícone de UI do sprite /assets/ui/icons.svg (currentColor).
+  function uiIcon(name, cls) {
+    return '<svg class="icon' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg#i-' + name + '"></use></svg>';
+  }
+
   function updateSoundBtn() {
     const btn = $('btnSound');
     if (!btn) return;
-    btn.textContent = S.soundOn ? '🔊' : '🔇';
+    btn.innerHTML = uiIcon(S.soundOn ? 'sound-on' : 'sound-off');
     btn.classList.toggle('muted', !S.soundOn);
     btn.title = S.soundOn ? 'Desligar sons' : 'Ligar sons';
     btn.setAttribute('aria-label', btn.title);
@@ -1261,7 +2341,7 @@
       if (valEl) valEl.textContent = muted ? `${val}% · mudo` : `${val}%`;
       row.classList.toggle('muted', muted);
       if (btn) {
-        btn.textContent = muted ? '🔇' : ch === 'music' ? '🎵' : '🔊';
+        btn.innerHTML = uiIcon(muted ? 'sound-off' : ch === 'music' ? 'music' : 'sound-on');
         btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
         const base =
           ch === 'master' ? 'Silenciar tudo' : ch === 'music' ? 'Silenciar música' : 'Silenciar efeitos sonoros';
@@ -1983,7 +3063,7 @@
     S.particles.length = 0;
     S.rings.length = 0;
     S.floaters.length = 0;
-    S.blueWalls.clear();
+    S.boltFx.length = 0;
     S.blinkGhosts.length = 0;
     S.shake = 0;
     cancelSlotDrag();
@@ -1993,7 +3073,7 @@
     S.keys.length = 0;
     clearSwapState();
     hideOverlay();
-    Sound.stopAllLoops(0.12);
+    Sound.stopAll(0);
     $('deadBanner').classList.add('hidden');
     $('waitBanner').classList.add('hidden');
   }
@@ -2034,8 +3114,9 @@
   // -------------------------------------------------------------------------
   // Modal da sala em dois modos:
   //  - create: aberto no menu por "Criar Sala" — pergunta só a visibilidade
-  //    (Pública, Código ou Privada). Mapa (último usado, salvo no computador)
-  //    e tempo (padrão 1:30) já entram aplicados; o resto se ajusta no lobby.
+  //    (Pública, Código ou Privada). O mapa (último usado; padrão Arena
+  //    Voltaica) e o tempo (padrão 1:30) já entram aplicados e se ajustam no
+  //    lobby, em Configurações da sala.
   //  - edit: aberto no lobby pelo anfitrião em "Configurações da sala" — todas
   //    as opções (visibilidade, mapa, tempo e permissões).
   // -------------------------------------------------------------------------
@@ -2054,10 +3135,16 @@
 
   function openCreateRoomModal() {
     S.pendingCreate = null;
+    // Criar sala: pergunta só a visibilidade. O mapa entra com o último usado
+    // (padrão Arena Voltaica) e pode ser trocado no lobby, em Configurações.
     S.roomCfg = {
       open: true,
       mode: 'create',
-      ...readSettings({ ...DEFAULT_SETTINGS, visibility: 'public', mapId: lastUsedMap(), timeLimitSec: DEFAULT_TIME_LIMIT_SEC }),
+      visibility: 'public',
+      allowSpectators: true,
+      allowJoin: true,
+      mapId: lastUsedMap(),
+      timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
     };
     showRoomCfgModal();
   }
@@ -2124,6 +3211,8 @@
     const mapSec = $('roomCfgMapSection');
     const timeSec = $('roomCfgTimeSection');
     const permSec = $('roomCfgPermSection');
+    // Mapa, tempo e permissões só aparecem no modo editar (lobby); ao criar a
+    // sala, só a visibilidade importa.
     if (mapSec) mapSec.classList.toggle('hidden', createMode);
     if (timeSec) timeSec.classList.toggle('hidden', createMode);
     if (permSec) permSec.classList.toggle('hidden', createMode);
@@ -2136,27 +3225,31 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
-    if (createMode) return; // no modo criar só a visibilidade importa
-
-    $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
-    $('cfgAllowJoin').checked = !!cfg.allowJoin;
-    // Mapa (cards com miniatura) e tempo limite (barra 1:30–3:00).
+    // Mapa (cards com miniatura): no modo editar o mapa atual da sala fica
+    // ativo (no modo criar a seção fica oculta e o mapa entra com o último usado).
     const mapSel = $('roomCfgMap');
     if (mapSel) {
+      if (isMapLocked(cfg.mapId)) cfg.mapId = DEFAULT_MAP_ID;
       const maps = MAPS ? MAPS.listMaps() : [mapInfo(DEFAULT_MAP_ID)];
-      const curMap = cleanMapId(cfg.mapId);
+      const curMap = !createMode && cfg.mapId && MAPS && MAPS.isMapId(cfg.mapId) ? cfg.mapId : null;
       mapSel.innerHTML = maps
         .map((m) => {
-          const on = m.id === curMap;
+          const locked = isMapLocked(m.id);
+          const on = !locked && m.id === curMap;
           const thumb = mapAssetUrl(m, 'thumb');
-          return `<button type="button" class="map-opt${on ? ' active' : ''}" data-cfg-map="${esc(m.id)}" aria-pressed="${on ? 'true' : 'false'}">
-            <span class="map-opt-thumb">${thumb ? `<img src="${esc(thumb)}" alt="" width="160" height="90" loading="lazy">` : '<span class="map-opt-noimg" aria-hidden="true">🗺️</span>'}</span>
-            <span class="map-opt-txt"><b>${esc(m.name)}</b><small>${esc(m.tagline || m.description || '')}</small></span>
+          const lockNote = locked ? 'Este mapa chegará numa próxima atualização.' : '';
+          return `<button type="button" class="map-opt${on ? ' active' : ''}${locked ? ' locked' : ''}" data-cfg-map="${esc(m.id)}" aria-pressed="${on ? 'true' : 'false'}"${locked ? ' disabled aria-disabled="true"' : ''}${locked ? ` title="${esc(m.name)}: em breve"` : ''}>
+            <span class="map-opt-thumb${locked ? ' locked' : ''}">${thumb ? `<img src="${esc(thumb)}" alt="" width="160" height="90" loading="lazy">` : '<span class="map-opt-noimg" aria-hidden="true">🗺️</span>'}${locked ? `<span class="map-opt-thumb-lock" aria-hidden="true">${uiIcon('lock')}</span>` : ''}</span>
+            <span class="map-opt-txt"><b>${esc(m.name)}${locked ? ` <span class="map-opt-lock-tag">${uiIcon('lock')} Em breve</span>` : ''}</b><small>${locked ? esc(lockNote) : esc(m.tagline || m.description || '')}</small></span>
             <span class="map-opt-check" aria-hidden="true">✓</span>
           </button>`;
         })
         .join('');
     }
+    if (createMode) return; // no modo criar só a visibilidade importa
+
+    $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
+    $('cfgAllowJoin').checked = !!cfg.allowJoin;
     const timeSel = $('roomCfgTime');
     if (timeSel) {
       timeSel.min = String(TIME_LIMIT_OPTIONS_SEC[0]);
@@ -2183,7 +3276,7 @@
       const settings = readSettings({
         ...DEFAULT_SETTINGS,
         visibility: cfg.visibility,
-        mapId: lastUsedMap(),
+        mapId: cfg.mapId && MAPS && MAPS.isMapId(cfg.mapId) ? cfg.mapId : lastUsedMap(),
         timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
       });
       closeRoomCfgModal();
@@ -2471,7 +3564,7 @@
       visibility: s.visibility === 'code' || s.visibility === 'private' ? s.visibility : 'public',
       allowSpectators: s.allowSpectators !== false,
       allowJoin: s.allowJoin !== false,
-      mapId: cleanMapId(s.mapId),
+      mapId: allowedMapId(s.mapId),
       timeLimitSec: cleanTimeLimitSec(s.timeLimitSec),
     };
   }
@@ -2613,7 +3706,7 @@
       S.particles.length = 0;
       S.rings.length = 0;
       S.floaters.length = 0;
-      S.blueWalls.clear();
+      S.boltFx.length = 0;
       S.blinkGhosts.length = 0;
       S.shake = 0;
       S.remote.clear();
@@ -3205,61 +4298,49 @@
     updateOverlayCountdown();
   }
 
-  // Aviso dos eventos da arena: contagem para o fechamento em anéis (T/3 a
-  // 2T/3) e para as paredes azuis (marcação de 3 s, uma a cada 4 s, de 3T/4
-  // até T − 3 s). Usa o relógio local para descer suave entre snapshots.
+  // Aviso dos eventos da arena. v1.8: na Arena Voltaica o selo fica
+  // TOTALMENTE oculto (o Raio é descoberto pela marcação branca no tabuleiro e
+  // pela gema, sem texto/contagem). Campos Gramados, que não tem evento
+  // especial, mantém o selo só com o fechamento em anéis (T/3 a 2T/3). Usa o
+  // relógio local para descer suave entre snapshots.
   function updateEventBadge(now) {
     const badge = $('eventBadge');
     if (!badge) return;
     const snap = S.snap;
     const ev = snap && snap.phase === 'playing' && S.screen === 'game' ? snap.event : null;
-    if (!ev) {
-      if (S.eventSig !== '') {
-        S.eventSig = '';
+    const arenaMap = activeMapId() === 'arena-voltaica' || (ev && ev.kind === 'voltaic-gem');
+    if (!ev || arenaMap) {
+      if (S.eventSig !== 'hidden') {
+        S.eventSig = 'hidden';
         badge.classList.add('hidden');
-        badge.classList.remove('warn', 'blue');
+        badge.classList.remove('warn');
+        $('eventText').textContent = '';
         fitArena();
       }
       return;
     }
     const elapsed = Math.max(0, now - S.snapAt);
     const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
-    const walls = ev.walls || {};
-    const pending = walls.pending || null;
-    const wallMs = pending
-      ? Math.max(0, (pending.in != null ? pending.in : 0) - elapsed)
-      : walls.nextIn != null
-        ? Math.max(0, walls.nextIn - elapsed)
-        : null;
     const sec = (ms) => Math.ceil(ms / 1000);
-    const parts = [];
+    let text = '';
     let warn = false;
     if (shrinkMs != null) {
-      if (ev.shrinking) parts.push(`⛔ Arena ${ev.w}×${ev.h}: fecha em ${sec(shrinkMs)}s`);
-      else parts.push(`⛔ Arena em ${sec(shrinkMs)}s`);
+      if (ev.shrinking) text = `⛔ Arena ${ev.w}×${ev.h}: fecha em ${sec(shrinkMs)}s`;
+      else text = `⛔ Arena em ${sec(shrinkMs)}s`;
       if (shrinkMs <= 5000) warn = true;
     } else if (ev.done) {
-      parts.push(`Arena fechada ${ev.w}×${ev.h}`);
+      text = `Arena fechada ${ev.w}×${ev.h}`;
+    } else {
+      text = `Arena ${ev.w}×${ev.h}`;
     }
-    if (pending) {
-      parts.push(`🧱 Parede azul em ${sec(wallMs || 0)}s`);
-      if ((wallMs || 0) <= 3000) warn = true;
-    } else if (wallMs != null) {
-      parts.push(`🧱 Parede em ${sec(wallMs)}s`);
-      if (wallMs <= 4000) warn = true;
-    }
-    const text = parts.length ? parts.join(' · ') : `Arena ${ev.w}×${ev.h}`;
     const sig = text + (warn ? '|w' : '');
     if (sig === S.eventSig) return;
     S.eventSig = sig;
     badge.classList.remove('hidden');
     badge.classList.toggle('warn', warn);
-    badge.classList.toggle('blue', !!pending);
     $('eventText').textContent = text;
-    badge.title =
-      'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
-      'De 3/4 do tempo até 3 s antes do fim, paredes azuis sobem uma a cada 4 s, marcadas em azul por 3 s antes. ' +
-      'Quem for pego por um anel ou por uma parede azul é esmagado. Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
+    badge.title = 'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
+      'Quem for pego por um anel é esmagado. Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
     // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
     // duas linhas no celular, o HUD cresce e a arena precisa se reajustar.
     fitArena();
@@ -3384,6 +4465,48 @@
     if (!S.you || S.spectator || !S.snap) return null;
     return S.snap.players.find((p) => p.id === S.you.id) || null;
   }
+
+  // v1.8: efeitos do Raio (Supercharged/Shock/Atordoamento) — previsão local
+  // a partir do snapshot + relógio local, com a MESMA fórmula do servidor:
+  // base × (1 + 1,5·p) × (1 − shockSlow) × (1 − dazeSlow).
+  function boltRule(name, fallback) {
+    return RULES && Number.isFinite(RULES[name]) ? RULES[name] : fallback;
+  }
+  function superchargedActive(me, now) {
+    if (!me || !me.supercharged) return null;
+    const left = Math.max(0, (me.supercharged.left || 0) - Math.max(0, now - S.snapAt));
+    if (left <= 0) return null;
+    return { left, total: me.supercharged.total || 0, potency: me.supercharged.potency || 0 };
+  }
+  function localStunned(now) {
+    const me = localMe();
+    return !!me && me.stunLeft > 0 && now - S.snapAt < me.stunLeft;
+  }
+  // O snapshot traz `step` já com os multiplicadores do instante; desfazemos
+  // os que estavam ativos no snapshot para reaplicar os do instante local
+  // (assim o passo muda suave quando um efeito começa ou expira entre snaps).
+  function localStepMs(me, now) {
+    const elapsed = Math.max(0, now - S.snapAt);
+    let mSnap = 1;
+    if (me.supercharged) mSnap *= 1 + boltRule('BOLT_SPEED_BONUS', 1.5) * (me.supercharged.potency || 0);
+    if (me.shockLeft > 0) mSnap *= 1 - (me.shockSlow || 0);
+    if (me.dazeLeft > 0) mSnap *= 1 - (me.dazeSlow || 0);
+    const base = Math.max(1, Math.round((me.step || STEP_BASE) * mSnap));
+    let m = 1;
+    const sc = superchargedActive(me, now);
+    if (sc) m *= 1 + boltRule('BOLT_SPEED_BONUS', 1.5) * sc.potency;
+    if (me.shockLeft > 0 && elapsed < me.shockLeft) m *= 1 - (me.shockSlow || 0);
+    if (me.dazeLeft > 0 && elapsed < me.dazeLeft) m *= 1 - (me.dazeSlow || 0);
+    return m === 1 ? base : Math.max(1, Math.round(base / m));
+  }
+  // Pavio previsto da bomba comum: Robô Supercharged planta com
+  // 2200 ms × (1 − 0,3·p); o Nuke nunca é afetado.
+  function localBombFuseMs(me, kind, now) {
+    if (kind === 'nuke' || !me) return FUSE_MS;
+    const sc = superchargedActive(me, now);
+    if (!sc || (me.char || 'robo') !== 'robo') return FUSE_MS;
+    return FUSE_MS * (1 - boltRule('BOLT_CD_REDUCTION', 0.3) * sc.potency);
+  }
   function startNukeCharge(source) {
     if (BombInput.nuke) return;
     if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return;
@@ -3393,6 +4516,7 @@
     if (!me || !me.alive || !me.inRound || !S.local.active) return;
     if ((me.nuke || 0) <= 0) return;
     const now = performance.now();
+    if (localStunned(now)) return; // v1.8: stun do Shock bloqueia ações
     reconcileLocalBombs(S.snap, now);
     const st = localBombStatus(S.snap, me, now);
     if (st.defaultReady <= 0 || (st.pendingNuke || 0) >= (me.nuke || 0)) return;
@@ -3421,7 +4545,7 @@
       S.you && Net.ws && Net.ws.readyState === 1 && $('overlay').classList.contains('hidden')
     ) {
       const me = localMe();
-      ok = !!me && me.alive && me.inRound && (me.nuke || 0) > 0 && BombInput.held.has(n.source);
+      ok = !!me && me.alive && me.inRound && (me.nuke || 0) > 0 && BombInput.held.has(n.source) && !localStunned(now);
     }
     if (!ok) {
       clearNukeCharge();
@@ -3473,6 +4597,7 @@
     const me = S.snap.players.find((p) => p.id === S.you.id);
     if (!me || !me.alive || !me.inRound) return;
     if (!$('overlay').classList.contains('hidden')) return;
+    if (localStunned(performance.now())) return; // v1.8: stun do Shock bloqueia ações
     const v = heldVector();
     const dir = v ? facingFromVec(v) : (S.local.active && S.local.dir ? S.local.dir : (me.dir || 2));
     Sound.synth('cast');
@@ -3486,6 +4611,7 @@
     const me = S.snap.players.find((p) => p.id === S.you.id);
     if (!me || !me.alive || !me.inRound) return;
     const now = performance.now();
+    if (localStunned(now)) return; // v1.8: stun do Shock bloqueia ações
     reconcileLocalBombs(S.snap, now);
     const st = localBombStatus(S.snap, me, now);
     if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
@@ -3504,6 +4630,8 @@
     L.bombReq += 1;
     const req = L.bombReq;
     const range = kind === 'nuke' ? nukeRadiusForPlayer(me) : (me.range || 1);
+    // v1.8: Robô Supercharged planta com pavio reduzido (−30%·p); Nuke fora.
+    const fuseMs = localBombFuseMs(me, kind, now);
     L.bombs.push({
       req,
       x: cx,
@@ -3512,7 +4640,8 @@
       kind,
       char: me.char || 'robo',
       placedAt: now,
-      explodeAt: now + FUSE_MS,
+      fuseMs,
+      explodeAt: now + fuseMs,
       state: 'pending',
     });
     // Previsão local imediata (bomba desenhada, som e cooldown contando já).
@@ -3579,6 +4708,7 @@
       kind: 'nuke',
       char: me.char || 'robo',
       placedAt: now,
+      fuseMs: FUSE_MS,
       explodeAt: now + FUSE_MS,
       state: 'pending',
     });
@@ -3943,7 +5073,8 @@
         ex: Number.isFinite(lb.ex) ? lb.ex : (lb.x + 0.5) * TILE,
         ey: Number.isFinite(lb.ey) ? lb.ey : (lb.y + 0.5) * TILE,
         owner: L.id, range: lb.range, mine: true,
-        left: Math.max(0, lb.explodeAt - now), kind: lb.kind || 'default', char: lb.char || 'robo',
+        left: Math.max(0, lb.explodeAt - now), fuseMs: lb.fuseMs || FUSE_MS,
+        kind: lb.kind || 'default', char: lb.char || 'robo',
         frozen: false, frozenLeft: 0, predicted: true, pending: true,
       });
     }
@@ -3980,17 +5111,21 @@
     const defaultReady = activeDefault < 1 ? 1 : 0;
     const ready = defaultReady + extraLeft;
     let remaining = null;
+    let remainingFuseMs = FUSE_MS;
     if (ready === 0) {
       // Sem nada pronto: a padrão está em campo e o estoque extra acabou.
       // A recarga termina quando a bomba PADRÃO explode (extras não contam).
       for (let i = 0; i < bombs.length; i++) {
         const b = bombs[i];
         if (!b.mine || b.kind === 'extra') continue;
-        if (remaining == null || b.left < remaining) remaining = b.left;
+        if (remaining == null || b.left < remaining) {
+          remaining = b.left;
+          remainingFuseMs = Number.isFinite(b.fuseMs) && b.fuseMs > 0 ? b.fuseMs : FUSE_MS;
+        }
       }
       if (remaining == null) remaining = 0;
     }
-    return { ready, cooling: ready === 0, remaining, bombs, extraLeft, defaultReady, pendingNuke };
+    return { ready, cooling: ready === 0, remaining, remainingFuseMs, bombs, extraLeft, defaultReady, pendingNuke };
   }
 
   function bombAtLocal(snap, cx, cy) {
@@ -4071,16 +5206,20 @@
 
   // v1.4.2: contorno de quina. Quando o vetor pedido está bloqueado de frente
   // e nenhum eixo livre permite deslizar, procura um pequeno deslocamento
-  // perpendicular (até ~1 casa de folga) que abra caminho para o eixo
-  // bloqueado; se existir, anda nessa direção perpendicular até contornar o
-  // obstáculo. É isso que deixa o jogador "mudar de direção e continuar
-  // andando" ao bater de quina numa parede/tijolo/bomba, sem atravessar nada.
+  // perpendicular que abra caminho para o eixo bloqueado; se existir, anda
+  // nessa direção perpendicular até contornar o obstáculo. É isso que deixa o
+  // jogador "mudar de direção e continuar andando" ao bater de quina numa
+  // parede/tijolo/bomba, sem atravessar nada.
   // v1.5.1: o contorno vale para qualquer borda de bloco do mapa (não só perto
   // da borda da arena) e sonda pixel a pixel, então nem um desalinhamento de
-  // 1 px deixa o jogador preso: o cliente encosta e desliza sozinho até a
-  // folga. A única exceção é a bomba congelada pelo Toque Congelante, que
-  // continua sendo um obstáculo "de frente" (o Boneco de Neve empurra, os
-  // demais param) — ninguém contorna a bomba congelada automaticamente.
+  // 1 px deixa o jogador preso. A única exceção é a bomba congelada pelo Toque
+  // Congelante, que continua sendo um obstáculo "de frente" (o Boneco de Neve
+  // empurra, os demais param) — ninguém contorna a bomba congelada automaticamente.
+  // Ajuste: só ativa quando o jogador está na quininha do bloco, faltando
+  // pouco para desviar: a folga perpendicular necessária precisa caber em
+  // meia caixa (HALF = 13 px), ou seja, o centro ainda está na casa vizinha e
+  // só a borda da caixa raspa o canto do bloco. De frente no bloco (folga
+  // maior), o jogador para em vez de deslizar sozinho até a quina.
   function cornerBlockedByFrozenBomb(snap, x, y, vx, vy) {
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
@@ -4102,7 +5241,7 @@
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
     const horizontal = ax >= ay;
-    const maxProbe = TILE + HALF + 1;
+    const maxProbe = HALF;
     const probeStep = 1;
     let best = null;
     if (horizontal) {
@@ -4271,6 +5410,22 @@
   function updateLocalMovement(dtMs, snap, now) {
     const L = S.local;
     if (!L.active || S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
+    // v1.8: durante o stun do Shock o movimento local para (o servidor ignora
+    // as entradas até o stun acabar); depois volta com a lentidão prevista.
+    const me = localMe();
+    if (localStunned(now)) {
+      L.moving = false;
+      L.lastVecX = 0;
+      L.lastVecY = 0;
+      L.tapX = 0;
+      L.tapY = 0;
+      L.tapUntil = 0;
+      return;
+    }
+    if (me) {
+      // Previsão local de velocidade: base × Supercharged × (1 − Shock) × (1 − Atordoamento).
+      L.stepMs = localStepMs(me, now);
+    }
     // v1.5.2.2: ao segurar o botão para plantar o NUKE, o personagem fica parado.
     if (BombInput.nuke) {
       L.moving = false;
@@ -4593,20 +5748,39 @@
         });
         S.rings.push({ x: cx, y: cy, r: 10, maxR: TILE * 1.15, life: 0, maxLife: 0.45, color: rgb, width: 5 });
         S.shake = Math.max(S.shake, 4.5);
-      } else if (f.k === 'wallRise') {
-        // Paredes azuis acabaram de subir: registra para o desenho com brilho
-        // azul e solta ondas/partículas elétricas nas casas.
-        Sound.seal();
-        S.shake = Math.max(S.shake, 3);
-        const cells = f.cells || [];
+      } else if (f.k === 'boltStrike') {
+        // v1.8: Raio da Arena Voltaica — impacto 100% branco/prateado: o
+        // desenho (chegada em 3 quadros + explosão de raios na cruz ou na casa
+        // única) roda em drawBoltFx, acima do tabuleiro; aqui ficam som,
+        // tremor e faíscas. Nada é destruído e ninguém morre pelo raio.
+        // Som: estalo seco do raio na hora, trovão ~100 ms depois e a gema
+        // (arquivos em public/assets/audio; ver Sound.boltStrike).
+        Sound.boltStrike();
+        S.shake = Math.max(S.shake, f.weak ? 4.5 : 7.5);
+        if (typeof MapFx !== 'undefined' && MapFx.strike) MapFx.strike(now);
+        const cells = Array.isArray(f.cells) && f.cells.length ? f.cells : [{ x: f.x, y: f.y }];
+        S.boltFx.push({
+          x: f.x, y: f.y, cells,
+          robotHit: !!f.robotHit, weak: !!f.weak,
+          potency: Number.isFinite(f.potency) ? f.potency : 0,
+          at: now,
+        });
+        const tx = cx;
+        const ty = cy;
+        // Clarão/anel branco no alvo (a cruz inteira ganha faíscas no impacto).
+        S.rings.push({ x: tx, y: ty, r: 6, maxR: TILE * (f.weak ? 0.95 : 1.55), life: 0, maxLife: 0.42, color: '255, 255, 255', width: f.weak ? 3.5 : 5 });
+        S.rings.push({ x: tx, y: ty, r: 4, maxR: TILE * (f.weak ? 0.6 : 1.05), life: 0, maxLife: 0.3, color: '214, 220, 230', width: 2.2 });
+        addParticles(f.weak ? 12 : 22, tx, ty, ['#ffffff', '#f2f4f8', '#d6dbe4', '#b9c1cd'], {
+          shape: 'spark', speedMin: 60, speedMax: f.weak ? 230 : 320, up: 40, gravity: 190, lifeMin: 0.24, lifeMax: 0.6, sizeMin: 2, sizeMax: 4.6, jitter: 10,
+        });
         for (let i = 0; i < cells.length; i++) {
           const c = cells[i];
-          S.blueWalls.add(c.x + ',' + c.y);
+          if (c.x === f.x && c.y === f.y) continue;
           const sx = (c.x + 0.5) * TILE;
           const sy = (c.y + 0.5) * TILE;
-          S.rings.push({ x: sx, y: sy, r: 8, maxR: TILE * 1.15, life: 0, maxLife: 0.42, color: '110, 200, 255', width: 3.5 });
-          addParticles(10, sx, sy, ['#bfe9ff', '#6cc8ff', '#a7c4ff', '#ffffff'], {
-            shape: 'circle', speedMin: 30, speedMax: 150, up: 70, gravity: 260, lifeMin: 0.35, lifeMax: 0.7, sizeMin: 2.5, sizeMax: 5.5, jitter: 22,
+          S.rings.push({ x: sx, y: sy, r: 5, maxR: TILE * 0.7, life: 0, maxLife: 0.34, color: '235, 238, 244', width: 2.4 });
+          addParticles(6, sx, sy, ['#ffffff', '#e4e8ef', '#c6ccd6'], {
+            shape: 'spark', speedMin: 40, speedMax: 170, up: 30, gravity: 180, lifeMin: 0.2, lifeMax: 0.46, sizeMin: 1.8, sizeMax: 4, jitter: 12,
           });
         }
       } else if (f.k === 'shrink') {
@@ -4684,10 +5858,10 @@
   const ctx = canvas.getContext('2d');
   let dpr = 1;
   let bgCanvas = null;
-  // Cache do tabuleiro estático (paredes + tijolos + paredes azuis já subidas)
-  // em um canvas offscreen. O draw() por frame faz só 2 drawImage (fundo +
-  // tabuleiro) em vez de ~157 desenhos por frame; o cache é refeito quando o
-  // mapa muda (tijolo destruído, anel fechado, parede azul) ou o tema troca.
+  // Cache do tabuleiro estático (paredes + tijolos) em um canvas offscreen.
+  // O draw() por frame faz só 2 drawImage (fundo + tabuleiro) em vez de ~157
+  // desenhos por frame; o cache é refeito quando o mapa muda (tijolo destruído,
+  // anel fechado) ou o tema/sprites trocam.
   let boardCanvas = null;
   let boardSig = '';
   const boardCtxProxy = { current: null };
@@ -4802,17 +5976,10 @@
     buildTileSprites();
   }
 
-  // Cache do tabuleiro: assinatura = tema + dpr + mapa + paredes azuis.
+  // Cache do tabuleiro: assinatura = tema + dpr + mapa + sprites de FX.
   function ensureBoardCanvas(snap) {
-    const blue = S.blueWalls;
-    let blueSig = '';
-    if (blue && blue.size) {
-      const arr = [];
-      for (const k of blue) arr.push(k);
-      arr.sort();
-      blueSig = arr.join(';');
-    }
-    const sig = (S.themeMapId || '') + '|' + dpr + '|' + snap.map + '|' + blueSig;
+    const sprSig = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.stamp() : '';
+    const sig = (S.themeMapId || '') + '|' + dpr + '|' + snap.map + '|' + sprSig;
     if (boardCanvas && boardSig === sig) return boardCanvas;
     if (typeof document === 'undefined' || !document.createElement) return null;
     if (!boardCanvas || boardCanvas.width !== Math.round(W * dpr) || boardCanvas.height !== Math.round(H * dpr)) {
@@ -4830,7 +5997,7 @@
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
           const t = snap.map.charCodeAt(y * COLS + x) - 48;
-          if (t === T_WALL) drawWall(x, y, blue && blue.has(x + ',' + y));
+          if (t === T_WALL) drawWall(x, y);
           else if (t === T_BRICK) drawBrick(x, y);
         }
       }
@@ -4855,7 +6022,7 @@
     g.closePath();
   }
 
-  function paintWallSprite(g, blue) {
+  function paintWallSprite(g) {
     const C = arenaColors();
     const Wp = C.wall;
     const px = 0, py = 0;
@@ -4903,7 +6070,7 @@
     g.globalAlpha = 0.85;
     g.fillStyle = Wp.detail;
     g.beginPath();
-    g.arc(px + 24, py + 24.5, blue ? 3.2 : 2.2, 0, Math.PI * 2);
+    g.arc(px + 24, py + 24.5, 2.2, 0, Math.PI * 2);
     g.fill();
     g.globalAlpha = 0.45;
     g.strokeStyle = Wp.detail;
@@ -4915,22 +6082,6 @@
     g.lineTo(px + 32, py + 24.5);
     g.stroke();
     g.restore();
-    if (blue) {
-      // Parede azul (evento): contorno elétrico brilhante e faíscas.
-      g.save();
-      g.strokeStyle = '#8fdcff';
-      g.lineWidth = 2.6;
-      g.shadowColor = 'rgba(90, 200, 255, 0.95)';
-      g.shadowBlur = 9;
-      pathRound(g, px + 2.5, py + 2.5, TILE - 5, TILE - 5, 10);
-      g.stroke();
-      g.strokeStyle = 'rgba(225, 248, 255, 0.9)';
-      g.lineWidth = 1.1;
-      g.shadowBlur = 0;
-      pathRound(g, px + 5, py + 5, TILE - 10, TILE - 10, 8);
-      g.stroke();
-      g.restore();
-    }
   }
 
   function paintBrickSprite(g, alt) {
@@ -4989,18 +6140,17 @@
       return c;
     };
     tileSprites = {
-      wall: mk((g) => paintWallSprite(g, false)),
-      wallBlue: mk((g) => paintWallSprite(g, true)),
+      wall: mk((g) => paintWallSprite(g)),
       brick0: mk((g) => paintBrickSprite(g, false)),
       brick1: mk((g) => paintBrickSprite(g, true)),
     };
   }
 
-  function drawWall(x, y, blue) {
+  function drawWall(x, y) {
     const c = boardCtxProxy.current || ctx;
     const px = x * TILE;
     const py = y * TILE;
-    const spr = tileSprites && (blue ? tileSprites.wallBlue : tileSprites.wall);
+    const spr = tileSprites && tileSprites.wall;
     if (spr) {
       c.drawImage(spr, px, py, TILE, TILE);
       return;
@@ -5016,41 +6166,244 @@
   // -------------------------------------------------------------------------
   // Peças do cenário
   // -------------------------------------------------------------------------
-  // Aviso azul das paredes que vão subir: a casa fica marcada por 3 s com
-  // preenchimento azul, a parede-fantasma subindo de baixo para cima e uma
-  // borda pulsante. A posição e o tempo vêm de ev.walls.pending.
+  // v1.8: marcação do Raio da Arena Voltaica — destaque BRANCO pulsante na
+  // casa alvo por 2 s (sem prévia da cruz e sem selo). `ev.strikes.pending` é
+  // um array (pode haver mais de uma marcação encostada); cada uma usa o
+  // sprite `boltMark` quando carregado, com fallback procedural branco.
+  function drawBoltMark(cx, cy, t, pulse, now, idx) {
+    const px = cx * TILE;
+    const py = cy * TILE;
+    ctx.save();
+    // preenchimento branco leve que cresce com a aproximação do impacto
+    ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.06 + 0.16 * t + 0.05 * pulse * t).toFixed(3) + ')';
+    ctx.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
+    // moldura branca pulsante
+    const inset = 3 + (1 - t) * 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, ' + (0.5 + 0.45 * pulse * (0.4 + 0.6 * t)).toFixed(3) + ')';
+    ctx.lineWidth = 1.8 + 1.6 * t;
+    ctx.strokeRect(px + inset, py + inset, TILE - inset * 2, TILE - inset * 2);
+    // cantos prateados
+    ctx.strokeStyle = 'rgba(214, 220, 230, ' + (0.45 + 0.4 * pulse).toFixed(3) + ')';
+    ctx.lineWidth = 1.4;
+    const cl = 7 + 3 * t;
+    const x0 = px + inset, y0 = py + inset, x1 = px + TILE - inset, y1 = py + TILE - inset;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + cl); ctx.lineTo(x0, y0); ctx.lineTo(x0 + cl, y0);
+    ctx.moveTo(x1 - cl, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + cl);
+    ctx.moveTo(x1, y1 - cl); ctx.lineTo(x1, y1); ctx.lineTo(x1 - cl, y1);
+    ctx.moveTo(x0 + cl, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - cl);
+    ctx.stroke();
+
+    const markSpr = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get('boltMark') : null;
+    if (markSpr) {
+      const MARK_FRAMES = 8;
+      const fi = Math.floor((now / 70 + idx * 3) % MARK_FRAMES);
+      const fw = markSpr.width / MARK_FRAMES;
+      const sz = TILE * (1.06 + 0.08 * pulse);
+      ctx.globalAlpha = 0.62 + 0.38 * Math.max(t, pulse * 0.7);
+      ctx.drawImage(markSpr, fi * fw, 0, fw, markSpr.height, px + (TILE - sz) / 2, py + (TILE - sz) / 2, sz, sz);
+    } else {
+      // Fallback procedural: faísca/raio branco no centro da casa.
+      const cx0 = px + TILE / 2, cy0 = py + TILE / 2;
+      const s = 0.75 + 0.25 * pulse + 0.15 * t;
+      ctx.globalAlpha = 0.55 + 0.45 * pulse;
+      ctx.strokeStyle = 'rgba(214, 220, 230, 0.9)';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const boltPts = [[-5, -15], [2, -5], [-3, 1], [5, 14]];
+      ctx.beginPath();
+      for (let i = 0; i < boltPts.length; i++) {
+        const bx = cx0 + boltPts[i][0] * s * (i % 2 ? -1 : 1) * 0.8;
+        const by = cy0 + boltPts[i][1] * s;
+        if (i === 0) ctx.moveTo(bx, by); else ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 1)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawWallMarkers(ev, now) {
-    const pending = ev && ev.walls && ev.walls.pending;
-    const cells = pending && pending.cells;
-    if (!cells || !cells.length) return;
-    const warnMs = ev.wallWarnMs || WALL_WARN_MS;
+    const strikes = ev && ev.strikes;
+    const pending = strikes && Array.isArray(strikes.pending) ? strikes.pending : [];
+    if (!pending.length) return;
+    if (ev.kind !== 'voltaic-gem') return;
+    const warnMs = (strikes && strikes.warnMs) || (RULES ? RULES.BOLT_WARN_MS : 2000);
     const elapsed = Math.max(0, now - S.snapAt);
-    const rem = Math.max(0, (pending.in != null ? pending.in : 0) - elapsed);
-    const t = Math.max(0, Math.min(1, 1 - rem / Math.max(1, warnMs)));
-    const pulse = 0.5 + 0.5 * Math.sin(now * (0.006 + 0.018 * t));
+    for (let i = 0; i < pending.length; i++) {
+      const p = pending[i];
+      const rem = Math.max(0, (p.in != null ? p.in : 0) - elapsed);
+      const t = Math.max(0, Math.min(1, 1 - rem / Math.max(1, warnMs)));
+      const pulse = 0.5 + 0.5 * Math.sin(now * (0.006 + 0.014 * t) + i * 1.3);
+      drawBoltMark(p.x, p.y, t, pulse, now, i);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // v1.8: VFX do impacto do Raio (fx `boltStrike`) — 100% branco/prateado.
+  // Chegada do raio em 3 quadros (`boltArrive`) e explosão de raios animada
+  // (`boltBurst` na cruz de 5 casas quando forte; `boltBurstSingle` na casa
+  // única quando fraco). Desenhado por cima de tijolos/paredes/personagens,
+  // com fallback procedural branco se o sprite ainda não carregou.
+  // -------------------------------------------------------------------------
+  const BOLT_ARRIVE_MS = 180;
+  const BOLT_ARRIVE_FRAMES = 3;
+  const BOLT_BURST_MS = 440;
+  const BOLT_BURST_FRAMES = 8;
+
+  function drawBoltStrikeSpr(spr, frames, frame, x, y, w, h) {
+    if (!spr) return false;
+    const fw = spr.width / frames;
+    const fh = spr.height;
+    ctx.drawImage(spr, frame * fw, 0, fw, fh, x, y, w, h);
+    return true;
+  }
+
+  function drawBoltZig(ax, ay, bx, by, seed, width, alpha) {
+    const dx = bx - ax, dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const segs = 5;
+    const pts = [[ax, ay]];
+    for (let s = 1; s < segs; s++) {
+      const f = s / segs;
+      const j = Math.sin(seed * 12.9898 + s * 78.233 + f * 9.1) * 0.5 + Math.sin(seed * 4.1 + s * 2.3) * 0.5;
+      const amp = Math.sin(f * Math.PI) * Math.min(9, len * 0.16);
+      pts.push([ax + dx * f + nx * j * amp, ay + dy * f + ny * j * amp]);
+    }
+    pts.push([bx, by]);
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass === 0
+        ? `rgba(214, 220, 230, ${(alpha * 0.75).toFixed(3)})`
+        : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = pass === 0 ? width * 2.6 : width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    }
+  }
+
+  function drawBoltArrive(cxCell, cyCell, frame, now) {
+    const spr = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get('boltArrive') : null;
+    const cx = (cxCell + 0.5) * TILE;
+    const cy = (cyCell + 0.5) * TILE;
+    const sz = TILE * 2.4;
+    if (drawBoltStrikeSpr(spr, BOLT_ARRIVE_FRAMES, frame, cx - sz / 2, cy - sz / 2 - TILE * 0.15, sz, sz)) return;
+    // Fallback procedural: raio branco descendo do topo até a casa alvo.
+    const steps = frame + 1;
+    const top = cy - TILE * (1.55 - 0.28 * steps);
+    const seed = now * 0.021 + frame * 7.7;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, TILE * (0.45 + 0.22 * steps));
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    g.addColorStop(0.5, 'rgba(226, 232, 242, 0.28)');
+    g.addColorStop(1, 'rgba(226, 232, 242, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, TILE * (0.45 + 0.22 * steps), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    drawBoltZig(cx + Math.sin(seed) * 6, top, cx, cy, seed, 3.2 + frame * 0.8, 0.85);
+    if (steps >= 2) {
+      drawBoltZig(cx, top + TILE * 0.5, cx + TILE * 0.32, top + TILE * 0.9, seed + 2.2, 1.8, 0.7);
+      drawBoltZig(cx, top + TILE * 0.5, cx - TILE * 0.3, top + TILE * 0.82, seed + 4.4, 1.8, 0.7);
+    }
+  }
+
+  function drawBoltBurst(f, frame, t) {
+    const cx = (f.x + 0.5) * TILE;
+    const cy = (f.y + 0.5) * TILE;
+    const weak = !!f.weak;
+    const sprKey = weak ? 'boltBurstSingle' : 'boltBurst';
+    const spr = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get(sprKey) : null;
+    const fade = Math.max(0, 1 - t);
+    // clarão branco central que some rápido
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const gr = TILE * (weak ? 0.95 : 1.55) * (0.75 + 0.35 * Math.min(1, t * 3));
+    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, gr);
+    g.addColorStop(0, `rgba(255, 255, 255, ${(0.62 * fade + 0.12).toFixed(3)})`);
+    g.addColorStop(0.45, `rgba(230, 235, 244, ${(0.34 * fade).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(230, 235, 244, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, gr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // O sprite da cruz tem 192 px (4×4 casas): o centro do alvo fica em
+    // (96, 96) e os vizinhos a ±48 px; desenhado em TILE*4 ocupa exatamente a
+    // cruz de 5 casas. O de casa única tem 64 px e é desenhado em TILE*1.4.
+    const drawn = weak
+      ? drawBoltStrikeSpr(spr, BOLT_BURST_FRAMES, frame, cx - TILE * 0.7, cy - TILE * 0.7, TILE * 1.4, TILE * 1.4)
+      : drawBoltStrikeSpr(spr, BOLT_BURST_FRAMES, frame, cx - TILE * 2, cy - TILE * 2, TILE * 4, TILE * 4);
+    if (drawn) return;
+    // Fallback procedural: arcos de raio brancos do alvo para cada casa da área.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const seed = 3.1 + frame * 1.77;
+    const cells = weak ? [{ x: f.x, y: f.y }] : (f.cells || []);
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
-      const px = c.x * TILE;
-      const py = c.y * TILE;
-      ctx.fillStyle = 'rgba(54, 146, 255, ' + (0.14 + 0.18 * t).toFixed(3) + ')';
-      ctx.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
-      const h = 4 + (TILE - 4) * t;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(px, py + TILE - h, TILE, h);
-      ctx.clip();
-      ctx.globalAlpha = 0.3 + 0.5 * t;
-      if (tileSprites) ctx.drawImage(tileSprites.wallBlue, px, py, TILE, TILE);
-      else {
-        ctx.fillStyle = arenaColors().wall.mid;
-        ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+      if (c.x === f.x && c.y === f.y) continue;
+      const sx = (c.x + 0.5) * TILE, sy = (c.y + 0.5) * TILE;
+      drawBoltZig(cx, cy, sx, sy, seed + i * 2.3, 3.4 * (0.5 + 0.5 * fade), 0.95);
+      drawBoltZig(cx, cy, sx, sy, seed + i * 3.7 + 5.1, 1.8, 0.8);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = seed * 1.3 + (i * Math.PI * 2) / 6;
+      const len = TILE * (weak ? 0.55 : 0.95) * (0.55 + 0.45 * fade);
+      drawBoltZig(cx, cy, cx + Math.cos(a) * len, cy + Math.sin(a) * len, seed + i * 1.9, 2.2, 0.7 * fade + 0.2);
+    }
+    ctx.restore();
+  }
+
+  function drawBoltFx(now) {
+    if (!S.boltFx.length) return;
+    for (let i = S.boltFx.length - 1; i >= 0; i--) {
+      const f = S.boltFx[i];
+      const age = now - f.at;
+      if (age < 0) continue;
+      if (age < BOLT_ARRIVE_MS) {
+        const frame = Math.min(BOLT_ARRIVE_FRAMES - 1, Math.floor((age / BOLT_ARRIVE_MS) * BOLT_ARRIVE_FRAMES));
+        drawBoltArrive(f.x, f.y, frame, now);
+        continue;
       }
-      ctx.restore();
-      ctx.strokeStyle = 'rgba(120, 208, 255, ' + (0.5 + 0.45 * pulse * t).toFixed(3) + ')';
-      ctx.lineWidth = 2 + 1.6 * t;
-      ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
-      ctx.fillStyle = 'rgba(200, 240, 255, ' + (0.3 + 0.5 * pulse).toFixed(3) + ')';
-      ctx.fillRect(px + 5, py + TILE - h - 2, TILE - 10, 2.5);
+      const burstMs = age - BOLT_ARRIVE_MS;
+      if (burstMs >= BOLT_BURST_MS) {
+        S.boltFx.splice(i, 1);
+        continue;
+      }
+      const t = burstMs / BOLT_BURST_MS;
+      const frame = Math.min(BOLT_BURST_FRAMES - 1, Math.floor(t * BOLT_BURST_FRAMES));
+      drawBoltBurst(f, frame, t);
+    }
+  }
+
+  // v1.8: parte sobre o tabuleiro do raio que sai da gema até o bloco alvo
+  // (arcos de carga das marcações pendentes e raio cheio dos impactos). Usa a
+  // mesma polilinha de tela do #mapFx (MapFx.boltBeams/beamPath), convertida
+  // para as coordenadas da arena e recortada pelo próprio canvas.
+  function drawGemBeams(now, ev) {
+    if (typeof MapFx === 'undefined' || !MapFx.boltBeams || !MapFx.beamPath) return;
+    if (MapFx.reduced && MapFx.reduced()) return;
+    if (typeof document !== 'undefined' && document.querySelector && document.querySelector('.modal:not(.hidden)')) return;
+    const beams = MapFx.boltBeams(now, ev);
+    if (!beams.length) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    const sx = W / rect.width; // px de tela → unidades lógicas da arena
+    const toLocal = (px, py) => [((px - rect.left) / rect.width) * W, ((py - rect.top) / rect.height) * H];
+    for (let i = 0; i < beams.length; i++) {
+      const b = beams[i];
+      const beam = MapFx.beamPath(b.x, b.y, now, b.salt);
+      if (beam) strokeGemBolt(ctx, beam, toLocal, b.width * sx, b.alpha, b.branches);
     }
   }
 
@@ -5819,9 +7172,11 @@
       const left = Math.max(0, b.left);
       const frozen = !!b.frozen && left > 0;
       const ch = charInfo(b.char).id;
+      // v1.8: pavio total vem do snapshot (fuseMs), reduzido no Robô Supercharged.
+      const fuseTotal = Number.isFinite(b.fuseMs) && b.fuseMs > 0 ? b.fuseMs : FUSE_MS;
       const urgency = frozen
         ? 0.35 + 0.45 * Math.sin(now * (left < 1000 ? 0.028 : 0.012))
-        : 1 - Math.min(1, left / FUSE_MS);
+        : 1 - Math.min(1, left / fuseTotal);
       const phase = now * (0.008 + Math.max(0, urgency) * 0.022);
       const scale = 1 + 0.08 * Math.sin(phase);
       const flashing = !frozen && left < 520 && Math.sin(now * 0.04) > 0;
@@ -6453,6 +7808,88 @@
     ctx.restore();
   }
 
+  // v1.8: auras dos efeitos do Raio — faíscas brancas orbitando no
+  // Supercharged; estrelas/faíscas prateadas no Shock e no Atordoamento.
+  function drawBoltAuras(p, x, by, now) {
+    const elapsed = Math.max(0, now - S.snapAt);
+    const scLeft = p.supercharged ? Math.max(0, (p.supercharged.left || 0) - elapsed) : 0;
+    const shockLeft = Math.max(0, (p.shockLeft || 0) - elapsed);
+    const dazeLeft = Math.max(0, (p.dazeLeft || 0) - elapsed);
+    if (scLeft <= 0 && shockLeft <= 0 && dazeLeft <= 0) return;
+    const seed = (p.slot || 0) * 1.7;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (scLeft > 0) {
+      const pot = (p.supercharged && p.supercharged.potency) || 0.4;
+      const n = 7 + Math.round(pot * 5);
+      const pulse = 0.6 + 0.4 * Math.sin(now * 0.012 + seed);
+      // halo branco-prateado curto
+      const halo = ctx.createRadialGradient(x, by - 2, 4, x, by - 2, 24 + pot * 6);
+      halo.addColorStop(0, `rgba(255, 255, 255, ${(0.2 + 0.12 * pulse).toFixed(3)})`);
+      halo.addColorStop(0.55, `rgba(224, 230, 240, ${(0.12 + 0.06 * pulse).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(224, 230, 240, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, by - 2, 26 + pot * 6, 0, Math.PI * 2);
+      ctx.fill();
+      // faíscas brancas orbitando (com rabinho curto)
+      for (let i = 0; i < n; i++) {
+        const a = now * (0.006 + 0.002 * pot) + (i * Math.PI * 2) / n + seed;
+        const rx = 21 + (i % 2) * 4;
+        const ry = 17 + (i % 3) * 2.5;
+        const sx = x + Math.cos(a) * rx;
+        const sy = by - 1 + Math.sin(a) * ry;
+        const tw = 0.55 + 0.45 * Math.sin(now * 0.02 + i * 2.3);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 + 0.4 * tw).toFixed(3)})`;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(a) * (3.5 + 2 * tw), sy + Math.sin(a) * (2.4 + 1.4 * tw));
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.7 + 0.3 * tw).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.7 + 0.7 * tw, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (shockLeft > 0) {
+      // faíscas/estrelas prateadas piscando ao redor (Shock)
+      const n = 5;
+      for (let i = 0; i < n; i++) {
+        const a = -now * 0.009 + (i * Math.PI * 2) / n + seed;
+        const sx = x + Math.cos(a) * 23;
+        const sy = by - 4 + Math.sin(a) * 15;
+        const tw = 0.5 + 0.5 * Math.sin(now * 0.024 + i * 1.9);
+        ctx.fillStyle = `rgba(240, 243, 248, ${(0.5 + 0.45 * tw).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.5 + 1.1 * tw, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(214, 220, 230, ${(0.45 * tw).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx - 4, sy); ctx.lineTo(sx + 4, sy);
+        ctx.moveTo(sx, sy - 4); ctx.lineTo(sx, sy + 4);
+        ctx.stroke();
+      }
+    }
+    if (dazeLeft > 0) {
+      // estrelas girando sobre a cabeça (Atordoamento do Nuke)
+      const n = 4;
+      for (let i = 0; i < n; i++) {
+        const a = now * 0.007 + (i * Math.PI * 2) / n + seed;
+        const sx = x + Math.cos(a) * 15;
+        const sy = by - 30 + Math.sin(a) * 5;
+        const tw = 0.6 + 0.4 * Math.sin(now * 0.018 + i * 2.1);
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.6 + 0.35 * tw).toFixed(3)})`;
+        starPath(sx, sy, 5, 4.2 + 1.2 * tw, 1.8, a);
+        ctx.strokeStyle = 'rgba(205, 212, 224, 0.7)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
@@ -6479,25 +7916,27 @@
     // v1.5: efeitos visuais de +velocidade / +alcance (atrás do personagem)
     drawPlayerBuffs(p, x, y, by, now);
 
-    // Bots: arte própria de cada personagem × dificuldade sobre o halo na cor
-    // da vaga. Se a imagem ainda não carregou, cai no desenho normal do canvas.
+    // Bots: arte própria de cada personagem × dificuldade, no mesmo porte do
+    // jogador e SEM brilho/halo (só a sombra padrão acima). Se a imagem ainda
+    // não carregou, cai no desenho normal do canvas.
     // v1.4.1: bots com personagem aleatório (Robô/Neve/Maga) usam a arte do
     // personagem sorteado; v1.5.2: cada combinação tem arte própria em
     // public/bots/<personagem>-<dificuldade>.svg.
     let artDrawn = false;
     const pchar = charInfo(p.char).id;
+    // Porte de cada arte de bot para bater com o personagem desenhado no
+    // canvas (mesma altura/topo e pés na mesma linha, sem brilho).
+    const BOT_ART_FIT = {
+      robo: { size: 48, dx: -0.5, dy: -0.62 },
+      neve: { size: 56, dx: -0.5, dy: -0.61 },
+      maga: { size: 66, dx: -0.525, dy: -0.665 },
+    };
+    const BOT_NAME_OFFSET = { robo: 34, neve: 37, maga: 47 };
     if (p.bot) {
       const art = botArtImage(p.botLevel, pchar);
       if (art && art.complete && art.naturalWidth > 0) {
-        ctx.save();
-        ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.3)`;
-        ctx.beginPath();
-        ctx.ellipse(x, y + 15.5, 18, 6.8, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowColor = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.85)`;
-        ctx.shadowBlur = 9;
-        ctx.drawImage(art, x - 20, by - 24, 40, 40);
-        ctx.restore();
+        const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
+        ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
         artDrawn = true;
       }
     }
@@ -6602,12 +8041,40 @@
     ctx.fill();
     }
 
-    // Escudo do Robô: bolha de força translúcida enquanto estiver ativo
-    const shieldLeft = Math.max(0, (p.shieldLeft || 0) - (now - S.snapAt));
-    if (shieldLeft > 0 && !p.bot) drawShieldBubble(x, by, now, shieldLeft);
+    // Escudo do Robô: bolha de força translúcida enquanto estiver ativo —
+    // vale para o jogador e para os bots (todos usam a mesma habilidade).
+    // Só o Robô tem escudo e o tempo decorrido nunca é negativo: o timestamp
+    // do rAF pode ser anterior ao S.snapAt (mensagem processada depois do
+    // início do quadro); sem o clamp, o delta negativo virava shieldLeft > 0
+    // para todo personagem e a bolha piscava por 1 quadro em Maga/Neve/Robô.
+    const shieldLeft = pchar === 'robo' && p.shieldLeft > 0
+      ? Math.max(0, p.shieldLeft - Math.max(0, now - S.snapAt))
+      : 0;
+    if (shieldLeft > 0) drawShieldBubble(x, by, now, shieldLeft);
 
-    // v1.5: o apelido flutuante sobre o mapa foi removido (o nome e as
-    // vitórias ficam no HUD); só a seta indica o jogador local.
+    // v1.8: auras do Raio (Supercharged branco; Shock/Atordoamento prateados).
+    drawBoltAuras(p, x, by, now);
+
+    // Bots: apelido sempre visível sobre a peça durante a partida.
+    if (p.bot && p.name) {
+      // O nome fica logo acima da arte de cada personagem (a Maga tem o
+      // chapéu alto), sempre dentro da área segura do canvas.
+      const ny = Math.max(11, by - (BOT_NAME_OFFSET[pchar] || 34));
+      ctx.save();
+      ctx.font = '800 10px Nunito, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
+      ctx.strokeText(String(p.name), x, ny);
+      ctx.fillStyle = '#f4f7ff';
+      ctx.fillText(String(p.name), x, ny);
+      ctx.restore();
+    }
+
+    // O apelido do jogador local não flutua sobre o mapa (nome e vitórias
+    // ficam no HUD); só a seta indica o jogador local.
     if (isMe) {
       const ay = by - 36 + Math.sin(now * 0.006) * 2;
       ctx.fillStyle = '#ffcf5c';
@@ -6822,6 +8289,213 @@
     ctx.globalAlpha = 1;
   }
 
+  // Ambiente do mapa no canvas da arena (só o que está na tela: draw() só roda
+  // com a partida visível). 'storm' = chuva fina, brasas/faíscas, arcos e
+  // relâmpago curto da Arena Voltaica; 'meadow' = riscos de vento, pétalas,
+  // pólen (procedural + sprite) e borboletas (sprite sheet de 6 quadros) de
+  // Campos Gramados. Pausa com prefers-reduced-motion, com modal aberto e com
+  // o overlay de fim de rodada.
+  function drawAmbient(now) {
+    const mode = arenaFx && arenaFx.ambient;
+    if (!mode || mode === 'none') return;
+    if (MapFx.reduced()) return;
+    if (document.querySelector('.modal:not(.hidden)')) return;
+    const overlayEl = document.getElementById('overlay');
+    if (overlayEl && !overlayEl.classList.contains('hidden')) return;
+    const t = now / 1000;
+    const spr = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get : () => null;
+    ctx.save();
+    if (mode === 'storm') {
+      // v1.8: chuva fina lilás/azul caindo na diagonal — risquinhos
+      // espelhados horizontalmente (descem para a direita e derivam para a
+      // esquerda, inverso do desenho original).
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 14; i++) {
+        const seed = i * 9.173;
+        const rxRaw = ((t * (70 + (i % 4) * 18) + i * 131.7) % (W + 90)) - 40;
+        const rx = W - rxRaw;
+        const ry = ((t * (360 + (i % 5) * 46) + i * 83.3) % (H + 90)) - 45;
+        const al = 0.1 + 0.08 * Math.sin(t * 1.9 + seed);
+        ctx.strokeStyle = i % 3 === 0
+          ? 'rgba(196, 156, 255, ' + (al + 0.03).toFixed(3) + ')'
+          : 'rgba(150, 190, 255, ' + al.toFixed(3) + ')';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx + 7, ry + 20);
+        ctx.stroke();
+      }
+      // Brasas/faíscas subindo.
+      const count = 18;
+      for (let i = 0; i < count; i++) {
+        const seed = i * 12.9898;
+        const baseX = (Math.sin(seed) * 0.5 + 0.5) * W;
+        const speed = 16 + (i % 5) * 7;
+        const yy = H - ((t * speed + i * 67.3) % (H + 48)) + 24;
+        const xx = baseX + Math.sin(t * (0.5 + (i % 3) * 0.22) + seed) * 22;
+        const tw = 0.5 + 0.5 * Math.sin(t * (2.6 + (i % 4) * 0.5) + i * 1.7);
+        const amber = i % 3 !== 0;
+        ctx.fillStyle = amber
+          ? 'rgba(255, 190, 90, ' + (0.12 + 0.34 * tw).toFixed(3) + ')'
+          : 'rgba(190, 150, 255, ' + (0.14 + 0.36 * tw).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(xx, yy, amber ? 2.1 : 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Arcos elétricos curtos piscando junto às bordas do tabuleiro
+      // (espelhados horizontalmente, como os demais risquinhos).
+      for (let a = 0; a < 3; a++) {
+        const cyc = (t * 0.45 + a * 0.33) % 1;
+        if (cyc > 0.22) continue;
+        const fade = Math.sin((cyc / 0.22) * Math.PI);
+        const y0 = H * (a === 0 ? 0.34 : a === 1 ? 0.56 : 0.76);
+        const x0 = a === 1 ? 10 : W - 10;
+        const dir = a === 1 ? 1 : -1;
+        ctx.strokeStyle = 'rgba(196, 156, 255, ' + (0.5 * fade).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0 + dir * 14, y0 + 6);
+        ctx.lineTo(x0 + dir * 8, y0 + 14);
+        ctx.lineTo(x0 + dir * 18, y0 + 20);
+        ctx.stroke();
+      }
+      // Relâmpago curto e local no topo da arena (sem clarão de tela inteira),
+      // espelhado horizontalmente.
+      const lc = t * 0.24 + 0.3;
+      const cyc = lc - Math.floor(lc);
+      if (cyc < 0.07) {
+        const fade = Math.sin((cyc / 0.07) * Math.PI);
+        const slot = Math.floor(lc) % 5;
+        const bx = W - (W * (0.12 + slot * 0.18) + Math.sin(t * 0.7) * 10);
+        ctx.strokeStyle = 'rgba(222, 198, 255, ' + (0.55 * fade).toFixed(3) + ')';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(bx, 2);
+        ctx.lineTo(bx - 9, 16);
+        ctx.lineTo(bx + 3, 24);
+        ctx.lineTo(bx - 11, 40);
+        ctx.lineTo(bx - 2, 48);
+        ctx.stroke();
+      }
+    } else if (mode === 'meadow') {
+      // Riscos de vento (2) atravessando o tabuleiro da esquerda para a direita.
+      ctx.lineCap = 'round';
+      for (let w = 0; w < 2; w++) {
+        const cyc = (t * (0.13 + w * 0.04) + w * 0.57) % 1;
+        const gx = -90 + cyc * (W + 180);
+        const gy = H * (w === 0 ? 0.24 : 0.78) + Math.sin(t * 0.7 + w * 2.1) * 16;
+        const fade = Math.sin(Math.PI * cyc);
+        ctx.strokeStyle = 'rgba(226, 255, 198, ' + (0.24 * fade).toFixed(3) + ')';
+        ctx.lineWidth = 2 + w * 1.4;
+        ctx.beginPath();
+        ctx.moveTo(gx - 78, gy + 10);
+        ctx.quadraticCurveTo(gx - 24, gy - 14, gx + 28, gy - 2);
+        ctx.quadraticCurveTo(gx + 58, gy + 8, gx + 96, gy - 8);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, ' + (0.14 * fade).toFixed(3) + ')';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(gx - 50, gy + 18);
+        ctx.quadraticCurveTo(gx, gy - 2, gx + 62, gy + 6);
+        ctx.stroke();
+      }
+      // Pétalas/flores levadas pela brisa (5).
+      for (let i = 0; i < 5; i++) {
+        const seed = i * 5.173;
+        const speed = 26 + (i % 3) * 9;
+        const px = ((t * speed + i * 149.3) % (W + 60)) - 30;
+        const py = H * (0.12 + ((i * 0.21 + 0.13) % 0.82)) + Math.sin(t * (0.9 + i * 0.17) + seed) * 22;
+        const rot = Math.sin(t * (1.3 + (i % 2) * 0.5) + seed) * 1.1 + t * 0.4 * (i % 2 ? 1 : -1);
+        const col = ['rgba(255, 209, 102,', 'rgba(255, 250, 238,', 'rgba(255, 168, 198,', 'rgba(214, 178, 255,', 'rgba(255, 226, 138,'][i];
+        const r = 3.4 + (i % 3) * 0.9;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.fillStyle = col + '0.72)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.7, r * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.4, -r * 0.22, r * 0.6, r * 0.28, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      // Pólen: grãos procedurais (branco e âmbar-claro) levados pela brisa.
+      const count = 18;
+      for (let i = 0; i < count; i++) {
+        const seed = i * 7.233;
+        const speed = 14 + (i % 4) * 6;
+        const xx = ((t * speed + i * 97.1) % (W + 40)) - 20;
+        const baseY = ((Math.sin(seed) * 0.5 + 0.5) * 0.9 + 0.05) * H;
+        const yy = baseY + Math.sin(t * (0.8 + (i % 3) * 0.3) + seed) * 16;
+        const tw = 0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.3);
+        ctx.fillStyle = i % 5 === 0
+          ? 'rgba(255, 255, 255, ' + (0.16 + 0.3 * tw).toFixed(3) + ')'
+          : 'rgba(255, 224, 130, ' + (0.14 + 0.32 * tw).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(xx, yy, 1.4 + (i % 3) * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Pólen grande: sprite dedicado (pollen-sprite) cintilando.
+      const pollen = spr('pollen');
+      if (pollen) {
+        for (let i = 0; i < 9; i++) {
+          const seed = i * 4.317;
+          const speed = 18 + (i % 4) * 7;
+          const xx = ((t * speed + i * 113.7) % (W + 50)) - 25;
+          const yy = ((Math.sin(seed * 1.7) * 0.5 + 0.5) * 0.86 + 0.06) * H + Math.sin(t * (0.7 + (i % 3) * 0.25) + seed) * 20;
+          const tw = 0.5 + 0.5 * Math.sin(t * (1.8 + (i % 3) * 0.4) + i * 1.9);
+          const sz = 10 + (i % 3) * 6 + 4 * tw;
+          ctx.globalAlpha = 0.35 + 0.55 * tw;
+          ctx.drawImage(pollen, xx - sz / 2, yy - sz / 2, sz, sz);
+        }
+        ctx.globalAlpha = 1;
+      }
+      // Borboletas: sprite sheet de 6 quadros (asa abrindo/fechando); a segunda
+      // recebe um matiz azul via ctx.filter. Sem sprite, vale o desenho antigo.
+      const sheet = spr('butterfly');
+      for (let b = 0; b < 2; b++) {
+        const px = W * (0.16 + 0.68 * (0.5 + 0.5 * Math.sin(t * (0.21 + b * 0.09) + b * 2.4)));
+        const py = H * (0.2 + 0.56 * (0.5 + 0.5 * Math.sin(t * (0.33 + b * 0.12) + b * 1.9 + 1.1)));
+        if (sheet) {
+          const frames = 6;
+          const fw = sheet.width / frames;
+          const fi = ((Math.floor(t * (13 + b * 3) + b * 2) % frames) + frames) % frames;
+          const sz = 30 + b * 8;
+          const dir = Math.cos(t * (0.21 + b * 0.09) + b * 2.4 + (b ? Math.PI : 0));
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(Math.sin(t * 0.6 + b) * 0.4);
+          if (dir < 0) ctx.scale(-1, 1);
+          if (b === 1) ctx.filter = 'hue-rotate(168deg) saturate(1.3) brightness(1.04)';
+          ctx.drawImage(sheet, fi * fw, 0, fw, sheet.height, -sz / 2, -sz / 2, sz, sz);
+          ctx.restore();
+        } else {
+          const flap = Math.abs(Math.sin(t * (9 + b * 2) + b));
+          const s = 5.2 + b * 1.2;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(Math.sin(t * 0.6 + b) * 0.5);
+          ctx.fillStyle = b === 0
+            ? 'rgba(255, 209, 102, ' + (0.62 + 0.3 * flap).toFixed(3) + ')'
+            : 'rgba(140, 214, 255, ' + (0.58 + 0.3 * flap).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.ellipse(-s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(40, 34, 28, 0.75)';
+          ctx.fillRect(-0.8, -s * 0.5, 1.6, s);
+          ctx.restore();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   // -------------------------------------------------------------------------
   // Frame completo
   // -------------------------------------------------------------------------
@@ -6855,7 +8529,7 @@
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
           const t = mapStr.charCodeAt(y * COLS + x) - 48;
-          if (t === T_WALL) drawWall(x, y, S.blueWalls.has(x + ',' + y));
+          if (t === T_WALL) drawWall(x, y);
           else if (t === T_BRICK) drawBrick(x, y);
         }
       }
@@ -6864,6 +8538,7 @@
       drawWallMarkers(ev, now);
       drawShrinkPreview(now);
     }
+    drawAmbient(now);
 
     drawPowerups(snap, now);
     drawNukeChargePreview(snap, now);
@@ -6872,7 +8547,12 @@
     drawPlayers(snap, now, dtMs);
     drawFlames(snap, now);
     drawParticles();
+    // v1.8: raio do evento por cima de tudo no tabuleiro (tijolos, paredes e personagens).
+    drawBoltFx(now);
     ctx.restore();
+    // v1.8: raio da gema até o bloco alvo por cima do tabuleiro (sem tremor para
+    // emendar exatamente no trecho desenhado no #mapFx fora da arena).
+    drawGemBeams(now, ev);
   }
 
   // =========================================================================
@@ -6902,6 +8582,7 @@
       updateRoundClock(now);
       draw(now, dtMs);
     }
+    MapFx.frame(now);
     updateNukeHold(now);
     updateBombUi(now);
     updateAbilityUi(now);
@@ -6941,7 +8622,9 @@
       if (ready === 0) {
         // Cooldown local: começa cheio no instante em que a bomba é solta e
         // esvazia com o relógio local (não espera o snapshot de confirmação).
-        p = st.remaining == null ? 0 : Math.max(0, Math.min(1, st.remaining / FUSE_MS));
+        // v1.8: usa o pavio total daquela bomba (reduzido no Robô Supercharged).
+        const fuseMs = st.remainingFuseMs || FUSE_MS;
+        p = st.remaining == null ? 0 : Math.max(0, Math.min(1, st.remaining / fuseMs));
         cooling = true;
       }
     }
@@ -6949,7 +8632,9 @@
     if (sig === bombUi.lastSig) return;
     bombUi.lastSig = sig;
     const dock = $('bombDock');
-    if (dock) dock.classList.toggle('hidden', !canPlay);
+    // dock-off (e não hidden): no desktop a coluna de 240 px continua
+    // reservada, então a arena não sai do centro quando o jogador morre.
+    if (dock) dock.classList.toggle('dock-off', !canPlay);
     const touchControls = $('touchControls');
     if (touchControls) touchControls.classList.toggle('no-bomb', !canPlay);
     for (const b of bombUi.btns) {
@@ -7077,15 +8762,132 @@
   // =========================================================================
   // Teclado
   // =========================================================================
+  // Camadas fecháveis com Esc, da mais acima para a mais abaixo. Cada entrada
+  // diz quando está aberta e como fechar; só a primeira aberta é fechada.
+  const ESC_LAYERS = [
+    { id: 'swapNotice', canClose: () => true, close: () => closeSwapNotice(false) },
+    { id: 'helpModal', canClose: () => true, close: () => closeHelp() },
+    { id: 'audioModal', canClose: () => true, close: () => closeAudioModal() },
+    { id: 'botModal', canClose: () => true, close: () => closeBotModal() },
+    { id: 'leaveModal', canClose: () => true, close: () => closeLeaveModal() },
+    { id: 'roomCfgModal', canClose: () => true, close: () => closeRoomCfgModal() },
+    { id: 'nameModal', canClose: () => !S.nameForced, close: () => closeNameModal() }
+  ];
+  function closeTopEscLayer() {
+    for (const layer of ESC_LAYERS) {
+      const el = $(layer.id);
+      if (!el || el.classList.contains('hidden') || !layer.canClose()) continue;
+      layer.close();
+      return;
+    }
+  }
+
+  // =========================================================================
+  // Shell de modal (v1.7.0): foco preso no topo (Tab/Shift+Tab), foco inicial
+  // no primeiro controle útil e devolução do foco ao abridor ao fechar.
+  // Observa a classe dos modais (.modal), então vale para qualquer open/close
+  // existente sem mudar cada chamada. O clique no fundo escuro fecha os
+  // modais não destrutivos (o de saída fica só em Ficar/Esc/✕).
+  // =========================================================================
+  const ModalShell = (() => {
+    const FOCUSABLE =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const INITIAL = { leaveModal: '#btnLeaveStay', botModal: '.bot-pick', audioModal: '#audioMaster', helpModal: '#btnHelpClose' };
+    const openers = new WeakMap();
+    function topModal() {
+      for (const l of ESC_LAYERS) {
+        const el = $(l.id);
+        if (el && el.classList.contains('modal') && !el.classList.contains('hidden')) return el;
+      }
+      return null;
+    }
+    function focusables(el) {
+      return Array.from(el.querySelectorAll(FOCUSABLE)).filter(
+        (n) => !n.classList.contains('hidden') && (n.offsetWidth > 0 || n.offsetHeight > 0 || n.getClientRects().length > 0)
+      );
+    }
+    function onTrapKey(e) {
+      if (e.key !== 'Tab') return;
+      const el = topModal();
+      if (!el) return;
+      const items = focusables(el);
+      if (!items.length) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const a = document.activeElement;
+      if (!a || !el.contains(a)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && a === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && a === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+    function watch(id) {
+      const el = $(id);
+      if (!el) return;
+      let hidden = el.classList.contains('hidden');
+      if (id === 'roomCfgModal' || id === 'botModal') {
+        el.addEventListener('click', (e) => {
+          if (e.target === el) {
+            const layer = ESC_LAYERS.find((l) => l.id === id);
+            if (layer && layer.canClose()) layer.close();
+          }
+        });
+      }
+      new MutationObserver(() => {
+        const nowHidden = el.classList.contains('hidden');
+        if (hidden === nowHidden) return;
+        hidden = nowHidden;
+        if (!nowHidden) {
+          const opener = document.activeElement;
+          openers.set(el, opener && opener !== document.body ? opener : null);
+          setTimeout(() => {
+            if (el.classList.contains('hidden')) return;
+            const a = document.activeElement;
+            if (a && el.contains(a)) return;
+            const pref = INITIAL[id] ? el.querySelector(INITIAL[id]) : null;
+            const target = pref || focusables(el)[0];
+            if (target) {
+              try {
+                target.focus({ preventScroll: true });
+              } catch (_) {
+                /* ignora */
+              }
+            }
+          }, 60);
+        } else {
+          const op = openers.get(el);
+          openers.delete(el);
+          setTimeout(() => {
+            if (topModal()) return;
+            if (op && op.isConnected && op.getClientRects().length) {
+              try {
+                op.focus({ preventScroll: true });
+              } catch (_) {
+                /* ignora */
+              }
+            }
+          }, 0);
+        }
+      }).observe(el, { attributes: true, attributeFilter: ['class'] });
+    }
+    function init() {
+      for (const l of ESC_LAYERS) watch(l.id);
+      document.addEventListener('keydown', onTrapKey, true);
+    }
+    return { init, topModal, focusables };
+  })();
+
   function onKeyDown(e) {
     if (e.key === 'Escape') {
-      if ($('swapNotice') && !$('swapNotice').classList.contains('hidden')) closeSwapNotice(false);
-      if (!$('helpModal').classList.contains('hidden')) closeHelp();
-      if ($('audioModal') && !$('audioModal').classList.contains('hidden')) closeAudioModal();
-      if ($('botModal') && !$('botModal').classList.contains('hidden')) closeBotModal();
-      if ($('leaveModal') && !$('leaveModal').classList.contains('hidden')) closeLeaveModal();
-      if ($('roomCfgModal') && !$('roomCfgModal').classList.contains('hidden')) closeRoomCfgModal();
-      if (!$('nameModal').classList.contains('hidden') && !S.nameForced) closeNameModal();
+      closeTopEscLayer();
       return;
     }
     soundUnlock();
@@ -7261,6 +9063,7 @@
     initBombUi();
     initAbilityUi();
     fsSetup();
+    ModalShell.init();
 
     // dispositivos de toque
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -7343,7 +9146,12 @@
     $('roomCfgMap').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-cfg-map]');
       if (!btn) return;
-      S.roomCfg.mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
+      const mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
+      if (isMapLocked(mapId)) {
+        toast(`${mapInfo(mapId).name} chegará em breve.`, 2400);
+        return;
+      }
+      S.roomCfg.mapId = allowedMapId(mapId);
       renderRoomCfgModal();
     });
     const timeSliderEl = $('roomCfgTime');
@@ -7690,7 +9498,22 @@
     fetch('/healthz', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => {
-        if (!h || !h.version) return;
+        if (!h) return;
+        if (Array.isArray(h.lockedMapIds)) {
+          const next = {};
+          for (const id of h.lockedMapIds) next[cleanMapId(id)] = true;
+          if (/(^|\.)onrender\.com$/i.test(window.location.hostname)) next['campos-gramados'] = true;
+          S.lockedMaps = next;
+          if (S.roomCfg && S.roomCfg.open) {
+            if (isMapLocked(S.roomCfg.mapId)) S.roomCfg.mapId = DEFAULT_MAP_ID;
+            renderRoomCfgModal();
+          }
+          if (S.room && S.room.settings && isMapLocked(S.room.settings.mapId)) {
+            S.room.settings.mapId = DEFAULT_MAP_ID;
+            if (S.screen === 'lobby') renderLobby();
+          }
+        }
+        if (!h.version) return;
         const tag = $('versionTag');
         if (!tag) return;
         const commit = h.commit ? ' · ' + String(h.commit).slice(0, 7) : '';

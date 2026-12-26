@@ -1,0 +1,90 @@
+{
+  "id": "campos-gramados",
+  "name": "Campos Gramados",
+  "tagline": "Onde a brisa sopra entre flores e pedras antigas.",
+  "description": "Uma clareira ensolarada entre colinas verdes, com flores, borboletas e uma arena rústica de pedra coberta de musgo e madeira antiga.",
+  "_nota": "Referência/documentação do tema. Em runtime a fonte única é shared/maps.js. Os quatro JPGs de arte própria estão em public/assets/maps/campos-gramados/ e os sprites de FX em fx/.",
+  "assets": {
+    "thumb": "thumb.jpg",
+    "lobbyBg": "lobby-bg.jpg",
+    "matchUltrawide": "match-ultrawide.jpg",
+    "matchPortrait": "match-portrait.jpg"
+  },
+  "arena": {
+    "floor": "#2F6B2E",
+    "floorAlt": "#3A7D36",
+    "floorShine": "#8FD16A",
+    "floorShade": "#1C4420",
+    "grid": "rgba(220, 255, 190, 0.10)",
+    "border": "#7A5A2E",
+    "borderBright": "#D9B36A",
+    "borderGlow": "rgba(255, 214, 120, 0.35)",
+    "shadow": "rgba(10, 25, 12, 0.55)",
+    "wall": {
+      "top": "#7B8F4A",
+      "mid": "#5C6F36",
+      "bottom": "#3A4A24",
+      "outline": "#1A2412",
+      "highlight": "#D7E89A",
+      "detail": "#FFD166",
+      "stud": "#E9F2C0"
+    },
+    "brick": {
+      "top": "#C98A4B",
+      "topAlt": "#A86C34",
+      "bottom": "#6D4022",
+      "mortar": "#3C2213",
+      "highlight": "#F2C686",
+      "shade": "#4F2C18",
+      "outline": "#20100A"
+    }
+  },
+  "lobby": {
+    "bg": "#07160C",
+    "bg2": "#123018",
+    "surface": "rgba(15, 38, 22, 0.82)",
+    "surfaceStrong": "#10291A",
+    "surface2": "#1A3D24",
+    "border": "rgba(214, 255, 190, 0.16)",
+    "borderStrong": "rgba(255, 209, 102, 0.45)",
+    "text": "#F7F4E8",
+    "textMuted": "#B9D1AE",
+    "accent": "#FFD166",
+    "accentStrong": "#FFB84D",
+    "accentText": "#231A05",
+    "accentSoft": "rgba(255, 209, 102, 0.18)",
+    "secondary": "#7BD88F",
+    "secondarySoft": "rgba(123, 216, 143, 0.22)",
+    "success": "#5FE38F",
+    "danger": "#FF7A6B",
+    "info": "#7FD8FF",
+    "glowA": "rgba(255, 209, 102, 0.38)",
+    "glowB": "rgba(94, 200, 120, 0.42)",
+    "scrim": "rgba(4, 14, 8, 0.74)"
+  },
+  "match": {
+    "hudSurface": "rgba(8, 24, 14, 0.78)",
+    "hudBorder": "rgba(214, 255, 190, 0.22)",
+    "accent": "#FFD166",
+    "accentText": "#231A05",
+    "text": "#F8F6EA",
+    "muted": "#C3D9B6"
+  },
+  "fx": {
+    "ambient": "meadow",
+    "sprites": {
+      "butterfly": "fx/butterfly-sheet.webp",
+      "pollen": "fx/pollen-sprite.webp",
+      "windmillRotor": "fx/windmill-rotor.webp"
+    },
+    "windmill": {
+      "spriteKey": "windmillRotor",
+      "hub": 0.855,
+      "rotor": 1.30,
+      "speed": 0.8,
+      "phase0": 0.34,
+      "wide": { "cx": 0.882, "baseY": 0.398, "h": 0.228 },
+      "portrait": { "cx": 0.775, "baseY": 0.2435, "h": 0.116 }
+    }
+  }
+}

@@ -13,6 +13,23 @@ const APP_VERSION = require('./package.json').version;
 const { rules: RULES, maps: MAP_REGISTRY } = require('./shared');
 const createArenaEvents = require('./src/server/arena-events.js');
 
+// Servidor real do Render: envs automáticas da plataforma. Nele o mapa Campos
+// Gramados fica bloqueado (cadeado/em breve) para o lançamento da V1.7.
+const REAL_RENDER_SERVER =
+  process.env.RENDER === 'true' ||
+  process.env.RENDER === '1' ||
+  !!process.env.RENDER_SERVICE_ID ||
+  !!process.env.RENDER_GIT_COMMIT ||
+  !!process.env.RENDER_EXTERNAL_HOSTNAME;
+const LOCKED_MAP_IDS = REAL_RENDER_SERVER ? ['campos-gramados'] : [];
+function isMapLocked(id) {
+  return LOCKED_MAP_IDS.includes(id);
+}
+function allowedMapId(id) {
+  const clean = MAP_REGISTRY.cleanMapId(id);
+  return isMapLocked(clean) ? MAP_REGISTRY.DEFAULT_MAP_ID : clean;
+}
+
 // ---------------------------------------------------------------------------
 // Constantes do jogo (tabuleiro e regras compartilhadas em shared/rules.js)
 // ---------------------------------------------------------------------------
@@ -184,7 +201,8 @@ function randomOtherChar(cur) {
 const BOT_CHAR_SWAP_CHANCE = Math.min(1, envNumber('ARENA_BOT_SWAP_CHANCE', 0.5));
 
 // Eventos da arena (cronograma derivado do tempo limite em shared/rules.js):
-// fechamento em anéis de T/3 a 2T/3 e paredes azuis de 3T/4 até T − 3 s.
+// fechamento em anéis de T/3 a 2T/3 e o evento especial do mapa (Raio da
+// Arena Voltaica) com a 1ª marcação em T/4 e último impacto em T − 3 s.
 const SHRINK_BOUNDS = { ...RULES.SHRINK_BOUNDS };
 
 // Ordem dos slots: 0=sup. esquerdo, 1=inf. direito (diagonal com 2 jogadores),
@@ -301,11 +319,35 @@ function stepMsFor(speed) {
   return Math.round(STEP_BASE * Math.pow(STEP_FACTOR, speed));
 }
 
+// Multiplicador efetivo de velocidade (v1.8): base × Supercharged × (1 −
+// lentidão do Shock) × (1 − redução do Atordoamento), exatamente a mesma
+// fórmula usada na previsão do cliente.
+function speedMultFor(p, now) {
+  if (!p) return 1;
+  const t = Number.isFinite(now) ? now : Date.now();
+  let m = 1;
+  if (p.superchargedUntil && t < p.superchargedUntil) {
+    m *= 1 + RULES.BOLT_SPEED_BONUS * (p.superchargedPotency || 0);
+  }
+  if (p.shockUntil && t < p.shockUntil) m *= 1 - (p.shockSlow || 0);
+  if (p.dazeUntil && t < p.dazeUntil) m *= 1 - (p.dazeSlow || 0);
+  return m;
+}
+function isSupercharged(p, now) {
+  const t = Number.isFinite(now) ? now : Date.now();
+  return !!(p && p.superchargedUntil && t < p.superchargedUntil);
+}
 // Tempo de passo do jogador: bots e humanos usam exatamente a mesma velocidade
-// para o mesmo nível de +velocidade. A dificuldade do bot é só de inteligência
-// (decisão/reação), nunca de velocidade de caminhada.
-function stepMsForPlayer(p) {
-  return stepMsFor(p.speed);
+// para o mesmo nível de +velocidade (mais os multiplicadores temporários).
+// A dificuldade do bot é só de inteligência (decisão/reação), nunca de
+// velocidade de caminhada.
+function stepMsForPlayer(p, now) {
+  const base = stepMsFor(p.speed);
+  const m = speedMultFor(p, now);
+  return m === 1 ? base : Math.max(1, Math.round(base / m));
+}
+function playerSpeedPxPerMs(p, now) {
+  return TILE / stepMsForPlayer(p, now);
 }
 
 function speedPxPerMs(speed) {
@@ -330,7 +372,7 @@ function makeSettings(raw) {
     visibility: cleanVisibility(s.visibility),
     allowSpectators: s.allowSpectators !== false,
     allowJoin: s.allowJoin !== false,
-    mapId: MAP_REGISTRY.cleanMapId(s.mapId),
+    mapId: allowedMapId(s.mapId),
     timeLimitSec: RULES.cleanTimeLimitSec(s.timeLimitSec),
   };
 }
@@ -405,6 +447,7 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.ogg': 'audio/ogg',
 };
@@ -458,8 +501,24 @@ const server = http.createServer((req, res) => {
       defaultTimeLimitSec: RULES.DEFAULT_TIME_LIMIT_SEC,
       mapIds: MAP_REGISTRY.listMaps().map((m) => m.id),
       defaultMapId: MAP_REGISTRY.DEFAULT_MAP_ID,
-      wallWarnMs: RULES.WALL_WARN_MS,
-      wallCadenceMs: RULES.WALL_CADENCE_MS,
+      // v1.7: mapa bloqueado no servidor real do Render (cadeado/em breve).
+      lockedMapIds: LOCKED_MAP_IDS,
+      // v1.8: Raio da Arena Voltaica (fonte: shared/rules.js)
+      boltWarnMs: RULES.BOLT_WARN_MS,
+      boltBaseIntervalMs: RULES.BOLT_BASE_INTERVAL_MS,
+      boltMinIntervalMs: RULES.BOLT_MIN_INTERVAL_MS,
+      boltIntervalDecay: RULES.BOLT_INTERVAL_DECAY,
+      boltEndGuardMs: RULES.BOLT_END_GUARD_MS,
+      boltBaseSuperchargedMs: RULES.BOLT_BASE_SUPERCHARGED_MS,
+      boltSpeedBonus: RULES.BOLT_SPEED_BONUS,
+      boltCdReduction: RULES.BOLT_CD_REDUCTION,
+      boltStunMs: RULES.BOLT_STUN_MS,
+      boltShockMs: RULES.BOLT_SHOCK_MS,
+      boltShockSlow: RULES.BOLT_SHOCK_SLOW,
+      boltWeakBelow: RULES.BOLT_WEAK_BELOW,
+      nukeDazeMs: RULES.NUKE_DAZE_MS,
+      nukeDazeMin: RULES.NUKE_DAZE_MIN,
+      nukeDazeMax: RULES.NUKE_DAZE_MAX,
       fuseMs: FUSE_MS,
       // v1.5: tetos de acúmulo (3x; +bomba inalterado) e regras do NUKE
       maxSpeedStacks: MAX_SPEED,
@@ -486,7 +545,7 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/api/maps') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ ok: true, defaultMapId: MAP_REGISTRY.DEFAULT_MAP_ID, maps: MAP_REGISTRY.listMaps() }));
+    res.end(JSON.stringify({ ok: true, defaultMapId: MAP_REGISTRY.DEFAULT_MAP_ID, lockedMapIds: LOCKED_MAP_IDS, maps: MAP_REGISTRY.listMaps() }));
     return;
   }
 
@@ -689,6 +748,21 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     teleportSeq: 0,           // v1.4.1: epoch de teleporte (reconciliação do cliente)
     abilityReadyAt: 0,
     pushReadyAt: 0,
+    // v1.8: Raio da Arena Voltaica — Supercharged (Robô), Shock (não-Robôs) e
+    // Atordoamento (Nuke em Robô Supercharged).
+    superchargedUntil: 0,
+    superchargedTotal: 0,
+    superchargedAt: 0,
+    superchargedPotency: 0,
+    // v1.8: Map boomId → instante até quando as chamas de uma explosão já
+    // absorvida pelo Supercharged (corte/Nuke) não ferem mais; sobrevive ao
+    // fim do efeito para o Robô não morrer queimado pela explosão que negou.
+    superCutBooms: null,
+    stunUntil: 0,
+    shockUntil: 0,
+    shockSlow: 0,
+    dazeUntil: 0,
+    dazeSlow: 0,
     ai: isBot ? makeBotAi(level) : null,
   };
 }
@@ -865,22 +939,10 @@ function startRound(room, now) {
   room.lastTick = now;
   room._lastEndBroadcast = 0;
   const sched = RULES.buildRoundSchedule(room.settings.timeLimitSec * 1000);
-  room.events = {
-    startedAt: now,
-    limitAt: now + sched.limitMs,
-    schedule: sched,
-    // Fechamento em anéis (vermelho): tempos relativos em sched.shrinkTimes.
-    shrinkIdx: 0,
-    nextShrinkAt: now + sched.shrinkTimes[0],
-    shrinking: false,
-    shrinkDone: false,
-    bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
-    // Paredes azuis: cada índice de sched.wallPlacements é marcado 3 s antes
-    // de subir; wallPending guarda a marcação atual { cells, at }.
-    wallIdx: 0,
-    wallPending: null,
-    wallsPlaced: 0,
-  };
+  // Anéis (fechamento) + evento especial declarado pelo mapa (kind em
+  // shared/maps.js, ex.: 'voltaic-gem'); mapas sem evento (eventFor → null,
+  // como Campos Gramados) jogam só com o fechamento em anéis.
+  room.events = arenaEvents.createRoundEvents(sched, now, MAP_REGISTRY.eventFor(room.settings.mapId));
 
   for (const p of room.players.values()) {
     const sp = SPAWNS[p.slot];
@@ -922,6 +984,16 @@ function startRound(room, now) {
     p.teleportSeq = 0;
     p.abilityReadyAt = 0;
     p.pushReadyAt = 0;
+    p.superchargedUntil = 0;
+    p.superchargedTotal = 0;
+    p.superchargedAt = 0;
+    p.superchargedPotency = 0;
+    p.superCutBooms = null;
+    p.stunUntil = 0;
+    p.shockUntil = 0;
+    p.shockSlow = 0;
+    p.dazeUntil = 0;
+    p.dazeSlow = 0;
     if (p.ai) resetBotAi(p, now);
   }
 
@@ -969,6 +1041,16 @@ function abortToLobby(room) {
     p.tapDir = 0;
     p.tapUntil = 0;
     p.bombPressed = false;
+    p.superchargedUntil = 0;
+    p.superchargedTotal = 0;
+    p.superchargedAt = 0;
+    p.superchargedPotency = 0;
+    p.superCutBooms = null;
+    p.stunUntil = 0;
+    p.shockUntil = 0;
+    p.shockSlow = 0;
+    p.dazeUntil = 0;
+    p.dazeSlow = 0;
   }
   broadcastRoom(room);
 }
@@ -1208,8 +1290,25 @@ function updateTemporaryBuffs(room, p, now) {
   if (p.speedUntil && now >= p.speedUntil) {
     p.speed = 0;
     p.speedUntil = 0;
-    p.stepMs = stepMsForPlayer(p);
   }
+  // v1.8: expiração dos efeitos do Raio / Atordoamento.
+  if (p.superchargedUntil && now >= p.superchargedUntil) {
+    p.superchargedUntil = 0;
+    p.superchargedTotal = 0;
+    p.superchargedAt = 0;
+    p.superchargedPotency = 0;
+    // p.superCutBooms (graça das chamas já absorvidas) NÃO é limpo aqui.
+  }
+  if (p.stunUntil && now >= p.stunUntil) p.stunUntil = 0;
+  if (p.shockUntil && now >= p.shockUntil) {
+    p.shockUntil = 0;
+    p.shockSlow = 0;
+  }
+  if (p.dazeUntil && now >= p.dazeUntil) {
+    p.dazeUntil = 0;
+    p.dazeSlow = 0;
+  }
+  p.stepMs = stepMsForPlayer(p, now);
 }
 
 // Quantas bombas o jogador ainda consegue plantar agora: 1 se a padrão estiver
@@ -1348,7 +1447,7 @@ function boxHitsSet(room, p, set) {
 // Crédito de movimento (px): reabastece na velocidade máxima permitida pelo
 // nível de velocidade do jogador, com um pequeno acúmulo para rajadas/atraso.
 function refillMoveTokens(p, now) {
-  const v = speedPxPerMs(p.speed);
+  const v = playerSpeedPxPerMs(p, now);
   const cap = v * MOVE_ALLOW_MS + 2;
   const dt = Math.max(0, now - (p.moveTokenAt || now));
   if (p.moveTokens == null) p.moveTokens = cap;
@@ -1364,11 +1463,16 @@ function refillMoveTokens(p, now) {
 // colisão é conferida em amostras de até 6 px com canOccupy/bombsOverlapping
 // (paredes, tijolos, bombas e limites). Com opts.avoidFlames (bots), amostras
 // sobre chamas ativas também são recusadas — o bot nunca pisa no fogo visível.
-function boxInActiveFlames(room, x, y, now) {
+function boxInActiveFlames(room, x, y, now, p) {
   if (!room.flames.length) return false;
   const c = boxCells(x, y);
+  const superRobo = !!(p && (p.char || 'robo') === 'robo' && isSupercharged(p, now));
   for (const f of room.flames) {
-    if (f.until > now && f.x >= c.l && f.x <= c.r && f.y >= c.t && f.y <= c.b) return true;
+    if (f.until <= now || f.x < c.l || f.x > c.r || f.y < c.t || f.y > c.b) continue;
+    // v1.8: Robô Supercharged atravessa chamas de bombas comuns (imune);
+    // chamas de Nuke continuam valendo.
+    if (superRobo && f.kind !== 'nuke') continue;
+    return true;
   }
   return false;
 }
@@ -1388,7 +1492,7 @@ function sweepContinuous(room, p, x, y, opts) {
     const nx = p.x + (x - p.x) * t;
     const ny = p.y + (y - p.y) * t;
     if (!canOccupy(room, nx, ny, ignore, p.x, p.y)) return false;
-    if (opts && opts.avoidFlames && boxInActiveFlames(room, nx, ny, opts.now)) return false;
+    if (opts && opts.avoidFlames && boxInActiveFlames(room, nx, ny, opts.now, p)) return false;
   }
   return true;
 }
@@ -1419,6 +1523,8 @@ function applyClientMove(room, p, msg, now) {
   const seq = Number(msg.seq);
   if (!Number.isInteger(seq) || seq <= 0 || seq <= p.moveSeq) return false;
   p.moveSeq = seq;
+  // v1.8: durante o stun do Shock o servidor ignora o movimento.
+  if (p.stunUntil && now < p.stunUntil) return false;
 
   const x = Number(msg.x), y = Number(msg.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -1516,6 +1622,12 @@ function spawnBomb(room, p, now, kind, x, y, rid, ex, ey) {
   const id = ++bombSeq;
   const cenX = kind === 'nuke' && Number.isFinite(ex) ? ex : (x + 0.5) * TILE;
   const cenY = kind === 'nuke' && Number.isFinite(ey) ? ey : (y + 0.5) * TILE;
+  // v1.8: bomba comum plantada por Robô Supercharged tem pavio reduzido
+  // (−30%·p); o Nuke não é afetado e bombas já plantadas mantêm o seu.
+  let fuseMs = FUSE_MS;
+  if (kind !== 'nuke' && (p.char || 'robo') === 'robo' && isSupercharged(p, now)) {
+    fuseMs = FUSE_MS * (1 - RULES.BOLT_CD_REDUCTION * (p.superchargedPotency || 0));
+  }
   room.bombs.push({
     id,
     x,
@@ -1528,7 +1640,8 @@ function spawnBomb(room, p, now, kind, x, y, rid, ex, ey) {
     char: p.char || 'robo',
     range,
     placedAt: now,
-    explodeAt: now + FUSE_MS,
+    fuseMs,
+    explodeAt: now + fuseMs,
     frozenUntil: 0,
     frozenBy: null,
     nextPushAt: 0,
@@ -1547,6 +1660,7 @@ function spawnBomb(room, p, now, kind, x, y, rid, ex, ey) {
 
 function placeBomb(room, p, now, req) {
   if (!p.alive || !p.inRound) return false;
+  if (p.stunUntil && now < p.stunUntil) return false;
   updateTemporaryBuffs(room, p, now);
   if (p.activeBombs >= MAX_BOMBS) return false;
   // A bomba padrão tem prioridade; quando ela está em recarga, uma bomba do
@@ -1601,6 +1715,7 @@ function nukeTargetCell(room, p, msg) {
 
 function placeNuke(room, p, now, msg, req) {
   if (!p.alive || !p.inRound) return false;
+  if (p.stunUntil && now < p.stunUntil) return false;
   updateTemporaryBuffs(room, p, now);
   if ((p.nuke || 0) < 1) return false;
   if ((p.activeDefault || 0) >= 1) return false; // NUKE ocupa o slot da padrão
@@ -1633,11 +1748,118 @@ function destroyBrick(room, x, y, now) {
 // Eventos da arena (módulo em src/server/arena-events.js)
 // ---------------------------------------------------------------------------
 // O cronograma vem de shared/rules.js (tempo limite da rodada): fechamento em
-// anéis de T/3 a 2T/3 e paredes azuis (aviso de 3 s) de 3T/4 até T − 3 s. O
-// evento antigo de abertura de paredes fixas foi removido por completo.
+// anéis de T/3 a 2T/3 e evento especial do mapa (marcação com 2 s de aviso,
+// 1ª em T/4, impactos até T − 3 s). Mapas sem evento especial só têm os anéis.
+// Os eventos antigos de abertura de paredes fixas e de paredes azuis foram
+// removidos por completo.
+// v1.8: efeitos do Raio da Arena Voltaica usados pelo evento e pelas explosões.
+function endSupercharged(p) {
+  p.superchargedUntil = 0;
+  p.superchargedTotal = 0;
+  p.superchargedAt = 0;
+  p.superchargedPotency = 0;
+  // A graça das chamas (superCutBooms) permanece válida até expirar sozinha.
+}
+
+// v1.8: chamas da mesma explosão já absorvida pelo Supercharged (corte de 50%
+// ou Nuke) não ferem o Robô, mesmo nos ticks seguintes e mesmo depois de o
+// efeito acabar (ex.: Nuke que nega o dano e deixa o Robô atordoado).
+function superBoomGraceActive(p, boomId, now) {
+  const m = p.superCutBooms;
+  if (!(m instanceof Map)) return false;
+  const until = m.get(boomId);
+  if (until == null) return false;
+  if (now <= until) return true;
+  m.delete(boomId);
+  return false;
+}
+function superBoomGraceSet(p, boomId, now) {
+  if (!(p.superCutBooms instanceof Map)) p.superCutBooms = new Map();
+  p.superCutBooms.set(boomId, now + FLAME_MS + 150);
+}
+
+// Shock (não-Robôs): stun de 1 s × p sem ações + lentidão de 3 s × p com
+// multiplicador 1 − 0,5p; ambos contados a partir do impacto e renovados por
+// um novo raio (não acumulam).
+function applyShock(room, p, potency, now) {
+  if (!p || !p.inRound || !p.alive) return;
+  if ((p.char || 'robo') === 'robo') return;
+  const pot = Math.max(0, Math.min(1, Number(potency) || 0));
+  p.stunUntil = now + RULES.BOLT_STUN_MS * pot;
+  p.shockUntil = now + RULES.BOLT_SHOCK_MS * pot;
+  p.shockSlow = RULES.BOLT_SHOCK_SLOW * pot;
+  p.inputDir = 0;
+  p.tapDir = 0;
+  p.tapUntil = 0;
+  p.bombPressed = false;
+  if (p.isBot && p.ai) {
+    p.ai.nukeHold = null;
+    p.ai.nukeArmedAt = 0;
+    p.ai.shieldPending = 0;
+  }
+  updateTemporaryBuffs(room, p, now);
+}
+
+// Supercharged (Robô no alvo do raio): duração 6 s × p, velocidade 1 + 1,5p,
+// CD/pavio −30%·p, imune a explosões (anel continua matando). Renova com
+// duração cheia e potência do novo raio.
+function applySupercharged(room, p, potency, now) {
+  if (!p || !p.inRound || !p.alive) return;
+  const pot = Math.max(0, Math.min(1, Number(potency) || 0));
+  const total = RULES.BOLT_BASE_SUPERCHARGED_MS * pot;
+  // Recarga em andamento do Campo de Força: restante × (1 − 0,3p).
+  if (p.abilityReadyAt && p.abilityReadyAt > now) {
+    const rem = p.abilityReadyAt - now;
+    p.abilityReadyAt = now + rem * (1 - RULES.BOLT_CD_REDUCTION * pot);
+  }
+  p.superchargedUntil = now + total;
+  p.superchargedTotal = total;
+  p.superchargedAt = now;
+  p.superchargedPotency = pot;
+  // p.superCutBooms (graça das chamas já absorvidas) é preservado na renovação:
+  // o mesmo boomId ainda queimando não corta o efeito de novo.
+  p.stunUntil = 0;
+  p.shockUntil = 0;
+  p.shockSlow = 0;
+  updateTemporaryBuffs(room, p, now);
+}
+
+// Corte de 50% do Supercharged: novoTotal = total/2; restante = novoTotal −
+// decorrido; se ≤ 0 o efeito acaba na hora.
+function cutSupercharged(room, p, now) {
+  if (!p || !p.inRound || !p.alive) return;
+  if (!isSupercharged(p, now)) return;
+  const elapsed = Math.max(0, now - p.superchargedAt);
+  const newTotal = p.superchargedTotal / 2;
+  const remaining = newTotal - elapsed;
+  if (remaining <= 0) {
+    endSupercharged(p);
+    updateTemporaryBuffs(room, p, now);
+    return;
+  }
+  p.superchargedTotal = newTotal;
+  p.superchargedUntil = now + remaining;
+  updateTemporaryBuffs(room, p, now);
+}
+
+// Nuke em Robô Supercharged: dano negado, perde o Supercharged e recebe
+// Atordoamento de 3 s (só velocidade): 1% + 19% × (1 − restante/total).
+function nukeHitSupercharged(room, p, now) {
+  const total = p.superchargedTotal || 0;
+  const elapsed = Math.max(0, now - p.superchargedAt);
+  const rem = Math.max(0, total - elapsed);
+  const frac = total > 0 ? Math.max(0, Math.min(1, rem / total)) : 0;
+  const slow = RULES.NUKE_DAZE_MIN + (RULES.NUKE_DAZE_MAX - RULES.NUKE_DAZE_MIN) * (1 - frac);
+  endSupercharged(p);
+  p.dazeUntil = now + RULES.NUKE_DAZE_MS;
+  p.dazeSlow = slow;
+  updateTemporaryBuffs(room, p, now);
+}
+
 const arenaEvents = createArenaEvents({
   T_EMPTY, T_WALL, COLS, ROWS, TILE,
   key, bombAt, boxHitsSet, isDefaultSlot, stopPlayer, traceBot, playerPos,
+  applyShock, applySupercharged, cutSupercharged,
 });
 const { peekNextShrink, updateArenaEvents, arenaEventInfo } = arenaEvents;
 
@@ -1757,31 +1979,64 @@ function killCheck(room, now) {
       // v1.4.1: as chamas da explosão já absorvida pelo Campo de Força não
       // ferem o Robô; qualquer outra explosão (nova) é letal.
       const grace = p.shieldGraceUntil && now <= p.shieldGraceUntil ? p.shieldGraceBoom : 0;
-      const effective = grace ? hits.filter((f) => f.boom !== grace) : hits;
+      let effective = grace ? hits.filter((f) => f.boom !== grace) : hits;
+      // v1.8: chamas de explosões já absorvidas pelo Supercharged (corte/Nuke)
+      // não ferem mais — mesmo depois de o efeito acabar.
+      effective = effective.filter((f) => !superBoomGraceActive(p, f.boom != null ? f.boom : -1, now));
       if (!effective.length) continue;
-      if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed) {
-        // O Campo de Força absorve UMA explosão e se estilhaça; as demais
-        // explosões (inclusive no mesmo instante) atingem o Robô.
-        const boomId = effective[0].boom != null ? effective[0].boom : -1;
-        p.shieldUntil = 0;
-        p.shieldUsed = true;
-        p.shieldGraceBoom = boomId;
-        p.shieldGraceUntil = now + FLAME_MS + 150;
-        room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
-        traceBot(room, { t: 'shieldBreak', id: p.id, at: now, boom: boomId });
-        if (!effective.some((f) => (f.boom != null ? f.boom : -1) !== boomId)) continue;
-      }
-      p.alive = false;
-      p.inputDir = 0;
-      const killer = hits.find((f) => f.boom !== grace) || hits[0];
-      traceBot(room, {
-        t: 'die', id: p.id, at: now, x: pos.x, y: pos.y,
-        by: killer ? killer.owner : null, kind: killer ? killer.kind : null,
-        boom: killer ? killer.boom : null, self: !!killer && killer.owner === p.id,
-      });
       const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
-      stopPlayer(p);
-      room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id });
+      const isRobo = (p.char || 'robo') === 'robo';
+      // v1.8: se o Robô está Supercharged neste instante, TODAS as explosões
+      // presentes são absorvidas (cada uma corta 50%; Nuke aplica Atordoamento).
+      // Cada explosão é contada UMA vez por jogador, mesmo com vários focos.
+      const superAtStart = isRobo && isSupercharged(p, now);
+      const seenBooms = new Set();
+      for (const f of effective) {
+        if (!p.alive) break;
+        const boomId = f.boom != null ? f.boom : -1;
+        if (seenBooms.has(boomId)) continue;
+        seenBooms.add(boomId);
+        if (superAtStart) {
+          // Grava a graça das chamas desta explosão (sobrevive ao fim do efeito).
+          superBoomGraceSet(p, boomId, now);
+          if (f.kind === 'nuke') {
+            // Nuke: dano negado, perde Supercharged e recebe Atordoamento.
+            if (isSupercharged(p, now)) {
+              nukeHitSupercharged(room, p, now);
+              traceBot(room, { t: 'nukeDaze', id: p.id, at: now, boom: boomId, dazeSlow: p.dazeSlow, dazeUntil: p.dazeUntil });
+            }
+            continue; // dano negado
+          }
+          // Explosão de bomba (própria/alheia): nega o dano e corta o total
+          // pela metade (1× por explosão).
+          if (isSupercharged(p, now)) {
+            cutSupercharged(room, p, now);
+            traceBot(room, { t: 'superCut', id: p.id, at: now, boom: boomId, total: p.superchargedTotal, until: p.superchargedUntil });
+          }
+          continue;
+        }
+        if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed) {
+          // O Campo de Força absorve UMA explosão e se estilhaça; as demais
+          // explosões (inclusive no mesmo instante) atingem o Robô.
+          p.shieldUntil = 0;
+          p.shieldUsed = true;
+          p.shieldGraceBoom = boomId;
+          p.shieldGraceUntil = now + FLAME_MS + 150;
+          room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
+          traceBot(room, { t: 'shieldBreak', id: p.id, at: now, boom: boomId });
+          continue;
+        }
+        p.alive = false;
+        p.inputDir = 0;
+        traceBot(room, {
+          t: 'die', id: p.id, at: now, x: pos.x, y: pos.y,
+          by: f.owner, kind: f.kind || null, boom: f.boom != null ? f.boom : null,
+          self: f.owner === p.id,
+        });
+        stopPlayer(p);
+        room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id });
+        break;
+      }
     }
     room.powerups = room.powerups.filter((u) => {
       const burned = active.some((f) => f.x === u.x && f.y === u.y && f.created > u.created);
@@ -1958,6 +2213,7 @@ function tryPushFrozenBomb(room, p, dir, now) {
 
 function useAbility(room, p, msg, now) {
   if (!p.alive || !p.inRound) return { ok: false, quiet: true };
+  if (p.stunUntil && now < p.stunUntil) return { ok: false, code: 'STUNNED', msg: 'Atordoado pelo Shock — aguarde.' };
   updateTemporaryBuffs(room, p, now);
   const char = cleanChar(p.char);
   const cfg = CHARS[char];
@@ -2022,7 +2278,9 @@ function useAbility(room, p, msg, now) {
     p.shieldUsed = false;
     p.shieldGraceBoom = 0;
     p.shieldGraceUntil = 0;
-    p.abilityReadyAt = now + cfg.cooldownMs;
+    // v1.8: Supercharged reduz o CD da habilidade em 30%·p.
+    const cdFactor = isSupercharged(p, now) ? 1 - RULES.BOLT_CD_REDUCTION * (p.superchargedPotency || 0) : 1;
+    p.abilityReadyAt = now + cfg.cooldownMs * cdFactor;
     p.dir = dir;
     room.fx.push({ k: 'ability', ability: 'shield', kind: 'shield', x: p.cx, y: p.cy, px: p.x, py: p.y, id: p.id, char: 'robo', ms: cfg.shieldMs });
     return { ok: true, changed: true };
@@ -2120,6 +2378,19 @@ function snapshot(room, now) {
         // Habilidade ativa
         abilityCd: Math.max(0, (p.abilityReadyAt || 0) - now),
         shieldLeft: p.shieldUntil ? Math.max(0, p.shieldUntil - now) : 0,
+        // v1.8: Raio da Arena Voltaica — Supercharged/Shock/Atordoamento
+        supercharged: isSupercharged(p, now)
+          ? {
+              left: Math.max(0, p.superchargedUntil - now),
+              total: p.superchargedTotal,
+              potency: p.superchargedPotency,
+            }
+          : null,
+        stunLeft: p.stunUntil && now < p.stunUntil ? Math.max(0, p.stunUntil - now) : 0,
+        shockLeft: p.shockUntil && now < p.shockUntil ? Math.max(0, p.shockUntil - now) : 0,
+        shockSlow: p.shockUntil && now < p.shockUntil ? p.shockSlow : 0,
+        dazeLeft: p.dazeUntil && now < p.dazeUntil ? Math.max(0, p.dazeUntil - now) : 0,
+        dazeSlow: p.dazeUntil && now < p.dazeUntil ? p.dazeSlow : 0,
         freezing: !!p.frozenBombId,
         // v1.4.1: epoch de teleporte — quando muda, o cliente adota a posição do
         // servidor na hora (corrige o Salto Arcano que ficava preso no lugar antigo).
@@ -2139,6 +2410,7 @@ function snapshot(room, now) {
         ex: Math.round(cen.ex * 100) / 100,
         ey: Math.round(cen.ey * 100) / 100,
         left: Math.max(0, b.explodeAt - now),
+        fuseMs: b.fuseMs || FUSE_MS,
         range: b.range,
         owner: b.ownerId,
         req: b.req != null ? b.req : undefined,
@@ -2219,7 +2491,7 @@ function tickRoom(room, now) {
       }
     }
 
-    // 3.5) eventos da arena: fechamento em anéis e paredes azuis (com aviso)
+    // 3.5) eventos da arena: fechamento em anéis e evento especial do mapa (com aviso)
     updateArenaEvents(room, now);
 
     // 4) fim de rodada? Último de pé vence; se o tempo limite (1–3 min) zerar
@@ -2255,7 +2527,18 @@ function tickRoom(room, now) {
         // v1.4.1: ao fim da partida cada bot tem chance de trocar de personagem.
         for (const p of room.players.values()) {
           if (!p.isBot) continue;
-          if (Math.random() < BOT_CHAR_SWAP_CHANCE) p.char = randomOtherChar(p.char);
+          if (Math.random() < BOT_CHAR_SWAP_CHANCE) {
+            const next = randomOtherChar(p.char);
+            if (next !== p.char) {
+              // O Campo de Força é exclusivo do Robô: ao trocar de personagem,
+              // descarta o escudo ativo para a Maga/Neve não herdar a bolha.
+              p.shieldUntil = 0;
+              p.shieldUsed = false;
+              p.shieldGraceBoom = 0;
+              p.shieldGraceUntil = 0;
+              p.char = next;
+            }
+          }
         }
       } else {
         room.phase = 'roundEnd';
@@ -2306,12 +2589,12 @@ function tickRoom(room, now) {
 // (sem bônus de corrida): a única vantagem dos bots é a inteligência deles.
 const BOT_SAFE_EXTRA_MS = 600;            // margem além do maior pavio possível
 // Margem extra para o bot conseguir SAIR de uma casa antes do perigo chegar
-// (além do tempo de um passo): o fechamento/parede azul mata pela caixa
+// (além do tempo de um passo): o fechamento/evento especial mata pela caixa
 // (HALF = 13 px), então entrar numa casa que fecha "em cima da hora" é morte.
 const BOT_EXIT_MARGIN_MS = 450;
 // Janela de segurança da arena: o bot trata como "zona de fuga" qualquer casa
-// dos anéis que ainda vão fechar (ou da parede azul marcada) que vá virar
-// parede nos próximos 14 s. Tempo de sobra para atravessar o corredor do anel
+// dos anéis que ainda vão fechar (ou das casas marcadas pelo evento especial)
+// que vão virar parede nos próximos 14 s. Tempo de sobra para atravessar o corredor do anel
 // (as vezes com tijolos bloqueando a saída) e sair para o miolo.
 const BOT_ARENA_AVOID_MS = 14000;
 // Ao atravessar uma casa que vai virar parede, folga extra além de um passo:
@@ -2353,8 +2636,9 @@ function makeBotAi(level) {
     bombCooldown: 0,
     thinkAt: 0,
     path: [],            // waypoints em px (centros de casas; o último pode ser um pixel exato)
-    mode: 'idle',        // 'idle' | 'flee' | 'roam' | 'nukeGo' | 'push'
+    mode: 'idle',        // 'idle' | 'flee' | 'roam' | 'nukeGo' | 'push' | 'boltSeek' | 'hunt'
     goal: null,
+    boltSeek: null,      // v1.8: { x, y, at, potency } — indo para o alvo do raio
     waitUntil: 0,        // hesitação: fica parado até este instante
     lastX: 0,
     lastY: 0,
@@ -2393,13 +2677,13 @@ function resetBotAi(p, now) {
 
 // Velocidade efetiva do bot em px/ms: exatamente o mesmo passo do humano
 // (stepMsForPlayer) convertido para pixel, andando ou fugindo (sem bônus).
-function botSpeedPxPerMs(p) {
-  return TILE / stepMsForPlayer(p);
+function botSpeedPxPerMs(p, now) {
+  return TILE / stepMsForPlayer(p, now);
 }
 // Crédito de movimento dos bots: mesma janela MOVE_ALLOW_MS e mesma velocidade
 // máxima dos humanos.
 function refillBotTokens(p, now) {
-  const vmax = botSpeedPxPerMs(p);
+  const vmax = botSpeedPxPerMs(p, now);
   const cap = vmax * MOVE_ALLOW_MS + 2;
   const dt = Math.max(0, now - (p.moveTokenAt || now));
   if (p.moveTokens == null) p.moveTokens = cap;
@@ -2413,10 +2697,56 @@ function refillBotTokens(p, now) {
 // bomba (ex, ey em px) até o centro da casa — inclusive o alvo em pixel
 // fracionário e as bombas de outros bots/humanos (lidas do snapshot/room).
 // Perigo só dos eventos da arena: todos os anéis que ainda vão fechar (cada
-// casa vira parede no seu shrinkTimes[i]) e a parede azul marcada (vira parede
-// em wallPending.at). Sem cronograma (compatibilidade), usa nextShrinkAt na
+// casa vira parede no seu shrinkTimes[i]) e as casas marcadas pelo evento
+// especial (viram parede em events.pending.at). Sem cronograma (compatibilidade), usa nextShrinkAt na
 // borda atual de bounds.
-function arenaDangerMap(room) {
+// Limites do miolo projetados para o instante t (aplica os anéis agendados
+// até t a partir do estado atual). Usado para decidir a força do raio no
+// impacto (forte em ≥ 7×7; fraco em 7×5/5×5).
+function projectedBoundsAt(room, t) {
+  const ev = room.events;
+  if (!ev || !ev.bounds) return null;
+  const b = { l: ev.bounds.l, r: ev.bounds.r, t: ev.bounds.t, b: ev.bounds.b };
+  if (!ev.schedule) return b;
+  const target = RULES.SHRINK_BOUNDS;
+  const times = ev.schedule.shrinkTimes || [];
+  for (let i = ev.shrinkIdx || 0; i < times.length; i++) {
+    if (ev.startedAt + times[i] > t) break;
+    if (b.l < target.l) b.l += 1;
+    if (b.r > target.r) b.r -= 1;
+    if (b.t < target.t) b.t += 1;
+    if (b.b > target.b) b.b -= 1;
+  }
+  return b;
+}
+
+// Casas afetadas por um raio pendente (cruz de alcance 1 se forte no impacto;
+// só o alvo se fraco), recortadas nos limites do mapa.
+function boltAreaForStrike(room, s) {
+  const b = projectedBoundsAt(room, s.at) || room.events.bounds;
+  const strong = (b.r - b.l + 1) >= RULES.BOLT_WEAK_BELOW && (b.b - b.t + 1) >= RULES.BOLT_WEAK_BELOW;
+  const cells = [[s.x, s.y]];
+  if (strong) {
+    cells.push([s.x + 1, s.y], [s.x - 1, s.y], [s.x, s.y + 1], [s.x, s.y - 1]);
+  }
+  return cells.filter(([x, y]) => x >= 0 && y >= 0 && x < COLS && y < ROWS);
+}
+
+// Marca a área dos raios pendentes como perigo no instante do impacto. Bots
+// não-Robôs tratam a cruz/alvo como zona de perigo nos 2 s até o impacto;
+// bots Robô não precisam fugir (não levam Shock).
+function addBoltDanger(room, d, p) {
+  const ev = room.events;
+  if (!ev || ev.kind !== 'voltaic-gem' || !Array.isArray(ev.pending) || !ev.pending.length) return;
+  if (p && cleanChar(p.char) === 'robo') return;
+  for (const s of ev.pending) {
+    for (const [x, y] of boltAreaForStrike(room, s)) {
+      if (s.at < d[y][x]) d[y][x] = s.at;
+    }
+  }
+}
+
+function arenaDangerMap(room, p) {
   const d = Array.from({ length: ROWS }, () => new Float64Array(COLS).fill(Infinity));
   const evArena = room.events;
   if (evArena && evArena.bounds && !evArena.shrinkDone && evArena.schedule) {
@@ -2457,10 +2787,7 @@ function arenaDangerMap(room) {
       if (at < d[b.b][x]) d[b.b][x] = at;
     }
   }
-  if (evArena && evArena.wallPending && evArena.wallPending.cells) {
-    const riseAt = evArena.wallPending.at;
-    for (const [x, y] of evArena.wallPending.cells) if (riseAt < d[y][x]) d[y][x] = riseAt;
-  }
+  addBoltDanger(room, d, p);
   return d;
 }
 
@@ -2504,20 +2831,23 @@ function arenaCoreReach(room) {
   return reach;
 }
 
-function dangerMap(room, extraBomb, now) {
+function dangerMap(room, extraBomb, now, p) {
   // Fechamento da arena: o próximo anel que vira parede (aviso vermelho) vira
   // perigo a partir do instante do fechamento — os bots saem do anel antes de
   // ele fechar, em vez de serem esmagados como qualquer jogador distraído.
-  // Parede azul marcada (aviso de 3 s): a casa vira parede no instante do
-  // aviso e quem estiver nela é esmagado — conta como perigo a partir dali.
-  const d = arenaDangerMap(room);
+  const d = arenaDangerMap(room, p);
+  // v1.8: Robô Supercharged é imune a explosões de bombas comuns (inclusive
+  // as próprias) e atravessa essas chamas; só Nuke e anéis o ameaçam.
+  const immuneCommon = !!(p && cleanChar(p.char) === 'robo' && isSupercharged(p, now));
   // Chamas ativas bloqueiam a casa agora (não são "explosão futura"): marca o
   // instante atual, então nunca contam como destino seguro e são desviadas.
   for (const f of room.flames) {
+    if (immuneCommon && f.kind !== 'nuke') continue;
     if (f.until > now && now < d[f.y][f.x]) d[f.y][f.x] = now;
   }
   const bombs = extraBomb ? room.bombs.concat([extraBomb]) : room.bombs;
   for (const b of bombs) {
+    if (immuneCommon && b.kind !== 'nuke') continue;
     const t = b.explodeAt;
     if (b.kind === 'nuke') {
       const cen = bombCenter(b);
@@ -2568,8 +2898,8 @@ function botEscapeInfo(room, p, now, nukeNext) {
   const ghost = nukeNext
     ? { x: pcx, y: pcy, ex: p.x, ey: p.y, range: nukeRadiusFor(p), explodeAt: now + FUSE_MS, kind: 'nuke' }
     : { x: pcx, y: pcy, range: p.range, explodeAt: now + FUSE_MS, kind: 'default' };
-  const danger = dangerMap(room, ghost, now);
-  const stepMs = stepMsForPlayer(p);
+  const danger = dangerMap(room, ghost, now, p);
+  const stepMs = stepMsForPlayer(p, now);
   const exitMargin = stepMs + BOT_EXIT_MARGIN_MS;
   const deadline = botDeadline(now);
   const queue = [{ x: pcx, y: pcy, d: 0 }];
@@ -2606,10 +2936,10 @@ function canBombSafely(room, p, now) {
 // nenhum (tempo de chegada com margem). Retorna { cells, firstDir, safe }.
 // Sem rota segura, escolhe o corredor que mais atrasa a explosão.
 function botFleePath(room, p, now, danger) {
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const exitMargin = stepMs + BOT_EXIT_MARGIN_MS;
   const deadline = botDeadline(now);
-  const arenaDanger = arenaDangerMap(room);
+  const arenaDanger = arenaDangerMap(room, p);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const scx = p.cx, scy = p.cy;
   // Alcança o miolo final (5×5) a pé, sem quebrar tijolo? Quem já está ligado
@@ -2619,11 +2949,11 @@ function botFleePath(room, p, now, danger) {
   const coreReach = arenaCoreReach(room);
   const coreOk = !!coreReach[scy][scx];
   // "Casa segura" para a fuga: livre de bombas/chamas dentro do prazo, fora
-  // do próximo anel/parede azul que fecha nos próximos segundos e ligada ao
+  // do próximo anel/evento especial que fecha nos próximos segundos e ligada ao
   // miolo do mapa. Sem isso o bot parava em cima da fronteira do anel e
   // ficava oscilando até ser esmagado.
   const cellSafe = (x, y) => danger[y][x] > deadline && arenaDanger[y][x] > arenaCut && (!coreOk || coreReach[y][x]);
-  // O bot só atravessa casas que vão virar parede (anel/parede azul) quando
+  // O bot só atravessa casas que vão virar parede (anel/evento especial) quando
   // já está numa dessas casas e precisa sair para uma casa segura. Quem está
   // em casa segura nunca planeja uma rota que entra no anel.
   const startInArena = arenaDanger[scy][scx] <= arenaCut;
@@ -2700,7 +3030,7 @@ function botFleePath(room, p, now, danger) {
   }
   // Sem rota 100% segura: corre para a direção que deixa a caixa longe das
   // chamas/anel pelo maior tempo (avança enquanto o corredor continuar
-  // "menos pior"). Casa fora do anel/da parede azul vence qualquer casa que
+  // "menos pior"). Casa fora do anel/evento especial vence qualquer casa que
   // vai virar parede (mesmo que ela "demore mais" para fechar que a explosão):
   // entrar no anel é cair numa armadilha, não é fuga.
   let bestDir = 0;
@@ -2763,8 +3093,8 @@ function botNavigatePath(room, p, danger, lv, now) {
   const cfg = lv || BOT_LEVELS.medium;
   // Só passa por casas que continuam seguras depois de entrar, atravessar e
   // sair com folga (evita planejar rota através de um anel que vai fechar).
-  const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p);
-  const arenaDanger = arenaDangerMap(room);
+  const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
+  const arenaDanger = arenaDangerMap(room, p);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const enemyAdj = new Set();
   if (cfg.chase > 0) {
@@ -2805,7 +3135,7 @@ function botNavigatePath(room, p, danger, lv, now) {
         if (room.map[ny][nx] !== T_EMPTY) continue;
         if (bombAt(room, nx, ny)) continue;
         if (danger[ny][nx] <= deadline) continue;
-        if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/parede azul
+        if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/evento especial
         const k = key(nx, ny);
         if (seen.has(k)) continue;
         seen.add(k);
@@ -2834,8 +3164,8 @@ function botNavigate(room, p, danger, lv, now) {
 // algumas casas de distância e caminha até lá — explora o mapa em vez de ficar
 // parado, mas com pausas naturais entre um destino e outro.
 function botWanderPath(room, p, danger, now) {
-  const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p);
-  const arenaDanger = arenaDangerMap(room);
+  const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
+  const arenaDanger = arenaDangerMap(room, p);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const nodes = [{ x: p.cx, y: p.cy, d: 0, parent: -1 }];
   const seen = new Set([key(p.cx, p.cy)]);
@@ -2852,7 +3182,7 @@ function botWanderPath(room, p, danger, now) {
         if (room.map[ny][nx] !== T_EMPTY) continue;
         if (bombAt(room, nx, ny)) continue;
         if (danger[ny][nx] <= deadline) continue;
-        if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/parede azul
+        if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/evento especial
         const k = key(nx, ny);
         if (seen.has(k)) continue;
         seen.add(k);
@@ -2879,10 +3209,10 @@ function botReachPath(room, p, danger, now, tx, ty) {
   if (p.cx === tx && p.cy === ty) return [];
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
   if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
-  const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p);
-  const arenaDanger = arenaDangerMap(room);
+  const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
+  const arenaDanger = arenaDangerMap(room, p);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
-  if (arenaDanger[ty][tx] <= arenaCut) return null; // destino dentro do anel/parede azul
+  if (arenaDanger[ty][tx] <= arenaCut) return null; // destino dentro do anel/evento especial
   const nodes = [{ x: p.cx, y: p.cy, parent: -1 }];
   const seen = new Set([key(p.cx, p.cy)]);
   let head = 0;
@@ -2902,7 +3232,7 @@ function botReachPath(room, p, danger, now, tx, ty) {
       if (room.map[ny][nx] !== T_EMPTY) continue;
       if (bombAt(room, nx, ny)) continue;
       if (danger[ny][nx] <= deadline) continue;
-      if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/parede azul
+      if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/evento especial
       const k = key(nx, ny);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -2920,6 +3250,14 @@ function botWantsBomb(room, p, now) {
   for (const q of room.players.values()) {
     if (q === p || !q.inRound || !q.alive) continue;
     enemies.push(q);
+  }
+  // v1.8: Robô Supercharged é agressivo — planta cedo quando há um adversário
+  // vivo por perto (mesmo sem linha de fogo direta), para encurralar.
+  if (cleanChar(p.char) === 'robo' && isSupercharged(p, now)) {
+    for (const q of enemies) {
+      const d = Math.abs(q.cx - p.cx) + Math.abs(q.cy - p.cy);
+      if (d <= (p.range || 1) + 1) return true;
+    }
   }
   for (let dir = 1; dir <= 4; dir++) {
     const [dx, dy] = dirDelta(dir);
@@ -3083,8 +3421,11 @@ function botChooseNuke(room, p, now, danger, lv) {
   const here = best.d === 0 && Math.hypot(ex - p.x, ey - p.y) <= 1;
   // Precisa existir fuga a pé depois de lançar (mapa de perigo real + NUKE).
   const ghost = { x: best.cx, y: best.cy, ex, ey, range: radius, explodeAt: now + FUSE_MS, kind: 'nuke' };
-  const dghost = dangerMap(room, ghost, now);
-  const probe = { cx: best.cx, cy: best.cy, x: ex, y: ey, speed: p.speed, isBot: true, botLevel: p.botLevel };
+  const probe = {
+    cx: best.cx, cy: best.cy, x: ex, y: ey, speed: p.speed, isBot: true, botLevel: p.botLevel,
+    char: p.char, superchargedUntil: p.superchargedUntil, superchargedPotency: p.superchargedPotency,
+  };
+  const dghost = dangerMap(room, ghost, now, probe);
   const flee = botFleePath(room, probe, now, dghost);
   if (!flee.safe || !flee.cells.length) return null;
   return {
@@ -3137,7 +3478,7 @@ function botUpdateNukeHold(room, p, now) {
   const h = ai.nukeHold;
   const held = now - h.startedAt;
   // fogo chegando no ponto antes de completar a carga: aborta e foge
-  const danger = dangerMap(room, null, now);
+  const danger = dangerMap(room, null, now, p);
   const hitAt = dangerAtBox(danger, p.x, p.y);
   if (hitAt <= now + 80) {
     botAbortNuke(room, p, now, 'fogo');
@@ -3173,7 +3514,7 @@ function botUpdateNukeHold(room, p, now) {
   ai.nukeEvalAt = now + 800;
   ai.bombCooldown = Math.max(ai.bombCooldown, now + lv.nukeDelayMin + Math.random() * (lv.nukeDelayMax - lv.nukeDelayMin));
   // foge na hora com o mapa de perigo real (o próprio NUKE recém-plantado entra)
-  const after = dangerMap(room, null, now);
+  const after = dangerMap(room, null, now, p);
   botPlanFlee(room, p, now, after, true);
   ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
 }
@@ -3182,14 +3523,15 @@ function botUpdateNukeHold(room, p, now) {
 // explosões. `immediate` = fuga do próprio plantio (sem erro de deslize).
 function botPlanFlee(room, p, now, danger, immediate) {
   const ai = p.ai;
+  ai.boltSeek = null;
   const lv = botLv(p);
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   let res = botFleePath(room, p, now, danger);
   // Fácil (escapeSlip) às vezes se atrapalha e escolhe uma saída lateral que
   // não é a rota segura — desde que não seja entrar em chamas imediatas.
   if (!immediate && lv.escapeSlip && !ai.slipped && res.cells.length > 1 && Math.random() < lv.escapeSlip) {
     const opts = [];
-    const arenaDanger = arenaDangerMap(room);
+    const arenaDanger = arenaDangerMap(room, p);
     for (let dir = 1; dir <= 4; dir++) {
       const [dx, dy] = dirDelta(dir);
       const nx = p.cx + dx, ny = p.cy + dy;
@@ -3243,6 +3585,12 @@ function botRoboConsider(room, p, now, lv, trapped) {
   const ai = p.ai;
   if ((p.shieldUntil || 0) > now) return;
   if (now < (p.abilityReadyAt || 0)) return;
+  // v1.8: Robô Supercharged usa o Campo de Força sem economizar.
+  if (isSupercharged(p, now)) {
+    ai.shieldSetAt = now;
+    botUseAbility(room, p, p.dir || 2, now, { why: 'supercharged' });
+    return;
+  }
   if (ai.shieldPending && now < ai.shieldPending + 900) return;
   if (trapped) {
     ai.shieldSetAt = now;
@@ -3259,7 +3607,7 @@ function botRoboRiskyPlant(room, p, now, lv, info) {
   if (cleanChar(p.char) !== 'robo' || !info || !info.ok) return false;
   if ((p.shieldUntil || 0) > now) return true;
   if (now < (p.abilityReadyAt || 0)) return false;
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const margin = FUSE_MS - info.steps * stepMs;
   if (margin > 650) return false;
   if (Math.random() > botPrecisionOf(lv)) return false;
@@ -3274,7 +3622,7 @@ function botRoboRiskyPlant(room, p, now, lv, info) {
 function botBlinkBest(room, p, now, danger, goal) {
   const cfg = CHARS.maga;
   const deadline = botDeadline(now);
-  const arenaDanger = arenaDangerMap(room);
+  const arenaDanger = arenaDangerMap(room, p);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const px = p.cx, py = p.cy;
   const coreReach = arenaCoreReach(room);
@@ -3361,7 +3709,7 @@ function botBombEligibleToFreeze(b, now) {
 // em que a casa começa a queimar (inclui chamas ativas e o próximo anel do
 // fechamento da arena, como o dangerMap).
 // `mods`: Map(id -> { x?, y?, ex?, ey?, explodeAt?, remove? }).
-function botSimBombs(room, mods, now) {
+function botSimBombs(room, mods, now, p) {
   const list = [];
   for (const b of room.bombs) {
     if (b.exploding) continue;
@@ -3419,14 +3767,14 @@ function botSimBombs(room, mods, now) {
     const next = peekNextShrink(room);
     if (next) for (const [x, y] of next.cells) if (shrinkAt < danger[y][x]) danger[y][x] = shrinkAt;
   }
-  if (evArena && evArena.wallPending && evArena.wallPending.cells) {
-    const riseAt = evArena.wallPending.at;
-    for (const [x, y] of evArena.wallPending.cells) if (riseAt < danger[y][x]) danger[y][x] = riseAt;
-  }
+  addBoltDanger(room, danger, p);
+  const immuneCommon = !!(p && cleanChar(p.char) === 'robo' && isSupercharged(p, now));
   for (const f of room.flames) {
+    if (immuneCommon && f.kind !== 'nuke') continue;
     if (f.until > now && now < danger[f.y][f.x]) danger[f.y][f.x] = now;
   }
   for (const b of list) {
+    if (immuneCommon && b.kind !== 'nuke') continue;
     for (const k of b.blast) {
       const i = k.indexOf(',');
       const x = Number(k.slice(0, i));
@@ -3502,7 +3850,7 @@ function botTimedPath(room, p, danger, now, tx, ty, safetyMs) {
   if (p.cx === tx && p.cy === ty) return [];
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
   if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const margin = safetyMs != null ? safetyMs : 0;
   const nodes = [{ x: p.cx, y: p.cy, parent: -1, d: 0 }];
   const seen = new Set([key(p.cx, p.cy)]);
@@ -3542,7 +3890,7 @@ function botTimedPath(room, p, danger, now, tx, ty, safetyMs) {
 // Para "morte garantida" o inimigo é tratado como perfeito: anda desde já, na
 // velocidade máxima, sem latência de reação.
 function botEnemyReachable(room, q, now, T, sim) {
-  const stepMs = stepMsForPlayer(q);
+  const stepMs = stepMsForPlayer(q, now);
   const total = Math.max(0, Math.floor((T - now) / stepMs));
   const blocked = new Set(sim.bombs.map((b) => key(b.x, b.y)));
   const free = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS && room.map[y][x] === T_EMPTY && !blocked.has(key(x, y));
@@ -3610,7 +3958,7 @@ function botLethalCoverageAt(sim, T) {
 // empurrar a bomba antes dela explodir em T? (empurrar exige ficar a 1 casa de
 // distância; o primeiro empurrão é imediato.)
 function botEnemyReachesNeighbor(room, q, now, T, sim, tx, ty) {
-  const stepMs = stepMsForPlayer(q);
+  const stepMs = stepMsForPlayer(q, now);
   const budget = Math.floor((T - now - CHARS.neve.pushMs) / stepMs);
   if (budget < 0) return false;
   const nbrs = new Set();
@@ -3650,7 +3998,7 @@ function botEnemyDoomedAtFuse(room, q, now, b) {
   if (!b || b.kind === 'nuke') return false;
   const T = b.explodeAt;
   if (!(T > now)) return false;
-  const sim = botSimBombs(room, null, now);
+  const sim = botSimBombs(room, null, now, q);
   if (cleanChar(q.char) === 'neve' && botEnemyReachesNeighbor(room, q, now, T, sim, b.x, b.y)) return false;
   const reach = botEnemyReachable(room, q, now, T, sim);
   const cov = botLethalCoverageAt(sim, T);
@@ -3681,7 +4029,7 @@ function botNevePushEta(p, sx, sy, walk, stepMs) {
 // preferida, mais inimigos condenados, mais margem) para o pior.
 function botNeveKillPlans(room, p, now, safetyMs, lv) {
   const plans = [];
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const T = now + CHARS.neve.freezeMs;
   const deadline = botDeadline(now);
   const pushMs = CHARS.neve.pushMs;
@@ -3709,7 +4057,7 @@ function botNeveKillPlans(room, p, now, safetyMs, lv) {
       }
       if (!corridor) continue;
       // Caminho até a casa de apoio (atrás da bomba) considerando as OUTRAS bombas.
-      const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now);
+      const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now, p);
       const walk = botTimedPath(room, p, simOthers.danger, now, sx, sy, safetyMs);
       if (!walk) continue;
       const t0 = now + botNevePushEta(p, sx, sy, walk, stepMs); // chegar ao apoio, encostar e empurrar
@@ -3720,7 +4068,7 @@ function botNeveKillPlans(room, p, now, safetyMs, lv) {
         const Fx = b.x + dx * k, Fy = b.y + dy * k;
         const sim = botSimBombs(room, new Map([[b.id, {
           x: Fx, y: Fy, ex: (Fx + 0.5) * TILE, ey: (Fy + 0.5) * TILE, explodeAt: T,
-        }]]), now);
+        }]]), now, p);
         // Enquanto espera a recarga do empurrão, o bot fica nas casas B0..B(k-2).
         let waitSafe = true;
         for (let i = 0; i <= k - 2; i++) {
@@ -3770,9 +4118,9 @@ function botNeveKillPlans(room, p, now, safetyMs, lv) {
 // e congelá-la (novo prazo = now + freezeMs, com cadeias) cria uma fuga viável
 // com a margem pedida. A bomba escolhida é a de pavio mais apertado que resolve.
 function botNeveFindSave(room, p, now, safetyMs) {
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const deadline = botDeadline(now);
-  const simNow = botSimBombs(room, null, now);
+  const simNow = botSimBombs(room, null, now, p);
   if (botTimedEscape(room, p.cx, p.cy, now, simNow, stepMs, now, safetyMs, deadline).ok) return null;
   const T = now + CHARS.neve.freezeMs;
   let best = null;
@@ -3786,7 +4134,7 @@ function botNeveFindSave(room, p, now, safetyMs) {
       const owner = room.players.get(b.ownerId);
       if (owner && owner.inRound && owner.alive && botEnemyDoomedAtFuse(room, owner, now, b)) continue;
     }
-    const sim = botSimBombs(room, new Map([[b.id, { explodeAt: T }]]), now);
+    const sim = botSimBombs(room, new Map([[b.id, { explodeAt: T }]]), now, p);
     const esc = botTimedEscape(room, p.cx, p.cy, now, sim, stepMs, now, safetyMs, deadline);
     if (!esc.ok) continue;
     const score = -b.explodeAt - esc.steps * 15;
@@ -3878,7 +4226,7 @@ function botNeveFindBlock(room, p, now, safetyMs) {
       const owner = room.players.get(b.ownerId);
       if (owner && owner.inRound && owner.alive && botEnemyDoomedAtFuse(room, owner, now, b)) continue;
     }
-    const sim = botSimBombs(room, new Map([[b.id, { explodeAt: T }]]), now);
+    const sim = botSimBombs(room, new Map([[b.id, { explodeAt: T }]]), now, p);
     if (dangerAtBox(sim.danger, p.x, p.y) <= deadline) continue; // fuga garantida: fora de todo perigo
     const gain = botNeveBlockGain(room, p, b, now);
     if (gain <= 0) continue;
@@ -4079,7 +4427,7 @@ function botNeveRunPlan(room, p, now, danger, lv) {
     return false;
   }
   const remaining = pg.k - pushedNow;
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const deadline = botDeadline(now);
   const T = b.explodeAt; // congelar não renova o pavio
   if (T <= now + 150) { ai.nevePlan = null; return false; }
@@ -4090,7 +4438,7 @@ function botNeveRunPlan(room, p, now, danger, lv) {
   if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) { ai.nevePlan = null; return false; }
   // As OUTRAS bombas continuam valendo; a congelada do plano não conta como
   // ameaça enquanto o plano estiver de pé (o timing abaixo garante a saída).
-  const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now);
+  const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now, p);
   const walk = botTimedPath(room, p, simOthers.danger, now, sx, sy, safetyMs);
   if (!walk) { ai.nevePlan = null; return false; }
   // Instante realista do próximo empurrão: quando o bot chega à casa de apoio,
@@ -4109,7 +4457,7 @@ function botNeveRunPlan(room, p, now, danger, lv) {
   }
   const simFinal = botSimBombs(room, new Map([[b.id, {
     x: F.x, y: F.y, ex: (F.x + 0.5) * TILE, ey: (F.y + 0.5) * TILE, explodeAt: T,
-  }]]), now);
+  }]]), now, p);
   const ex = F.x - 2 * dx, ey = F.y - 2 * dy;
   const esc = botTimedEscape(room, ex, ey, tLast, simFinal, stepMs, now, safetyMs, deadline);
   if (!esc.ok) { ai.nevePlan = null; return false; }
@@ -4194,7 +4542,7 @@ function botNearestPowerupCell(room, p, danger, now) {
 // da própria bomba é validada por botEscapeInfo na casa do plantio.
 function botArenaBreakout(room, p, now, arenaDanger) {
   const ai = p.ai;
-  const stepMs = stepMsForPlayer(p);
+  const stepMs = stepMsForPlayer(p, now);
   const exitMargin = stepMs + BOT_EXIT_MARGIN_MS;
   const scx = p.cx, scy = p.cy;
   const core = RULES.SHRINK_BOUNDS;
@@ -4310,23 +4658,120 @@ function botArenaBreakout(room, p, now, arenaDanger) {
   return 2; // bomba plantada
 }
 
+// v1.8: bot Robô — busca o alvo de um raio pendente para virar Supercharged.
+// Só vale se o alvo é chão vazio, sem bomba/chama iminente e alcançável a pé
+// com folga antes do impacto. Se já estiver Supercharged, só busca quando o
+// efeito atual está perto de acabar e a potência nova é >= a atual.
+function botBoltCellClear(room, tx, ty, at, now) {
+  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return false;
+  if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return false;
+  for (const f of room.flames) {
+    if (f.until > now && f.x === tx && f.y === ty) return false;
+  }
+  for (const b of room.bombs) {
+    if (b.exploding) continue;
+    let hits = false;
+    if (b.kind === 'nuke') {
+      const cen = bombCenter(b);
+      for (const [x, y] of nukeBlastCellsAt(cen.ex, cen.ey, b.range || NUKE_RADIUS, room.map)) {
+        if (x === tx && y === ty) { hits = true; break; }
+      }
+    } else if (b.x === tx && b.y === ty) {
+      hits = true;
+    } else {
+      for (let dir = 1; dir <= 4 && !hits; dir++) {
+        const [dx, dy] = dirDelta(dir);
+        for (let i = 1; i <= b.range; i++) {
+          const x = b.x + dx * i, y = b.y + dy * i;
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+          const tile = room.map[y][x];
+          if (tile === T_WALL) break;
+          if (x === tx && y === ty) { hits = true; break; }
+          if (tile === T_BRICK) break;
+          if (bombAt(room, x, y)) break;
+        }
+      }
+    }
+    if (hits && b.explodeAt <= at + 250) return false;
+  }
+  return true;
+}
+
+function botBoltSeekTarget(room, p, now, danger) {
+  if (cleanChar(p.char) !== 'robo' || !p.alive || !p.inRound) return null;
+  const ev = room.events;
+  if (!ev || ev.kind !== 'voltaic-gem' || !Array.isArray(ev.pending) || !ev.pending.length) return null;
+  const already = isSupercharged(p, now);
+  if (already) {
+    const rem = Math.max(0, p.superchargedUntil - now);
+    const nearEnd = rem <= Math.max(1200, (p.superchargedTotal || 1) * 0.35);
+    if (!nearEnd) return null;
+  }
+  for (const s of ev.pending) {
+    if (s.at <= now) continue;
+    if (already && s.potency < (p.superchargedPotency || 0) - 1e-9) continue;
+    const tx = s.x, ty = s.y;
+    if (!botBoltCellClear(room, tx, ty, s.at, now)) continue;
+    if (p.cx === tx && p.cy === ty) return { x: tx, y: ty, at: s.at, potency: s.potency, path: [] };
+    const path = botReachPath(room, p, danger, now, tx, ty);
+    if (path == null) continue;
+    const stepMs = stepMsForPlayer(p, now);
+    const travel = (path.length + 1) * stepMs;
+    if (now + travel + 250 > s.at) continue; // não chega com folga antes do impacto
+    return { x: tx, y: ty, at: s.at, potency: s.potency, path };
+  }
+  return null;
+}
+
+// Adversário vivo mais próximo (distância Manhattan em casas).
+function botNearestEnemy(room, p) {
+  let best = null;
+  let bd = Infinity;
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    const d = Math.abs(q.cx - p.cx) + Math.abs(q.cy - p.cy);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+}
+
+// Rota de caça do Robô Supercharged: casa livre mais próxima do adversário
+// (a própria casa dele ou vizinhança a até 2 casas) alcançável a pé.
+function botHuntPath(room, p, danger, now, tgt) {
+  let best = null;
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (Math.abs(dx) + Math.abs(dy) > 2) continue;
+      const tx = tgt.cx + dx, ty = tgt.cy + dy;
+      if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) continue;
+      if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) continue;
+      const path = botReachPath(room, p, danger, now, tx, ty);
+      if (path == null) continue;
+      const score = path.length + (Math.abs(dx) + Math.abs(dy)) * 0.01;
+      if (!best || score < best.score) best = { x: tx, y: ty, path, score };
+    }
+  }
+  return best;
+}
+
 function botThink(room, p, now) {
   const ai = p.ai;
   const lv = botLv(p);
+  if (p.stunUntil && now < p.stunUntil) { p.inputDir = 0; return; }
   if (ai.nukeHold) return;
   // já está indo para um ponto de lançamento: mantém o trajeto até a avaliação
   if (ai.mode === 'nukeGo' && ai.path.length && now < ai.nukeEvalAt) {
     ai.thinkAt = Math.min(ai.nukeEvalAt, now + 100);
     return;
   }
-  const danger = dangerMap(room, null, now);
-  const arenaDanger = arenaDangerMap(room);
+  const danger = dangerMap(room, null, now, p);
+  const arenaDanger = arenaDangerMap(room, p);
   const deadline = botDeadline(now);
   const char = cleanChar(p.char);
   let inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
   // Zona de fuga da arena: casa atual (ou encostada na caixa) que vira parede
-  // nos próximos BOT_ARENA_AVOID_MS (próximo anel do fechamento ou parede azul
-  // marcada). O bot sai com antecedência — atravessar o corredor do anel pode
+  // nos próximos BOT_ARENA_AVOID_MS (próximo anel do fechamento ou evento especial
+  // marcado). O bot sai com antecedência — atravessar o corredor do anel pode
   // exigir contornar tijolos, e o fechamento mata pela caixa (HALF = 13 px).
   const arenaThreat = dangerAtBox(arenaDanger, p.x, p.y) < now + BOT_ARENA_AVOID_MS;
   // Boneco de Neve com plano de abate forçado (B) já validado e congelado: o
@@ -4348,7 +4793,7 @@ function botThink(room, p, now) {
       // (que já inclui a fuga depois do último empurrão): executa o plano.
       if (botNeveFreeze(room, p, now, danger, lv, true)) {
         if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return;
-        botPlanFlee(room, p, now, dangerMap(room, null, now), false);
+        botPlanFlee(room, p, now, dangerMap(room, null, now, p), false);
         ai.thinkAt = now + 90;
         return;
       }
@@ -4361,7 +4806,7 @@ function botThink(room, p, now) {
       const broke = botArenaBreakout(room, p, now, arenaDanger);
       if (broke) {
         // 1 = só andando até o ponto de plantio (mantém ai.path); 2 = plantou.
-        if (broke === 2) botPlanFlee(room, p, now, dangerMap(room, null, now), true);
+        if (broke === 2) botPlanFlee(room, p, now, dangerMap(room, null, now, p), true);
         ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
         return;
       }
@@ -4393,6 +4838,27 @@ function botThink(room, p, now) {
   ai.fleeing = false;
   ai.slipped = false;
   if (ai.mode === 'flee') { ai.mode = 'idle'; ai.path.length = 0; }
+
+  // ---- v1.8: Robô busca o alvo do raio pendente (modo "buscar raio") ----
+  if (char === 'robo' && !p.ai.boltSeek) {
+    const seek = botBoltSeekTarget(room, p, now, danger);
+    if (seek) {
+      ai.path = (seek.path && seek.path.length)
+        ? seek.path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }))
+        : [{ x: (seek.x + 0.5) * TILE, y: (seek.y + 0.5) * TILE }];
+      ai.boltSeek = { x: seek.x, y: seek.y, at: seek.at, potency: seek.potency };
+      ai.mode = 'boltSeek';
+      ai.fleeing = false;
+      ai.waitUntil = 0;
+      ai.thinkAt = now + 120;
+      traceBot(room, { t: 'boltSeek', id: p.id, x: seek.x, y: seek.y, at: seek.at, now });
+      return;
+    }
+  }
+
+  // ---- v1.8: Robô Supercharged — agressivo (escudo sem economizar) ----
+  const superRobo = char === 'robo' && isSupercharged(p, now);
+  if (superRobo) botRoboConsider(room, p, now, lv, false);
 
   // ---- Boneco de Neve: B) abate forçado · C) bloqueio tático · D) guardar ----
   if (char === 'neve') {
@@ -4444,16 +4910,38 @@ function botThink(room, p, now) {
     now >= ai.bombCooldown &&
     canPlantBomb(p) && p.activeBombs < MAX_BOMBS &&
     botWantsBomb(room, p, now) &&
-    Math.random() < lv.bombChance
+    (superRobo || Math.random() < lv.bombChance)
   ) {
     const info = botEscapeInfo(room, p, now, false);
     if (info.ok) {
       botRoboRiskyPlant(room, p, now, lv, info);
       if (placeBomb(room, p, now, null)) {
-        ai.bombCooldown = now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
-        const after = dangerMap(room, null, now);
+        ai.bombCooldown = superRobo
+          ? now + 150 + Math.round((1 - botPrecisionOf(lv)) * 500)
+          : now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
+        const after = dangerMap(room, null, now, p);
         botPlanFlee(room, p, now, after, true);
         ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+        return;
+      }
+    }
+  }
+
+  // ---- v1.8: Robô Supercharged persegue o adversário vivo mais próximo ----
+  if (superRobo) {
+    const tgt = botNearestEnemy(room, p);
+    if (tgt) {
+      const hunt = botHuntPath(room, p, danger, now, tgt);
+      if (hunt) {
+        if (hunt.path.length) {
+          ai.path = hunt.path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+        } else {
+          ai.path = [{ x: (hunt.x + 0.5) * TILE, y: (hunt.y + 0.5) * TILE }];
+        }
+        ai.mode = 'hunt';
+        ai.goal = { x: tgt.cx, y: tgt.cy };
+        ai.waitUntil = 0;
+        ai.thinkAt = now + 110;
         return;
       }
     }
@@ -4511,6 +4999,49 @@ function botThink(room, p, now) {
 // cadência do nível e o andar contínuo por waypoints até o próximo.
 function updateBotContinuous(room, p, now, dt) {
   const ai = p.ai;
+  // v1.8: durante o stun do Shock o bot não age (não anda, não planta, não
+  // usa habilidade nem Nuke); depois volta a agir com a lentidão.
+  if (p.stunUntil && now < p.stunUntil) {
+    p.inputDir = 0;
+    if (ai.nukeHold) { ai.nukeHold = null; ai.nukeArmedAt = 0; }
+    ai.shieldPending = 0;
+    return;
+  }
+  // Modo "buscar raio": segue até a casa alvo e espera parado o impacto.
+  if (ai.boltSeek) {
+    const s = ai.boltSeek;
+    const ev = room.events;
+    const live = !!(ev && Array.isArray(ev.pending) &&
+      ev.pending.some((q) => q.x === s.x && q.y === s.y && Math.abs(q.at - s.at) < 0.5));
+    const dNow = live ? dangerAtBox(dangerMap(room, null, now, p), p.x, p.y) : Infinity;
+    const abortSeek = live && now < s.at - 100 && dNow < now + 800;
+    if (!live || now >= s.at + 80 || abortSeek) {
+      ai.boltSeek = null;
+      if (ai.mode === 'boltSeek') { ai.mode = 'idle'; ai.path.length = 0; }
+      ai.thinkAt = now;
+    } else {
+      const tx = (s.x + 0.5) * TILE, ty = (s.y + 0.5) * TILE;
+      if (Math.hypot(p.x - tx, p.y - ty) <= 3) {
+        p.inputDir = 0;
+        return;
+      }
+      if (now >= ai.thinkAt) {
+        const danger = dangerMap(room, null, now, p);
+        const path = botReachPath(room, p, danger, now, s.x, s.y);
+        if (path && path.length) {
+          ai.path = path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+        } else {
+          ai.path = [{ x: tx, y: ty }];
+        }
+        ai.thinkAt = now + 140;
+      }
+      if (!ai.path.length) ai.path = [{ x: tx, y: ty }];
+      if (now < ai.waitUntil) { p.inputDir = 0; return; }
+      botFollowPath(room, p, now, dt);
+      botStuckCheck(room, p, now);
+      return;
+    }
+  }
   if (ai.nukeHold) {
     p.inputDir = 0;
     botUpdateNukeHold(room, p, now);
@@ -4542,7 +5073,7 @@ function updateBotContinuous(room, p, now, dt) {
 // ao chegar num waypoint, o restante do tempo do tick segue para o próximo.
 function botFollowPath(room, p, now, dt) {
   const ai = p.ai;
-  const v = botSpeedPxPerMs(p);
+  const v = botSpeedPxPerMs(p, now);
   refillBotTokens(p, now);
   let budget = Math.min(v * dt, p.moveTokens);
   let guard = 0;
@@ -5076,7 +5607,8 @@ function handleMessage(ws, msg, now) {
       // Mapa e tempo limite só podem ser trocados no lobby (valem para a
       // próxima partida); durante a partida ficam travados no que começou.
       if (room.phase === 'lobby') {
-        if (raw.mapId !== undefined) next.mapId = MAP_REGISTRY.cleanMapId(raw.mapId);
+        // No Render real o mapa bloqueado nunca entra (nem por pedido manual).
+        if (raw.mapId !== undefined) next.mapId = allowedMapId(raw.mapId);
         if (raw.timeLimitSec !== undefined) next.timeLimitSec = RULES.cleanTimeLimitSec(raw.timeLimitSec);
       }
       const turnedOff = room.settings.allowSpectators && !next.allowSpectators;
@@ -5329,6 +5861,7 @@ module.exports = {
   updateArenaEvents,
   arenaEventInfo,
   peekNextShrink,
+  createRoundEvents: arenaEvents.createRoundEvents,
   dangerMap,
   canBombSafely,
   botEscapeDir,
@@ -5383,5 +5916,20 @@ module.exports = {
   getFuseMs: () => FUSE_MS,
   setFuseMs: (v) => { FUSE_MS = v; },
   stepMsForPlayer,
+  playerSpeedPxPerMs,
+  speedMultFor,
+  isSupercharged,
+  updateTemporaryBuffs,
+  applyShock,
+  applySupercharged,
+  endSupercharged,
+  cutSupercharged,
+  nukeHitSupercharged,
+  killCheck,
+  processExplosions,
+  projectedBoundsAt,
+  boltAreaForStrike,
+  addBoltDanger,
+  botBoltSeekTarget,
 };
 

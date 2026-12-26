@@ -1,36 +1,40 @@
-# Instruções obrigatórias para agentes de IA — Bombarena
+# Instruções para agentes de IA — Bombarena
 
-## SEMPRE testar as implementações in-game
+Objetivo: entregar cada pedido do usuário **correto, verificado in-game e no menor tempo possível**. Velocidade vem de não desperdiçar passos — nunca de pular a verificação.
 
-Nenhuma alteração pode ser considerada concluída apenas porque os testes automatizados ou estáticos passaram. Antes de finalizar qualquer tarefa, a IA **DEVE** testar a implementação **dentro do jogo rodando de verdade**, no navegador.
+## Ritmo: rápido e direto
 
-### Fluxo mínimo obrigatório
+- **Não perguntar o que dá para descobrir no código.** Se o pedido é claro, começar a executar na hora (sem plano longo nem confirmação).
+- **Ler só o necessário:** `grep` para localizar o trecho, depois `read` apenas da região relevante. Não reler arquivos inteiros nem o `README.md` todo — ele só é referência sob demanda.
+- **Paralelizar:** disparar em uma mesma leva todas as leituras, buscas e edições independentes.
+- **Agrupar:** fazer todas as edições relacionadas antes de testar; não rodar a mesma suíte entre edições intermediárias.
+- **Alteração mínima:** mexer só no que o pedido exige, no estilo do código ao redor. Sem refatorações, renomeações, reformatações ou "melhorias" não pedidas.
+- **Reutilizar o servidor:** checar antes se já há servidor nas portas `3000`/`3999` e reaproveitá-lo; senão subir o servidor real uma vez por tarefa (em background) e reutilizá-lo em todas as verificações daquela tarefa.
+- **Sem repetição:** um teste automatizado + uma rodada de verificação in-game por mudança; só repetir o que falhou.
+- **Falha de baseline não é sua:** se um teste falhar, verificar se já falhava antes da mudança (ex.: rodar em `git stash` ou comparar com o commit anterior). Se for pré-existente, registrar no relato e seguir — não consertar o que não foi pedido.
 
-1. **Rodar os testes automatizados** do projeto (`npm test` ou `node test/smoke.js`).
-2. **Subir o servidor real** (`npm start` ou `node server.js`) e abrir o jogo no navegador (por padrão, `http://localhost:3000`).
-3. **Jogar/verificar o fluxo afetado dentro da partida**, não só no lobby ou por inspeção de HTML/CSS:
-   - criar sala, adicionar bots se necessário e iniciar a partida;
-   - executar a ação alterada e conferir comportamento, estado do servidor/snapshot, animação, som, HUD e console do navegador;
-   - confirmar que a correção realmente resolve o problema relatado e que não quebrou os fluxos vizinhos.
-4. **Para qualquer mudança visual, de HUD, botões ou layout**, testar em viewports reais:
-   - desktop;
-   - celular em retrato;
-   - celular em paisagem (deitado), que é onde bugs de posicionamento costumam aparecer.
-   Conferir sobreposição com a arena, corte de texto, botões fora da tela, áreas de toque e legibilidade.
-5. **Para mudanças de regras, rede ou servidor**, validar também no cliente in-game que a previsão local, os snapshots, os avisos e os efeitos visuais/sonoros refletem a mudança.
-6. **Não usar apenas testes estáticos/regex como prova de UI.** Eles não detectam botão flutuando sobre a arena, layout quebrado, overflow ou interação ruim.
-7. Se não for possível testar in-game no ambiente (ex.: navegador indisponível), **dizer isso explicitamente**, listar o que ficou sem verificação e **não afirmar que a tarefa está pronta/testada**.
+## Teste obrigatório in-game
 
-### Relato final
+Nada está concluído só porque `npm test` passou. Antes de finalizar, a mudança **DEVE** ser exercitada no jogo real, no navegador (ferramentas de navegador disponíveis na sessão).
 
-Ao terminar, informar de forma curta:
-- quais testes automatizados foram executados e o resultado;
-- o que foi verificado in-game (cenários, telas e viewports testados);
-- qualquer limitação de verificação encontrada.
+1. **Testes automatizados:** `node test/smoke.js` (porta `3999`). Se já falhar no baseline, registrar a falha e validar a mudança com um teste direcionado + in-game.
+2. **Servidor real:** `node server.js` (porta `3000`, `http://localhost:3000`) e abrir no navegador.
+3. **Dentro da partida**, não só no lobby/HTML/CSS: criar sala → adicionar bots se preciso → iniciar → executar a ação alterada e conferir comportamento, snapshot/estado, animação, som, HUD e console. Confirmar que o problema relatado sumiu e que o fluxo vizinho não quebrou.
+   - **Receita da UI:** modal de apelido (primeira visita, não dá para pular) → **Criar Sala** → escolher tipo (**Pública**/**Código**/**Privada**) → **Criar sala** → no lobby, clicar numa **vaga livre** e escolher o bot → **▶ Iniciar partida**. No lobby, **⚙ Configurações da sala** ajusta mapa/tempo/permissões (só anfitrião).
+4. **Mudanças visuais (HUD, botões, layout):** verificar em **desktop**, **celular em retrato** e **celular em paisagem** (onde bugs de posição aparecem). Conferir sobreposição com a arena, corte de texto, botões fora da tela, áreas de toque e legibilidade. Capturar screenshots das evidências.
+5. **Regras, rede ou servidor:** validar no cliente in-game que previsão local, snapshots, avisos e efeitos visuais/sonoros refletem a mudança.
+6. **Nunca** usar só teste estático/regex como prova de UI.
+7. Se o ambiente impedir o teste in-game (ex.: navegador indisponível), dizer explicitamente, listar o que ficou sem verificação e **não** afirmar que está pronta/testada.
 
-### Observações do ambiente local
+## Relato final (curto)
 
-- O projeto Bombarena fica em `bomberman/`.
-- Os testes automatizados (`test/smoke.js`) usam a porta `3999`.
-- Se `npm`/`node` não estiverem no `PATH` desta máquina, o executável fica em `C:\Users\Usuario\AppData\Local\Programs\nodejs\node.exe` (use o caminho completo para rodar `node server.js` e `node test/smoke.js`).
-- Use as ferramentas de navegador disponíveis (por exemplo, a skill `browser` do OpenCode) para abrir, interagir e tirar screenshots do jogo real.
+- Testes automatizados executados e resultado.
+- O que foi verificado in-game (cenários, telas, viewports).
+- Limitações de verificação, se houver.
+
+## Ambiente local
+
+- Projeto em `bomberman/` (Node + WebSocket + Canvas, sem build step).
+- `node`/`npm` fora do `PATH`? Usar o caminho completo: `C:\Users\Usuario\AppData\Local\Programs\nodejs\node.exe`.
+- Portas: testes `3999`, jogo `3000`.
+- Navegador: usar as ferramentas de navegador disponíveis na sessão para abrir, interagir, ler console e tirar screenshots. Se não houver nenhuma, aplicar a regra 7 e dizer isso no relato.

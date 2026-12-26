@@ -263,21 +263,24 @@ async function testRoomWithBots() {
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(
-    typeof s0.event.walls.nextIn === 'number' && typeof s0.event.shrinkIn === 'number' && typeof s0.event.limitIn === 'number' &&
-      s0.event.walls.pending === null && s0.event.walls.total === 5 && s0.event.ringCount === 4 &&
-      s0.event.limitMs === 90000,
-    'snapshot traz tempo limite (1:30 padrão), contagem do fechamento e paredes azuis (5 colocações, 4 anéis)'
+    typeof s0.event.strikes.nextIn === 'number' && typeof s0.event.shrinkIn === 'number' && typeof s0.event.limitIn === 'number' &&
+      s0.event.kind === 'voltaic-gem' && s0.event.name === 'Raio da Arena Voltaica' &&
+      !('icon' in s0.event) && !('tone' in s0.event) && !('pendingLabel' in s0.event) && !('nextLabel' in s0.event) &&
+      Array.isArray(s0.event.strikes.pending) && s0.event.strikes.pending.length === 0 &&
+      s0.event.strikes.total === 28 && s0.event.strikes.placed === 0 && s0.event.strikes.marking === false &&
+      s0.event.ringCount === 4 && s0.event.limitMs === 90000,
+    'v1.8.0: snapshot do mapa padrão (Arena Voltaica) traz tempo limite (1:30), 4 anéis e o evento Raio da Arena Voltaica (28 raios em 1:30; sem icon/tone/labels; strikes.pending é array vazio)'
   );
   assert(
     Array.isArray(s0.event.nextSides) && s0.event.nextSides.join(',') === 'l,r,t,b' && s0.event.bounds &&
       s0.event.bounds.l === 1 && s0.event.bounds.r === 13 && s0.event.bounds.t === 1 && s0.event.bounds.b === 11 &&
-      s0.event.wallWarnMs === 3000 && s0.event.wallCadenceMs === 4000,
-    'snapshot traz o aviso antecipado da área que vai fechar (1 bloco de cada lado) e das paredes azuis (3 s de aviso, 4 s de cadência)'
+      s0.event.strikes.warnMs === 2000 && !('cadenceMs' in s0.event.strikes),
+    'snapshot traz o aviso antecipado da área que vai fechar (1 bloco de cada lado) e o aviso de 2 s do raio (sem cadenceMs)'
   );
   assert(
     s0.event.shrinkPreviewMs === 5000 && s0.event.shrinkIn > 0 && s0.event.shrinkIn <= 30000 &&
-      s0.event.walls.nextIn > 0 && s0.event.walls.nextIn <= 70500,
-    'fechamento começa em T/3 (0:30 no limite padrão de 1:30), com prévia de min(10 s, intervalo/2) = 5 s; paredes azuis de 3T/4+3 s (70,5 s) até T−3 s'
+      s0.event.strikes.nextIn > 0 && s0.event.strikes.nextIn <= 24500,
+    'fechamento começa em T/3 (0:30 no limite padrão de 1:30), com prévia de min(10 s, intervalo/2) = 5 s; primeiro impacto do raio em T/4 + 2 s = 24,5 s (marcação em T/4 = 22,5 s)'
   );
 
   // Movimento contínuo por pixel: Bia sobe 24 px (metade de uma casa) e para entre casas.
@@ -409,14 +412,20 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.6.1',
-    'healthz informa a versão do jogo (v1.6.1)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.7.0',
+    'healthz informa a versão do jogo (v1.7.0)'
   );
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '90,120,150,180' &&
-      health.defaultTimeLimitSec === 90 && Array.isArray(health.mapIds) && health.mapIds.includes('arena-voltaica') &&
-      health.defaultMapId === 'arena-voltaica' && health.wallWarnMs === 3000 && health.wallCadenceMs === 4000,
-    'healthz informa tempo limite (90–180 s, padrão 90), mapas (arena-voltaica) e aviso/cadência das paredes azuis (3 s / 4 s)'
+      health.defaultTimeLimitSec === 90 && Array.isArray(health.mapIds) && health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados') &&
+      health.mapIds.length === 2 && health.defaultMapId === 'arena-voltaica' &&
+      !('gemWarnMs' in health) && !('gemCadenceMs' in health) &&
+      health.boltWarnMs === 2000 && health.boltBaseIntervalMs === 5000 && health.boltMinIntervalMs === 2000 &&
+      health.boltIntervalDecay === 0.8 && health.boltEndGuardMs === 3000 && health.boltBaseSuperchargedMs === 6000 &&
+      health.boltSpeedBonus === 1.5 && health.boltCdReduction === 0.3 && health.boltStunMs === 1000 &&
+      health.boltShockMs === 3000 && health.boltShockSlow === 0.5 && health.boltWeakBelow === 7 &&
+      health.nukeDazeMs === 3000 && health.nukeDazeMin === 0.01 && health.nukeDazeMax === 0.2,
+    'v1.8.0: healthz informa tempo limite (90–180 s, padrão 90), mapas (arena-voltaica + campos-gramados) e as constantes do Raio (aviso 2 s, base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, +150% velocidade, −30% CD, Shock 1 s/3 s/−50%, fraco <7, Atordoamento 3 s/1%–20%) — sem gemWarnMs/gemCadenceMs'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -795,7 +804,7 @@ async function testLobbyDisconnectFreesSlot() {
 }
 
 async function testArenaEvents() {
-  console.log('\n[5] Eventos da arena v1.6: fechamento em anéis, paredes azuis com aviso, mapa/tempo e empate');
+  console.log('\n[5] Eventos da arena: fechamento em anéis, Campos Gramados sem evento especial, mapa/tempo e empate');
   const PORT2 = 3998;
   const BASE2 = `http://127.0.0.1:${PORT2}`;
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
@@ -812,13 +821,15 @@ async function testArenaEvents() {
     const a = await TestClient.connect(url);
     a.send({
       t: 'create', name: 'Ana', pid: 'evtana12345',
-      settings: { timeLimitSec: 90, mapId: 'arena-voltaica', visibility: 'public' },
+      // v1.8.0: Campos Gramados não tem evento especial (só anéis); a Arena
+      // Voltaica tem o Raio da Arena Voltaica.
+      settings: { timeLimitSec: 90, mapId: 'campos-gramados', visibility: 'public' },
     });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana');
     const code = ja.code;
     assert(
-      ja.settings && ja.settings.timeLimitSec === 90 && ja.settings.mapId === 'arena-voltaica',
-      'anfitriã cria a sala com mapa arena-voltaica e tempo limite de 1:30 (90 s)'
+      ja.settings && ja.settings.timeLimitSec === 90 && ja.settings.mapId === 'campos-gramados',
+      'v1.6.2: anfitriã cria a sala com mapa campos-gramados e tempo limite de 1:30 (90 s)'
     );
     const b = await TestClient.connect(url);
     b.send({ t: 'join', room: code, name: 'Bia', pid: 'evtbia12345' });
@@ -832,17 +843,21 @@ async function testArenaEvents() {
     const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início da rodada');
     const fixed0 = s0.map.split('').filter((ch) => ch === '1').length;
     assert(
-      s0.event && s0.event.limitMs === 90000 && s0.event.ringCount === 4 && s0.event.walls.total === 5 &&
-        s0.event.shrinkPreviewMs === 5000 && s0.event.wallWarnMs === 3000 && s0.event.wallCadenceMs === 4000,
-      'rodada de 1:30: 4 anéis (T/3 a 2T/3), prévia de 5 s (min(10 s, intervalo/2)), 5 paredes azuis (3T/4 + 3 s a cada 4 s até T−3 s)'
+      s0.event && s0.event.kind === null && s0.event.name === null && !('icon' in s0.event) && !('tone' in s0.event) &&
+        s0.event.limitMs === 90000 && s0.event.ringCount === 4 && s0.event.strikes.total === 0 &&
+        s0.event.strikes.nextIn === null && s0.event.strikes.placed === 0 &&
+        Array.isArray(s0.event.strikes.pending) && s0.event.strikes.pending.length === 0 &&
+        s0.event.strikes.warnMs === 0 && !('cadenceMs' in s0.event.strikes) &&
+        s0.event.shrinkPreviewMs === 5000 && s0.event.strikes.marking === false,
+      'v1.8.0 (Campos Gramados inalterada): não tem evento especial (kind null, strikes.total 0, pending [], warnMs 0) — só o fechamento em anéis (4 anéis, prévia de 5 s)'
     );
 
     // Mapa e tempo só podem mudar no lobby: durante a partida o pedido é ignorado.
     a.send({ t: 'settings', settings: { timeLimitSec: 180, mapId: 'mapa-inexistente' } });
     const locked = await a.waitFor((m) => m.t === 'room' && m.settings, 1500, 'sala travada em partida');
     assert(
-      locked.settings.timeLimitSec === 90 && locked.settings.mapId === 'arena-voltaica',
-      'durante a partida o servidor ignora troca de tempo limite e mapa (continua 1:30 em arena-voltaica)'
+      locked.settings.timeLimitSec === 90 && locked.settings.mapId === 'campos-gramados',
+      'durante a partida o servidor ignora troca de tempo limite e mapa (continua 1:30 em campos-gramados)'
     );
 
     // Sem tijolos no mapa de teste: Ana e Bia correm por pixel até o miolo
@@ -854,39 +869,21 @@ async function testArenaEvents() {
     let placed = null;
     let firstShrink = null;
     let crushed = null;
-    let firstWarn = null;
-    let firstWallRise = null;
     let doneSnap = null;
-    let finalPlay = null;
+    let lastPlay = null;
+    let sawSpecial = false;
+    let sawRiseFx = false;
     let timeUp = null;
-    const riseCells = new Set();
     const t0 = Date.now();
     while (Date.now() - t0 < 96000) {
       const s = await a.waitState(() => true, 3000, 'estado dos eventos');
       const fx = s.fx || [];
-      if (s.event && s.event.walls && s.event.walls.pending && !firstWarn) {
-        const pd = s.event.walls.pending;
-        const cell = pd.cells && pd.cells[0];
-        firstWarn = {
-          cell,
-          in: pd.in,
-          warnMs: pd.warnMs,
-          marking: s.event.walls.marking,
-          tileBefore: cell ? s.map[cell.y * 15 + cell.x] : null,
-          elapsed: s.event.elapsedMs,
-        };
+      if (s.phase === 'playing' && s.event) {
+        if (s.event.kind !== null || s.event.strikes.total !== 0 || s.event.strikes.placed !== 0 ||
+          !Array.isArray(s.event.strikes.pending) || s.event.strikes.pending.length !== 0) sawSpecial = true;
       }
       for (const f of fx) {
-        if (f.k === 'wallRise' && f.cells) {
-          for (const cl of f.cells) riseCells.add(cl.x + ',' + cl.y);
-          if (!firstWallRise) {
-            firstWallRise = {
-              cell: f.cells[0],
-              tileAfter: s.map[f.cells[0].y * 15 + f.cells[0].x],
-              elapsed: s.event ? s.event.elapsedMs : null,
-            };
-          }
-        }
+        if (f.k === 'wallRise' || f.k === 'gemStrike' || f.k === 'boltStrike') sawRiseFx = true;
       }
       const shrink = fx.find((f) => f.k === 'shrink');
       if (shrink && !firstShrink) {
@@ -916,8 +913,8 @@ async function testArenaEvents() {
         }
       }
       if (s.phase === 'playing' && s.event) {
+        lastPlay = s;
         if (s.event.done && !doneSnap) doneSnap = s;
-        if (s.event.walls.placed >= 5) finalPlay = s;
       }
       if (s.phase === 'roundEnd' || s.phase === 'matchEnd') {
         timeUp = s;
@@ -942,9 +939,9 @@ async function testArenaEvents() {
     assert(crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall, 'Caio no canto (13,1) foi esmagado pelo anel do fechamento');
     assert(
       doneSnap && doneSnap.event.w === 5 && doneSnap.event.h === 5 && doneSnap.event.shrinkIn === null &&
-        doneSnap.event.nextSides === null && doneSnap.event.walls.placed === 0 && doneSnap.event.walls.nextIn > 0 &&
-        doneSnap.event.elapsedMs >= 59000 && doneSnap.event.elapsedMs <= 61500,
-      'fechamento termina em 2T/3 (~60 s) no quadrado central 5×5; paredes azuis ainda não subiram (começam em 3T/4)'
+        doneSnap.event.nextSides === null && doneSnap.event.strikes.placed === 0 && doneSnap.event.strikes.nextIn === null &&
+        doneSnap.event.kind === null && doneSnap.event.elapsedMs >= 59000 && doneSnap.event.elapsedMs <= 61500,
+      'fechamento termina em 2T/3 (~60 s) no quadrado central 5×5; como Campos Gramados não tem evento especial, não há próximo pulso agendado'
     );
     let outsideAllWalls = true;
     for (let y = 0; y < 13; y++) {
@@ -954,41 +951,28 @@ async function testArenaEvents() {
       }
     }
     assert(outsideAllWalls, 'tudo fora do quadrado central 5×5 virou parede');
-    assert(
-      firstWarn && firstWarn.cell && firstWarn.marking && firstWarn.in > 0 && firstWarn.in <= 3000 && firstWarn.warnMs === 3000 &&
-        firstWarn.tileBefore === '0' && firstWarn.elapsed >= 66500 && firstWarn.elapsed <= 69000,
-      'parede azul é marcada em 3T/4 (~67,5 s) com 3 s de aviso, em casa ainda livre'
-    );
-    assert(
-      firstWallRise && firstWarn && firstWallRise.cell && firstWarn.cell.x === firstWallRise.cell.x && firstWarn.cell.y === firstWallRise.cell.y &&
-        firstWallRise.tileAfter === '1' && firstWallRise.elapsed >= 69500 && firstWallRise.elapsed <= 72000,
-      'a parede azul sobe 3 s após a marcação (~70,5 s), exatamente na casa avisada, virando parede no mapa'
-    );
-    assert(
-      riseCells.size === 5 && finalPlay && finalPlay.event.walls.placed === 5 && finalPlay.event.walls.nextIn === null &&
-        finalPlay.event.walls.pending === null && finalPlay.event.walls.marking === false,
-      '5 paredes azuis sobem uma a cada 4 s (70,5, 74,5, 78,5, 82,5 e 86,5 s) e os eventos param até T−3 s, sem repetir casa'
-    );
-    let centerConnected = true;
-    {
-      const free = [];
-      for (let y = 4; y <= 8; y++) for (let x = 5; x <= 9; x++) if (finalPlay.map[y * 15 + x] === '0') free.push([x, y]);
-      const seen = new Set();
-      const q = free.length ? [free[0]] : [];
-      if (q.length) seen.add(q[0][0] + ',' + q[0][1]);
-      for (let h = 0; h < q.length; h++) {
-        const [x, y] = q[h];
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const nx = x + dx, ny = y + dy;
-          if (nx < 5 || nx > 9 || ny < 4 || ny > 8) continue;
-          if (finalPlay.map[ny * 15 + nx] !== '0') continue;
-          const k = nx + ',' + ny;
-          if (!seen.has(k)) { seen.add(k); q.push([nx, ny]); }
+    // Miolo 5×5: 6 paredes fixas (x e y pares) + 19 casas livres. Sem evento
+    // especial, nenhuma casa do miolo muda depois do fechamento dos anéis.
+    let centerFree = 0;
+    let centerUnchanged = !!lastPlay;
+    if (lastPlay) {
+      for (let y = 4; y <= 8; y++) {
+        for (let x = 5; x <= 9; x++) {
+          if (lastPlay.map[y * 15 + x] === '0') centerFree++;
+          if (lastPlay.map[y * 15 + x] !== s0.map[y * 15 + x]) centerUnchanged = false;
         }
       }
-      centerConnected = free.length >= 7 && seen.size === free.length;
     }
-    assert(centerConnected, 'paredes azuis mantêm as casas livres do miolo 5×5 conectadas');
+    assert(
+      lastPlay && lastPlay.event && lastPlay.event.elapsedMs >= 80000 && centerFree === 19 && centerUnchanged &&
+        !sawSpecial && !sawRiseFx,
+      'v1.8.0: Campos Gramados inalterada — depois dos anéis (~60 s) o miolo 5×5 segue intacto (19 casas livres + 6 paredes fixas, igual ao início) até o tempo acabar, sem wallRise, gemStrike nem boltStrike — ' +
+        JSON.stringify({
+          el: lastPlay && lastPlay.event ? lastPlay.event.elapsedMs : null,
+          kind: lastPlay && lastPlay.event ? lastPlay.event.kind : 'sem-event',
+          centerFree, centerUnchanged, sawSpecial, sawRiseFx,
+        })
+    );
     assert(
       timeUp && timeUp.phase === 'roundEnd' && timeUp.winnerId === null && timeUp.lastRoundReason === 'timeout' &&
         (timeUp.fx || []).some((f) => f.k === 'roundEnd' && f.reason === 'timeout' && f.winnerId === null) && timeUp.event === null,
@@ -3148,16 +3132,17 @@ async function testV2NukeFractional() {
     );
 
     // ---- 5) fechamento do anel: vira parede, mata quem está no anel (trace die arena) e poupa o miolo ----
-    // v1.6: eventos com cronograma derivado do tempo limite (shared/rules.js).
-    // Aqui o último anel (7×7 → 5×5) já está marcado para os 6 s e não há
-    // paredes azuis restantes (wallPlacements vazio)para isolar o fechamento.
+    // v1.6.2: eventos com cronograma derivado do tempo limite (shared/rules.js).
+    // Aqui o último anel (7×7 → 5×5) já está marcado para os 6 s e o evento
+    // especial do mapa já terminou (plan vazio) para isolar o fechamento.
     const RULES = require('../shared/rules.js');
+    const MAPS = require('../shared/maps.js');
     const schedFim = RULES.buildRoundSchedule(60000);
     room.events = {
-      startedAt: 0, limitAt: 60000, schedule: { ...schedFim, wallPlacements: [] },
+      kind: null, spec: null, startedAt: 0, limitAt: 60000, schedule: { ...schedFim },
+      plan: [], idx: 0, pending: [], placed: 0, warnMs: 0,
       shrinkIdx: 3, nextShrinkAt: 6000, shrinking: true, shrinkDone: false,
       bounds: { l: 4, r: 10, t: 3, b: 9 },
-      wallIdx: 0, wallPending: null, wallsPlaced: 0,
     };
     room.bombs = [];
     room.flames = [];
@@ -3772,9 +3757,10 @@ async function testV16SharedRulesAndMaps() {
   const MAPS = require('../shared/maps.js');
   assert(
     Array.isArray(RULES.TIME_LIMIT_OPTIONS_SEC) && RULES.TIME_LIMIT_OPTIONS_SEC.join(',') === '90,120,150,180' &&
-      RULES.DEFAULT_TIME_LIMIT_SEC === 90 && RULES.WALL_WARN_MS === 3000 && RULES.WALL_CADENCE_MS === 4000 &&
-      RULES.WALL_END_GUARD_MS === 3000 && RULES.SHRINK_RINGS === 4 && RULES.SHRINK_W === 5 && RULES.SHRINK_H === 5,
-    'shared/rules.js: opções 90–180 s (passo 30 s, padrão 90 = 1:30, sem 1:00), paredes azuis com 3 s de aviso e 4 s de cadência até T−3 s, 4 anéis até 5×5'
+      RULES.DEFAULT_TIME_LIMIT_SEC === 90 && RULES.SHRINK_RINGS === 4 && RULES.SHRINK_W === 5 && RULES.SHRINK_H === 5 &&
+      !('ARENA_MIN_FREE_CELLS' in RULES) && !('GEM_WARN_MS' in RULES) && !('buildEventTimes' in RULES) &&
+      !('WALL_WARN_MS' in RULES) && !('WALL_CADENCE_MS' in RULES) && !('WALL_END_GUARD_MS' in RULES),
+    'shared/rules.js: opções 90–180 s (passo 30 s, padrão 90 = 1:30, sem 1:00), 4 anéis até 5×5; removidos ARENA_MIN_FREE_CELLS, GEM_* e buildEventTimes; nenhuma constante de paredes azuis (v1.8.0)'
   );
   const cleaned = [60, 90, 120, 150, 180].map((s) => RULES.cleanTimeLimitSec(s));
   const invalids = [0, 30, 59, 61, 200, 3600, -10, null, undefined, 'abc', NaN].map((v) => RULES.cleanTimeLimitSec(v));
@@ -3789,38 +3775,28 @@ async function testV16SharedRulesAndMaps() {
     const sc = RULES.buildRoundSchedule(T);
     const interval = (sc.shrinkEndAt - sc.shrinkStartAt) / (RULES.SHRINK_RINGS - 1);
     const preview = Math.max(1000, Math.min(10000, Math.floor(interval / 2)));
-    const firstWall = Math.round((3 * T) / 4 + RULES.WALL_WARN_MS);
-    const lastAllowed = T - RULES.WALL_END_GUARD_MS;
-    let stepOk = true;
-    for (let i = 1; i < sc.wallPlacements.length; i++) if (sc.wallPlacements[i] - sc.wallPlacements[i - 1] !== 4000) stepOk = false;
-    const expectedCount = Math.floor((lastAllowed - firstWall) / 4000) + 1;
     if (
       sc.limitMs !== T || sc.shrinkStartAt !== Math.round(T / 3) || sc.shrinkEndAt !== Math.round((2 * T) / 3) ||
       sc.shrinkTimes.length !== RULES.SHRINK_RINGS || sc.shrinkTimes[0] !== Math.round(T / 3) ||
       sc.shrinkTimes[sc.shrinkTimes.length - 1] !== Math.round((2 * T) / 3) ||
       sc.shrinkPreviewMs !== preview || sc.shrinkBlinkMs !== 3000 ||
-      sc.wallStartAt !== Math.round((3 * T) / 4) || sc.wallWarnMs !== 3000 || sc.wallCadenceMs !== 4000 ||
-      sc.wallPlacements.length !== expectedCount || sc.wallPlacements.length < 1 ||
-      sc.wallPlacements[0] !== firstWall || sc.wallPlacements[sc.wallPlacements.length - 1] > lastAllowed ||
-      sc.wallPlacements[sc.wallPlacements.length - 1] + 4000 <= lastAllowed || !stepOk
+      'wallPlacements' in sc || 'wallStartAt' in sc || 'wallWarnMs' in sc || 'wallCadenceMs' in sc
     ) {
       schedOk = false;
       schedWhy = `T=${sec}s → ${JSON.stringify(sc)}`;
     }
   }
-  assert(schedOk, 'buildRoundSchedule deriva tudo de T: anéis de T/3 a 2T/3, prévia min(10 s, intervalo/2), paredes de 3T/4+3 s a cada 4 s até T−3 s' + (schedOk ? '' : ' — ' + schedWhy));
+  assert(schedOk, 'buildRoundSchedule deriva tudo de T: anéis de T/3 a 2T/3, prévia min(10 s, intervalo/2), sem campos de paredes azuis (v1.7.1)' + (schedOk ? '' : ' — ' + schedWhy));
   const sc90 = RULES.buildRoundSchedule(90000);
   assert(
     sc90.shrinkTimes.join(',') === '30000,40000,50000,60000' && sc90.shrinkPreviewMs === 5000 &&
-      sc90.wallPlacements.length === 5 && sc90.wallPlacements[0] === 70500 && sc90.wallPlacements[4] === 86500 &&
       RULES.formatClock(90000) === '1:30' && RULES.formatClock(65000) === '1:05' && RULES.formatClock(0) === '0:00',
-    'tempo padrão 1:30: anéis em 30/40/50/60 s (prévia 5 s, pisca 3 s) e 5 paredes azuis de 70,5 s a 86,5 s (4 s entre elas)'
+    'tempo padrão 1:30: anéis em 30/40/50/60 s (prévia 5 s, pisca 3 s)'
   );
   const sc180 = RULES.buildRoundSchedule(180000);
   assert(
-    sc180.shrinkTimes.join(',') === '60000,80000,100000,120000' && sc180.shrinkPreviewMs === 10000 &&
-      sc180.wallPlacements.length === 10 && sc180.wallPlacements[0] === 138000 && sc180.wallPlacements[9] === 174000,
-    'opção 3:00: anéis em 60/80/100/120 s (prévia 10 s, pisca 3 s) e 10 paredes azuis de 138 s a 174 s (4 s entre elas)'
+    sc180.shrinkTimes.join(',') === '60000,80000,100000,120000' && sc180.shrinkPreviewMs === 10000,
+    'opção 3:00: anéis em 60/80/100/120 s (prévia 10 s, pisca 3 s)'
   );
   // v1.6.1: 1:00 deixou de existir; 60 s cai no padrão 1:30.
   assert(RULES.cleanTimeLimitSec(60) === 90 && !RULES.TIME_LIMIT_OPTIONS_SEC.includes(60), 'v1.6.1: opção de 1:00 removida (60 s cai no padrão 1:30)');
@@ -3837,26 +3813,212 @@ async function testV16SharedRulesAndMaps() {
     if (!rel || !/\.jpg$/.test(rel) || url !== '/assets/maps/arena-voltaica/' + rel || !fs.existsSync(file) || fs.statSync(file).size < 10000) assetsOk = false;
     if (!themeJson.assets || themeJson.assets[key] !== rel) assetsOk = false;
   }
+  // v1.8.0: Raio da Arena Voltaica — constantes e cronograma (buildBoltSchedule).
+  const bolt1 = RULES.buildBoltSchedule(90000);
+  const bolt2 = RULES.buildBoltSchedule(120000);
+  const bolt3 = RULES.buildBoltSchedule(60000);
+  const boltTimes1 = bolt1.strikes.map((s) => s.at);
+  let boltOk = true;
+  let boltWhy = '';
+  for (const sec of RULES.TIME_LIMIT_OPTIONS_SEC) {
+    const T = sec * 1000;
+    const sc = RULES.buildBoltSchedule(T);
+    if (sc.firstMarkAt !== T / 4) { boltOk = false; boltWhy = 'firstMark ' + sec; }
+    let prev = sc.firstMarkAt;
+    for (let i = 0; i < sc.strikes.length; i++) {
+      const s = sc.strikes[i];
+      // g(n) = max(2 s, 5 s×0,8^(n−1)) é o intervalo DEPOIS do n-ésimo impacto;
+      // o vão entre o impacto i (0-based) e o anterior usa o g(i) (potência do anterior).
+      const g = Math.max(RULES.BOLT_MIN_INTERVAL_MS, RULES.BOLT_BASE_INTERVAL_MS * Math.pow(RULES.BOLT_INTERVAL_DECAY, Math.max(0, i - 1)));
+      const expP = Math.max(RULES.BOLT_MIN_INTERVAL_MS / RULES.BOLT_BASE_INTERVAL_MS, Math.pow(RULES.BOLT_INTERVAL_DECAY, i));
+      if (i === 0 && s.at !== T / 4 + 2000) { boltOk = false; boltWhy = 'first at ' + sec; }
+      if (i > 0 && Math.abs((s.at - prev) - Math.round(g * 1000) / 1000) > 1e-6) { boltOk = false; boltWhy = 'gap ' + sec + ' #' + i + ' ' + (s.at - prev) + ' vs ' + g; }
+      if (Math.abs(s.potency - Math.round(expP * 1e6) / 1e6) > 1e-9) { boltOk = false; boltWhy = 'pot ' + sec + ' #' + i; }
+      if (s.markAt !== s.at - 2000) { boltOk = false; boltWhy = 'mark ' + sec + ' #' + i; }
+      prev = s.at;
+    }
+    if (sc.strikes[sc.strikes.length - 1].at > T - 3000 + 1e-9) { boltOk = false; boltWhy = 'guard ' + sec; }
+  }
   assert(
-    maps.length === 1 && vol && vol.id === 'arena-voltaica' && vol.name === 'Arena Voltaica' && MAPS.DEFAULT_MAP_ID === 'arena-voltaica' &&
+    RULES.BOLT_WARN_MS === 2000 && RULES.BOLT_BASE_INTERVAL_MS === 5000 && RULES.BOLT_MIN_INTERVAL_MS === 2000 && RULES.BOLT_INTERVAL_DECAY === 0.8 &&
+      RULES.BOLT_END_GUARD_MS === 3000 && RULES.BOLT_BASE_SUPERCHARGED_MS === 6000 && RULES.BOLT_SPEED_BONUS === 1.5 &&
+      RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 && RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 &&
+      RULES.BOLT_WEAK_BELOW === 7 && RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 && !('GEM_WARN_MS' in RULES),
+    'v1.8.0: constantes do Raio (aviso 2 s, intervalo base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, +150%/s, −30% CD, Shock 1 s/3 s/−50%, fraco <7) e do Atordoamento (3 s, 1%–20%)'
+  );
+  assert(
+    boltOk && bolt1.firstMarkAt === 22500 && bolt1.strikes.length === 28 &&
+      bolt1.strikes[0].at === 24500 && bolt1.strikes[0].potency === 1 &&
+      bolt1.strikes[1].at === 29500 && bolt1.strikes[1].potency === 0.8 &&
+      bolt1.strikes[4].at === 39260 && Math.abs(bolt1.strikes[4].potency - 0.4096) < 1e-9 &&
+      bolt1.strikes[5].at === 41308 && bolt1.strikes[5].potency === 0.4 &&
+      boltTimes1.slice(6).join(',') === '43308,45308,47308,49308,51308,53308,55308,57308,59308,61308,63308,65308,67308,69308,71308,73308,75308,77308,79308,81308,83308,85308' &&
+      bolt2.strikes.length === 40 && bolt3.strikes.length === 17 && bolt1.strikes[27].at === 85308,
+    'v1.8.0: buildBoltSchedule — T/4 marca, +2 s impacta, g(n)=max(2 s, 5 s×0,8^(n−1)), piso 40%; 1:30 → 28 raios (1º 24,5 s, 6º 41,308 s, 7º–28º de 43,308 a 85,308 s), 1:00 → 17, 2:00 → 40; último ≤ T−3 s' + (boltOk ? '' : ' — ' + boltWhy)
+  );
+  const gram = MAPS.getMap('campos-gramados');
+  const gramTheme = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'campos-gramados', 'theme.json'), 'utf8'));
+  const evVol = MAPS.eventFor('arena-voltaica');
+  const evGram = MAPS.eventFor('campos-gramados');
+  assert(
+    maps.length === 2 && vol && vol.id === 'arena-voltaica' && vol.name === 'Arena Voltaica' && MAPS.DEFAULT_MAP_ID === 'arena-voltaica' &&
       MAPS.cleanMapId('arena-voltaica') === 'arena-voltaica' && MAPS.cleanMapId('nao-existe') === 'arena-voltaica' &&
-      MAPS.cleanMapId(null) === 'arena-voltaica' && MAPS.isMapId('arena-voltaica') && !MAPS.isMapId('nao-existe') &&
-      themeJson.id === 'arena-voltaica' && themeJson.name === vol.name,
-    'shared/maps.js: registro tem só Arena Voltaica como mapa padrão; ids inválidos caem no padrão; theme.json bate com o registro'
+      MAPS.cleanMapId(null) === 'arena-voltaica' && MAPS.isMapId('arena-voltaica') && MAPS.isMapId('campos-gramados') && !MAPS.isMapId('nao-existe') &&
+      themeJson.id === 'arena-voltaica' && themeJson.name === vol.name &&
+      gram && gram.id === 'campos-gramados' && gram.name === 'Campos Gramados' && MAPS.cleanMapId('campos-gramados') === 'campos-gramados' &&
+      gramTheme.id === 'campos-gramados' && gramTheme.name === gram.name &&
+      ['thumb', 'lobbyBg', 'matchUltrawide', 'matchPortrait'].every((k) => {
+        const rel = gram.assets && gram.assets[k];
+        return !!rel && /^[\w-]+\.jpg$/.test(rel) && MAPS.assetUrl(gram, k) === '/assets/maps/campos-gramados/' + rel &&
+          !!(gramTheme.assets && gramTheme.assets[k] === rel);
+      }) && MAPS.assetUrl(gram, 'thumb') === '/assets/maps/campos-gramados/thumb.jpg',
+    'v1.7.0: shared/maps.js tem 2 mapas (Arena Voltaica padrão + Campos Gramados com arte própria thumb/lobbyBg/matchUltrawide/matchPortrait); ids inválidos caem no padrão; theme.json de ambos bate com o registro'
+  );
+  assert(
+    gram.fx && gram.fx.sprites && gram.fx.sprites.butterfly === 'fx/butterfly-sheet.webp' && gram.fx.sprites.pollen === 'fx/pollen-sprite.webp' &&
+      vol.fx && vol.fx.sprites && vol.fx.sprites.gemIdle === 'fx/gem-idle-sheet.webp' && vol.fx.sprites.gemCharge === 'fx/gem-charge-sheet.webp' &&
+      vol.fx.sprites.gemDischarge === 'fx/gem-discharge-sheet.webp' &&
+      vol.fx.sprites.boltArrive === 'fx/bolt-arrive-sheet.webp' && vol.fx.sprites.boltBurst === 'fx/bolt-burst-sheet.webp' &&
+      vol.fx.sprites.boltBurstSingle === 'fx/bolt-burst-single-sheet.webp' && vol.fx.sprites.boltMark === 'fx/bolt-mark-sheet.webp' &&
+      !('crystal' in vol.fx.sprites) && !('rune' in vol.fx.sprites) &&
+      !('crystal' in themeJson.fx.sprites) && !('rune' in themeJson.fx.sprites) &&
+      themeJson.fx.sprites.boltMark === 'fx/bolt-mark-sheet.webp' && themeJson.fx.sprites.gemDischarge === 'fx/gem-discharge-sheet.webp' &&
+      MAPS.fxAssetUrl(gram, 'fx/pollen-sprite.webp') === '/assets/maps/campos-gramados/fx/pollen-sprite.webp' &&
+      MAPS.fxAssetUrl(vol, 'fx/gem-idle-sheet.webp') === '/assets/maps/arena-voltaica/fx/gem-idle-sheet.webp' &&
+      MAPS.fxAssetUrl(vol, 'fx/bolt-burst-sheet.webp') === '/assets/maps/arena-voltaica/fx/bolt-burst-sheet.webp' &&
+      typeof themeJson.fx.sprites === 'object' && typeof gramTheme.fx.sprites === 'object',
+    'v1.8.0: fx.sprites declara os sprites de FX por mapa (Arena Voltaica: gema idle/carga/descarga + boltArrive/boltBurst/boltBurstSingle/boltMark; Campos Gramados: borboleta e pólen), sem crystal/rune, e fxAssetUrl resolve a URL'
   );
   assert(
     assetsOk && vol.arena && vol.arena.floor && vol.arena.wall && vol.arena.wall.mid && vol.arena.brick && vol.arena.brick.top &&
       vol.lobby && vol.lobby.accent && vol.lobby.accentText && vol.lobby.bg && vol.match && vol.match.accent && vol.match.hudSurface,
     'mapa Arena Voltaica tem thumb/lobbyBg/matchUltrawide/matchPortrait em JPG (arquivos reais em public/assets/maps/arena-voltaica) e paletas de arena, lobby e partida'
   );
+  assert(
+    evVol.kind === 'voltaic-gem' && evVol.name === 'Raio da Arena Voltaica' &&
+      !('icon' in evVol) && !('tone' in evVol) && !('pendingLabel' in evVol) && !('nextLabel' in evVol) &&
+      MAPS.normalizeEvent({ kind: 'voltaic-gem' }).name === 'Raio da Arena Voltaica' &&
+      MAPS.normalizeEvent({ kind: 'voltaic-gem', name: 'Outro' }).name === 'Outro' &&
+      vol.fx && vol.fx.ambient === 'storm' && vol.fx.gem && vol.fx.gem.x === 50 && vol.fx.gem.y === 11.5 && vol.fx.gem.portraitY === 12.5 &&
+      vol.fx.gem.color === '#ffb23e' && vol.fx.gem.glow === '#a77bff' &&
+      evGram === null && !gram.event && MAPS.EVENT_KINDS.join(',') === 'voltaic-gem' &&
+      gram.fx && gram.fx.ambient === 'meadow' && !gram.fx.gem &&
+      gram.arena && gram.arena.floor === '#2f6b2e' && gram.arena.wall && gram.arena.wall.mid === '#5c6f36' &&
+      gram.arena.brick && gram.arena.brick.top === '#c98a4b' && gram.lobby && gram.lobby.accent === '#ffd166' &&
+      gram.lobby.bg === '#07160c' && gram.match && gram.match.accent === '#ffd166' && gram.match.hudSurface === 'rgba(8, 24, 14, 0.78)' &&
+      themeJson.event && themeJson.event.kind === 'voltaic-gem' && themeJson.event.name === 'Raio da Arena Voltaica' &&
+      Object.keys(themeJson.event).length === 2 && !gramTheme.event &&
+      MAPS.eventFor('nao-existe') === null && MAPS.normalizeEvent({ kind: 'invalido' }) === null && MAPS.normalizeEvent({ kind: 'walls' }) === null &&
+      MAPS.mergeTheme(gram).fx.ambient === 'meadow' && MAPS.mergeTheme(gram).event === null,
+    'v1.8.0: Arena Voltaica declara o evento voltaic-gem "Raio da Arena Voltaica" ({kind,name}, sem icon/tone/labels) e mantém a gema em fx.gem (% da arte: 50%/11,5% na larga, retrato em 12,5%); Campos Gramados inalterada (paleta verde, ambient meadow, event null)'
+  );
+  const wmG = gram.fx && gram.fx.windmill;
+  const wmT = gramTheme.fx && gramTheme.fx.windmill;
+  assert(
+    gram.fx && gram.fx.sprites.windmillRotor === 'fx/windmill-rotor.webp' && gramTheme.fx.sprites.windmillRotor === 'fx/windmill-rotor.webp' &&
+      wmG && wmT && wmG.spriteKey === 'windmillRotor' && wmT.spriteKey === 'windmillRotor' &&
+      wmG.hub === 0.855 && wmT.hub === 0.855 && wmG.rotor === 1.3 && wmT.rotor === 1.3 &&
+      wmG.speed === 0.8 && wmT.speed === 0.8 && wmG.phase0 === 0.34 && wmT.phase0 === 0.34 &&
+      wmG.wide.cx === 0.882 && wmG.wide.baseY === 0.398 && wmG.wide.h === 0.228 &&
+      wmG.portrait.cx === 0.775 && wmG.portrait.baseY === 0.2435 && wmG.portrait.h === 0.116 &&
+      wmT.wide.cx === 0.882 && wmT.wide.baseY === 0.398 && wmT.wide.h === 0.228 &&
+      wmT.portrait.cx === 0.775 && wmT.portrait.baseY === 0.2435 && wmT.portrait.h === 0.116 &&
+      MAPS.fxAssetUrl(gram, 'fx/windmill-rotor.webp') === '/assets/maps/campos-gramados/fx/windmill-rotor.webp' &&
+      !vol.fx.windmill && !themeJson.fx.windmill && !gram.fx.gem,
+    'v1.8.0: Campos Gramados anima o rotor do moinho no MapFx (fx.windmill com eixo/cubo, lado do sprite, velocidade, fase e âncoras larga 16:9 e retrato 9:16 iguais em shared/maps.js e theme.json; sprite fx/windmill-rotor.webp); Arena Voltaica não tem windmill'
+  );
+
+  // v1.8.x: gemas secundárias e destroços flutuantes (100% visuais no cliente).
+  {
+    const okGem = (g, art, x, y, r, aim) => g && g.art === art && g.x === x && g.y === y && g.r === r && g.aim === aim &&
+      typeof g.id === 'string' && g.id.length > 0 && g.spread > 0 && Array.isArray(g.ev) && g.ev.length === 3 &&
+      g.ev[0] > 0 && g.ev[1] > 0 && g.ev[2] >= 0 && g.ev[1] > g.ev[0];
+    const okDeb = (arr, n, w, h) => Array.isArray(arr) && arr.length === n &&
+      arr.every((d) => Array.isArray(d) && d.length === 7 && typeof d[0] === 'string' && /^[a-z]+\d+$/.test(d[0]) &&
+        [1, 2, 3, 4, 5, 6].every((k) => Number.isFinite(d[k])) && d[3] > 0 && d[4] > 0 && d[5] >= 0 && d[5] + d[3] <= w && d[6] >= 0 && d[6] + d[4] <= h);
+    assert(
+      vol.fx.gems.length === 4 && themeJson.fx.gems.length === 4 &&
+        okGem(vol.fx.gems[0], 'wide', 1668, 246, 14, -90) && okGem(vol.fx.gems[1], 'wide', 1928, 416, 30, 180) &&
+        okGem(vol.fx.gems[2], 'portrait', 149, 1508, 17, -65) && okGem(vol.fx.gems[3], 'portrait', 931, 1508, 17, -115) &&
+        JSON.stringify(vol.fx.gems.map((g) => g.id)) === JSON.stringify(themeJson.fx.gems.map((g) => g.id)) &&
+        okDeb(vol.fx.debris.wide, 22, 512, 248) && okDeb(vol.fx.debris.portrait, 9, 512, 248) &&
+        JSON.stringify(vol.fx.debris) === JSON.stringify(themeJson.fx.debris) &&
+        vol.fx.sprites.debris === 'fx/debris-sheet.webp' && themeJson.fx.sprites.debris === 'fx/debris-sheet.webp' &&
+        MAPS.fxAssetUrl(vol, 'fx/debris-sheet.webp') === '/assets/maps/arena-voltaica/fx/debris-sheet.webp' &&
+        !gram.fx.gems && !gram.fx.debris && !('debris' in gram.fx.sprites),
+      'v1.8.x: Arena Voltaica declara 4 gemas secundárias visuais (2 wide: torre direita e moinho; 2 retrato: pedestais) com posição/raio/leque/agenda em fx.gems e 31 destroços flutuantes em fx.debris (22 wide + 9 retrato, tuplas dentro do atlas 512×248), espelhados no theme.json; Campos Gramados não tem gemas/destroços extras'
+    );
+  }
 
   // Rotas: /api/maps e /shared/*.js (e sem escape de diretório).
   const apiRes = await fetch(BASE + '/api/maps');
   const api = await apiRes.json();
   assert(
-    apiRes.ok && api.ok === true && api.defaultMapId === 'arena-voltaica' && Array.isArray(api.maps) && api.maps.length === 1 &&
-      api.maps[0].id === 'arena-voltaica' && api.maps[0].assets && api.maps[0].assets.thumb === 'thumb.jpg',
-    'GET /api/maps devolve o registro de mapas (padrão arena-voltaica, com assets) em JSON'
+    apiRes.ok && api.ok === true && api.defaultMapId === 'arena-voltaica' && Array.isArray(api.maps) && api.maps.length === 2 &&
+      api.maps[0].id === 'arena-voltaica' && api.maps[0].assets && api.maps[0].assets.thumb === 'thumb.jpg' &&
+      api.maps[1].id === 'campos-gramados' && api.maps[1].name === 'Campos Gramados' && api.maps[0].event && api.maps[0].event.kind === 'voltaic-gem' &&
+      api.maps[1].event === null &&
+      api.maps[1].assets && api.maps[1].assets.thumb === 'thumb.jpg' && api.maps[1].fx && api.maps[1].fx.sprites && api.maps[1].fx.sprites.butterfly === 'fx/butterfly-sheet.webp',
+    'GET /api/maps devolve o registro de mapas (2 mapas: arena-voltaica com evento voltaic-gem e campos-gramados sem evento especial, ambos com assets e fx.sprites) em JSON'
+  );
+  for (const rel of ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg']) {
+    const r = await fetch(BASE + '/assets/maps/campos-gramados/' + rel);
+    const buf = Buffer.from(await r.arrayBuffer());
+    assert(r.ok && /image\/jpeg/.test(r.headers.get('content-type') || '') && buf.length > 10000 && buf[0] === 0xff && buf[1] === 0xd8,
+      'v1.7.0: arte própria de Campos Gramados servida em /assets/maps/campos-gramados/' + rel);
+  }
+  for (const rel of ['arena-voltaica/fx/gem-idle-sheet.webp', 'arena-voltaica/fx/gem-charge-sheet.webp',
+    'arena-voltaica/fx/gem-discharge-sheet.webp', 'arena-voltaica/fx/debris-sheet.webp',
+    'arena-voltaica/fx/bolt-arrive-sheet.webp', 'arena-voltaica/fx/bolt-burst-sheet.webp',
+    'arena-voltaica/fx/bolt-burst-single-sheet.webp', 'arena-voltaica/fx/bolt-mark-sheet.webp',
+    'campos-gramados/fx/butterfly-sheet.webp', 'campos-gramados/fx/pollen-sprite.webp', 'campos-gramados/fx/windmill-rotor.webp']) {
+    const r = await fetch(BASE + '/assets/maps/' + rel);
+    const buf = Buffer.from(await r.arrayBuffer());
+    assert(r.ok && /image\/webp/.test(r.headers.get('content-type') || '') && buf.length > 200 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP',
+      'v1.8.0: sprite de FX servido em /assets/maps/' + rel + ' (WebP)');
+  }
+  // Dimensões esperadas dos sprites do Raio (quadros × lado): chegada 3×128, cruz 8×192, casa única 8×64, marcação 8×64;
+  // gema (256 px/quadro): ociosa 12×256, carga 16×256, descarga 12×256.
+  const webpDims = (f, dir = 'arena-voltaica') => {
+    const b = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', dir, 'fx', f));
+    const riff = b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP';
+    if (!riff) return null;
+    // VP8L (lossless): assinatura 0x2f + largura/altura de 14 bits em little-endian.
+    const i = b.indexOf(Buffer.from([0x56, 0x50, 0x38, 0x4c]));
+    if (i >= 0) {
+      // Layout: "VP8L" + tamanho do chunk (4 bytes) + assinatura 0x2f + dims (4 bytes).
+      const bits = b.readUInt32LE(i + 9);
+      return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    // VP8 (lossy com alfa): "VP8 " + tamanho + frame tag (3 bytes) + start code 9d 01 2a + dims 14 bits.
+    const j = b.indexOf(Buffer.from([0x56, 0x50, 0x38, 0x20]));
+    if (j >= 0 && b[j + 11] === 0x9d && b[j + 12] === 0x01 && b[j + 13] === 0x2a) {
+      return { w: b.readUInt16LE(j + 14) & 0x3fff, h: b.readUInt16LE(j + 16) & 0x3fff };
+    }
+    return null;
+  };
+  const dimsOk =
+    JSON.stringify(webpDims('bolt-arrive-sheet.webp')) === JSON.stringify({ w: 384, h: 128 }) &&
+    JSON.stringify(webpDims('bolt-burst-sheet.webp')) === JSON.stringify({ w: 1536, h: 192 }) &&
+    JSON.stringify(webpDims('bolt-burst-single-sheet.webp')) === JSON.stringify({ w: 512, h: 64 }) &&
+    JSON.stringify(webpDims('bolt-mark-sheet.webp')) === JSON.stringify({ w: 512, h: 64 }) &&
+    JSON.stringify(webpDims('gem-idle-sheet.webp')) === JSON.stringify({ w: 3072, h: 256 }) &&
+    JSON.stringify(webpDims('gem-charge-sheet.webp')) === JSON.stringify({ w: 4096, h: 256 }) &&
+    JSON.stringify(webpDims('gem-discharge-sheet.webp')) === JSON.stringify({ w: 3072, h: 256 }) &&
+    JSON.stringify(webpDims('debris-sheet.webp')) === JSON.stringify({ w: 512, h: 248 });
+  const goneCrystal = await fetch(BASE + '/assets/maps/arena-voltaica/fx/crystal-tile.webp');
+  await goneCrystal.arrayBuffer();
+  const goneRune = await fetch(BASE + '/assets/maps/arena-voltaica/fx/rune-cell.webp');
+  await goneRune.arrayBuffer();
+  assert(
+    dimsOk && goneCrystal.status === 404 && goneRune.status === 404,
+    'v1.8.0: sprites do Raio têm as dimensões esperadas (chegada 384×128 = 3×128, cruz 1536×192 = 8×192, casa única 512×64 = 8×64, marcação 512×64 = 8×64), os da gema também (ociosa 3072×256 = 12×256, carga 4096×256 = 16×256, descarga 3072×256 = 12×256), o atlas de destroços 512×248 (22 wide + 9 retrato) e crystal-tile/rune-cell foram removidos (404)'
+  );
+  const rotorB = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'campos-gramados', 'fx', 'windmill-rotor.webp'));
+  assert(
+    JSON.stringify(webpDims('windmill-rotor.webp', 'campos-gramados')) === JSON.stringify({ w: 1024, h: 1024 }) &&
+      rotorB.indexOf(Buffer.from('ALPH')) > 0 && rotorB.length > 20000,
+    'v1.8.0: rotor do moinho de Campos Gramados é um WebP 1024×1024 com canal alfa (fx/windmill-rotor.webp)'
   );
   const rulesRes = await fetch(BASE + '/shared/rules.js');
   const rulesTxt = await rulesRes.text();
@@ -3878,6 +4040,12 @@ async function testV16SharedRulesAndMaps() {
     const buf = await r.arrayBuffer();
     assert(r.ok && okType && buf.byteLength > 1000, 'asset do mapa servido em /assets/maps/arena-voltaica/' + rel);
   }
+  const gramThemeRes = await fetch(BASE + '/assets/maps/campos-gramados/theme.json');
+  const gramThemeTxt = await gramThemeRes.text();
+  assert(
+    gramThemeRes.ok && /application\/json/.test(gramThemeRes.headers.get('content-type') || '') && /campos-gramados/.test(gramThemeTxt),
+    'v1.6.2: theme.json de Campos Gramados é servido em /assets/maps/campos-gramados/theme.json'
+  );
 }
 
 // [19] v1.6.0 final: no empate por tempo cada sobrevivente ganha +1 ponto; se
@@ -3955,6 +4123,45 @@ async function testV160TimeoutScoring() {
         r5.room.championId === null && r5.a.score === 1 && r5.b.score === 0,
       'abate normal antes do tempo (Bia morreu, Ana viva): Ana vence a rodada e ganha +1 (1×0), sem empate por tempo'
     );
+
+    // 6) v1.8.0 (fix): bot Robô com Campo de Força ativo que vira outro
+    // personagem no matchEnd não pode herdar a bolha de escudo do Robô.
+    {
+      const room = S.createRoom('F' + (++seq), { timeLimitSec: 90 });
+      const bot = S.addBot(room, { slot: 0, char: 'robo', level: 'easy' });
+      const human = S.addHuman(room, 'h2', 'Humano', null, 'maga');
+      S.startRound(room, NOW0);
+      room.map = Array.from({ length: S.ROWS }, (_, y) =>
+        Array.from({ length: S.COLS }, (_, x) =>
+          x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY));
+      const ev = room.events;
+      ev.plan = []; ev.idx = 0; ev.pending = []; ev.placed = 0;
+      const put = (p, x, y) => {
+        p.cx = x; p.cy = y; p.nx = x; p.ny = y; p.prog = 0;
+        p.x = (x + 0.5) * T; p.y = (y + 0.5) * T; p.dir = 0; p.inputDir = 0;
+      };
+      put(bot, 6, 6); put(human, 8, 6);
+      room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+      bot.score = 2; human.score = 2;
+      const limitAt = ev.limitAt;
+      const cast = S.useAbility(room, bot, { dir: 4 }, limitAt - 1000);
+      assert(
+        cast && cast.ok && bot.shieldUntil === limitAt - 1000 + S.CHARS.robo.shieldMs && bot.char === 'robo',
+        'v1.8.0: bot Robô ativa o Campo de Força 1 s antes do tempo limite (escudo ainda ativo no matchEnd)'
+      );
+      room.lastTick = limitAt - 40;
+      const origRandom = Math.random;
+      Math.random = () => 0; // chance 1: troca de personagem garantida
+      try { S.tickRoom(room, limitAt + 10); } finally { Math.random = origRandom; }
+      const snap = S.snapshot(room, limitAt + 10);
+      const sb = snap.players.find((p) => p.id === bot.id);
+      assert(
+        room.phase === 'matchEnd' && room.championId === bot.id && sb.alive === true && sb.char !== 'robo' &&
+          sb.shieldLeft === 0 && bot.shieldUntil === 0 && bot.shieldUsed === false,
+        'v1.8.0 (fix): no matchEnd o bot campeão troca de personagem e o Campo de Força do Robô é descartado — Maga/Neve não herda a bolha de escudo'
+      );
+      work.push(room.code);
+    }
   } finally {
     for (const code of work) S.rooms.delete(code);
   }
@@ -4011,6 +4218,1144 @@ async function testV160LeaveBotsToLobby() {
   await sleep(200);
 }
 
+// [21] v1.8.0: Raio da Arena Voltaica — servidor in-process com timestamps
+// sintéticos (sem rede): agenda/potência, fila de marcações, forte × fraco,
+// nada destruído, Shock, Supercharged, corte de 50%, Nuke/Atordoamento,
+// snapshot/fx e IA dos bots.
+async function testV18VoltaicBolt() {
+  console.log('\n[21] v1.8.0: Raio da Arena Voltaica — agenda/fila, forte × fraco, Shock, Supercharged, corte 50%, Nuke/Atordoamento, snapshot e bots');
+  const S = require('../server.js');
+  const RULES = require('../shared/rules.js');
+  const T = S.TILE;
+  const NOW0 = 900000;
+  const openMap = () => Array.from({ length: S.ROWS }, (_, y) =>
+    Array.from({ length: S.COLS }, (_, x) =>
+      x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY));
+  const place = (p, x, y) => {
+    p.cx = x; p.cy = y; p.nx = x; p.ny = y; p.prog = 0;
+    p.x = (x + 0.5) * T; p.y = (y + 0.5) * T;
+    p.dir = 0; p.inputDir = 0;
+  };
+  // Centro exato da quina (x, y): a caixa do jogador cobre as 4 casas ao redor.
+  const placeCorner = (p, x, y) => {
+    p.x = x * T; p.y = y * T;
+    p.cx = x - 1; p.cy = y - 1; p.nx = p.cx; p.ny = p.cy; p.prog = 0;
+    p.dir = 0; p.inputDir = 0;
+  };
+  let seq = 0;
+  const work = [];
+  const mkRoom = (mapId, timeLimitSec) => {
+    const room = S.createRoom('B18' + (++seq), {
+      visibility: 'private', allowSpectators: false,
+      mapId: mapId || 'arena-voltaica', timeLimitSec: timeLimitSec || 180,
+    });
+    work.push(room.code);
+    return room;
+  };
+  const human = (room, id, char) => S.addHuman(room, id, id, null, char);
+  // Cria a sala com humanos estáticos (sem IA nem clientes), mapa aberto e o
+  // cronograma automático do raio desligado (o teste enfileira o que precisar).
+  const startRoom = (room, now0, chars) => {
+    const ps = chars.map(([id, ch]) => human(room, id, ch));
+    S.startMatch(room, now0);
+    room.map = openMap();
+    room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+    const ev = room.events;
+    ev.plan = []; ev.idx = 0; ev.pending = []; ev.placed = 0;
+    return ps;
+  };
+  const queueBolt = (room, x, y, at, potency) => {
+    room.events.pending.push({ x, y, at: NOW0 + at, markAt: NOW0 + at - 2000, potency });
+  };
+  const flame = (x, y, boom, kind, now, owner) => ({
+    x, y, boom, kind: kind || 'default', until: now + 5000, created: now, char: 'robo', owner: owner || 'h2',
+  });
+  const snaps = (room, now) => S.snapshot(room, now);
+  const snapP = (room, id, now) => snaps(room, now).players.find((q) => q.id === id);
+  const boltFx = (room) => room.fx.filter((f) => f.k === 'boltStrike');
+  const withRandom = (v, fn) => {
+    const orig = Math.random;
+    Math.random = () => v;
+    try { return fn(); } finally { Math.random = orig; }
+  };
+
+  try {
+    // -----------------------------------------------------------------------
+    // A) Agenda, potência, fila de marcações e snapshot de event.strikes.
+    // -----------------------------------------------------------------------
+    {
+      const s90 = RULES.buildBoltSchedule(90000);
+      const s60 = RULES.buildBoltSchedule(60000);
+      const s120 = RULES.buildBoltSchedule(120000);
+      const last90 = s90.strikes[s90.strikes.length - 1];
+      const last60 = s60.strikes[s60.strikes.length - 1];
+      const last120 = s120.strikes[s120.strikes.length - 1];
+      assert(
+        RULES.BOLT_WARN_MS === 2000 && RULES.BOLT_BASE_INTERVAL_MS === 5000 && RULES.BOLT_MIN_INTERVAL_MS === 2000 &&
+          RULES.BOLT_INTERVAL_DECAY === 0.8 && RULES.BOLT_END_GUARD_MS === 3000 && RULES.BOLT_BASE_SUPERCHARGED_MS === 6000 &&
+          RULES.BOLT_SPEED_BONUS === 1.5 && RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 &&
+          RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 && RULES.BOLT_WEAK_BELOW === 7 &&
+          RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 &&
+          RULES.BOLT_WARN_MS === 2000 && RULES.BOLT_BASE_SUPERCHARGED_MS === 6000 && RULES.BOLT_SPEED_BONUS === 1.5 &&
+          RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 && RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 && RULES.BOLT_WEAK_BELOW === 7 &&
+          RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 && RULES.buildEventTimes === undefined && RULES.GEM_WARN_MS === undefined,
+        'v1.8: constantes BOLT_*/NUKE_DAZE_* em shared/rules.js (aviso 2 s, base 5 s, piso 2 s, decay 0,8, guarda 3 s, Supercharged 6 s, +150%, −30%, Shock 1 s/3 s/50%, fraco <7, Atordoamento 3 s 1%–20%) e GEM_*/buildEventTimes removidos'
+      );
+      assert(
+        s90.firstMarkAt === 22500 && s90.strikes.length === 28 &&
+          s90.strikes[0].at === 24500 && s90.strikes[0].markAt === 22500 && s90.strikes[0].potency === 1 &&
+          s90.strikes[1].at === 29500 && s90.strikes[1].potency === 0.8 && s90.strikes[2].at === 33500 && s90.strikes[2].potency === 0.64 &&
+          s90.strikes[3].at === 36700 && s90.strikes[3].potency === 0.512 && s90.strikes[4].at === 39260 && s90.strikes[4].potency === 0.4096 &&
+          s90.strikes[5].at === 41308 && s90.strikes[5].potency === 0.4 &&
+          s90.strikes[6].at === 43308 && last90.at === 85308 && last90.potency === 0.4 && last90.markAt === 83308,
+        'v1.8: em 1:30 são 28 raios — 1ª marca 22,5 s, impactos 24,5/29,5/33,5/36,7/39,26/41,308 s e 7–28 de 43,308 a 85,308 s com potência 1→0,8→0,64→0,512→0,4096→0,4 (piso)'
+      );
+      assert(
+        s60.strikes.length === 17 && last60.at === 55808 && s120.strikes.length === 40 && last120.at === 116808,
+        'v1.8: 1:00 → 17 raios (último 55,808 s) e 2:00 → 40 raios (último 116,808 s)'
+      );
+      const schedOk = (sc, limit) =>
+        sc.firstMarkAt === limit / 4 && sc.strikes[0].at === limit / 4 + 2000 &&
+        sc.strikes.every((st) => st.markAt === st.at - 2000 && st.potency >= 0.4 && st.potency <= 1 && st.at <= limit - 3000) &&
+        sc.strikes.every((st, i) => i === 0 || Math.abs((st.at - sc.strikes[i - 1].at) - Math.max(2000, 5000 * sc.strikes[i - 1].potency)) < 1e-6);
+      assert(
+        schedOk(s60, 60000) && schedOk(s90, 90000) && schedOk(s120, 120000),
+        'v1.8: agenda respeita T/4, aviso de 2 s em todo impacto, g(n)=max(2000, 5000×0,8^(n−1)), p(n)=g(n)/5000 com piso 0,4 e último impacto ≤ T−3 s em 1:00/1:30/2:00'
+      );
+
+      // Rodada real de 1:30: evento criado pelo mapa (sem enfileirar à mão).
+      const room = mkRoom('arena-voltaica', 90);
+      const [h1, h2] = [human(room, 'h1', 'maga'), human(room, 'h2', 'neve')];
+      S.startMatch(room, NOW0);
+      room.map = openMap(); room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+      place(h1, 3, 3); place(h2, 11, 9);
+      const ev0 = S.snapshot(room, NOW0).event;
+      assert(
+        ev0 && ev0.kind === 'voltaic-gem' && ev0.name === 'Raio da Arena Voltaica' && ev0.strikes &&
+          Array.isArray(ev0.strikes.pending) && ev0.strikes.pending.length === 0 && ev0.strikes.placed === 0 &&
+          ev0.strikes.total === 28 && ev0.strikes.nextIn === 24500 && ev0.strikes.marking === false && ev0.strikes.warnMs === 2000 &&
+          !('cadenceMs' in ev0.strikes) && !('cells' in ev0.strikes) && !('pendingLabel' in ev0) && !('nextLabel' in ev0) && !('icon' in ev0) && !('tone' in ev0),
+        'v1.8: snapshot inicial da Arena Voltaica — strikes {placed 0, total 28, pending [], nextIn 24500 (até o 1º impacto), marking false, warnMs 2000}, sem cadenceMs/cells e sem labels antigos do selo'
+      );
+      S.updateArenaEvents(room, NOW0 + 22499);
+      const evPre = snaps(room, NOW0 + 22499).event.strikes;
+      assert(
+        evPre.pending.length === 0 && evPre.nextIn === 2001 && evPre.marking === false && room.events.pending.length === 0,
+        'v1.8: 1 ms antes de T/4 (22,5 s) nada foi marcado ainda; nextIn conta até o próximo impacto (24500−22499 = 2001)'
+      );
+      withRandom(0.5, () => S.updateArenaEvents(room, NOW0 + 22500));
+      const evMark = snaps(room, NOW0 + 22500).event.strikes;
+      const pd = evMark.pending[0];
+      assert(
+        evMark.pending.length === 1 && pd.x === 7 && pd.y === 6 && pd.in === 2000 && pd.potency === 1 && pd.warnMs === 2000 &&
+          evMark.marking === true && evMark.placed === 0 && evMark.nextIn === 2000,
+        'v1.8: em T/4 (22,5 s) a 1ª marcação entra em strikes.pending com aviso de 2 s (in 2000, warnMs 2000, potency 1), marking true e nextIn 2000'
+      );
+      const evMid = snaps(room, NOW0 + 23500).event.strikes;
+      assert(
+        evMid.pending.length === 1 && evMid.pending[0].in === 1000 && evMid.nextIn === 1000 && evMid.marking === true,
+        'v1.8: 1 s após a marcação o aviso está na metade (in 1000, nextIn 1000)'
+      );
+      S.updateArenaEvents(room, NOW0 + 24500);
+      const fxA = boltFx(room);
+      const evHit = snaps(room, NOW0 + 24500);
+      assert(
+        fxA.length === 1 && fxA[0].x === 7 && fxA[0].y === 6 && fxA[0].robotHit === false && fxA[0].weak === false && fxA[0].potency === 1 &&
+          Array.isArray(fxA[0].cells) && fxA[0].cells.length === 5 && fxA[0].cells[0].x === 7 && fxA[0].cells[0].y === 6 &&
+          evHit.event.strikes.placed === 1 && evHit.event.strikes.pending.length === 0 && evHit.event.strikes.marking === false &&
+          evHit.event.strikes.nextIn === 5000 && evHit.fx && evHit.fx.some((f) => f.k === 'boltStrike' && f.x === 7 && f.y === 6),
+        'v1.8: em T/4+2 s (24,5 s) o 1º raio impacta em (7,6): fx boltStrike no snapshot {x,y,cells(5),robotHit:false,weak:false,potency:1}, placed 1, pending limpo e nextIn 5000 até o 2º impacto (29,5 s)'
+      );
+      assert(
+        h1.alive && h2.alive && !(h1.stunUntil) && !(h2.stunUntil) && !fxA.some((f) => f.robotHit),
+        'v1.8: impacto do 1º raio fora da cruz não atinge os jogadores distantes (3,3) e (11,9) — seguem sem Shock e vivos'
+      );
+      withRandom(0.5, () => S.updateArenaEvents(room, NOW0 + 27500));
+      const evMark2 = snaps(room, NOW0 + 27500).event.strikes;
+      assert(
+        evMark2.pending.length === 1 && evMark2.pending[0].potency === 0.8 && evMark2.pending[0].in === 2000 && evMark2.pending[0].warnMs === 2000,
+        'v1.8: a 2ª marcação (27,5 s) chega com potência 0,8 e 2 s de aviso'
+      );
+      S.updateArenaEvents(room, NOW0 + 29500);
+      assert(
+        boltFx(room).length === 2 && boltFx(room)[1].potency === 0.8 && snaps(room, NOW0 + 29500).event.strikes.placed === 2,
+        'v1.8: 2º impacto (29,5 s, g(1)=4 s depois do 1º) usa a potência 0,8'
+      );
+
+      // Fila com mais de uma marcação pendente (ticks atrasados / entradas manuais).
+      room.events.plan = []; room.events.idx = 0; room.events.pending = []; room.events.placed = 0;
+      room.fx = [];
+      room.events.pending.push(
+        { x: 5, y: 6, at: NOW0 + 40000, markAt: NOW0 + 38000, potency: 0.4 },
+        { x: 8, y: 4, at: NOW0 + 42000, markAt: NOW0 + 40000, potency: 0.4 }
+      );
+      let snQ = snaps(room, NOW0 + 39000).event.strikes;
+      assert(
+        snQ.pending.length === 2 && snQ.pending[0].x === 5 && snQ.pending[0].in === 1000 && snQ.pending[0].potency === 0.4 && snQ.pending[0].warnMs === 2000 &&
+          snQ.pending[1].x === 8 && snQ.pending[1].y === 4 && snQ.pending[1].in === 3000 && snQ.nextIn === 1000 && snQ.placed === 0 && snQ.marking === true,
+        'v1.8: fila de marcações pendentes — snapshot lista as 2 em ordem com in/nextIn até o impacto mais antigo, warnMs 2000 e marking true'
+      );
+      S.updateArenaEvents(room, NOW0 + 40000);
+      snQ = snaps(room, NOW0 + 40000).event.strikes;
+      assert(
+        boltFx(room).length === 1 && boltFx(room)[0].x === 5 && boltFx(room)[0].y === 6 &&
+          snQ.pending.length === 1 && snQ.pending[0].x === 8 && snQ.pending[0].in === 2000 && snQ.placed === 1 && snQ.nextIn === 2000,
+        'v1.8: fila processa o impacto mais antigo primeiro (5,6) e mantém o segundo pendente com in 2000'
+      );
+      S.updateArenaEvents(room, NOW0 + 42000);
+      snQ = snaps(room, NOW0 + 42000).event.strikes;
+      assert(
+        boltFx(room).length === 2 && boltFx(room)[1].x === 8 && boltFx(room)[1].y === 4 && snQ.pending.length === 0 && snQ.placed === 2 && snQ.marking === false,
+        'v1.8: no instante do 2º impacto (42 s) a fila esvazia e placed vai a 2'
+      );
+
+      // Campos Gramados: segue sem evento especial, só anéis.
+      const camp = mkRoom('campos-gramados', 90);
+      const [c1, c2] = [human(camp, 'c1', 'robo'), human(camp, 'c2', 'maga')];
+      S.startMatch(camp, NOW0);
+      camp.map = openMap(); place(c1, 3, 3); place(c2, 11, 9); camp.fx = [];
+      const ce0 = snaps(camp, NOW0).event;
+      S.updateArenaEvents(camp, NOW0 + 25000);
+      const ce1 = snaps(camp, NOW0 + 25000).event;
+      assert(
+        ce0 && ce0.kind === null && ce0.strikes && ce0.strikes.total === 0 && Array.isArray(ce0.strikes.pending) && ce0.strikes.pending.length === 0 &&
+          ce0.strikes.marking === false && ce0.strikes.nextIn === null && ce0.strikes.warnMs === 0 && ce0.strikes.placed === 0 &&
+          ce1.strikes.placed === 0 && ce1.strikes.pending.length === 0 && !camp.fx.some((f) => f.k === 'boltStrike') && camp.events.plan.length === 0,
+        'Campos Gramados inalterada: sem evento especial (kind null, strikes total 0, pending [], nextIn null, warnMs 0, marking false) e nenhum raio ou boltStrike mesmo após T/4'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // B) Alvo sempre no miolo atual (nunca borda externa), inclusive casas
+    //    ocupadas; forte × fraco decidido pelos bounds no instante do impacto.
+    // -----------------------------------------------------------------------
+    {
+      const room = mkRoom('arena-voltaica', 90);
+      const [b1, b2] = [human(room, 'b1', 'maga'), human(room, 'b2', 'neve')];
+      S.startMatch(room, NOW0);
+      room.map = openMap(); place(b1, 3, 3); place(b2, 11, 9); room.fx = [];
+      const ev = room.events;
+      const pickWith = (rand, bounds) => {
+        ev.pending = []; ev.plan = [{ at: 2000, markAt: 0, potency: 1 }]; ev.idx = 0; ev.startedAt = NOW0;
+        if (bounds) { ev.bounds = bounds; ev.shrinkDone = true; }
+        withRandom(rand, () => S.updateArenaEvents(room, NOW0));
+        return ev.pending[0];
+      };
+      const c00 = pickWith(0);
+      const c11 = pickWith(0.999999);
+      assert(
+        c00 && c00.x === 1 && c00.y === 1 && c11 && c11.x === 13 && c11.y === 11,
+        'v1.8: com miolo 13×11 o sorteio extremo cai em (1,1) e (13,11) — dentro do miolo, nunca na borda externa (0/14 e 0/12)'
+      );
+      const nb = { l: 2, r: 12, t: 2, b: 10 };
+      const s0 = pickWith(0, nb);
+      const s1 = pickWith(0.999999, nb);
+      assert(
+        s0 && s0.x === 2 && s0.y === 2 && s1 && s1.x === 12 && s1.y === 10,
+        'v1.8: após o fechamento o sorteio usa os bounds atuais (miolo 11×9: (2,2) a (12,10))'
+      );
+      let allInside = true;
+      let hitsBrick = false;
+      room.map[7][8] = S.T_BRICK;
+      room.map[7][9] = S.T_WALL;
+      for (let i = 0; i < 36; i++) {
+        const s = pickWith(i / 36, { l: 1, r: 13, t: 1, b: 11 });
+        if (!s || s.x < 1 || s.x > 13 || s.y < 1 || s.y > 11) allInside = false;
+        if (s && s.x === 8 && s.y === 7) hitsBrick = true;
+      }
+      assert(
+        allInside && hitsBrick,
+        'v1.8: 36 sorteios uniformes ficam todos em 1..13 × 1..11 e podem cair em casa com tijolo (alvo aceita qualquer casa do miolo)'
+      );
+
+      // Forte × fraco no impacto, com o fechamento em anéis rodando junto.
+      const r2 = mkRoom('arena-voltaica', 90);
+      const [k1, k2] = startRoom(r2, NOW0, [['k1', 'maga'], ['k2', 'neve']]);
+      place(k1, 2, 2); place(k2, 12, 10);
+      r2.fx = [];
+      // 1) 24,5 s: miolo 13×11 → forte.
+      queueBolt(r2, 8, 6, 24500, 1);
+      S.updateArenaEvents(r2, NOW0 + 24500);
+      let fx = boltFx(r2);
+      assert(
+        fx.length === 1 && fx[0].weak === false && fx[0].cells.length === 5 &&
+          ['8,6', '9,6', '7,6', '8,7', '8,5'].every((k) => fx[0].cells.some((c) => c.x + ',' + c.y === k)),
+        'v1.8: com miolo 13×11 o impacto é FORTE — cruz de alcance 1 com 5 casas [alvo, +x, −x, +y, −y]'
+      );
+      // 2) 32 s: 1 anel fechado (11×9) → ainda forte.
+      queueBolt(r2, 8, 6, 32000, 0.4);
+      S.updateArenaEvents(r2, NOW0 + 32000);
+      fx = boltFx(r2);
+      assert(
+        fx.length === 2 && fx[1].weak === false && fx[1].cells.length === 5 && r2.events.bounds.l === 2 && r2.events.bounds.r === 12 &&
+          r2.events.bounds.t === 2 && r2.events.bounds.b === 10,
+        'v1.8: miolo 11×9 (1 anel fechado) ainda é FORTE — cruz de 5 casas'
+      );
+      // 3) 49,999 s (miolo 9×7) → forte; 4) 50,000 s (3º anel fecha antes do
+      //    raio no mesmo tick → 7×5) → fraco, só o alvo.
+      queueBolt(r2, 8, 5, 49999, 0.4);
+      queueBolt(r2, 9, 5, 50000, 0.4);
+      S.updateArenaEvents(r2, NOW0 + 49999);
+      fx = boltFx(r2);
+      assert(
+        fx.length === 3 && fx[2].x === 8 && fx[2].weak === false && fx[2].cells.length === 5 && r2.events.bounds.l === 3 && r2.events.bounds.r === 11 &&
+          r2.events.bounds.t === 3 && r2.events.bounds.b === 9,
+        'v1.8: miolo 9×7 (2 anéis) ainda é FORTE — limite exato de largura/altura ≥ 7'
+      );
+      S.updateArenaEvents(r2, NOW0 + 50000);
+      fx = boltFx(r2);
+      assert(
+        fx.length === 4 && fx[3].x === 9 && fx[3].y === 5 && fx[3].weak === true && fx[3].cells.length === 1 && fx[3].cells[0].x === 9 && fx[3].cells[0].y === 5 &&
+          r2.events.bounds.l === 4 && r2.events.bounds.r === 10 && r2.events.bounds.t === 4 && r2.events.bounds.b === 8,
+        'v1.8: 7×5 (3º anel fechado no mesmo tick) torna o impacto FRACO — só a casa alvo (cells 1), decisão pelos bounds do instante do impacto'
+      );
+      // 5) 65 s: 5×5 → fraco, só o alvo.
+      queueBolt(r2, 6, 6, 65000, 0.4);
+      S.updateArenaEvents(r2, NOW0 + 65000);
+      fx = boltFx(r2);
+      assert(
+        fx.length === 5 && fx[4].weak === true && fx[4].cells.length === 1 && r2.events.bounds.l === 5 && r2.events.bounds.r === 9 &&
+          r2.events.bounds.t === 4 && r2.events.bounds.b === 8,
+        'v1.8: miolo 5×5 (4 anéis) é FRACO — só a casa alvo, sem cruz'
+      );
+
+      // Bounds projetados e área auxiliar usada pela IA dos bots.
+      const pr = mkRoom('arena-voltaica', 90);
+      S.addHuman(pr, 'p1', 'p1', null, 'robo');
+      S.startMatch(pr, NOW0);
+      const fmtB = (b) => [b.l, b.r, b.t, b.b].join(',');
+      const bp = (dt) => fmtB(S.projectedBoundsAt(pr, NOW0 + dt));
+      assert(
+        bp(29000) === '1,13,1,11' && bp(31000) === '2,12,2,10' && bp(41000) === '3,11,3,9' && bp(51000) === '4,10,4,8' && bp(61000) === '5,9,4,8',
+        'v1.8: projectedBoundsAt projeta o miolo pelos anéis agendados (13×11 → 11×9 → 9×7 → 7×5 → 5×5)'
+      );
+      const areaA = S.boltAreaForStrike(pr, { x: 8, y: 6, at: NOW0 + 41000 });
+      const areaB = S.boltAreaForStrike(pr, { x: 8, y: 6, at: NOW0 + 51000 });
+      assert(
+        areaA.length === 5 && areaA.some(([x, y]) => x === 8 && y === 6) && areaA.some(([x, y]) => x === 7 && y === 6) &&
+          areaB.length === 1 && areaB[0][0] === 8 && areaB[0][1] === 6,
+        'v1.8: boltAreaForStrike devolve a cruz (5) quando o impacto projetado é forte (9×7) e só o alvo (1) quando é fraco (7×5)'
+      );
+
+      // Alvo marcado continua válido se o anel fechar a casa antes do impacto.
+      const rc = mkRoom('arena-voltaica', 90);
+      const [q1, q2] = startRoom(rc, NOW0, [['q1', 'maga'], ['q2', 'neve']]);
+      place(q1, 8, 6); place(q2, 11, 9);
+      rc.fx = [];
+      rc.events.pending.push({ x: 1, y: 5, at: NOW0 + 30500, markAt: NOW0 + 28500, potency: 0.4 });
+      S.updateArenaEvents(rc, NOW0 + 30000); // 1º anel fechado: coluna 1 vira parede
+      const sealedNow = rc.map[5][1] === S.T_WALL && rc.events.pending.length === 1 && boltFx(rc).length === 0;
+      S.updateArenaEvents(rc, NOW0 + 30500);
+      const fxSealed = boltFx(rc);
+      const cellsSealed = fxSealed[0] ? fxSealed[0].cells.map((c) => c.x + ',' + c.y).sort().join(' ') : '';
+      assert(
+        sealedNow && fxSealed.length === 1 && fxSealed[0].x === 1 && fxSealed[0].y === 5 && fxSealed[0].weak === false && fxSealed[0].cells.length === 5 &&
+          cellsSealed === '0,5 1,4 1,5 1,6 2,5' && rc.map[5][1] === S.T_WALL && q1.alive && q2.alive,
+        'v1.8: alvo marcado em (1,5) continua válido mesmo depois de o anel fechar a casa (vira parede em 30 s); aos 30,5 s o raio forte cai ali com cruz recortada no mapa e nada muda no tabuleiro'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // C) Impacto sem Robô no alvo: só Shock nos não-Robôs da cruz; nada é
+    //    destruído/mexido; stun bloqueia ações; renovação não acumula.
+    // -----------------------------------------------------------------------
+    {
+      const room = mkRoom('arena-voltaica', 180);
+      const [neve, maga, robo, far] = startRoom(room, NOW0, [['n1', 'neve'], ['m1', 'maga'], ['r1', 'robo'], ['f1', 'maga']]);
+      // Alvo (8,6) é tijolo; cruz: (9,6) parede fixa, (7,6) bomba, (8,7) power-up, (8,5) chão.
+      room.map[6][8] = S.T_BRICK;
+      room.map[6][9] = S.T_WALL;
+      const beforeMap = room.map.map((r) => r.join('')).join('|');
+      const bombObj = {
+        id: 880001, x: 7, y: 6, kind: 'default', range: 1, explodeAt: NOW0 + 999999, exploding: false,
+        ownerId: 'f1', owner: far, placedAt: NOW0, fuseMs: S.getFuseMs(),
+      };
+      room.bombs.push(bombObj);
+      const pu = { x: 8, y: 7, k: 'f', created: NOW0 };
+      room.powerups.push(pu);
+      place(neve, 9, 6); place(maga, 8, 5); place(robo, 7, 6); place(far, 11, 9);
+      room.fx = [];
+      const T0 = NOW0 + 5000;
+      queueBolt(room, 8, 6, 5000, 0.8);
+      S.updateArenaEvents(room, T0);
+      const fx = boltFx(room);
+      const snNeve = snapP(room, 'n1', T0);
+      const snMaga = snapP(room, 'm1', T0);
+      const snRobo = snapP(room, 'r1', T0);
+      const snFar = snapP(room, 'f1', T0);
+      assert(
+        fx.length === 1 && fx[0].x === 8 && fx[0].y === 6 && fx[0].robotHit === false && fx[0].weak === false && fx[0].potency === 0.8 &&
+          fx[0].cells.map((c) => c.x + ',' + c.y).join(' ') === '8,6 9,6 7,6 8,7 8,5',
+        'v1.8: impacto FORTE sem Robô no alvo em (8,6) (tijolo) — fx boltStrike robotHit false, weak false, potency 0.8 e cells na ordem alvo/+x/−x/+y/−y'
+      );
+      assert(
+        neve.alive && maga.alive && robo.alive && far.alive && !room.fx.some((f) => f.k === 'die'),
+        'v1.8: raio não mata ninguém — nem quem está na cruz sobre tijolo/parede/bomba/power-up'
+      );
+      assert(
+        room.map.map((r) => r.join('')).join('|') === beforeMap && room.map[6][8] === S.T_BRICK && room.map[6][9] === S.T_WALL &&
+          room.bombs.length === 1 && room.bombs[0] === bombObj && room.bombs[0].explodeAt === NOW0 + 999999 &&
+          room.powerups.length === 1 && room.powerups[0] === pu && room.flames.length === 0,
+        'v1.8: raio não destrói tijolo nem parede, não cria paredes, não mexe em bombas/power-ups e não gera chamas próprias'
+      );
+      assert(
+        snNeve.stunLeft === 800 && snNeve.shockLeft === 2400 && Math.abs(snNeve.shockSlow - 0.4) < 1e-9 && snNeve.supercharged === null &&
+          snMaga.stunLeft === 800 && snMaga.shockLeft === 2400 && Math.abs(snMaga.shockSlow - 0.4) < 1e-9 && snMaga.supercharged === null,
+        'v1.8: Shock nos não-Robôs da cruz com p=0,8 — stun 800 ms (1000×p), lentidão 2400 ms (3000×p) com fator 0,4 (0,5×p) no snapshot'
+      );
+      assert(
+        snRobo.stunLeft === 0 && snRobo.shockLeft === 0 && snRobo.shockSlow === 0 && snRobo.supercharged === null &&
+          snFar.stunLeft === 0 && snFar.shockLeft === 0 && snFar.supercharged === null,
+        'v1.8: Robô na cruz SEM estar no alvo não leva Shock nem Supercharged; quem está fora da cruz (11,9) não é afetado'
+      );
+      assert(
+        Math.abs(S.speedMultFor(neve, T0 + 100) - 0.6) < 1e-9 && S.speedMultFor(neve, T0 + 800) === 0.6 &&
+          S.speedMultFor(neve, T0 + 2399) === 0.6 && S.speedMultFor(neve, T0 + 2400) === 1 &&
+          S.stepMsForPlayer(neve, T0 + 100) === Math.round(S.STEP_BASE / 0.6),
+        'v1.8: lentidão do Shock multiplica a velocidade por 1−0,5p = 0,6 durante 2400 ms e volta a 1 exatamente aos 2400 ms; passo = base/0,6'
+      );
+      // Stun bloqueia ações no servidor.
+      maga.nuke = 1; maga.extraBombs = 1;
+      const canBombStun = S.placeBomb(room, maga, T0 + 100, null);
+      const canNukeStun = S.placeNuke(room, maga, T0 + 100, { x: 9, y: 5 }, null);
+      const abStun = S.useAbility(room, maga, { dir: 4 }, T0 + 100);
+      assert(
+        canBombStun === false && canNukeStun === false && room.bombs.length === 1 && abStun && abStun.ok === false && abStun.code === 'STUNNED' &&
+          maga.nuke === 1 && maga.extraBombs === 1,
+        'v1.8: durante o stun do Shock o servidor recusa plantar bomba, lançar Nuke e usar habilidade (STUNNED), sem consumir estoque'
+      );
+      // Movimento do cliente: handleMessage('move') ignorado durante o stun e aceito depois.
+      const wsMaga = { roomCode: room.code, pid: maga.id, readyState: 0 };
+      maga.ws = wsMaga; // handleMessage só aceita mensagens do ws dono do jogador
+      const mx0 = maga.x, my0 = maga.y;
+      S.handleMessage(wsMaga, { t: 'move', seq: 1, x: mx0 + 6, y: my0 }, T0 + 200);
+      const blockedMove = maga.x === mx0 && maga.y === my0 && maga.moveSeq === 1;
+      S.handleMessage(wsMaga, { t: 'move', seq: 2, x: mx0 + 6, y: my0 }, T0 + 800);
+      const movedAfterStun = maga.x > mx0 && Math.abs(maga.y - my0) < 1e-6;
+      assert(
+        blockedMove && movedAfterStun,
+        'v1.8: move do cliente é ignorado durante o stun (1000×p ms) e volta a ser aceito assim que o stun termina (lentidão continua)'
+      );
+
+      // Renovação/substituição: novo raio p=0,4 em (8,5) reinicia os timers do maga, sem acumular.
+      const T1 = NOW0 + 6500;
+      queueBolt(room, 8, 5, 6500, 0.4);
+      S.updateArenaEvents(room, T1);
+      const snMaga2 = snapP(room, 'm1', T1);
+      const snNeve2 = snapP(room, 'n1', T1);
+      assert(
+        snMaga2.stunLeft === 400 && snMaga2.shockLeft === 1200 && Math.abs(snMaga2.shockSlow - 0.2) < 1e-9 &&
+          snNeve2.stunLeft === 0 && snNeve2.shockLeft === 900 && Math.abs(snNeve2.shockSlow - 0.4) < 1e-9,
+        'v1.8: novo raio (p=0,4) em (8,5) renova/substitui o Shock do maga (stun 400, lentidão 1200, fator 0,2 — não acumula) e deixa o Shock antigo do neve (900 ms restantes, fator 0,4) seguir até expirar'
+      );
+      S.updateTemporaryBuffs(room, maga, T1 + 400);
+      const midMaga = { stun: maga.stunUntil, shock: maga.shockUntil, slow: maga.shockSlow };
+      S.updateTemporaryBuffs(room, maga, T1 + 1200);
+      assert(
+        midMaga.stun === 0 && midMaga.shock === T1 + 1200 && Math.abs(midMaga.slow - 0.2) < 1e-9 &&
+          maga.shockUntil === 0 && maga.shockSlow === 0 && S.speedMultFor(maga, T1 + 1200) === 1,
+        'v1.8: aos 400 ms o stun some mas a lentidão (fator 0,2) segue até 1200 ms; ao fim tudo é limpo e a velocidade volta a 1'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // D) Impacto com Robô no alvo: Supercharged renova, não-Robôs da cruz
+    //    levam Shock, outros Robôs nada; raio sem Robô no alvo corta 50%.
+    // -----------------------------------------------------------------------
+    {
+      const room = mkRoom('arena-voltaica', 180);
+      const [rT, n2, m2, rPlain] = startRoom(room, NOW0, [['rT', 'robo'], ['n2', 'neve'], ['m2', 'maga'], ['rO', 'robo']]);
+      place(rT, 8, 6); place(n2, 9, 6); place(m2, 8, 7); place(rPlain, 7, 6);
+      room.fx = [];
+      const T0 = NOW0 + 5000;
+      queueBolt(room, 8, 6, 5000, 1);
+      S.updateArenaEvents(room, T0);
+      const fx = boltFx(room);
+      const sT = snapP(room, 'rT', T0);
+      const sN = snapP(room, 'n2', T0);
+      const sM = snapP(room, 'm2', T0);
+      const sP = snapP(room, 'rO', T0);
+      assert(
+        fx.length === 1 && fx[0].robotHit === true && fx[0].weak === false && fx[0].x === 8 && fx[0].y === 6 &&
+          fx[0].cells.map((c) => c.x + ',' + c.y).join(' ') === '8,6 9,6 7,6 8,7 8,5' && !room.fx.some((f) => f.k === 'die'),
+        'v1.8: impacto com Robô no alvo (8,6) — fx boltStrike robotHit true, weak false, cruz de 5 casas, sem explosão/dano'
+      );
+      assert(
+        sT.supercharged && sT.supercharged.left === 6000 && sT.supercharged.total === 6000 && sT.supercharged.potency === 1 &&
+          sT.stunLeft === 0 && sT.shockLeft === 0 && sT.shockSlow === 0 && S.isSupercharged(rT, T0) && rT.alive && rT.abilityReadyAt === 0,
+        'v1.8: Robô no alvo ganha Supercharged p=1 — duração 6000 ms (6000×p), potência 1, sem stun/lentidão, sem dano e sem CD em andamento para reduzir'
+      );
+      assert(
+        sN.stunLeft === 1000 && sN.shockLeft === 3000 && Math.abs(sN.shockSlow - 0.5) < 1e-9 && sN.supercharged === null &&
+          sM.stunLeft === 1000 && sM.shockLeft === 3000 && Math.abs(sM.shockSlow - 0.5) < 1e-9 && sM.supercharged === null,
+        'v1.8: não-Robôs na cruz (9,6) e (8,7) levam Shock com p=1 — stun 1000 ms, lentidão 3000 ms, fator 0,5'
+      );
+      assert(
+        sP.supercharged === null && sP.stunLeft === 0 && sP.shockLeft === 0 && sP.shockSlow === 0 && rPlain.alive,
+        'v1.8: outro Robô na cruz sem estar no alvo (7,6) não recebe nada — sem Shock e sem Supercharged (não há explosão para cortar)'
+      );
+      assert(
+        Math.abs(S.speedMultFor(rT, T0) - 2.5) < 1e-9 && S.stepMsForPlayer(rT, T0) === Math.round(S.STEP_BASE / 2.5) &&
+          Math.abs(S.playerSpeedPxPerMs(rT, T0) - T / Math.round(S.STEP_BASE / 2.5)) < 1e-9,
+        'v1.8: Supercharged p=1 → velocidade 1+1,5p = 2,5× (passo = base/2,5; px/ms = TILE/passo)'
+      );
+      // Novo raio direto no alvo renova com a potência nova (mesmo menor).
+      const T1 = NOW0 + 8000;
+      queueBolt(room, 8, 6, 8000, 0.4);
+      S.updateArenaEvents(room, T1);
+      const sT2 = snapP(room, 'rT', T1);
+      const sN2 = snapP(room, 'n2', T1);
+      assert(
+        sT2.supercharged && sT2.supercharged.left === 2400 && sT2.supercharged.total === 2400 && sT2.supercharged.potency === 0.4 &&
+          Math.abs(S.speedMultFor(rT, T1) - 1.6) < 1e-9 && S.isSupercharged(rT, T1 + 2399) && !S.isSupercharged(rT, T1 + 2400),
+        'v1.8: novo raio direto no Robô renova o Supercharged com p novo (p=0,4 → total 2400 ms, velocidade 1,6×, expira em T1+2400)'
+      );
+      assert(
+        sN2.stunLeft === 400 && sN2.shockLeft === 1200 && Math.abs(sN2.shockSlow - 0.2) < 1e-9,
+        'v1.8: no impacto renovado (p=0,4) os não-Robôs da cruz têm o Shock substituído pelo novo (stun 400, lentidão 1200, fator 0,2)'
+      );
+
+      // Outro Robô já Supercharged na cruz (fora do alvo): com Robô no alvo,
+      // não sofre corte nem renovação — os outros Robôs da área não levam nada.
+      const rD = mkRoom('arena-voltaica', 180);
+      const [rX, rC, nD] = startRoom(rD, NOW0, [['rX', 'robo'], ['rC', 'robo'], ['nD', 'neve']]);
+      place(rX, 8, 6); place(rC, 8, 5); place(nD, 9, 6);
+      S.applySupercharged(rD, rC, 0.4, NOW0 + 3000); // total 2400, até NOW0+5400
+      rD.fx = [];
+      queueBolt(rD, 8, 6, 5000, 1);
+      S.updateArenaEvents(rD, NOW0 + 5000);
+      const sC = snapP(rD, 'rC', NOW0 + 5000);
+      const sX = snapP(rD, 'rX', NOW0 + 5000);
+      const sD = snapP(rD, 'nD', NOW0 + 5000);
+      assert(
+        sX.supercharged && sX.supercharged.total === 6000 && sX.supercharged.potency === 1 &&
+          sC.supercharged && sC.supercharged.left === 400 && sC.supercharged.total === 2400 && sC.supercharged.potency === 0.4 && rC.alive &&
+          sD.stunLeft === 1000 && sD.shockLeft === 3000 && Math.abs(sD.shockSlow - 0.5) < 1e-9 &&
+          boltFx(rD).length === 1 && boltFx(rD)[0].robotHit === true,
+        'v1.8: com Robô no alvo, outro Robô já Supercharged na cruz (8,5) não é cortado nem renovado (total 2400, restam 400, potência 0,4) e o não-Robô (9,6) leva Shock p=1'
+      );
+
+      // Raio sem Robô no alvo: Robôs Supercharged na cruz são cortados 50%.
+      const rc = mkRoom('arena-voltaica', 180);
+      const [rb1, rb2, wk] = startRoom(rc, NOW0, [['rb1', 'robo'], ['rb2', 'robo'], ['wk', 'maga']]);
+      place(rb1, 7, 6); place(rb2, 8, 5); place(wk, 11, 9);
+      S.applySupercharged(rc, rb1, 1, NOW0 + 1000); // total 6000 até NOW0+7000
+      S.applySupercharged(rc, rb2, 1, NOW0 + 1000);
+      rc.fx = [];
+      queueBolt(rc, 8, 6, 3500, 0.8); // alvo (8,6) vazio; rb1/rb2 na cruz
+      S.updateArenaEvents(rc, NOW0 + 3500);
+      const cutFx = boltFx(rc);
+      const sB1 = snapP(rc, 'rb1', NOW0 + 3500);
+      const sB2 = snapP(rc, 'rb2', NOW0 + 3500);
+      assert(
+        cutFx.length === 1 && cutFx[0].robotHit === false && rb1.alive && rb2.alive && wk.alive &&
+          sB1.supercharged && sB1.supercharged.total === 3000 && sB1.supercharged.left === 500 && sB1.supercharged.potency === 1 &&
+          sB2.supercharged && sB2.supercharged.total === 3000 && sB2.supercharged.left === 500,
+        'v1.8: raio em alvo sem Robô corta 50% do Supercharged dos Robôs na cruz — 6000 ms vira total 3000; aos 2500 ms decorridos restam 500 ms (todos os Robôs da cruz)'
+      );
+      // Segunda configuração do exemplo: 6 s, 2 s decorridos → total 3 s, resta 1 s.
+      S.applySupercharged(rc, rb1, 1, NOW0 + 10000); // total 6000, at 10000
+      queueBolt(rc, 8, 6, 12000, 0.4); // decorrido 2000 → total 3000, resta 1000
+      S.updateArenaEvents(rc, NOW0 + 12000);
+      const sB1b = snapP(rc, 'rb1', NOW0 + 12000);
+      assert(
+        sB1b.supercharged && sB1b.supercharged.total === 3000 && sB1b.supercharged.left === 1000 &&
+          S.isSupercharged(rb1, NOW0 + 12999) && !S.isSupercharged(rb1, NOW0 + 13000),
+        'v1.8: corte de 50% no exemplo 6 s com 2 s decorridos → total 3 s, restam 1 s (novoTotal=total/2, restante=novoTotal−decorrido)'
+      );
+      // Corte quando restante ≤ 0 termina o efeito na hora.
+      S.applySupercharged(rc, rb1, 1, NOW0 + 14000); // total 6000
+      queueBolt(rc, 8, 6, 17500, 0.4); // decorrido 3500 → novoTotal 3000, restante −500 → acaba
+      S.updateArenaEvents(rc, NOW0 + 17500);
+      const sB1c = snapP(rc, 'rb1', NOW0 + 17500);
+      assert(
+        sB1c.supercharged === null && S.isSupercharged(rb1, NOW0 + 17500) === false && rb1.alive && S.speedMultFor(rb1, NOW0 + 17500) === 1,
+        'v1.8: corte de 50% com restante ≤ 0 (6 s, 3,5 s decorridos) encerra o Supercharged na hora, sem matar o Robô'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // E) Supercharged: CD −30%·p (inclusive em andamento), pavio 2200×(1−0,3p),
+    //    Nuke fora, bombas já plantadas mantêm pavio, imunidade a explosões de
+    //    bomba com corte 50% (1× por explosão), anel continua matando.
+    // -----------------------------------------------------------------------
+    {
+      const room = mkRoom('arena-voltaica', 180);
+      const [robot, plain, wit] = startRoom(room, NOW0, [['rob', 'robo'], ['pl', 'robo'], ['wit', 'maga']]);
+      place(robot, 7, 6); place(plain, 10, 3); place(wit, 11, 9);
+      // Bomba já plantada antes do Supercharged mantém o pavio cheio.
+      const tb = NOW0 + 500;
+      const plantedBefore = S.placeBomb(room, robot, tb, null);
+      const bomb0 = room.bombs[0];
+      robot.abilityReadyAt = NOW0 + 9500; // recarga em andamento (9 s)
+      robot.nuke = 1;
+      const T0 = NOW0 + 1000;
+      queueBolt(room, 7, 6, 1000, 0.8); // Robô direto no alvo (p=0,8)
+      S.updateArenaEvents(room, T0);
+      const s0 = snapP(room, 'rob', T0);
+      const fm = S.getFuseMs();
+      assert(
+        plantedBefore && bomb0 && bomb0.fuseMs === fm && bomb0.explodeAt === tb + fm &&
+          s0.supercharged && s0.supercharged.left === 4800 && s0.supercharged.total === 4800 && s0.supercharged.potency === 0.8 &&
+          robot.superchargedAt === T0 && robot.alive,
+        'v1.8: Robô direto no alvo com p=0,8 ganha Supercharged de 4800 ms (6000×p) e a bomba já plantada antes mantém pavio cheio de 2200 ms'
+      );
+      assert(
+        Math.abs(robot.abilityReadyAt - (T0 + 8500 * 0.76)) < 1e-6 && s0.abilityCd === 6460 &&
+          Math.abs(S.speedMultFor(robot, T0) - 2.2) < 1e-9 && S.stepMsForPlayer(robot, T0) === Math.round(S.STEP_BASE / 2.2),
+        'v1.8: Supercharged p=0,8 → recarga em andamento 8500 ms vira 6460 ms (restante×(1−0,3p)) e velocidade 1+1,5p = 2,2×'
+      );
+      // Bomba comum plantada DURANTE o efeito: pavio 2200×(1−0,3×0,8) = 1672 ms.
+      room.bombs = []; robot.activeBombs = 0; robot.activeDefault = 0;
+      const tn = NOW0 + 1200;
+      const okNew = S.placeBomb(room, robot, tn, null);
+      const snNew = snaps(room, tn);
+      assert(
+        okNew && room.bombs.length === 1 && room.bombs[0].fuseMs === 2200 * 0.76 && room.bombs[0].fuseMs === 1672 &&
+          room.bombs[0].explodeAt === tn + 1672 && snNew.bombs[0].fuseMs === 1672 && snNew.bombs[0].left === 1672,
+        'v1.8: bomba comum plantada pelo Robô Supercharged (p=0,8) tem pavio 2200×(1−0,3p) = 1672 ms, e o snapshot expõe fuseMs/left reduzidos'
+      );
+      // Nuke do Robô Supercharged fica FORA da redução de pavio.
+      room.bombs = []; robot.activeBombs = 0; robot.activeDefault = 0;
+      const tnuke = NOW0 + 1300;
+      const okNuke = S.placeNuke(room, robot, tnuke, { x: 8, y: 6 }, null);
+      const snNuke = snaps(room, tnuke);
+      assert(
+        okNuke && room.bombs.length === 1 && room.bombs[0].kind === 'nuke' && room.bombs[0].fuseMs === fm && room.bombs[0].fuseMs === 2200 &&
+          room.bombs[0].explodeAt === tnuke + 2200 && snNuke.bombs[0].fuseMs === 2200 && robot.nuke === 0,
+        'v1.8: Nuke lançada pelo Robô Supercharged mantém o pavio cheio de 2200 ms (Nuke fora da redução) e o snapshot traz fuseMs 2200'
+      );
+      // Expiração natural: efeito some, recarga NÃO é restaurada, bomba não muda.
+      const sEnd = snapP(room, 'rob', T0 + 4800);
+      assert(
+        sEnd.supercharged === null && !S.isSupercharged(robot, T0 + 4800) && robot.superchargedUntil === 0 && robot.superchargedPotency === 0 &&
+          robot.abilityReadyAt === T0 + 6460 && robot.stepMs === Math.round(S.STEP_BASE) &&
+          room.bombs[0].fuseMs === 2200 && room.bombs[0].explodeAt === tnuke + 2200,
+        'v1.8: ao fim dos 4800 ms o Supercharged expira (snapshot null), a recarga já reduzida segue até o fim sem restaurar, a velocidade volta ao passo base e a bomba mantém o pavio'
+      );
+
+      // Imunidade + corte 50% por explosão de bomba (alheia e própria).
+      room.bombs = []; room.flames = []; room.fx = [];
+      robot.activeBombs = 0; robot.activeDefault = 0;
+      const T2 = NOW0 + 6000;
+      S.applySupercharged(room, robot, 1, T2); // total 6000, at T2, até T2+6000
+      room.flames = [flame(7, 6, 990001, 'default', T2 + 1000, 'wit')];
+      S.killCheck(room, T2 + 1000);
+      const afterBoom1 = snapP(room, 'rob', T2 + 1000);
+      assert(
+        robot.alive && afterBoom1.supercharged && afterBoom1.supercharged.total === 3000 && afterBoom1.supercharged.left === 2000 &&
+          afterBoom1.supercharged.potency === 1 && !room.fx.some((f) => f.k === 'die' && f.id === robot.id),
+        'v1.8: Robô Supercharged é imune a explosão de bomba — aos 1000 ms de 6000 ms o dano é negado e o total cai para 3000 ms (resta 2000 ms)'
+      );
+      // Vários focos da MESMA explosão contam 1×; uma segunda explosão corta de novo.
+      room.flames = [];
+      const T3 = NOW0 + 10000;
+      S.applySupercharged(room, robot, 1, T3); // total 6000, at T3
+      placeCorner(robot, 7, 6); // caixa cobre (6,5),(7,5),(6,6),(7,6)
+      const tf = T3 + 500;
+      for (const [fxX, fxY] of [[6, 5], [7, 5], [6, 6], [7, 6]]) {
+        room.flames.push(flame(fxX, fxY, 990010, 'default', tf, 'wit'));
+        room.flames.push(flame(fxX, fxY, 990011, 'default', tf, 'rob')); // bomba própria
+      }
+      room.fx = [];
+      S.killCheck(room, tf);
+      assert(
+        robot.alive && robot.superchargedTotal === 1500 && robot.superchargedUntil === tf + 1000 &&
+          !room.fx.some((f) => f.k === 'die' && f.id === robot.id) &&
+          S.isSupercharged(robot, tf + 999) && !S.isSupercharged(robot, tf + 1000),
+        'v1.8: 8 focos de chama em 4 casas da caixa = 2 explosões (alheia + própria): cada uma conta 1× e corta 50% (6000→3000→1500 ms; aos 500 ms restam 1000 ms, depois acaba), sem matar'
+      );
+      // Robô comum e não-Robô no fogo continuam morrendo normalmente.
+      place(plain, 10, 3);
+      room.flames = [flame(10, 3, 990020, 'default', T3 + 1000, 'wit'), flame(11, 9, 990021, 'default', T3 + 1000, 'wit')];
+      S.killCheck(room, T3 + 1000);
+      assert(
+        plain.alive === false && wit.alive === false,
+        'v1.8: imunidade é só do Robô Supercharged — Robô comum e não-Robô na chama da bomba morrem normalmente'
+      );
+
+      // Fechamento em anéis continua matando o Robô Supercharged.
+      const ra = mkRoom('arena-voltaica', 180);
+      const [ring, rw] = startRoom(ra, NOW0, [['ring', 'robo'], ['rw', 'maga']]);
+      place(ring, 1, 6); place(rw, 8, 6);
+      ra.events.plan = []; ra.fx = [];
+      S.applySupercharged(ra, ring, 1, NOW0 + 59900);
+      const ringWasSuper = S.isSupercharged(ring, NOW0 + 59950);
+      S.updateArenaEvents(ra, NOW0 + 60000); // 1º anel: T/3 de 3:00 = 60 s
+      const dieRing = ra.fx.find((f) => f.k === 'die' && f.id === 'ring');
+      assert(
+        ringWasSuper && ring.alive === false && ring.inRound === true && rw.alive === true &&
+          ra.map[6][1] === S.T_WALL && dieRing && dieRing.cause === 'wall',
+        'v1.8: anel do fechamento continua matando o Robô Supercharged (casa (1,6) vira parede aos 60 s; causa wall)'
+      );
+
+      // Regressão: corte de 50% que deixa o restante menor que as chamas (ou
+      // zera o efeito) — as chamas da MESMA bomba absorvida não podem matar
+      // o Robô depois; e renovar com raio direto não recorta o mesmo boomId.
+      {
+        const rz = mkRoom('arena-voltaica', 180);
+        const [robZ, witZ] = startRoom(rz, NOW0, [['rz', 'robo'], ['wz', 'maga']]);
+        place(robZ, 7, 6); place(witZ, 11, 9);
+        const Z0 = NOW0 + 1000;
+        S.applySupercharged(rz, robZ, 1, Z0); // total 6000 até Z0+6000
+        const Z1 = Z0 + 2650; // corte: novoTotal 3000, restam 350 ms
+        rz.flames = [flame(7, 6, 880001, 'default', Z1, 'wz')];
+        S.killCheck(rz, Z1);
+        const zSnap = snapP(rz, 'rz', Z1);
+        S.killCheck(rz, Z1 + 400); // Supercharged já expirou (Z1+350); chamas seguem
+        S.killCheck(rz, Z1 + 500);
+        assert(
+          zSnap.supercharged && zSnap.supercharged.total === 3000 && zSnap.supercharged.left === 350 && robZ.alive &&
+            S.isSupercharged(robZ, Z1 + 349) && !S.isSupercharged(robZ, Z1 + 350) && robZ.alive && !rz.fx.some((f) => f.k === 'die' && f.id === robZ.id),
+          'v1.8: corte com restante 350 ms que expira durante a queima da MESMA bomba não mata o Robô (chamas absorvidas ficam em graça por FLAME_MS+150)'
+        );
+        S.applySupercharged(rz, robZ, 1, Z1 + 100); // raio renova: total 6000
+        S.killCheck(rz, Z1 + 200); // ainda dentro da graça do boom 880001
+        const zrk = snapP(rz, 'rz', Z1 + 200);
+        assert(
+          robZ.alive && zrk.supercharged && zrk.supercharged.total === 6000 && zrk.supercharged.left === 5900,
+          'v1.8: raio direto renova o Supercharged durante as chamas de uma bomba já absorvida — o mesmo boomId não corta de novo (total 6000, restam 5900)'
+        );
+      }
+      {
+        const rz = mkRoom('arena-voltaica', 180);
+        const [robZ, witZ] = startRoom(rz, NOW0, [['rz2', 'robo'], ['wz2', 'maga']]);
+        place(robZ, 7, 6); place(witZ, 11, 9);
+        const Z0 = NOW0 + 1000;
+        S.applySupercharged(rz, robZ, 1, Z0); // total 6000
+        const Z1 = Z0 + 3600; // decorrido 3600 → novoTotal 3000, restante −600 ≤ 0 → acaba
+        rz.flames = [flame(7, 6, 880002, 'default', Z1, 'wz2')];
+        S.killCheck(rz, Z1);
+        const zeroSnap = snapP(rz, 'rz2', Z1);
+        S.killCheck(rz, Z1 + 50);
+        S.killCheck(rz, Z1 + 300);
+        assert(
+          robZ.alive && zeroSnap.supercharged === null && S.isSupercharged(robZ, Z1) === false && !rz.fx.some((f) => f.k === 'die' && f.id === robZ.id),
+          'v1.8: corte de 50% que zera o Supercharged (restante ≤ 0) encerra o efeito mas as chamas da mesma bomba não matam o Robô'
+        );
+        S.killCheck(rz, Z1 + 700); // além da graça (FLAME_MS+150 = 630 ms)
+        assert(
+          robZ.alive === false && rz.fx.some((f) => f.k === 'die' && f.id === robZ.id),
+          'v1.8: a graça das chamas absorvidas é temporária — depois de FLAME_MS+150, sem Supercharged, a mesma chama volta a matar'
+        );
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // F) Nuke no Robô Supercharged: dano negado, perde Supercharged, ganha
+    //    Atordoamento de 3 s (1%–20% de lentidão conforme o restante do
+    //    Supercharged); raio direto durante o Atordoamento ainda dá
+    //    Supercharged e o Atordoamento segue; depois volta vulnerável.
+    // -----------------------------------------------------------------------
+    {
+      const room = mkRoom('arena-voltaica', 180);
+      const [rb, plain, wit] = startRoom(room, NOW0, [['rb', 'robo'], ['pl', 'robo'], ['wt', 'maga']]);
+      place(rb, 7, 6); place(plain, 10, 3); place(wit, 11, 9);
+      const T0 = NOW0 + 1000;
+      S.applySupercharged(room, rb, 1, T0); // total 6000, at T0
+      const T1 = T0 + 1500;
+      room.flames = [flame(7, 6, 900001, 'nuke', T1, 'wt')];
+      S.killCheck(room, T1);
+      const s1 = snapP(room, 'rb', T1);
+      const expSlow = 0.01 + 0.19 * (1 - 4500 / 6000); // 0,0575
+      assert(
+        rb.alive && rb.superchargedUntil === 0 && !S.isSupercharged(rb, T1) && rb.dazeUntil === T1 + 3000 &&
+          Math.abs(rb.dazeSlow - expSlow) < 1e-9 && rb.stunUntil === 0 && rb.shockUntil === 0,
+        'v1.8: Nuke no Robô Supercharged nega o dano, remove o Supercharged e aplica Atordoamento de 3000 ms com lentidão 1%+19%×(1−4500/6000) = 5,75% (restante 75% do Supercharged)'
+      );
+      assert(
+        s1.alive && s1.supercharged === null && s1.dazeLeft === 3000 && Math.abs(s1.dazeSlow - expSlow) < 1e-9 &&
+          s1.stunLeft === 0 && s1.shockLeft === 0 && s1.shockSlow === 0,
+        'v1.8: snapshot do Robô atordoado — supercharged null, dazeLeft 3000, dazeSlow 0,0575 e sem stun/shock'
+      );
+      // Regressão: as chamas da MESMA Nuke continuam queimando depois do
+      // impacto; o dano negado não pode virar morte no tick seguinte.
+      S.killCheck(room, T1 + 50);
+      S.killCheck(room, T1 + 300);
+      const s1b = snapP(room, 'rb', T1 + 300);
+      assert(
+        rb.alive && s1b.alive && s1b.dazeLeft === 2700 && s1b.supercharged === null &&
+          !room.fx.some((f) => f.k === 'die' && f.id === 'rb') && rb.superCutBooms instanceof Map,
+        'v1.8: Nuke no Robô Supercharged nega o dano de verdade — as chamas da mesma Nuke não matam nos ticks seguintes e o Atordoamento segue (2700 ms restantes)'
+      );
+      assert(
+        Math.abs(S.speedMultFor(rb, T1) - (1 - expSlow)) < 1e-9 && S.stepMsForPlayer(rb, T1) === Math.round(S.STEP_BASE / (1 - expSlow)) &&
+          S.stepMsForPlayer(rb, T1) > S.STEP_BASE,
+        'v1.8: Atordoamento reduz SÓ a velocidade — multiplicador 1−dazeSlow = 0,9425 e passo base/0,9425 (mais lento)'
+      );
+      // "Só velocidade": ainda pode plantar bomba durante o Atordoamento.
+      const bombOk = S.placeBomb(room, rb, T1 + 100, null);
+      assert(bombOk === true && room.bombs.length === 1 && room.bombs[0].fuseMs === 2200 && room.bombs[0].ownerId === 'rb', 'v1.8: durante o Atordoamento o Robô continua agindo (planta bomba normal, pavio 2200 ms) — só a velocidade cai');
+      room.bombs = []; rb.activeBombs = 0; rb.activeDefault = 0;
+
+      // Raio direto durante o Atordoamento: ganha Supercharged e o Atordoamento segue.
+      const T2 = T0 + 2000; // T1+500, ainda atordoado (daze até T0+4500)
+      queueBolt(room, 7, 6, T2 - NOW0, 0.8);
+      S.updateArenaEvents(room, T2);
+      const s2 = snapP(room, 'rb', T2);
+      const superSpd2 = 1 + 1.5 * 0.8;
+      assert(
+        s2.supercharged && s2.supercharged.left === 4800 && s2.supercharged.total === 4800 && s2.supercharged.potency === 0.8 &&
+          s2.dazeLeft === 2500 && Math.abs(s2.dazeSlow - expSlow) < 1e-9 && rb.alive,
+        'v1.8: raio direto durante o Atordoamento ainda concede Supercharged (p=0,8 → 4800 ms) e o Atordoamento segue (restam 2500 ms, mesma lentidão)'
+      );
+      assert(
+        Math.abs(S.speedMultFor(rb, T2) - superSpd2 * (1 - expSlow)) < 1e-9 &&
+          S.stepMsForPlayer(rb, T2) === Math.round(S.STEP_BASE / (superSpd2 * (1 - expSlow))),
+        'v1.8: multiplicador final composto — (1+1,5×0,8) × (1−0,0575) = 2,0735 aplicado no passo (base/2,0735)'
+      );
+      const T3 = T0 + 4500; // fim do Atordoamento (dazeUntil), Supercharged ainda ativo (até T0+6800)
+      const s3 = snapP(room, 'rb', T3);
+      assert(
+        s3.dazeLeft === 0 && s3.dazeSlow === 0 && s3.supercharged && s3.supercharged.left === 2300 && s3.supercharged.total === 4800 &&
+          s3.supercharged.potency === 0.8 && Math.abs(S.speedMultFor(rb, T3) - superSpd2) < 1e-9 && S.stepMsForPlayer(rb, T3) === Math.round(S.STEP_BASE / superSpd2),
+        'v1.8: aos 3000 ms o Atordoamento expira (daze 0) e o Supercharged do raio continua (restam 2300 ms, velocidade 2,2×)'
+      );
+      // Depois de tudo expirar, volta vulnerável (morre para explosão comum).
+      const T4 = T0 + 9000;
+      const s4 = snapP(room, 'rb', T4);
+      const speedBack = S.speedMultFor(rb, T4) === 1 && S.stepMsForPlayer(rb, T4) === S.STEP_BASE;
+      room.flames = [flame(7, 6, 900010, 'default', T4, 'wt')];
+      S.killCheck(room, T4);
+      assert(
+        s4.supercharged === null && s4.dazeLeft === 0 && speedBack && rb.alive === false,
+        'v1.8: após o Atordoamento e o Supercharged terminarem o Robô volta vulnerável (velocidade 1× e morre para explosão comum de bomba)'
+      );
+
+      // Nuke em quem NÃO é Robô Supercharged continua matando.
+      const rn = mkRoom('arena-voltaica', 180);
+      const [rp, mn] = startRoom(rn, NOW0, [['rp', 'robo'], ['mn', 'maga']]);
+      place(rp, 7, 6); place(mn, 9, 6);
+      rn.flames = [flame(7, 6, 900021, 'nuke', NOW0 + 500, 'x'), flame(9, 6, 900021, 'nuke', NOW0 + 500, 'x')];
+      S.killCheck(rn, NOW0 + 500);
+      assert(rp.alive === false && mn.alive === false, 'v1.8: Nuke em Robô comum e em não-Robô continua matando normalmente (só o Robô Supercharged nega o dano)');
+
+      // Faixa 1%–20% do Atordoamento conforme o restante do Supercharged.
+      const rr = mkRoom('arena-voltaica', 180);
+      const [rx, ry] = startRoom(rr, NOW0, [['rx', 'robo'], ['ry', 'maga']]);
+      place(rx, 7, 6); place(ry, 11, 9);
+      S.applySupercharged(rr, rx, 0.4, NOW0 + 1000); // total 2400
+      S.nukeHitSupercharged(rr, rx, NOW0 + 1000); // restante 100% → 1%
+      const dMin = { slow: rx.dazeSlow, until: rx.dazeUntil, super: rx.superchargedUntil };
+      S.applySupercharged(rr, rx, 0.4, NOW0 + 2000);
+      S.nukeHitSupercharged(rr, rx, NOW0 + 4400); // restante 0% → 20%
+      const dMax = { slow: rx.dazeSlow, until: rx.dazeUntil };
+      S.applySupercharged(rr, rx, 0.4, NOW0 + 8000);
+      S.nukeHitSupercharged(rr, rx, NOW0 + 9200); // restante 50% → 10,5%
+      const dMid = { slow: rx.dazeSlow, until: rx.dazeUntil };
+      assert(
+        Math.abs(dMin.slow - 0.01) < 1e-9 && dMin.until === NOW0 + 4000 && dMin.super === 0 &&
+          Math.abs(dMax.slow - 0.2) < 1e-9 && dMax.until === NOW0 + 7400 &&
+          Math.abs(dMid.slow - 0.105) < 1e-9 && dMid.until === NOW0 + 12200 &&
+          rx.alive && rx.dazeUntil === NOW0 + 12200 && rx.superchargedUntil === 0,
+        'v1.8: Atordoamento do Nuke sempre dura 3000 ms e varia de 1% (Supercharged cheio) a 20% (restante 0), passando por 10,5% com metade restante — 1%+19%×(1−restante/total)'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // G) Snapshot completo (jogadores/bombas/fx) e limpeza de room.fx após
+    //    broadcastState; recarga de habilidade −30%·p ao ativar Supercharged.
+    // -----------------------------------------------------------------------
+    {
+      const room = mkRoom('arena-voltaica', 180);
+      const [sr, sm] = startRoom(room, NOW0, [['sr', 'robo'], ['sm', 'maga']]);
+      place(sr, 7, 6); place(sm, 8, 6);
+      room.fx = [];
+      const T0 = NOW0 + 1000;
+      queueBolt(room, 7, 6, 1000, 1);
+      S.updateArenaEvents(room, T0);
+      const bombOk = S.placeBomb(room, sr, T0, null);
+      const ab = S.useAbility(room, sr, { dir: 4 }, T0);
+      const sn = snaps(room, T0);
+      const pSr = sn.players.find((q) => q.id === 'sr');
+      const pSm = sn.players.find((q) => q.id === 'sm');
+      assert(
+        pSr.supercharged && pSr.supercharged.left === 6000 && pSr.supercharged.total === 6000 && pSr.supercharged.potency === 1 &&
+          pSr.stunLeft === 0 && pSr.shockLeft === 0 && pSr.shockSlow === 0 && pSr.dazeLeft === 0 && pSr.dazeSlow === 0 &&
+          pSm.supercharged === null && pSm.stunLeft === 1000 && pSm.shockLeft === 3000 && Math.abs(pSm.shockSlow - 0.5) < 1e-9 &&
+          pSm.dazeLeft === 0 && pSm.dazeSlow === 0,
+        'v1.8: snapshot de jogador traz supercharged {left,total,potency}|null, stunLeft, shockLeft, shockSlow, dazeLeft e dazeSlow para Supercharged e Shock'
+      );
+      assert(
+        bombOk && ab && ab.ok && sn.bombs.length === 1 && sn.bombs[0].fuseMs === 2200 * 0.7 && sn.bombs[0].left === 1540 &&
+          sr.abilityReadyAt === T0 + S.CHARS.robo.cooldownMs * 0.7 && pSr.abilityCd === S.CHARS.robo.cooldownMs * 0.7 &&
+          sr.shieldUntil === T0 + S.CHARS.robo.shieldMs && pSr.shieldLeft === S.CHARS.robo.shieldMs,
+        'v1.8: bomba do Robô Supercharged p=1 tem fuseMs 1540 (2200×0,7) no snapshot e usar o Campo de Força durante o efeito define a recarga em 70% do CD (9000→6300 ms)'
+      );
+      assert(
+        Array.isArray(sn.fx) && sn.fx.some((f) => f.k === 'boltStrike' && f.x === 7 && f.y === 6 && f.robotHit === true && f.weak === false && f.potency === 1 && f.cells.length === 5),
+        'v1.8: snapshot inclui o fx boltStrike com x, y, cells, robotHit, weak e potency antes do broadcast'
+      );
+      S.broadcastState(room, T0);
+      const snAfter = snaps(room, T0 + 20);
+      assert(
+        room.fx.length === 0 && snAfter.fx === undefined && snAfter.event && Array.isArray(snAfter.event.strikes.pending),
+        'v1.8: broadcastState limpa room.fx depois de enviar o snapshot — o snapshot seguinte não repete os fx e mantém event.strikes'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // H) IA dos bots: Robô busca o alvo e vira Supercharged; não busca sem
+    //    folga/célula limpa; não-Robô trata a cruz como perigo e sai; Robô
+    //    ignora o raio e, Supercharged, é agressivo (caça, planta cedo, escudo).
+    // -----------------------------------------------------------------------
+    {
+      // H1) Robô bot busca o alvo marcado e recebe Supercharged no impacto.
+      const room = mkRoom('arena-voltaica', 180);
+      const bot = S.addBot(room, { level: 'hard', char: 'robo' });
+      const hum = human(room, 'bh', 'maga');
+      S.startMatch(room, NOW0);
+      room.map = openMap(); room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+      const ev = room.events; ev.plan = []; ev.idx = 0; ev.pending = []; ev.placed = 0;
+      place(bot, 7, 6); place(hum, 11, 9);
+      S.resetBotAi(bot, NOW0);
+      ev.pending.push({ x: 9, y: 6, at: NOW0 + 2000, markAt: NOW0, potency: 1 });
+      let sought = false;
+      for (let t = NOW0 + 20; t <= NOW0 + 1980; t += 40) {
+        S.tickRoom(room, t);
+        if (bot.ai.mode === 'boltSeek' && bot.ai.boltSeek && bot.ai.boltSeek.x === 9 && bot.ai.boltSeek.y === 6) sought = true;
+      }
+      S.tickRoom(room, NOW0 + 2000);
+      const snBot = snapP(room, bot.id, NOW0 + 2000);
+      assert(
+        sought && bot.ai.boltSeek && bot.ai.boltSeek.x === 9 && bot.ai.boltSeek.y === 6 && Math.abs(bot.x - 9.5 * T) <= 1 && Math.abs(bot.y - 6.5 * T) <= 1 &&
+          snBot.supercharged && snBot.supercharged.left === 6000 && snBot.supercharged.total === 6000 && snBot.supercharged.potency === 1 &&
+          bot.alive && ev.placed === 1 && ev.pending.length === 0,
+        'v1.8 (IA): bot Robô vê a marcação pendente (9,6), entra em modo boltSeek, caminha até o alvo e no impacto recebe Supercharged p=1 (6000 ms, snapshot)'
+      );
+
+      // H2) botBoltSeekTarget: só busca chão vazio, alcançável com folga; se já
+      //     Supercharged, só quando perto de acabar e com potência ≥ a atual.
+      const r2 = mkRoom('arena-voltaica', 180);
+      const rb = S.addBot(r2, { level: 'hard', char: 'robo' });
+      const hw = human(r2, 'bh2', 'maga');
+      S.startMatch(r2, NOW0);
+      r2.map = openMap(); r2.bombs = []; r2.flames = []; r2.powerups = []; r2.fx = [];
+      const ev2 = r2.events; ev2.plan = []; ev2.idx = 0; ev2.pending = []; ev2.placed = 0;
+      place(rb, 5, 6); place(hw, 11, 9);
+      const seekAt = (t) => {
+        const d = S.dangerMap(r2, null, t, rb);
+        return S.botBoltSeekTarget(r2, rb, t, d);
+      };
+      const pend = (x, y, at, potency) => { ev2.pending = [{ x, y, at: NOW0 + at, markAt: NOW0 + at - 2000, potency }]; };
+      pend(9, 6, 3000, 1);
+      const okSeek = seekAt(NOW0 + 1000);
+      r2.map[6][9] = S.T_BRICK;
+      const brickSeek = seekAt(NOW0 + 1000);
+      r2.map[6][9] = S.T_EMPTY;
+      r2.flames = [flame(9, 6, 51, 'default', NOW0 + 1000)];
+      const flameSeek = seekAt(NOW0 + 1000);
+      r2.flames = [];
+      r2.bombs = [{ id: 52, x: 9, y: 8, kind: 'default', range: 2, explodeAt: NOW0 + 2000, exploding: false, ownerId: 'bh2', owner: hw }];
+      const bombSeek = seekAt(NOW0 + 1000);
+      r2.bombs = [];
+      pend(12, 11, 3000, 1);
+      const noSlack = seekAt(NOW0 + 1000);
+      pend(12, 11, 10000, 1);
+      const withSlack = seekAt(NOW0 + 1000);
+      r2.bombs = []; ev2.pending = [];
+      assert(
+        okSeek && okSeek.x === 9 && okSeek.y === 6 && Array.isArray(okSeek.path) && okSeek.potency === 1 && okSeek.at === NOW0 + 3000 &&
+          brickSeek === null && flameSeek === null && bombSeek === null && noSlack === null &&
+          withSlack && withSlack.x === 12 && withSlack.y === 11 && Array.isArray(withSlack.path),
+        'v1.8 (IA): Robô só busca alvo em chão vazio (rejeita tijolo, chama ativa e bomba que explode até o impacto+250 ms) e alcançável com folga (12,11 em 3 s não; em 10 s sim)'
+      );
+      S.applySupercharged(r2, rb, 0.8, NOW0 + 1000); // total 4800, at 1000, até 5800
+      pend(9, 6, 7000, 0.4);
+      const earlySeek = seekAt(NOW0 + 1500);
+      pend(9, 6, 7000, 0.4);
+      const lowerNearEnd = seekAt(NOW0 + 4500);
+      pend(9, 6, 7000, 0.8);
+      const equalNearEnd = seekAt(NOW0 + 4500);
+      pend(9, 6, 7000, 1);
+      const higherNearEnd = seekAt(NOW0 + 4500);
+      assert(
+        earlySeek === null && lowerNearEnd === null && equalNearEnd && equalNearEnd.x === 9 && equalNearEnd.y === 6 && equalNearEnd.potency === 0.8 &&
+          higherNearEnd && higherNearEnd.x === 9 && higherNearEnd.potency === 1,
+        'v1.8 (IA): Robô já Supercharged (p=0,8) não busca longe do fim (restam 4300 ms); perto de acabar (restam 1300 ms ≤ 1680) só busca se a potência nova compensar (p 0,4 não; 0,8 e 1 sim)'
+      );
+
+      // H3) Bots não-Robôs tratam a cruz como perigo nos 2 s e saem antes do
+      //     impacto; Robô não foge da cruz.
+      const r3 = mkRoom('arena-voltaica', 180);
+      const mb = S.addBot(r3, { level: 'hard', char: 'maga' });
+      const hr = human(r3, 'bh3', 'maga');
+      S.startMatch(r3, NOW0);
+      r3.map = openMap(); r3.bombs = []; r3.flames = []; r3.powerups = []; r3.fx = [];
+      const ev3 = r3.events; ev3.plan = []; ev3.idx = 0; ev3.pending = []; ev3.placed = 0;
+      place(mb, 9, 6); place(hr, 11, 11);
+      S.resetBotAi(mb, NOW0);
+      ev3.pending.push({ x: 8, y: 6, at: NOW0 + 1500, markAt: NOW0, potency: 1 });
+      const T0h = NOW0 + 500;
+      const dM = S.dangerMap(r3, null, T0h, mb);
+      const dMAdd = Array.from({ length: S.ROWS }, () => new Float64Array(S.COLS).fill(Infinity));
+      S.addBoltDanger(r3, dMAdd, mb);
+      const crossSet = new Set(['8,6', '9,6', '7,6', '8,7', '8,5']);
+      const crossMarked = [...crossSet].every((k) => {
+        const [x, y] = k.split(',').map(Number);
+        return dM[y][x] === NOW0 + 1500 && dMAdd[y][x] === NOW0 + 1500;
+      });
+      const outsideClean = dM[7][9] === Infinity && dM[7][7] === Infinity && dM[5][9] === Infinity && dMAdd[6][10] === Infinity;
+      const r3b = mkRoom('arena-voltaica', 180);
+      const rb3 = S.addBot(r3b, { level: 'hard', char: 'robo' });
+      const hr3 = human(r3b, 'bh3b', 'maga');
+      S.startMatch(r3b, NOW0);
+      r3b.map = openMap(); r3b.bombs = []; r3b.flames = []; r3b.powerups = []; r3b.fx = [];
+      const ev3b = r3b.events; ev3b.plan = []; ev3b.idx = 0; ev3b.pending = []; ev3b.placed = 0;
+      place(rb3, 9, 6); place(hr3, 11, 11);
+      ev3b.pending.push({ x: 8, y: 6, at: NOW0 + 3000, markAt: NOW0, potency: 1 });
+      const dR = S.dangerMap(r3b, null, T0h, rb3);
+      const dRAdd = Array.from({ length: S.ROWS }, () => new Float64Array(S.COLS).fill(Infinity));
+      S.addBoltDanger(r3b, dRAdd, rb3);
+      const robotIgnores = [...crossSet].every((k) => {
+        const [x, y] = k.split(',').map(Number);
+        return dR[y][x] === Infinity && dRAdd[y][x] === Infinity;
+      });
+      assert(
+        crossMarked && outsideClean && robotIgnores,
+        'v1.8 (IA): dangerMap/addBoltDanger marcam a cruz para bots não-Robôs no instante do impacto (e nada fora dela), e não marcam nada para o Robô'
+      );
+      let fled = false;
+      for (let t = NOW0 + 20; t <= NOW0 + 1460; t += 40) {
+        S.tickRoom(r3, t);
+        if (mb.ai.mode === 'flee') fled = true;
+      }
+      const mbCellBefore = mb.cx + ',' + mb.cy;
+      S.tickRoom(r3, NOW0 + 1500);
+      const dMAfter = S.snapshot(r3, NOW0 + 1500);
+      const mbSnap = dMAfter.players.find((q) => q.id === mb.id);
+      assert(
+        fled && !crossSet.has(mbCellBefore) && mb.alive && mbSnap.stunLeft === 0 && mbSnap.shockLeft === 0 && mbSnap.shockSlow === 0 && ev3.placed === 1 && ev3.pending.length === 0,
+        'v1.8 (IA): bot não-Robô (maga) em (9,6) na cruz entra em fuga assim que vê a marcação, sai antes do impacto e não leva Shock'
+      );
+
+      // H4) Robô Supercharged: ignora chamas/bombas comuns, continua evitando
+      //     Nuke e anéis, quer plantar cedo, usa o escudo sem economizar e caça.
+      const r4 = mkRoom('arena-voltaica', 180);
+      const sr = S.addBot(r4, { level: 'hard', char: 'robo' });
+      const nem = human(r4, 'hh4', 'maga');
+      S.startMatch(r4, NOW0);
+      r4.map = openMap(); r4.bombs = []; r4.flames = []; r4.powerups = []; r4.fx = [];
+      const ev4 = r4.events; ev4.plan = []; ev4.idx = 0; ev4.pending = []; ev4.placed = 0;
+      place(sr, 7, 6); place(nem, 11, 6);
+      S.resetBotAi(sr, NOW0);
+      S.applySupercharged(r4, sr, 1, NOW0 + 500); // total 6000, até NOW0+6500
+      const T4 = NOW0 + 1200;
+      S.botThink(r4, sr, T4);
+      const huntOk = sr.ai.mode === 'hunt' && sr.ai.path.length > 0 && sr.ai.goal && sr.ai.goal.x === 11 && sr.ai.goal.y === 6 && sr.ai.boltSeek == null;
+      const shieldOk = sr.shieldUntil === T4 + S.CHARS.robo.shieldMs;
+      assert(
+        huntOk && shieldOk,
+        'v1.8 (IA): Robô Supercharged usa o Campo de Força sem economizar assim que pode (escudo ativo por shieldMs) e entra em modo hunt perseguindo o adversário mais próximo (goal 11,6)'
+      );
+
+      const r4b = mkRoom('arena-voltaica', 180);
+      const sr2 = S.addBot(r4b, { level: 'hard', char: 'robo' });
+      const pl2 = human(r4b, 'hp4', 'robo');
+      const nem2 = human(r4b, 'hh4b', 'maga');
+      S.startMatch(r4b, NOW0);
+      r4b.map = openMap(); r4b.bombs = []; r4b.flames = []; r4b.powerups = []; r4b.fx = [];
+      const ev4b = r4b.events; ev4b.plan = []; ev4b.idx = 0; ev4b.pending = []; ev4b.placed = 0;
+      place(sr2, 7, 6); place(pl2, 3, 3); place(nem2, 9, 6);
+      S.applySupercharged(r4b, sr2, 1, NOW0 + 500);
+      r4b.flames = [flame(8, 6, 501, 'default', NOW0 + 1000, 'hh4b')];
+      r4b.bombs = [{ id: 502, x: 7, y: 7, kind: 'default', range: 1, explodeAt: NOW0 + 2000, exploding: false, ownerId: 'hh4b', owner: nem2 }];
+      const T4b = NOW0 + 1000;
+      const dPlain = S.dangerMap(r4b, null, T4b, pl2);
+      const dSuper = S.dangerMap(r4b, null, T4b, sr2);
+      r4b.flames.push(flame(10, 6, 503, 'nuke', T4b, 'hh4b'));
+      const dSuperNuke = S.dangerMap(r4b, null, T4b, sr2);
+      const plainSees = dPlain[6][8] <= T4b && dPlain[6][7] <= NOW0 + 2000;
+      const superIgnores = dSuper[6][8] === Infinity && dSuper[6][7] === Infinity;
+      const superSeesNuke = dSuperNuke[6][10] <= T4b && dSuperNuke[6][8] === Infinity;
+      assert(
+        plainSees && superIgnores && superSeesNuke,
+        'v1.8 (IA): dangerMap do Robô Supercharged ignora chamas e bombas comuns (células Infinity) mas continua enxergando chama de Nuke; um Robô comum vê os dois'
+      );
+      const adSuper = S.dangerMap(r4b, null, T4b, sr2);
+      const adMaga = S.dangerMap(r4b, null, T4b, nem2);
+      assert(adSuper[6][1] === NOW0 + 60000 && adMaga[6][1] === NOW0 + 60000, 'v1.8 (IA): Robô Supercharged continua evitando o fechamento dos anéis (coluna 1 perigosa no 1º anel em T/3 = 60 s), como qualquer bot');
+      const wantsSuper = S.botWantsBomb(r4b, sr2, T4b);
+      const wantsPlain = S.botWantsBomb(r4b, pl2, T4b);
+      assert(wantsSuper === true && wantsPlain === false, 'v1.8 (IA): Robô Supercharged quer plantar cedo com adversário a até alcance+1 (distância 2), mesmo sem linha de fogo; Robô comum distante não');
+
+      const r4c = mkRoom('arena-voltaica', 180);
+      const sr3 = S.addBot(r4c, { level: 'hard', char: 'robo' });
+      const nem3 = human(r4c, 'hh4c', 'maga');
+      S.startMatch(r4c, NOW0);
+      r4c.map = openMap(); r4c.bombs = []; r4c.flames = []; r4c.powerups = []; r4c.fx = [];
+      const ev4c = r4c.events; ev4c.plan = []; ev4c.idx = 0; ev4c.pending = []; ev4c.placed = 0;
+      place(sr3, 7, 6); place(nem3, 9, 6);
+      S.resetBotAi(sr3, NOW0);
+      sr3.ai.bombCooldown = 0;
+      S.applySupercharged(r4c, sr3, 1, NOW0 + 500);
+      S.botThink(r4c, sr3, NOW0 + 1200);
+      assert(
+        r4c.bombs.length === 1 && r4c.bombs[0].ownerId === sr3.id && r4c.bombs[0].kind === 'default' &&
+          r4c.bombs[0].fuseMs === 2200 * 0.7 && r4c.bombs[0].explodeAt === NOW0 + 1200 + 1540,
+        'v1.8 (IA): Robô Supercharged planta cedo com o pavio reduzido (1540 ms, p=1) para encurralar o adversário próximo'
+      );
+    }
+  } finally {
+    for (const code of work) S.rooms.delete(code);
+  }
+}
+
+async function testV17RenderLock() {
+  console.log('\n[22] v1.7.0: Render real bloqueia Campos Gramados (healthz/api maps + criar/alterar sala)');
+  const PORT3 = 3997;
+  const BASE3 = `http://127.0.0.1:${PORT3}`;
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, PORT: String(PORT3), RENDER: 'true', RENDER_GIT_COMMIT: 'smokev17' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stdout.on('data', (d) => (logs += d.toString()));
+  child.stderr.on('data', (d) => (logs += d.toString()));
+  const url = `ws://127.0.0.1:${PORT3}`;
+  try {
+    const health = await waitHealth(BASE3, 8000);
+    assert(
+      health.version === '1.7.0' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.join(',') === 'campos-gramados' &&
+        health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
+      'v1.7.0: /healthz do servidor Render expõe lockedMapIds ["campos-gramados"] e versão 1.7.0'
+    );
+    const mapsRes = await fetch(BASE3 + '/api/maps');
+    const mapsJson = await mapsRes.json();
+    assert(
+      mapsRes.ok && mapsJson.defaultMapId === 'arena-voltaica' && Array.isArray(mapsJson.lockedMapIds) &&
+        mapsJson.lockedMapIds.join(',') === 'campos-gramados' && mapsJson.maps.length === 2,
+      'v1.7.0: /api/maps no Render informa lockedMapIds com campos-gramados'
+    );
+    const a = await TestClient.connect(url);
+    a.send({
+      t: 'create', name: 'Rita', pid: 'ritarender01',
+      settings: { mapId: 'campos-gramados', timeLimitSec: 90, visibility: 'public' },
+    });
+    const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Rita');
+    assert(
+      ja.settings && ja.settings.mapId === 'arena-voltaica',
+      'v1.7.0: criar sala pedindo campos-gramados no Render cai para arena-voltaica (makeSettings)'
+    );
+    a.send({ t: 'settings', settings: { mapId: 'campos-gramados', timeLimitSec: 120 } });
+    const locked = await a.waitFor((m) => m.t === 'room' && m.settings && m.settings.timeLimitSec === 120, 2500, 'sala após settings');
+    assert(
+      locked.settings && locked.settings.mapId === 'arena-voltaica' && locked.settings.timeLimitSec === 120,
+      'v1.7.0: alterar mapa para campos-gramados no Render é recusado e cai para arena-voltaica (settings)'
+    );
+    a.close();
+  } catch (err) {
+    throw new Error(err.message + (logs ? '\n--- log do Render simulado ---\n' + logs : ''));
+  } finally {
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 500);
+      child.once('exit', () => { clearTimeout(t); resolve(); });
+      try { child.kill(); } catch (_) { clearTimeout(t); resolve(); }
+    });
+  }
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -4033,8 +5378,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=29/.test(htmlText) && /game\.js\?v=29/.test(htmlText), 'assets do HTML usam cache-busting ?v=29 (v1.6.1)');
-    assert(/id="versionTag"[^>]*>v1\.6\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.6.1');
+    assert(/style\.css\?v=37/.test(htmlText) && /game\.js\?v=37/.test(htmlText), 'assets do HTML usam cache-busting ?v=37 (v1.7.0)');
+    assert(/id="versionTag"[^>]*>v1\.7\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.7.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -4136,8 +5481,8 @@ async function main() {
     );
     assert(
       /Cada acúmulo é limitado a <b>3×<\/b>/.test(htmlText) && /o HUD não mostra mais indicadores de power-ups/.test(htmlText) &&
-        /O apelido flutuante sobre o mapa também fica escondido/.test(htmlText),
-      'v1.5.0: ajuda explica o teto de 3× nos acúmulos, o HUD sem indicadores de power-ups e o apelido oculto'
+        /O apelido do jogador local não flutua sobre o mapa/.test(htmlText) && /os bots aparecem com o próprio apelido/.test(htmlText),
+      'v1.5.0/v1.6.2: ajuda explica o teto de 3× nos acúmulos, o HUD sem indicadores de power-ups, o apelido do local oculto e o nick dos bots visível'
     );
     assert(
       /engrenagem <b>⚙<\/b> no canto superior direito abre as configurações de áudio/.test(htmlText) &&
@@ -4197,6 +5542,18 @@ async function main() {
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const arenaEventsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
+    const mapsSrc0 = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
+    assert(
+      /const REAL_RENDER_SERVER =/.test(serverSource) && /process\.env\.RENDER === 'true'/.test(serverSource) &&
+        /const LOCKED_MAP_IDS = REAL_RENDER_SERVER \? \['campos-gramados'\] : \[\];/.test(serverSource) &&
+        /lockedMapIds: LOCKED_MAP_IDS/.test(serverSource) && /mapId: allowedMapId\(s\.mapId\)/.test(serverSource) &&
+        /if \(raw\.mapId !== undefined\) next\.mapId = allowedMapId\(raw\.mapId\)/.test(serverSource),
+      'v1.7.0: servidor bloqueia Campos Gramados no Render real (healthz/api maps, makeSettings e settings) e mantém o mapa liberado fora do Render'
+    );
+    assert(
+      ['active: new Set()', 'this.active.delete(handle);', 'stopAll(fade) {', "defeatNode = this.play('loseGame')", 'Sound.stopAll(0);', 'Sound.stopDefeat(0);', 'Sound.stopVictory(0);', 'isMapLocked(cfg.mapId)', 'isMapLocked(mapId)'].every((needle) => gameJsText.includes(needle)),
+      'v1.7.0: áudio rastreia todos os nós ativos (stopAll/stopVictory/stopDefeat) e o cliente lê lockedMaps/isMapLocked'
+    );
     assert(/music:\s*0\.25/.test(gameJsText), 'volume da música do cliente está em 0.25');
     assert(
       /reconcileLocalBombs/.test(gameJsText) && /bombDenied/.test(gameJsText) && /mergeBombsForLocal/.test(gameJsText),
@@ -4558,6 +5915,30 @@ async function main() {
         /if \(!b\.frozen\) continue/.test(gameJsText) && /const probeStep = 1/.test(gameJsText),
       'v1.5.1: VFX de buffs no personagem e cliente contorna a borda de qualquer bloco (sonda 1 px) exceto bomba congelada'
     );
+    // Contorno só na quina: com a caixa raspando o canto do bloco (folga
+    // perpendicular <= HALF = 13 px) o desvio acontece; de frente no bloco
+    // (centro já dentro da faixa do bloco, folga > 13 px) o jogador para.
+    {
+      const cornerFnSrc = (gameJsText.match(/function cornerSlideLocal\([^)]*\) \{[\s\S]*?\n  \}/) || [''])[0];
+      const cT = 48, cHalf = 13, cCols = 6, cRows = 3, cW = cCols * cT, cH = cRows * cT;
+      const cMap = ['000000', '001000', '000000']; // bloco isolado em (2,1)
+      const cNoBomb = () => false;
+      const cCan = (snap, x, y) => {
+        if (x < cHalf || y < cHalf || x > cW - cHalf || y > cH - cHalf) return false;
+        const l = Math.floor((x - cHalf) / cT), r = Math.floor((x + cHalf - 0.001) / cT);
+        const t = Math.floor((y - cHalf) / cT), b = Math.floor((y + cHalf - 0.001) / cT);
+        for (let cy = t; cy <= b; cy++) for (let cx = l; cx <= r; cx++) {
+          if (cx < 0 || cy < 0 || cx >= cCols || cy >= cRows) return false;
+          if (cMap[cy][cx] !== '0') return false;
+        }
+        return true;
+      };
+      const cornerSlide = cornerFnSrc ? new Function('TILE', 'HALF', 'canOccupyLocal', 'cornerBlockedByFrozenBomb', cornerFnSrc + '\nreturn cornerSlideLocal;')(cT, cHalf, cCan, cNoBomb) : null;
+      const snap = { map: cMap.join(''), bombs: [] };
+      const grazing = cornerSlide ? cornerSlide(snap, 83, 40, 1, 0, 1.5, new Set()) : null;
+      assert(cornerSlide && grazing && grazing.x === 83 && Math.abs(grazing.y - 38.5) < 1e-9 && !cornerSlide(snap, 83, 49, 1, 0, 1.5, new Set()),
+        'contorno automático só ativa na quina do bloco: raspando o canto (folga 5 px ≤ 13 px) desvia; de frente (folga 14 px) para');
+    }
     // v1.5.1: troca de lugar — alerta suave próprio no pedido, som de troca de
     // personagem ao concluir e notificação em vez de modal
     assert(
@@ -4601,7 +5982,7 @@ async function main() {
     assert(/\.bomb-hint\s*\{[^}]*user-select:\s*none/.test(cssTextMain) && /\.bot-picks\s*\{/.test(cssTextMain), 'CSS bloqueia seleção no texto de plantar bomba e estiliza o seletor de bot');
     assert(
       /\.char-options\s*\{/.test(cssTextMain) && /\.slot\.filled\.drop-hover\s*\{/.test(cssTextMain) && /\.ability-btn\s*\{/.test(cssTextMain) &&
-        /\.swap-notice\s*\{[^}]*position:\s*fixed[^}]*top:\s*74px[^}]*right:\s*16px[^}]*z-index:\s*68/.test(cssTextMain) &&
+        /\.swap-notice\s*\{[^}]*position:\s*fixed[^}]*top:\s*74px[^}]*right:\s*16px[^}]*z-index:\s*var\(--z-notice\)/.test(cssTextMain) &&
         /\.swap-notice\.hidden\s*\{[^}]*display:\s*none/.test(cssTextMain) && /\.swap-notice-actions/.test(cssTextMain) &&
         !/\.swap-card/.test(cssTextMain) && !/\.swap-ico/.test(cssTextMain),
       'v1.5.1: CSS estiliza seletor de personagem, card ocupado, habilidade e a notificação flutuante de troca no canto superior direito (sem modal)'
@@ -4714,14 +6095,15 @@ async function main() {
     );
     const sonsDir = path.join(__dirname, '..', 'public', 'assets', 'audio');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
-    let sonsOk = sonFiles.length === 21 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
-      sonFiles.includes('som_ligar.ogg') && !sonFiles.includes('som_desligar.ogg');
+    let sonsOk = sonFiles.length === 23 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
+      sonFiles.includes('som_ligar.ogg') && !sonFiles.includes('som_desligar.ogg') &&
+      sonFiles.includes('raio_atingir.ogg') && sonFiles.includes('trovao.ogg');
     for (const f of sonFiles) {
       const r = await fetch(BASE + '/assets/audio/' + encodeURIComponent(f));
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 21 OGG de public/assets/audio (sem som_desligar.ogg, com tick.ogg e alerta_troca.ogg) ficam disponíveis em /assets/audio/*.ogg');
+    assert(sonsOk, 'os 23 OGG de public/assets/audio (sem som_desligar.ogg, com tick.ogg, alerta_troca.ogg, raio_atingir.ogg e trovao.ogg) ficam disponíveis em /assets/audio/*.ogg');
     const tickRes = await fetch(BASE + '/assets/audio/tick.ogg');
     const tickBody = Buffer.from(await tickRes.arrayBuffer());
     assert(
@@ -4740,27 +6122,30 @@ async function main() {
     }));
     assert(visStates.every((s) => s.html && s.css), 'opções Pública/Código/Privada têm estado ativo estilizado (data-cfg-vis)');
 
-    // v1.6: mapa Arena Voltaica, tempo limite, paredes azuis, relógio da rodada
-    // e remoção completa do evento de abertura de paredes fixas.
+    // v1.6: mapa Arena Voltaica, tempo limite, relógio da rodada e remoção
+    // completa dos eventos de abertura de paredes fixas e de paredes azuis.
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js"><\/script>\s*<script src="\/shared\/maps\.js"><\/script>\s*<script src="game\.js\?v=29">/.test(htmlText),
-      'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js antes de game.js'
+        /<script src="\/shared\/rules\.js\?v=37"><\/script>\s*<script src="\/shared\/maps\.js\?v=37"><\/script>\s*<script src="game\.js\?v=37">/.test(htmlText),
+      'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js (com ?v=37 na v1.7.0) antes de game.js'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
         !/openingWall|unwall|wallGhosts/.test(cssText) && !/Sound\.unwall|sound: 'sons\//.test(gameJsText) &&
-        /wallRise/.test(gameJsText) && /wallRise/.test(serverSource + '\n' + arenaEventsSource) && /S\.blueWalls/.test(gameJsText) &&
-        /function drawWallMarkers/.test(gameJsText) && /function drawShrinkPreview/.test(gameJsText),
-      'v1.6: evento de abertura de paredes fixas removido (sem openingWall/unwall/wallGhosts); paredes azuis usam wallRise + S.blueWalls e marcação/aviso no canvas'
+        !/wallRise|S\.blueWalls|wallBlue|WALL_WARN_MS/.test(gameJsText) &&
+        !/wallRise|WALL_WARN|WALL_CADENCE|WALL_END_GUARD|wallWarnMs|wallCadenceMs|'walls'/.test(serverSource + '\n' + arenaEventsSource + '\n' + mapsSrc0) &&
+        !/gemStrike|crystalWalls|S\.crystalWalls|crystalSig|FxSprites\.get\('crystal'\)|FxSprites\.get\('rune'\)/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
+        !/gemStrike|crystalWalls|pickFork|GEM_|buildEventTimes|cadenceMs|pendingLabel|nextLabel/.test(serverSource + '\n' + arenaEventsSource + '\n' + mapsSrc0) &&
+        /function drawWallMarkers/.test(gameJsText) && /function drawShrinkPreview/.test(gameJsText) && /f\.k === 'boltStrike'/.test(gameJsText) && /function drawBoltFx/.test(gameJsText),
+      'v1.8.0: removidos gemStrike/crystalWalls/crystal/rune e o fluxo antigo da Descarga (GEM_*, buildEventTimes, pickFork, cadenceMs, labels) do servidor/cliente; marcação/aviso no canvas fica para os anéis e para o Raio (boltStrike/drawBoltFx)'
     );
     assert(
-      /WALL_WARN_MS = 3000/.test(gameJsText) && /SOUND_FILES[\s\S]*?assets\/audio\/bombarena_partida\.ogg/.test(gameJsText) &&
+      /SOUND_FILES[\s\S]*?assets\/audio\/bombarena_partida\.ogg/.test(gameJsText) &&
         !/SOUND_FILES[\s\S]*?'sons\/[a-z_]+\.ogg'[\s\S]*?\n\s*\};/.test(gameJsText) &&
         /function updateEventBadge/.test(gameJsText) && /function updateRoundClock/.test(gameJsText) &&
         /lastRoundReason === 'timeout'/.test(gameJsText) && /Tempo esgotado!/.test(gameJsText),
-      'v1.6: cliente usa aviso de 3 s, sons em assets/audio, selo de eventos (anéis + paredes azuis), relógio e overlay de empate por tempo'
+      'v1.6: sons em assets/audio, selo de eventos (anéis; oculto na Arena Voltaica), relógio e overlay de empate por tempo'
     );
     assert(
       /buildRoundSchedule\(room\.settings\.timeLimitSec \* 1000\)/.test(serverSource) &&
@@ -4774,9 +6159,10 @@ async function main() {
         /mapId/.test(gameJsText) && /function applyMapTheme/.test(gameJsText) &&
         /--th-accent/.test(cssText) && /\.map-bg\s*\{/.test(cssText) && /\.map-picker\s*\{/.test(cssText) &&
         /\.map-opt-thumb\s*\{/.test(cssText) && /\.time-slider\s*\{/.test(cssText) && /\.time-range\s*\{/.test(cssText) && /\.lobby-map-row\s*\{/.test(cssText) &&
-        /\.round-clock\s*\{/.test(cssText) && /\.event-badge\.blue\s*\{/.test(cssText) && /@keyframes bluePulse/.test(cssText) &&
+        /\.round-clock\s*\{/.test(cssText) && !/\.event-badge\.violet|@keyframes violetPulse/.test(cssText) &&
+        !/\.event-badge\.blue|@keyframes bluePulse/.test(cssText) && /\.hidden\s*\{\s*display:\s*none !important/.test(cssText) &&
         /\.map-opt\.active\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText),
-      'v1.6: modal da sala tem seletores de mapa (miniatura) e tempo, lobby mostra mapa/tempo, tema aplica variáveis CSS e estilos de badge azul/relógio existem'
+      'v1.8.0: modal da sala tem seletores de mapa (miniatura) e tempo, lobby mostra mapa/tempo, tema aplica variáveis CSS e o estilo de badge violeta foi removido (selo oculto na Arena Voltaica; azul das paredes removido na v1.7.1)'
     );
     assert(
       /\.map-opt-check\s*\{[\s\S]*?var\(--th-accent\)/.test(cssText) && /\.time-tick\.active\s*\{[^}]*color:\s*var\(--th-accent\)/.test(cssText) &&
@@ -4825,20 +6211,25 @@ async function main() {
         /'Criar sala' : 'Salvar alterações'/.test(gameJsText) &&
         /\$\('roomCfgMapSection'\)/.test(gameJsText) && /\$\('roomCfgTimeSection'\)/.test(gameJsText) && /\$\('roomCfgPermSection'\)/.test(gameJsText) &&
         /if \(createMode\) return;/.test(gameJsText) && /if \(cfg\.mode === 'create'\)/.test(gameJsText) &&
+        /if \(mapSec\) mapSec\.classList\.toggle\('hidden', createMode\)/.test(gameJsText) &&
+        /mode: 'create',\s*visibility: 'public',\s*allowSpectators: true,\s*allowJoin: true,\s*mapId: lastUsedMap\(\),/.test(gameJsText) &&
+        !/Escolha um mapa para criar a sala\./.test(gameJsText) &&
         /btnMenuCreate'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*soundUnlock\(\);\s*openCreateRoomModal\(\);/.test(gameJsText) &&
         /btnInviteCreate'\)\.addEventListener\('click',[\s\S]{0,200}?openCreateRoomModal\(\);/.test(gameJsText) &&
-        /id="roomCfgMapSection"/.test(htmlText) && /id="roomCfgTimeSection"/.test(htmlText) && /id="roomCfgPermSection"/.test(htmlText),
-      'v1.6.0 final: "Criar Sala" e "Criar com convite" abrem o modal no modo criar (Pública/Código/Privada) e só confirmam a visibilidade; mapa, tempo e permissões ficam para o modo edição no lobby'
+        /id="roomCfgMapSection"/.test(htmlText) && /id="roomCfgTimeSection"/.test(htmlText) && /id="roomCfgPermSection"/.test(htmlText) &&
+        /mapId: cfg\.mapId && MAPS && MAPS\.isMapId\(cfg\.mapId\) \? cfg\.mapId : lastUsedMap\(\),/.test(gameJsText),
+      'v1.7.1: "Criar Sala" e "Criar com convite" abrem o modal no modo criar só com a visibilidade (Pública/Código/Privada); mapa, tempo e permissões ficam ocultos e o mapa entra com o último usado (padrão Arena Voltaica), sem bloqueio "Escolha um mapa" — tudo se ajusta no lobby (⚙ Configurações da sala)'
     );
     assert(
       /const LAST_MAP_KEY = 'bombarena_last_map'/.test(gameJsText) && /function lastUsedMap\(\)/.test(gameJsText) &&
         /function rememberMap\(mapId\)/.test(gameJsText) && /storeSessionSet\(LAST_MAP_KEY, id\)/.test(gameJsText) &&
-        /mapId: lastUsedMap\(\), timeLimitSec: DEFAULT_TIME_LIMIT_SEC/.test(gameJsText) &&
+        /mapId: lastUsedMap\(\),\s*timeLimitSec: DEFAULT_TIME_LIMIT_SEC,/.test(gameJsText) &&
+        /visibility: cfg\.visibility,\s*mapId: cfg\.mapId && MAPS && MAPS\.isMapId\(cfg\.mapId\) \? cfg\.mapId : lastUsedMap\(\),/.test(gameJsText) &&
         /rememberMap\(cfg\.mapId\)/.test(gameJsText) && /rememberMap\(settings\.mapId\)/.test(gameJsText) &&
         /S\.pendingCreate = cfg/.test(gameJsText) && /if \(S\.pendingCreate\)/.test(gameJsText) &&
         /const DEFAULT_TIME_LIMIT_SEC = RULES \? RULES\.DEFAULT_TIME_LIMIT_SEC : 90;/.test(gameJsText) &&
         /id="roundClock"[^>]*>⏱ 1:30</.test(htmlText),
-      'v1.6.0 final/v1.6.1: último mapa usado fica salvo na sessão (sessionStorage, bombarena_last_map), é aplicado automaticamente ao abrir o modal de criar sala e na criação; editar a sala também atualiza; sem nome salvo a criação é retomada depois'
+      'v1.7.1: criar sala não pergunta o mapa — entra o último mapa usado (sessionStorage, bombarena_last_map; padrão Arena Voltaica) e o anfitrião troca no lobby em ⚙ Configurações da sala; criar/editar atualiza o salvo; sem nome salvo a criação é retomada depois'
     );
     const primaryHover = (cssText.match(/\.btn\.primary:hover:not\(:disabled\)\s*\{[^}]*\}/) || [''])[0];
     assert(
@@ -4887,9 +6278,211 @@ async function main() {
       /const BOT_ARENA_AVOID_MS = 14000;/.test(serverSource) && /const BOT_EXIT_MARGIN_MS = 450;/.test(serverSource) &&
         /const BOT_ARENA_TRANSIT_EXTRA_MS = 1200;/.test(serverSource) && /const BOT_RING_PLANT_QUIET_MS = 4500;/.test(serverSource) &&
         /function arenaDangerMap/.test(serverSource) && /function arenaCoreReach/.test(serverSource) && /function botOpenNeighbors/.test(serverSource) &&
-        /function botArenaQuiet/.test(serverSource) && /const arenaDanger = arenaDangerMap\(room\);\s*const arenaCut = now \+ BOT_ARENA_AVOID_MS;/.test(serverSource) &&
+        /function botArenaQuiet/.test(serverSource) && /const arenaDanger = arenaDangerMap\(room, p\);/.test(serverSource) &&
         !/ARENA_BOT_TRACE_FLEE|process\.env\.BOT_ARENA_AVOID_MS|process\.env\.BOT_RING_PLANT_QUIET_MS/.test(serverSource),
       'v1.6.0 final: IA dos bots trata anel/parede azul como zona de perigo (janela de 14 s, folga de saída, travessia só com tempo, sem plantar bomba perto do anel que vai fechar, sem entrar em becos sem saída ou bolsões fora do miolo)'
+    );
+
+    // v1.8.0: Raio da Arena Voltaica (evento por mapa, fila de marcações e VFX).
+    const mapsSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
+    assert(
+      /'campos-gramados'/.test(mapsSrc) && /normalizeEvent/.test(mapsSrc) && /eventFor/.test(mapsSrc) &&
+        /'voltaic-gem'/.test(mapsSrc) && /Raio da Arena Voltaica/.test(mapsSrc) && /ambient: 'meadow'/.test(mapsSrc) && /ambient: 'storm'/.test(mapsSrc) &&
+        /portraitY: 12\.5/.test(mapsSrc) && /'campos-gramados'[\s\S]{0,700}assets: \{[\s\S]{0,200}thumb: 'thumb\.jpg'/.test(mapsSrc) &&
+        /sprites: \{[\s\S]{0,380}gemIdle: 'fx\/gem-idle-sheet\.webp'/.test(mapsSrc) &&
+        /gemCharge: 'fx\/gem-charge-sheet\.webp'/.test(mapsSrc) && /gemDischarge: 'fx\/gem-discharge-sheet\.webp'/.test(mapsSrc) &&
+        /boltArrive: 'fx\/bolt-arrive-sheet\.webp'/.test(mapsSrc) && /boltBurst: 'fx\/bolt-burst-sheet\.webp'/.test(mapsSrc) &&
+        /boltBurstSingle: 'fx\/bolt-burst-single-sheet\.webp'/.test(mapsSrc) && /boltMark: 'fx\/bolt-mark-sheet\.webp'/.test(mapsSrc) &&
+        !/crystal-tile|rune-cell|crystal:|rune:/.test(mapsSrc) &&
+        /sprites: \{[\s\S]{0,200}butterfly: 'fx\/butterfly-sheet\.webp'/.test(mapsSrc) && /function fxAssetUrl/.test(mapsSrc),
+      'v1.8.0: shared/maps.js registra Campos Gramados com arte própria e fx.sprites, a Arena Voltaica com os sprites da gema (idle/carga/descarga) + bolt-* (sem crystal/rune) e o evento voltaic-gem "Raio da Arena Voltaica" (gema x/y/portraitY 11,5%/12,5%, ambient storm)'
+    );
+    assert(
+      /EVENT_KINDS/.test(arenaEventsSource) && /'voltaic-gem'/.test(arenaEventsSource) && /function createRoundEvents/.test(arenaEventsSource) &&
+        /function pickBoltTarget/.test(arenaEventsSource) && /function fireBolt/.test(arenaEventsSource) && /k: 'boltStrike'/.test(arenaEventsSource) &&
+        /function updateArenaEvents/.test(arenaEventsSource) && /strikes: \{/.test(arenaEventsSource) && /pending: pendingInfo/.test(arenaEventsSource) &&
+        !/pickFork|gemStrike|GEM_|buildEventTimes|crystalWalls|ARENA_MIN_FREE_CELLS/.test(arenaEventsSource + '\n' + serverSource) &&
+        !/\bwalls\b|wallRise|wallPending|wallsPlaced|wallIdx|pickWallCell|DEFAULT_EVENT|WALL_/.test(arenaEventsSource) &&
+        !/\bwalls\b|wallRise|wallPending|wallsPlaced|wallIdx|WALL_|wallWarnMs|wallCadenceMs/.test(serverSource) &&
+        /createRoundEvents\(sched, now, MAP_REGISTRY\.eventFor\(room\.settings\.mapId\)\)/.test(serverSource) &&
+        /Array\.isArray\(ev\.pending\)/.test(serverSource) && /boltWarnMs: RULES\.BOLT_WARN_MS/.test(serverSource),
+      'v1.8.0: arena-events.js tem só o kind voltaic-gem (Raio: pickBoltTarget/fireBolt, fila ev.pending, fx boltStrike, strikes.pending array), sem garfo/gemStrike/pickFork/GEM_*/buildEventTimes; mapa sem evento gera kind null e plano vazio; server.js usa o evento do mapa, lê ev.pending e expõe as constantes bolt*/nukeDaze* no healthz'
+    );
+    assert(
+      /ev\.strikes/.test(gameJsText) && /ev\.kind === 'voltaic-gem'/.test(gameJsText) && /f\.k === 'boltStrike'/.test(gameJsText) &&
+        /function drawWallMarkers/.test(gameJsText) && /function drawBoltMark/.test(gameJsText) && /function drawBoltFx/.test(gameJsText) &&
+        /FxSprites\.get\('boltMark'\)/.test(gameJsText) && /FxSprites\.get\('boltArrive'\)/.test(gameJsText) &&
+        /sprKey = weak \? 'boltBurstSingle' : 'boltBurst'/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
+        /S\.boltFx\.push/.test(gameJsText) && /function drawBoltAuras/.test(gameJsText) && /function localStunned/.test(gameJsText) &&
+        /function localStepMs/.test(gameJsText) && /function localBombFuseMs/.test(gameJsText) &&
+        /id="mapFx"/.test(htmlText) &&
+        /const MapFx = \(\(\) => \{/.test(gameJsText) && /function drawAmbient/.test(gameJsText) && /prefers-reduced-motion/.test(gameJsText) &&
+        /\.map-fx\s*\{/.test(cssText) && /drawAmbient\(now\)/.test(gameJsText) && /MapFx\.frame\(now\)/.test(gameJsText) &&
+        /function drawGemBeams/.test(gameJsText) && /function strokeGemBolt/.test(gameJsText) && /drawGemBeams\(now, ev\)/.test(gameJsText) &&
+        /function beamPath/.test(gameJsText) && /function boltBeams/.test(gameJsText) && /return \{ configure, frame, strike, reduced, beamPath, boltBeams \}/.test(gameJsText) &&
+        !/gemStrike|crystalWalls|crystalSig|Descarga da Gema|Gema carregando|event-badge\.violet/.test(gameJsText),
+      'v1.8.0: cliente lê ev.strikes (pending array), pinta a marcação branca pulsante (boltMark), traça o raio da gema até o bloco alvo (beamPath/boltBeams no MapFx + strokeGemBolt/drawGemBeams no canvas da arena, arco de carga na marcação e raio cheio no impacto), trata boltStrike (S.boltFx + drawBoltFx com sprites boltArrive/boltBurst/boltBurstSingle e fallback procedural), desenha auras (Supercharged/Shock/Atordoamento), prevê stun/velocidade/pavio, mantém a camada MapFx da gema e o ambiente do mapa — sem gemStrike/crystalWalls/Descarga'
+    );
+    assert(
+      /if \(shieldLeft > 0\) drawShieldBubble\(x, by, now, shieldLeft\)/.test(gameJsText) &&
+        !/shieldLeft > 0 && !p\.bot/.test(gameJsText) &&
+        /const BOT_ART_FIT = \{/.test(gameJsText) && !/ctx\.shadowBlur = 9/.test(gameJsText) &&
+        /p\.bot && p\.name/.test(gameJsText) && /strokeText\(String\(p\.name\), x, ny\)/.test(gameJsText),
+      'v1.6.2: escudo com bolha também para bots Robô; arte dos bots no porte do jogador (robo 48, neve 56, maga 66) sem shadowBlur/halo colorido; apelido dos bots desenhado sobre a peça'
+    );
+    // v1.8.0 (fix): a bolha do Campo de Força só aparece para o Robô com
+    // escudo ativo e com elapsed >= 0; sem isso, now < S.snapAt (timestamp do
+    // rAF anterior à chegada do snapshot) virava shieldLeft > 0 para todos e
+    // cada personagem piscava uma bolha fantasma por 1 quadro.
+    {
+      const mShield = gameJsText.match(/const shieldLeft = (pchar === 'robo' && p\.shieldLeft > 0[\s\S]*?: 0);/);
+      let calcShield = null;
+      try { calcShield = mShield ? new Function('pchar', 'p', 'now', 'S', 'return ' + mShield[1] + ';') : null; } catch (_) { calcShield = null; }
+      assert(
+        !!calcShield &&
+          calcShield('robo', { shieldLeft: 0 }, 100, { snapAt: 105 }) === 0 &&
+          calcShield('maga', { shieldLeft: 0 }, 100, { snapAt: 105 }) === 0 &&
+          calcShield('neve', { shieldLeft: 0 }, 100, { snapAt: 105 }) === 0 &&
+          calcShield('robo', { shieldLeft: 1500 }, 100, { snapAt: 105 }) === 1500 &&
+          calcShield('robo', { shieldLeft: 1500 }, 3000, { snapAt: 100 }) === 0 &&
+          calcShield('maga', { shieldLeft: 1500 }, 100, { snapAt: 105 }) === 0 &&
+          /if \(shieldLeft > 0\) drawShieldBubble\(x, by, now, shieldLeft\)/.test(gameJsText),
+        'v1.8.0 (fix): bolha do Campo de Força só desenha para o Robô com escudo ativo no snapshot e com elapsed limitado a >= 0 — sem bolha fantasma em Maga/Neve/Robô quando o timestamp do rAF é anterior ao S.snapAt'
+      );
+    }
+    assert(
+      /dock\.classList\.toggle\('dock-off', !canPlay\)/.test(gameJsText) && !/dock\.classList\.toggle\('hidden', !canPlay\)/.test(gameJsText) &&
+        /\.bomb-dock\.dock-off \{ display: none; \}/.test(cssText) &&
+        /body:not\(\.touch\) \.bomb-dock\.dock-off,\s*body:not\(\.touch\) \.bomb-dock\.hidden,\s*body:not\(\.touch\)\.spectating \.bomb-dock \{\s*display: flex !important;\s*visibility: hidden;/.test(cssText),
+      'v1.6.2: dock de bombas usa dock-off em vez de hidden; no desktop (min-width 981px) a coluna de 240 px continua reservada com visibility:hidden (morto, fim de rodada e espectador), mantendo a arena centralizada'
+    );
+    assert(
+      /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
+        /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
+        /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
+        /style\.css\?v=37/.test(htmlText) && /game\.js\?v=37/.test(htmlText),
+      'v1.6.2 (organização): escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=37)'
+    );
+    assert(
+      /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
+        !/if \(!\$\('helpModal'\)\.classList\.contains\('hidden'\)\) closeHelp\(\);/.test(gameJsText),
+      'v1.6.2 (organização): camadas fecháveis com Esc em uma única tabela (ESC_LAYERS + closeTopEscLayer), fechando só a camada do topo'
+    );
+    assert(
+      /id="helpModal"[\s\S]*?id="updateLog"[\s\S]*?Update log — V1\.7[\s\S]*?<\/ul>\s*<\/div>\s*<div class="help-grid">/.test(htmlText) &&
+        /\.update-log\s*\{/.test(cssText) && /\.update-log-title\s*\{/.test(cssText) &&
+        /\.map-opt\.locked,\s*\.map-opt\.locked:hover\s*\{/.test(cssText) &&
+        /\.map-opt-thumb\.locked img\s*\{[\s\S]*?filter:\s*blur\(4px\)/.test(cssText) &&
+        /\.map-opt\.locked \.map-opt-check \{ display: none; \}/.test(cssText),
+      'v1.7.0: ajuda tem bloco Update log — V1.7 e o card de mapa bloqueado tem cadeado/aviso Em breve, miniatura desfocada e clique desabilitado'
+    );
+
+    // v1.7.0: rework visual (ícones SVG, arte do menu, tokens novos, shell de
+    // modal com focus trap) e sprites de FX integrados ao mapa.
+    assert(
+      /class="icon"[\s\S]{0,160}href="\/assets\/ui\/icons\.svg#i-/.test(htmlText) &&
+        /id="btnSound"[^>]*><svg[^>]*><use href="\/assets\/ui\/icons\.svg#i-sound-on"/.test(htmlText) &&
+        /id="btnHelp"[^>]*><svg[^>]*><use href="\/assets\/ui\/icons\.svg#i-help"/.test(htmlText) &&
+        /id="btnSettings"[^>]*><svg[^>]*><use href="\/assets\/ui\/icons\.svg#i-settings"/.test(htmlText) &&
+        /id="btnMenuCreate"[\s\S]{0,400}href="\/assets\/ui\/icons\.svg#i-plus"/.test(htmlText) &&
+        /id="btnMenuJoin"[\s\S]{0,400}href="\/assets\/ui\/icons\.svg#i-search"/.test(htmlText) &&
+        !/class="hero-mascot"|class="menu-art"|mascot-bomb|hero-banner/.test(htmlText) &&
+        !/id="btnSound"[^>]*>[^<]*🔊/.test(htmlText) && !/id="btnHelp"[^>]*>[^<]*\?</.test(htmlText) &&
+        !/class="modal-close"[^>]*>✕</.test(htmlText) && /assets\/ui\/icons\.svg#i-close/.test(htmlText),
+      'v1.7.1: controles críticos usam o sprite SVG /assets/ui/icons.svg (currentColor); o banner/mascote do menu foi removido (menu clássico restaurado)'
+    );
+    assert(
+      /--sp-4:\s*16px;/.test(cssText) && /--shadow-lg:/.test(cssText) && /--dur-med:\s*0\.25s;/.test(cssText) && /--icon-md:\s*20px;/.test(cssText) &&
+        /\.icon\s*\{/.test(cssText) && !/\.menu-art|\.hero-mascot|mascotBob|mascot-bomb|hero-banner/.test(cssText),
+      'v1.7.1: tokens novos (espaço, sombra, tipografia, movimento, ícone) e classe .icon no CSS; sem banner/mascote no menu (menu clássico)'
+    );
+    assert(
+      /function uiIcon\(name, cls\)/.test(gameJsText) && /function updateSoundBtn\(\)[\s\S]{0,260}uiIcon\(S\.soundOn \? 'sound-on' : 'sound-off'\)/.test(gameJsText) &&
+        /uiIcon\(muted \? 'sound-off' : ch === 'music' \? 'music' : 'sound-on'\)/.test(gameJsText) &&
+        /const ModalShell = \(\(\) => \{/.test(gameJsText) && /function onTrapKey\(e\)/.test(gameJsText) && /ModalShell\.init\(\);/.test(gameJsText) &&
+        /openers\.set\(el,/.test(gameJsText) && /op\.focus\(\{ preventScroll: true \}\)/.test(gameJsText) && /attributeFilter: \['class'\]/.test(gameJsText),
+      'v1.7.0: ícones do som/mudo pelo sprite e shell de modal genérico (focus trap com Tab, foco inicial e devolução do foco ao abridor)'
+    );
+    assert(
+      /const FxSprites = \(\(\) => \{/.test(gameJsText) && /FxSprites\.configure\(fxMapId \|\| '', arenaFx\.sprites\)/.test(gameJsText) &&
+        /FxSprites\.get\('gemIdle'\)/.test(gameJsText) && /FxSprites\.get\('gemCharge'\)/.test(gameJsText) && /FxSprites\.get\('gemDischarge'\)/.test(gameJsText) &&
+        /const GEM_DISCHARGE_MS = 900;/.test(gameJsText) && /const imgAspect = portrait \? 9 \/ 16 : 2048 \/ 864;/.test(gameJsText) &&
+        /orbitPhase\[i\] \+= dt \* RINGS\[i\]\.speed \* spin;/.test(gameJsText) &&
+        /if \(ov && !ov\.classList\.contains\('hidden'\)\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
+        /FxSprites\.get\('boltMark'\)/.test(gameJsText) && /FxSprites\.get\('boltArrive'\)/.test(gameJsText) &&
+        /sprKey = weak \? 'boltBurstSingle' : 'boltBurst'/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
+        /boltFx: \[\]/.test(gameJsText) && !/crystalWalls: new Set\(\)/.test(gameJsText) && !/FxSprites\.get\('crystal'\)|FxSprites\.get\('rune'\)/.test(gameJsText) &&
+        /spr\('pollen'\)/.test(gameJsText) && /spr\('butterfly'\)/.test(gameJsText) &&
+        /if \(document\.querySelector\('\.modal:not\(\.hidden\)'\)\) return;/.test(gameJsText) &&
+        /const sig = \(S\.themeMapId \|\| ''\) \+ '\|' \+ dpr \+ '\|' \+ snap\.map \+ '\|' \+ sprSig;/.test(gameJsText),
+      'v1.8.0: sprites de FX por mapa entram no jogo com fallback procedural (gema idle/carga/descarga no MapFx com órbitas integradas por dt, anéis procedurais, descarga de 900 ms, âncora pela proporção real 2048×864/9:16 e pausa com overlay; boltArrive/boltBurst/boltBurstSingle/boltMark no Raio; pólen/borboleta no ambiente), o cache do tabuleiro não depende mais de cristais e o ambiente pausa com modal aberto'
+    );
+    assert(
+      /function coverRect\(imgAspect\)/.test(gameJsText) && /function drawWindmill\(dt, frozen\)/.test(gameJsText) &&
+        /FxSprites\.get\(wm\.spriteKey \|\| 'windmillRotor'\)/.test(gameJsText) &&
+        /const hasWindmill = !!\(fx && fx\.windmill\);/.test(gameJsText) && /const hasGem = !!\(fx && fx\.gem\);/.test(gameJsText) &&
+        /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed\)/.test(gameJsText) && /if \(hasWindmill\) drawWindmill\(dt, false\);/.test(gameJsText) &&
+        /return \{ x: \(cw - rw\) \/ 2, y: \(ch - rh\) \/ 2, w: rw, h: rh, cw, ch \};/.test(gameJsText) &&
+        /coverRect\(portrait \? 9 \/ 16 : 16 \/ 9\)/.test(gameJsText) &&
+        /const hubY = rc\.y \+ \(art\.baseY - wm\.hub \* art\.h\) \* rc\.h;/.test(gameJsText) &&
+        /if \(hasGem \|\| !hasWindmill\) return clear\(\);/.test(gameJsText) && /drawWindmill\(0, true\)/.test(gameJsText) &&
+        /if \(!hasGem && hasWindmill\) \{ lastNow = 0; return; \}/.test(gameJsText),
+      'v1.8.0: Campos Gramados anima o rotor do moinho no MapFx (sprite windmillRotor ancorado pela arte cover 16:9/9:16, giro por dt limitado, congelado em modal/overlay, parado em prefers-reduced-motion e limpo fora do jogo), mantendo a gema da Arena Voltaica intacta'
+    );
+    assert(
+      /function drawSecondaryGems/.test(gameJsText) && /function drawDebris/.test(gameJsText) && /function drawVisualBolt/.test(gameJsText) &&
+        /fx\.gems/.test(gameJsText) && /fx\.debris/.test(gameJsText) && /function artToScreen/.test(gameJsText) && /r: Math\.max\(10, \(r \|\| 14\) \* sc\)/.test(gameJsText) &&
+        /FxSprites\.get\('debris'\)/.test(gameJsText) && /roundProgress\(now, ev\)/.test(gameJsText) &&
+        /gemInterval\(g, /.test(gameJsText) && /1 - 0\.73 \* prog/.test(gameJsText) &&
+        /g\.mode = 'charge'/.test(gameJsText) && /g\.mode = 'discharge'/.test(gameJsText) &&
+        /if \(!playing \|\| age >= GEM_DISCHARGE_MS\)/.test(gameJsText) && /if \(roundKey !== lastRoundKey\)/.test(gameJsText) && /roundKey = snap && snap\.phase === 'playing' \? String\(snap\.round\) : ''/.test(gameJsText) && !/snap\.round \+ '\|'/.test(gameJsText) && /ev\.limitIn != null \? ev\.limitIn : ev\.limitMs/.test(gameJsText) &&
+        /drawDebris\(now\);/.test(gameJsText) && /drawSecondaryGems\(now, dt, ev, !!ev\);/.test(gameJsText) &&
+        /resetSecondary\(\);/.test(gameJsText) && !/gemStrike|crystalWalls/.test(gameJsText),
+      'v1.8.x: MapFx anima as gemas secundárias (idle/charge/discharge por gema; raio roxo visual drawVisualBolt para fora, sem mirar casas; intervalo encolhe com o avanço da rodada via ev.limitMs/S.snapAt) e os destroços flutuantes (atlas debris via FxSprites), mapeando px da arte para a tela com cover e pausando junto com o MapFx (modal/overlay/aba oculta/reduced-motion)'
+    );
+    // v1.8.x (fix): no layout de computador a arena ocupa quase toda a altura e
+    // fica por cima do #mapFx; em janelas baixas/largas (widescreen) a arte
+    // cobria a gema superior. gemAnchor mantém a gema inteira no vão acima da
+    // arena (reduzindo-a se preciso) sem mudar toque/retrato nem telas altas.
+    {
+      const gemMatch = gameJsText.match(/function gemAnchor\(gem\) \{[\s\S]*?\n    \}/);
+      let calcGem = null;
+      if (gemMatch) {
+        try {
+          calcGem = new Function('gem', 'vw', 'vh', 'isDesktopLayout', '$', gemMatch[0] + '\nreturn gemAnchor(gem);');
+        } catch (_) { calcGem = null; }
+      }
+      const gemDef = { x: 50, y: 11.5, portraitY: 12.5 };
+      const mkArena = (top) => (id) => (id === 'arena' ? { getBoundingClientRect: () => ({ top, height: 572 }) } : null);
+      const low = calcGem ? calcGem(gemDef, 1357, 632, () => true, mkArena(47)) : null;
+      const tall = calcGem ? calcGem(gemDef, 1920, 1080, () => true, mkArena(246.3)) : null;
+      const touch = calcGem ? calcGem(gemDef, 1357, 632, () => false, mkArena(47)) : null;
+      const port = calcGem ? calcGem(gemDef, 390, 844, () => true, mkArena(130)) : null;
+      assert(
+        !!calcGem && /if \(!portrait && isDesktopLayout\(\)\)/.test(gameJsText) && /const avail = rect\.top - gap;/.test(gameJsText) &&
+          low && low.r > 8 && low.y - low.r * 1.18 >= 1.9 && low.y + low.r * 1.18 <= 44.05 &&
+          tall && Math.abs(tall.y - 124.2) < 0.2 && Math.abs(tall.r - 54) < 0.2 &&
+          touch && Math.abs(touch.y - 72.68) < 0.2 && Math.abs(touch.r - 31.6) < 0.2 &&
+          port && Math.abs(port.y - 105.5) < 0.2 && Math.abs(port.r - 26) < 0.2,
+        'v1.8.x (fix): gema superior (MapFx) fica inteira no vão acima da arena em viewports widescreen/baixos (ex.: 1357x632 com arena em y=47), reduzindo-se se o vão é curto; preserva a âncora original em telas altas (1920x1080), toque e retrato'
+      );
+    }
+    const iconsRes = await fetch(BASE + '/assets/ui/icons.svg');
+    const iconsTxt = await iconsRes.text();
+    assert(
+      iconsRes.ok && /image\/svg\+xml/.test(iconsRes.headers.get('content-type') || '') && /<symbol id="i-close" viewBox="0 0 24 24"/.test(iconsTxt) &&
+        ['i-sound-on', 'i-sound-off', 'i-music', 'i-settings', 'i-help', 'i-fullscreen', 'i-exit-fullscreen', 'i-play', 'i-plus', 'i-search', 'i-link', 'i-door', 'i-user', 'i-edit', 'i-globe', 'i-lock', 'i-gamepad', 'i-close']
+          .every((id) => new RegExp('<symbol id="' + id + '" viewBox="0 0 24 24"').test(iconsTxt)) &&
+        !/<script|<image|href="http/.test(iconsTxt) && Buffer.byteLength(iconsTxt) <= 15 * 1024,
+      'v1.7.0: /assets/ui/icons.svg é servido como SVG (símbolos 24×24 com currentColor, ≤ 15 KB)'
+    );
+    const goneMascot = await fetch(BASE + '/assets/ui/menu/mascot-bomb.webp');
+    const goneBanner = await fetch(BASE + '/assets/ui/menu/hero-banner.webp');
+    await goneMascot.arrayBuffer();
+    await goneBanner.arrayBuffer();
+    assert(
+      goneMascot.status === 404 && goneBanner.status === 404 && /<div class="menu-home" id="menuHome">\s*<div class="hero" id="menuGate">/.test(htmlText),
+      'v1.7.1: arte de banner/mascote do menu removida de vez (URLs antigas respondem 404) e o menu volta ao layout clássico (hero + 2 cards)'
     );
 
     // Seleção opcional para depuração: SMOKE_ONLY=11,10 roda só esses blocos
@@ -4920,6 +6513,8 @@ async function main() {
       ['18', testV16SharedRulesAndMaps],
       ['19', testV160TimeoutScoring],
       ['20', testV160LeaveBotsToLobby],
+      ['21', testV18VoltaicBolt],
+      ['22', testV17RenderLock],
     ];
     for (const [name, fn] of tests) {
       if (!only.length || only.includes(name)) await fn();

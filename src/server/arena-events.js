@@ -5,12 +5,16 @@
  *
  * Cronograma (derivado do tempo limite em shared/rules.js):
  *  - fechamento em anéis (vermelho): começa em T/3 e termina em 2T/3;
- *  - paredes azuis: marcação 3 s antes, colocação a cada 4 s de 3T/4 até
- *    T − 3 s, uma casa por vez, só em casas livres que mantenham a arena
- *    conectada e com um mínimo jogável de casas.
+ *  - evento especial do mapa (`room.events.kind`, vindo de shared/maps.js):
+ *      · 'voltaic-gem' → Raio da Arena Voltaica: marcação de 2 s no bloco
+ *                        alvo e impacto (cruz de alcance 1 se forte, só o
+ *                        alvo se fraco) — cronograma em buildBoltSchedule.
+ *    Mapas sem evento especial (ex.: Campos Gramados) só têm o fechamento em
+ *    anéis: `kind` fica null, `plan` vazio e nenhum raio é agendado.
  *
- * O evento de retirada de paredes fixas foi removido por completo (v1.6).
- * As dependências do servidor (colisão, bombas, fx etc.) entram por injeção
+ * O impacto do raio nunca vira parede nem destrói nada: Robô no alvo ganha
+ * Supercharged (renova); não-Robôs na área levam Shock. Os efeitos vivem no
+ * servidor e entram por injeção (applyShock/applySupercharged/cutSupercharged)
  * para o módulo continuar puro e testável.
  */
 const RULES = require('../../shared/rules.js');
@@ -19,10 +23,11 @@ module.exports = function createArenaEvents(deps) {
   const {
     T_EMPTY, T_WALL, COLS, ROWS, TILE,
     key, bombAt, boxHitsSet, isDefaultSlot, stopPlayer, traceBot, playerPos,
+    applyShock, applySupercharged, cutSupercharged,
   } = deps;
 
   // Fecha uma faixa de casas virando paredes; o que estiver nelas é esmagado/limpo.
-  // Usado tanto pelos anéis do fechamento quanto pela subida das paredes azuis.
+  // Usado pelos anéis do fechamento.
   function sealCells(room, cells, now) {
     const sealed = new Set(cells.map(([x, y]) => key(x, y)));
     room.bombs = room.bombs.filter((b) => {
@@ -120,64 +125,136 @@ module.exports = function createArenaEvents(deps) {
     return true;
   }
 
-  // A parede azul só pode nascer numa casa vazia que, depois de virar parede,
-  // deixe todas as casas livres restantes conectadas e em número >= mínimo.
-  // Assim ninguém fica preso num bolsão sem saída e a arena nunca fica sem chão.
-  function wallKeepsArenaConnected(room, tx, ty) {
-    const free = [];
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        if (room.map[y][x] !== T_EMPTY || (x === tx && y === ty)) continue;
-        free.push([x, y]);
-      }
-    }
-    if (free.length < RULES.WALL_MIN_FREE_CELLS) return false;
-    const seen = new Uint8Array(COLS * ROWS);
-    const start = free[0];
-    const queue = [start];
-    seen[start[1] * COLS + start[0]] = 1;
-    let reached = 1;
-    for (let head = 0; head < queue.length; head++) {
-      const [x, y] = queue[head];
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-        if (nx === tx && ny === ty) continue;
-        if (room.map[ny][nx] !== T_EMPTY) continue;
-        const idx = ny * COLS + nx;
-        if (seen[idx]) continue;
-        seen[idx] = 1;
-        reached += 1;
-        queue.push([nx, ny]);
-      }
-    }
-    return reached === free.length;
+  // -------------------------------------------------------------------------
+  // Registro de eventos especiais por `kind`
+  // -------------------------------------------------------------------------
+
+  // Alvo do raio: sorteio uniforme entre TODAS as casas do miolo atual
+  // (inclusive parede fixa, tijolo, bomba, power-up ou personagem).
+  function pickBoltTarget(room) {
+    const b = room.events.bounds;
+    const w = Math.max(1, b.r - b.l + 1);
+    const h = Math.max(1, b.b - b.t + 1);
+    const x = b.l + Math.floor(Math.random() * w);
+    const y = b.t + Math.floor(Math.random() * h);
+    return { x, y };
   }
 
-  function pickWallCell(room) {
+  // Dispara um raio: forte (cruz de alcance 1) enquanto o miolo tiver
+  // largura >= 7 e altura >= 7; fraco (só o alvo) em 7×5 / 5×5. A força é
+  // decidida no impacto pelos limites daquele instante.
+  function fireBolt(room, strike, now) {
     const ev = room.events;
     const b = ev.bounds;
-    const pendingKeys = new Set();
-    if (ev.wallPending) for (const [x, y] of ev.wallPending.cells) pendingKeys.add(key(x, y));
-    const powerKeys = new Set(room.powerups.map((u) => key(u.x, u.y)));
-    const candidates = [];
-    for (let y = b.t; y <= b.b; y++) {
-      for (let x = b.l; x <= b.r; x++) {
-        if (room.map[y][x] !== T_EMPTY) continue;
-        const k = key(x, y);
-        if (pendingKeys.has(k) || powerKeys.has(k) || bombAt(room, x, y)) continue;
-        const one = new Set([k]);
-        let occupied = false;
-        for (const p of room.players.values()) {
-          if (p.inRound && p.alive && boxHitsSet(room, p, one)) { occupied = true; break; }
+    const strong = (b.r - b.l + 1) >= RULES.BOLT_WEAK_BELOW && (b.b - b.t + 1) >= RULES.BOLT_WEAK_BELOW;
+    const tx = strike.x;
+    const ty = strike.y;
+    const cells = [];
+    const seen = new Set();
+    const addCell = (x, y) => {
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return;
+      const k = key(x, y);
+      if (seen.has(k)) return;
+      seen.add(k);
+      cells.push([x, y]);
+    };
+    addCell(tx, ty);
+    if (strong) {
+      addCell(tx + 1, ty);
+      addCell(tx - 1, ty);
+      addCell(tx, ty + 1);
+      addCell(tx, ty - 1);
+    }
+    const areaSet = new Set(cells.map(([x, y]) => key(x, y)));
+    const targetSet = new Set([key(tx, ty)]);
+    const dead = [];
+
+    let robotHit = false;
+    for (const p of room.players.values()) {
+      if (!p.inRound || !p.alive) continue;
+      const isRobot = (p.char || 'robo') === 'robo';
+      const inTarget = boxHitsSet(room, p, targetSet);
+      const inArea = boxHitsSet(room, p, areaSet);
+      if (!inArea) continue;
+      if (isRobot) {
+        if (inTarget) {
+          robotHit = true;
+          if (typeof applySupercharged === 'function') applySupercharged(room, p, strike.potency, now);
+        } else if (!robotHit) {
+          dead.push(p);
         }
-        if (occupied) continue;
-        if (!wallKeepsArenaConnected(room, x, y)) continue;
-        candidates.push([x, y]);
+      } else if (typeof applyShock === 'function') {
+        applyShock(room, p, strike.potency, now);
       }
     }
-    if (!candidates.length) return null;
-    return candidates[Math.floor(Math.random() * candidates.length)];
+    // Robô Supercharged na cruz de um alvo SEM Robô: a explosão do raio corta
+    // o Supercharged pela metade (1× por impacto). Com Robô no alvo, os outros
+    // Robôs da área não sofrem nada.
+    if (!robotHit && dead.length && typeof cutSupercharged === 'function') {
+      for (const p of dead) cutSupercharged(room, p, now);
+    }
+
+    room.fx.push({
+      k: 'boltStrike',
+      x: tx,
+      y: ty,
+      cells: cells.map(([x, y]) => ({ x, y })),
+      robotHit,
+      weak: !strong,
+      potency: strike.potency,
+    });
+  }
+
+  const EVENT_KINDS = {
+    'voltaic-gem': {
+      warnMs: RULES.BOLT_WARN_MS,
+      endGuardMs: RULES.BOLT_END_GUARD_MS,
+      pick: (room) => pickBoltTarget(room),
+      fire: (room, strike, now) => fireBolt(room, strike, now),
+    },
+  };
+
+  // Sem evento especial: o mapa só tem o fechamento em anéis.
+  function handlerFor(kind) {
+    return Object.prototype.hasOwnProperty.call(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : null;
+  }
+
+  // Normaliza o evento especial do mapa; null quando o mapa não tem evento.
+  function normalizeSpec(spec) {
+    const r = spec && typeof spec === 'object' ? spec : {};
+    const handler = handlerFor(r.kind);
+    if (!handler) return null;
+    const out = { kind: r.kind, name: 'Raio da Arena Voltaica' };
+    if (typeof r.name === 'string' && r.name.trim()) out.name = r.name;
+    return out;
+  }
+
+  // Monta o estado dos eventos de uma rodada: anéis + evento especial do mapa.
+  function createRoundEvents(sched, startedAt, spec) {
+    const norm = normalizeSpec(spec);
+    const handler = norm ? handlerFor(norm.kind) : null;
+    const plan = handler ? RULES.buildBoltSchedule(sched.limitMs).strikes : [];
+    const shrinkTimes = sched.shrinkTimes || [];
+    const hasRings = shrinkTimes.length > 0;
+    return {
+      kind: norm ? norm.kind : null,
+      spec: norm,
+      plan,
+      warnMs: handler ? handler.warnMs : 0,
+      idx: 0,
+      pending: [],
+      placed: 0,
+      shrinkIdx: 0,
+      shrinkDone: !hasRings,
+      shrinking: false,
+      nextShrinkAt: hasRings ? startedAt + shrinkTimes[0] : null,
+      // Miolo inicial 13×11 (1..COLS-2 × 1..ROWS-2); o fechamento aperta 1 casa
+      // de cada lado que ainda pode diminuir até o quadrado central 5×5.
+      bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
+      schedule: sched,
+      startedAt,
+      limitAt: startedAt + sched.limitMs,
+    };
   }
 
   function updateArenaEvents(room, now) {
@@ -192,29 +269,34 @@ module.exports = function createArenaEvents(deps) {
       if (!nextShrinkStep(room, now)) break;
     }
 
-    // 2) Paredes azuis: marcação (3 s antes) -> colocação. Um pulso sem
-    // candidato válido é pulado; o loop trata ticks atrasados sem perder passos.
+    // 2) Raio da Arena Voltaica: fila de marcações (2 s de aviso) -> impacto.
+    // Marcas encostadas (intervalo de 2 s) e ticks atrasados podem deixar mais
+    // de uma pendente; o loop processa tudo em ordem cronológica.
+    // Mapa sem evento especial (handler null) para aqui: só anéis.
+    const handler = handlerFor(ev.kind);
+    if (!handler) return;
+    if (!Array.isArray(ev.pending)) ev.pending = [];
+    const plan = ev.plan || [];
     let guard = 0;
-    while (guard++ < 64) {
-      if (ev.wallPending && now >= ev.wallPending.at) {
-        const cells = ev.wallPending.cells;
-        ev.wallPending = null;
-        sealCells(room, cells, now);
-        ev.wallsPlaced += 1;
-        ev.wallIdx += 1;
-        room.fx.push({ k: 'wallRise', cells: cells.map(([x, y]) => ({ x, y })) });
+    while (guard++ < 256) {
+      if (ev.pending.length && now >= ev.pending[0].at) {
+        const strike = ev.pending.shift();
+        handler.fire(room, strike, now);
+        ev.placed += 1;
         continue;
       }
-      if (ev.wallPending) break; // aguardando o fim dos 3 s de aviso
-      if (ev.wallIdx >= sched.wallPlacements.length) break;
-      const placeAt = ev.startedAt + sched.wallPlacements[ev.wallIdx];
-      if (now < placeAt - sched.wallWarnMs) break;
-      const cell = pickWallCell(room);
-      if (!cell) {
-        ev.wallIdx += 1;
-        continue;
-      }
-      ev.wallPending = { cells: [cell], at: placeAt, markedAt: now };
+      if (ev.idx >= plan.length) break;
+      const st = plan[ev.idx];
+      if (now < ev.startedAt + st.markAt) break;
+      const target = handler.pick(room);
+      ev.pending.push({
+        x: target.x,
+        y: target.y,
+        at: ev.startedAt + st.at,
+        markAt: ev.startedAt + st.markAt,
+        potency: st.potency,
+      });
+      ev.idx += 1;
     }
   }
 
@@ -223,21 +305,27 @@ module.exports = function createArenaEvents(deps) {
     if (!ev) return null;
     const sched = ev.schedule;
     const b = ev.bounds;
+    const spec = ev.spec || {};
     const preview = !ev.shrinkDone ? peekNextShrink(room) : null;
-    const pending = ev.wallPending;
-    const pendingInfo = pending
-      ? {
-          cells: pending.cells.map(([x, y]) => ({ x, y })),
-          in: Math.max(0, pending.at - now),
-          warnMs: sched.wallWarnMs,
-        }
-      : null;
-    const nextWallAt = pending
-      ? pending.at
-      : ev.wallIdx < sched.wallPlacements.length
-        ? ev.startedAt + sched.wallPlacements[ev.wallIdx]
+    const handler = handlerFor(ev.kind);
+    const pending = Array.isArray(ev.pending) ? ev.pending : [];
+    const warnMs = handler ? handler.warnMs : 0;
+    const pendingInfo = pending.map((s) => ({
+      x: s.x,
+      y: s.y,
+      in: Math.max(0, s.at - now),
+      potency: s.potency,
+      warnMs,
+    }));
+    const plan = ev.plan || [];
+    const nextAt = pending.length
+      ? pending[0].at
+      : ev.idx < plan.length
+        ? ev.startedAt + plan[ev.idx].at
         : null;
     return {
+      kind: ev.kind || null,
+      name: spec.name || null,
       shrinking: !!ev.shrinking,
       done: !!ev.shrinkDone,
       shrinkIn: !ev.shrinkDone && ev.nextShrinkAt != null ? Math.max(0, ev.nextShrinkAt - now) : null,
@@ -251,20 +339,22 @@ module.exports = function createArenaEvents(deps) {
       nextSides: preview ? preview.sides : null,
       shrinkPreviewMs: sched.shrinkPreviewMs,
       blinkMs: sched.shrinkBlinkMs,
-      wallWarnMs: sched.wallWarnMs,
-      wallCadenceMs: sched.wallCadenceMs,
       limitMs: sched.limitMs,
       limitIn: Math.max(0, ev.limitAt - now),
       elapsedMs: Math.max(0, now - ev.startedAt),
-      walls: {
-        placed: ev.wallsPlaced,
-        total: sched.wallPlacements.length,
+      strikes: {
+        placed: ev.placed || 0,
+        total: plan.length,
         pending: pendingInfo,
-        nextIn: nextWallAt != null ? Math.max(0, nextWallAt - now) : null,
-        marking: !!pending,
+        nextIn: nextAt != null ? Math.max(0, nextAt - now) : null,
+        marking: pendingInfo.length > 0,
+        warnMs,
       },
     };
   }
 
-  return { peekNextShrink, updateArenaEvents, arenaEventInfo, sealCells, pickWallCell };
+  return {
+    peekNextShrink, updateArenaEvents, arenaEventInfo, sealCells,
+    createRoundEvents, EVENT_KINDS,
+  };
 };
