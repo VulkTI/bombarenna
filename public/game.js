@@ -15,7 +15,7 @@
   const W = COLS * TILE;
   const H = ROWS * TILE;
   const TIME_LIMIT_OPTIONS_SEC = RULES ? RULES.TIME_LIMIT_OPTIONS_SEC : [60, 90, 120, 150, 180];
-  const DEFAULT_TIME_LIMIT_SEC = RULES ? RULES.DEFAULT_TIME_LIMIT_SEC : 180;
+  const DEFAULT_TIME_LIMIT_SEC = RULES ? RULES.DEFAULT_TIME_LIMIT_SEC : 90;
   const DEFAULT_MAP_ID = MAPS ? MAPS.DEFAULT_MAP_ID : 'arena-voltaica';
   function cleanTimeLimitSec(v) {
     const n = Number(v);
@@ -282,7 +282,8 @@
     roomsFetchId: 0,
     roomsTimer: null,
     roomsTick: null,
-    roomCfg: { open: false, ...DEFAULT_SETTINGS },
+    roomCfg: { open: false, mode: 'edit', ...DEFAULT_SETTINGS },
+    pendingCreate: null,
     particles: [],
     rings: [],
     floaters: [],
@@ -316,6 +317,17 @@
       /* ignora */
     }
   }
+  // Último mapa usado pelo jogador ao criar/editar a própria sala: fica salvo
+  // no computador (localStorage) e é aplicado automaticamente na próxima sala.
+  const LAST_MAP_KEY = 'bombarena_last_map';
+  function lastUsedMap() {
+    return cleanMapId(storeGet(LAST_MAP_KEY) || DEFAULT_MAP_ID);
+  }
+  function rememberMap(mapId) {
+    const id = cleanMapId(mapId);
+    storeSet(LAST_MAP_KEY, id);
+    return id;
+  }
 
   // =========================================================================
   // Tema visual do mapa (paleta + artes de fundo). O tema do mapa SÓ vale
@@ -327,7 +339,19 @@
   function themeFor(map) {
     return MAPS ? MAPS.mergeTheme(map) : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {} };
   }
-  const BASE_THEME = themeFor(mapInfo(DEFAULT_MAP_ID));
+  // Paleta do menu principal = identidade clássica (v1.5.3): azul, roxo e
+  // laranja no body + orbes animados. O tema/arte do mapa só é aplicado
+  // dentro da sala (applyMapTheme). O menu nunca mostra a camada do mapa.
+  const MENU_LOBBY_PALETTE = Object.freeze({
+    bg: '#0a0d1a',
+    bg2: '#2a3670',
+    glowA: '#5c2a1c',
+    glowB: '#4b2254',
+  });
+  const BASE_THEME = (() => {
+    const t = themeFor(mapInfo(DEFAULT_MAP_ID));
+    return { arena: t.arena, match: t.match, lobby: { ...t.lobby, ...MENU_LOBBY_PALETTE } };
+  })();
   let arenaPalette = BASE_THEME.arena;
 
   function activeMapId() {
@@ -1146,6 +1170,11 @@
     }
     if (S.inviteCode && $('inviteName')) $('inviteName').textContent = name;
     toast(`Nome salvo: ${name}`, 1800);
+    if (S.pendingCreate) {
+      const pending = S.pendingCreate;
+      S.pendingCreate = null;
+      startCreate(pending);
+    }
   }
 
   function updateSoundBtn() {
@@ -1531,6 +1560,14 @@
     clearRoomUrl();
   }
 
+  // A partida atual só tem o jogador local e bots? (ex.: sala criada para
+  // jogar sozinho com bots). Nesse caso sair da partida volta ao lobby da
+  // sala com os bots, em vez de fechar a sala e cair no menu.
+  function onlyBotsLeftInMatch() {
+    return !!(S.room && S.you && !S.spectator && S.room.phase !== 'lobby' &&
+      (S.room.players || []).every((p) => p.id === S.you.id || p.isBot));
+  }
+
   function askLeave(fromPop) {
     if (!S.room) return;
     Leave.open = true;
@@ -1548,6 +1585,11 @@
       if (title) title.textContent = 'Sair da transmissão?';
       if (msg) msg.textContent = `Você está assistindo à sala ${code}. Se sair agora, a transmissão é encerrada.`;
       if (ok) ok.textContent = 'Sair da transmissão';
+    } else if (inGame && onlyBotsLeftInMatch()) {
+      if (ico) ico.textContent = '🏠';
+      if (title) title.textContent = 'Voltar ao lobby?';
+      if (msg) msg.textContent = `A partida da sala ${code} só tem você e bots. Ao sair da partida, você volta ao lobby da sala com os bots — a sala continua aberta.`;
+      if (ok) ok.textContent = 'Voltar ao lobby';
     } else if (inGame) {
       if (ico) ico.textContent = '💥';
       if (title) title.textContent = 'Sair da partida?';
@@ -1916,9 +1958,15 @@
 
   function startCreate(settings) {
     soundUnlock();
+    const cfg = readSettings(settings || { ...DEFAULT_SETTINGS, mapId: lastUsedMap() });
     const name = ensureName(true);
-    if (!name) return;
-    const cfg = readSettings(settings || DEFAULT_SETTINGS);
+    if (!name) {
+      // Sem nome salvo: guarda a configuração e retoma a criação após salvar.
+      S.pendingCreate = cfg;
+      return;
+    }
+    S.pendingCreate = null;
+    rememberMap(cfg.mapId);
     fsAutoEnter();
     hardCloseSocket();
     S.session = null;
@@ -1931,34 +1979,57 @@
   }
 
   // -------------------------------------------------------------------------
-  // Configurações da sala: modal disponível SOMENTE no lobby, pelo botão
-  // "Configurações da sala" (o anfitrião). A sala é criada direto do menu
-  // com os padrões — não existe configuração antes da sala existir.
+  // Modal da sala em dois modos:
+  //  - create: aberto no menu por "Criar Sala" — pergunta só a visibilidade
+  //    (Pública, Código ou Privada). Mapa (último usado, salvo no computador)
+  //    e tempo (padrão 1:30) já entram aplicados; o resto se ajusta no lobby.
+  //  - edit: aberto no lobby pelo anfitrião em "Configurações da sala" — todas
+  //    as opções (visibilidade, mapa, tempo e permissões).
   // -------------------------------------------------------------------------
-  function openEditRoomModal() {
-    if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') return;
-    const s = readSettings(S.room.settings);
-    S.roomCfg = { open: true, ...s };
+  function showRoomCfgModal() {
     renderRoomCfgModal();
     $('roomCfgModal').classList.remove('hidden');
     setTimeout(() => {
-      const first = document.querySelector('#roomCfgVis .vis-opt.active');
+      const first = document.querySelector('#roomCfgVis .vis-opt.active') || document.querySelector('#roomCfgVis .vis-opt');
       if (first) {
         try { first.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
       }
-      $('roomCfgModal').querySelector('.room-cfg-card').scrollTop = 0;
+      const card = $('roomCfgModal').querySelector('.room-cfg-card');
+      if (card) card.scrollTop = 0;
     }, 40);
+  }
+
+  function openCreateRoomModal() {
+    S.pendingCreate = null;
+    S.roomCfg = {
+      open: true,
+      mode: 'create',
+      ...readSettings({ ...DEFAULT_SETTINGS, visibility: 'public', mapId: lastUsedMap(), timeLimitSec: DEFAULT_TIME_LIMIT_SEC }),
+    };
+    showRoomCfgModal();
+  }
+
+  function openEditRoomModal() {
+    if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') return;
+    const s = readSettings(S.room.settings);
+    S.roomCfg = { open: true, mode: 'edit', ...s };
+    showRoomCfgModal();
   }
 
   function closeRoomCfgModal() {
     S.roomCfg.open = false;
     const modal = $('roomCfgModal');
     if (modal) modal.classList.add('hidden');
+    const box = $('roomCfgTimeSlider');
+    if (box) box.classList.remove('dragging');
   }
 
   // Barrinha do tempo limite: 1:00–3:00, de 30 em 30 s (passo = opções - 1).
+  // setRoomCfgTime(sec) também dispara o pulso do valor e do marco ao mudar.
   function setRoomCfgTime(sec) {
     const cur = cleanTimeLimitSec(sec);
+    const prev = S.roomCfg.timeLimitSec;
+    const changed = prev !== cur;
     S.roomCfg.timeLimitSec = cur;
     const slider = $('roomCfgTime');
     if (!slider) return;
@@ -1969,7 +2040,14 @@
     slider.style.setProperty('--fill', pct.toFixed(2) + '%');
     slider.setAttribute('aria-valuetext', formatClock(cur * 1000));
     const out = $('roomCfgTimeValue');
-    if (out) out.textContent = formatClock(cur * 1000);
+    if (out) {
+      out.textContent = formatClock(cur * 1000);
+      if (changed) {
+        out.classList.remove('pulse');
+        void out.offsetWidth;
+        out.classList.add('pulse');
+      }
+    }
     for (const tick of document.querySelectorAll('#roomCfgTimeTicks [data-cfg-time-tick]')) {
       tick.classList.toggle('active', Number(tick.getAttribute('data-cfg-time-tick')) === cur);
     }
@@ -1977,12 +2055,31 @@
 
   function renderRoomCfgModal() {
     const cfg = S.roomCfg;
+    const createMode = cfg.mode === 'create';
+    // Título, textos e botão mudam conforme o modo (criar sala x editar lobby).
+    $('roomCfgEyebrow').textContent = createMode ? 'CRIAR SALA' : 'CONFIGURAÇÕES DA SALA';
+    $('roomCfgTitle').textContent = createMode ? 'Que tipo de sala você quer?' : 'Configurações da sala';
+    $('roomCfgSub').textContent = createMode
+      ? 'Escolha quem pode entrar na sua sala. O mapa e o tempo padrão (1:30) já vão aplicados — no lobby dá para mudar tudo.'
+      : 'Altere quem pode entrar e assistir, o mapa e o tempo limite. As mudanças valem para todos.';
+    $('btnRoomCfgConfirm').textContent = createMode ? 'Criar sala' : 'Salvar alterações';
+    const mapSec = $('roomCfgMapSection');
+    const timeSec = $('roomCfgTimeSection');
+    const permSec = $('roomCfgPermSection');
+    if (mapSec) mapSec.classList.toggle('hidden', createMode);
+    if (timeSec) timeSec.classList.toggle('hidden', createMode);
+    if (permSec) permSec.classList.toggle('hidden', createMode);
+    const box = $('roomCfgTimeSlider');
+    if (box) box.classList.remove('dragging');
+
     const opts = document.querySelectorAll('#roomCfgVis [data-cfg-vis]');
     for (const btn of opts) {
       const active = btn.getAttribute('data-cfg-vis') === cfg.visibility;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
+    if (createMode) return; // no modo criar só a visibilidade importa
+
     $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
     $('cfgAllowJoin').checked = !!cfg.allowJoin;
     // Mapa (cards com miniatura) e tempo limite (barra 1:00–3:00).
@@ -2020,6 +2117,17 @@
     const cfg = S.roomCfg;
     if (!cfg.open) return;
     soundUnlock();
+    if (cfg.mode === 'create') {
+      const settings = readSettings({
+        ...DEFAULT_SETTINGS,
+        visibility: cfg.visibility,
+        mapId: lastUsedMap(),
+        timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+      });
+      closeRoomCfgModal();
+      startCreate(settings);
+      return;
+    }
     if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') {
       closeRoomCfgModal();
       return;
@@ -2032,6 +2140,7 @@
       mapId: cleanMapId(cfg.mapId),
       timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
     };
+    rememberMap(settings.mapId);
     sendMsg({ t: 'settings', settings });
     toast('Configurações da sala salvas.', 1900);
   }
@@ -2520,6 +2629,16 @@
 
   function leaveRoom() {
     if (Leave.open) closeLeaveModal();
+    // Só bots na partida: não fecha a conexão nem apaga a vaga. O servidor
+    // devolve a sala para o lobby (com os bots) e o handleRoom troca a tela.
+    if (onlyBotsLeftInMatch() && Net.ws && Net.ws.readyState === 1) {
+      try {
+        Net.ws.send(JSON.stringify({ t: 'leave' }));
+      } catch (_) {
+        /* ignora */
+      }
+      return;
+    }
     if (S.session && !S.session.spectator) storeDel('bombarena_pid_' + S.session.code);
     if (Net.ws && Net.ws.readyState === 1) {
       try {
@@ -2622,7 +2741,7 @@
           <div class="lobby-time-box" title="Tempo limite da rodada">
             <span class="eyebrow">TEMPO LIMITE</span>
             <b>⏱ ${formatClock(s.timeLimitSec * 1000)}</b>
-            <small>Empate se zerar com 2+ vivos</small>
+            <small>Se zerar, cada sobrevivente ganha +1 ponto</small>
           </div>
         </div>
         <div class="badge-row">
@@ -2961,7 +3080,7 @@
       if (!winner && snap.lastRoundReason === 'timeout') {
         emoji = '⏱️';
         title = 'Tempo esgotado!';
-        sub = 'A rodada terminou empatada — ninguém pontua.';
+        sub = 'Empate no tempo — cada sobrevivente ganhou +1 ponto.';
       } else if (!winner) {
         emoji = '🤝';
         title = 'Empate!';
@@ -3079,7 +3198,7 @@
     badge.title =
       'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
       'De 3/4 do tempo até 3 s antes do fim, paredes azuis sobem uma a cada 4 s, marcadas em azul por 3 s antes. ' +
-      'Quem for pego por um anel ou por uma parede azul é esmagado. Se o tempo zerar com 2+ vivos, a rodada empata.';
+      'Quem for pego por um anel ou por uma parede azul é esmagado. Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
     // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
     // duas linhas no celular, o HUD cresce e a arena precisa se reajustar.
     fitArena();
@@ -3109,7 +3228,7 @@
     el.classList.remove('hidden');
     el.classList.toggle('warn', warn);
     el.textContent = text;
-    el.title = `Tempo restante da rodada (limite ${formatClock(ev.limitMs || 0)}). Se zerar com 2 ou mais jogadores vivos, a rodada empata.`;
+    el.title = `Tempo restante da rodada (limite ${formatClock(ev.limitMs || 0)}). Se zerar, cada jogador vivo ganha 1 ponto e a rodada empata.`;
   }
 
   function updateOverlayCountdown() {
@@ -3121,7 +3240,11 @@
     const sub = $('ovSub');
     const snap = S.snap;
     const drawTimeout = !!(snap && snap.phase === 'roundEnd' && snap.lastRoundReason === 'timeout' && !snap.winnerId);
-    const text = sec <= 0 ? 'Começando a próxima rodada…' : drawTimeout ? `Empate no tempo — próxima rodada em ${sec}s` : `Próxima rodada em ${sec}s`;
+    const text = sec <= 0
+      ? 'Começando a próxima rodada…'
+      : drawTimeout
+        ? `Empate no tempo (+1 por sobrevivente) — próxima rodada em ${sec}s`
+        : `Próxima rodada em ${sec}s`;
     if (sub.textContent !== text) sub.textContent = text;
     if (sec > 0 && sec <= 3) Sound.tick();
   }
@@ -7143,7 +7266,7 @@
       if (e.target === $('helpModal')) closeHelp();
     });
 
-    // modal de configurações da sala (somente no lobby)
+    // modal da sala: criar (só visibilidade) no menu e configurações no lobby
     $('roomCfgVis').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-cfg-vis]');
       if (!btn) return;
@@ -7162,12 +7285,44 @@
       S.roomCfg.mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
       renderRoomCfgModal();
     });
+    const timeSliderEl = $('roomCfgTime');
+    const timeSliderBox = $('roomCfgTimeSlider');
+    let sliderHeld = false;
+    let sliderTimer = 0;
+    const endSliderDrag = () => {
+      sliderHeld = false;
+      clearTimeout(sliderTimer);
+      sliderTimer = setTimeout(() => timeSliderBox.classList.remove('dragging'), 110);
+    };
+    timeSliderEl.addEventListener('pointerdown', () => {
+      sliderHeld = true;
+      clearTimeout(sliderTimer);
+      timeSliderBox.classList.add('dragging');
+    });
+    window.addEventListener('pointerup', () => { if (sliderHeld) endSliderDrag(); });
+    window.addEventListener('pointercancel', () => { if (sliderHeld) endSliderDrag(); });
+    timeSliderEl.addEventListener('blur', () => { if (sliderHeld) endSliderDrag(); });
     const onTimeSlide = (e) => {
       const slider = e.target.closest && e.target.closest('#roomCfgTime');
-      if (slider) setRoomCfgTime(slider.value);
+      if (!slider) return;
+      setRoomCfgTime(slider.value);
+      clearTimeout(sliderTimer);
+      timeSliderBox.classList.add('dragging');
+      if (!sliderHeld) sliderTimer = setTimeout(() => timeSliderBox.classList.remove('dragging'), 220);
     };
-    $('roomCfgTime').addEventListener('input', onTimeSlide);
-    $('roomCfgTime').addEventListener('change', onTimeSlide);
+    timeSliderEl.addEventListener('input', onTimeSlide);
+    timeSliderEl.addEventListener('change', onTimeSlide);
+    // clicar num marco (1:00 … 3:00) pula direto para aquele tempo
+    $('roomCfgTimeTicks').addEventListener('click', (e) => {
+      const tick = e.target.closest && e.target.closest('[data-cfg-time-tick]');
+      if (!tick || !S.roomCfg.open) return;
+      soundUnlock();
+      Sound.tick();
+      setRoomCfgTime(Number(tick.getAttribute('data-cfg-time-tick')));
+      clearTimeout(sliderTimer);
+      timeSliderBox.classList.add('dragging');
+      sliderTimer = setTimeout(() => timeSliderBox.classList.remove('dragging'), 220);
+    });
     $('btnRoomCfgConfirm').addEventListener('click', confirmRoomCfg);
     $('btnRoomCfgCancel').addEventListener('click', closeRoomCfgModal);
     $('btnRoomCfgClose').addEventListener('click', closeRoomCfgModal);
@@ -7175,11 +7330,13 @@
       if (e.target === $('roomCfgModal')) closeRoomCfgModal();
     });
 
-    // menu principal: só os dois botões grandes. "Criar Sala" cria a sala na
-    // hora com os padrões (público, espectadores/entrada liberados, Arena
-    // Voltaica, 3:00) e leva direto ao lobby — as configurações ficam lá.
+    // menu principal: só os dois botões grandes. "Criar Sala" abre o modal
+    // perguntando o tipo de sala (Pública, Código ou Privada); o resto entra
+    // com os padrões (último mapa usado neste computador, 1:30, espectadores
+    // e entrada liberados) e pode ser ajustado no lobby.
     $('btnMenuCreate').addEventListener('click', () => {
-      startCreate(DEFAULT_SETTINGS);
+      soundUnlock();
+      openCreateRoomModal();
     });
     $('btnMenuJoin').addEventListener('click', openJoinPanel);
     $('btnJoinBack').addEventListener('click', () => {
@@ -7219,7 +7376,8 @@
     $('btnInviteCreate').addEventListener('click', () => {
       exitInviteMode();
       setMenuMsg('');
-      startCreate(DEFAULT_SETTINGS);
+      soundUnlock();
+      openCreateRoomModal();
     });
     $('formInvite').addEventListener('submit', (e) => {
       e.preventDefault();

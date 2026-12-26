@@ -264,9 +264,9 @@ async function testRoomWithBots() {
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(
     typeof s0.event.walls.nextIn === 'number' && typeof s0.event.shrinkIn === 'number' && typeof s0.event.limitIn === 'number' &&
-      s0.event.walls.pending === null && s0.event.walls.total === 10 && s0.event.ringCount === 4 &&
-      s0.event.limitMs === 180000,
-    'snapshot traz tempo limite (3:00 padrão), contagem do fechamento e paredes azuis (10 colocações, 4 anéis)'
+      s0.event.walls.pending === null && s0.event.walls.total === 5 && s0.event.ringCount === 4 &&
+      s0.event.limitMs === 90000,
+    'snapshot traz tempo limite (1:30 padrão), contagem do fechamento e paredes azuis (5 colocações, 4 anéis)'
   );
   assert(
     Array.isArray(s0.event.nextSides) && s0.event.nextSides.join(',') === 'l,r,t,b' && s0.event.bounds &&
@@ -275,9 +275,9 @@ async function testRoomWithBots() {
     'snapshot traz o aviso antecipado da área que vai fechar (1 bloco de cada lado) e das paredes azuis (3 s de aviso, 4 s de cadência)'
   );
   assert(
-    s0.event.shrinkPreviewMs === 10000 && s0.event.shrinkIn > 0 && s0.event.shrinkIn <= 60000 &&
-      s0.event.walls.nextIn > 0 && s0.event.walls.nextIn <= 138000,
-    'fechamento começa em T/3 (1:00 no limite de 3:00), com prévia de min(10 s, intervalo/2) = 10 s; paredes azuis de 3T/4 até T−3s'
+    s0.event.shrinkPreviewMs === 5000 && s0.event.shrinkIn > 0 && s0.event.shrinkIn <= 30000 &&
+      s0.event.walls.nextIn > 0 && s0.event.walls.nextIn <= 70500,
+    'fechamento começa em T/3 (0:30 no limite padrão de 1:30), com prévia de min(10 s, intervalo/2) = 5 s; paredes azuis de 3T/4+3 s (70,5 s) até T−3 s'
   );
 
   // Movimento contínuo por pixel: Bia sobe 24 px (metade de uma casa) e para entre casas.
@@ -414,9 +414,9 @@ async function testRoomWithBots() {
   );
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '60,90,120,150,180' &&
-      health.defaultTimeLimitSec === 180 && Array.isArray(health.mapIds) && health.mapIds.includes('arena-voltaica') &&
+      health.defaultTimeLimitSec === 90 && Array.isArray(health.mapIds) && health.mapIds.includes('arena-voltaica') &&
       health.defaultMapId === 'arena-voltaica' && health.wallWarnMs === 3000 && health.wallCadenceMs === 4000,
-    'healthz informa tempo limite (60–180 s, padrão 180), mapas (arena-voltaica) e aviso/cadência das paredes azuis (3 s / 4 s)'
+    'healthz informa tempo limite (60–180 s, padrão 90), mapas (arena-voltaica) e aviso/cadência das paredes azuis (3 s / 4 s)'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -784,7 +784,10 @@ async function testLobbyDisconnectFreesSlot() {
       started.players.filter((p) => p.bot).length === 2,
     'nova anfitriã inicia a partida com a vaga recém-liberada'
   );
-  // Limpeza: sair encerra a sala (só restariam bots)
+  // Limpeza v1.6.0: em partida só com bots o primeiro "sair" volta ao lobby;
+  // o segundo fecha a sala (só restariam bots).
+  d.send({ t: 'leave' });
+  await d.waitFor((m) => m.t === 'room' && m.phase === 'lobby', 2000, 'volta ao lobby com bots');
   d.send({ t: 'leave' });
   await sleep(150);
   d.close();
@@ -993,10 +996,11 @@ async function testArenaEvents() {
     );
     const upAna = timeUp.players.find((p) => p.id === 'evtana12345');
     const upBia = timeUp.players.find((p) => p.id === 'evtbia12345');
+    const upCaio = timeUp.players.find((p) => p.id === 'evtcaio1234');
     assert(
-      upAna && upBia && upAna.alive && upBia.alive && timeUp.players.every((p) => p.score === 0) &&
-        firstShrink && fixed0 > 0,
-      'ninguém pontua no empate por tempo e os dois sobreviventes do centro continuam vivos'
+      upAna && upBia && upAna.alive && upBia.alive && upAna.score === 1 && upBia.score === 1 &&
+        upCaio && upCaio.score === 0 && firstShrink && fixed0 > 0,
+      'no empate por tempo cada sobrevivente ganha +1 ponto (Ana e Bia com 1; Caio, esmagado pelo anel, com 0) e os dois continuam vivos'
     );
     a.close();
     b.close();
@@ -1208,10 +1212,24 @@ async function testSpectators() {
   w5.send({ t: 'spectate', room: code, name: 'Última' });
   await w5.waitFor((m) => m.t === 'spectating', 2000, 'w5 assistindo');
   w5.drain();
-  // Ana sai da sala (só resta o bot) -> sala é encerrada e o espectador é avisado
+  // v1.6.0: a partida só tem Ana e um bot — o primeiro "sair" volta ao lobby
+  // (a sala continua), encerra a transmissão e avisa o espectador (TO_LOBBY).
+  a.drain();
   a.send({ t: 'leave' });
-  const kickedRoom = await w5.waitFor((m) => m.t === 'kicked', 2000, 'kicked ROOM_CLOSED');
-  assert(kickedRoom.code === 'ROOM_CLOSED', 'quando a sala acaba o espectador é avisado e removido');
+  const kickedLobby = await w5.waitFor((m) => m.t === 'kicked', 2000, 'kicked TO_LOBBY');
+  const backLobby = await a.waitFor((m) => m.t === 'room' && m.phase === 'lobby', 2000, 'sala de volta ao lobby');
+  assert(
+    kickedLobby.code === 'TO_LOBBY' && backLobby.players.length === 2 && backLobby.players.some((p) => p.id === 'specana12345') &&
+      backLobby.players.some((p) => p.isBot),
+    'sair de partida só com bots volta ao lobby (jogador e bot mantidos) e encerra a transmissão avisando o espectador (TO_LOBBY)'
+  );
+  await sleep(80);
+  assert(w5.closed === true, 'conexão do espectador é fechada quando a transmissão acaba');
+  // Já no lobby, sair de verdade fecha a sala (só restariam bots).
+  a.send({ t: 'leave' });
+  await sleep(150);
+  const roomsAfter = await apiRooms();
+  assert(!roomsAfter.rooms.some((r) => r.code === code), 'sair de novo pelo lobby fecha a sala de vez');
 
   const health = await waitHealth();
   assert(health.spectators === 0, 'healthz zera espectadores após as remoções');
@@ -1333,7 +1351,16 @@ async function testRoomsApi() {
   for (let i = 0; i < 24; i++) orders.add(openOrder(await apiRooms()));
   assert(orders.size >= 2, 'públicas com vaga aparecem em ordem aleatória a cada consulta');
 
-  // Limpeza: sair encerra as salas (mesmo em jogo, quando só restam bots)
+  // Limpeza: nas salas em jogo só com bots, o primeiro "sair" (v1.6.0) volta
+  // ao lobby e o segundo fecha a sala; quem já estava no lobby fecha no primeiro.
+  for (const cl of clients) {
+    try {
+      cl.send({ t: 'leave' });
+    } catch (_) {
+      /* ignora */
+    }
+  }
+  await sleep(120);
   for (const cl of clients) {
     try {
       cl.send({ t: 'leave' });
@@ -1611,7 +1638,9 @@ async function testCharactersAndAbilities() {
     assert(health.shieldExplosions === 1, 'healthz informa que o Campo de Força absorve 1 explosão');
 
     const A = await TestClient.connect(url);
-    A.send({ t: 'create', name: 'Robo', pid: 'robo1234567', char: 'robo' });
+    // v1.6.0 final: estes cenários longos de habilidade não testam a arena;
+    // usam 3:00 (como o antigo padrão) para o fechamento não interferir.
+    A.send({ t: 'create', name: 'Robo', pid: 'robo1234567', char: 'robo', settings: { timeLimitSec: 180 } });
     const ja = await A.waitFor((m) => m.t === 'joined', 3000, 'joined Robo');
     const B = await TestClient.connect(url);
     B.send({ t: 'join', room: ja.code, name: 'Neve', pid: 'neve1234567', char: 'neve' });
@@ -1890,7 +1919,7 @@ async function testNeveCornerPush() {
   }, async ({ url, health }) => {
     assert(health.pushMs === 140, 'servidor de teste da quina usa cadência encurtada (140 ms)');
     const A = await TestClient.connect(url);
-    A.send({ t: 'create', name: 'Neve', pid: 'nevequina001', char: 'neve' });
+    A.send({ t: 'create', name: 'Neve', pid: 'nevequina001', char: 'neve', settings: { timeLimitSec: 180 } });
     const ja = await A.waitFor((m) => m.t === 'joined', 3000, 'joined Neve quina');
     const B = await TestClient.connect(url);
     B.send({ t: 'join', room: ja.code, name: 'Parado', pid: 'parado000001' });
@@ -1962,7 +1991,7 @@ async function testBotRandomCharAndSwap() {
   }, async ({ url, health }) => {
     assert(health.botSwapChance === 1 && health.shieldExplosions === 1, 'healthz informa botSwapChance e shieldExplosions');
     const a = await TestClient.connect(url);
-    a.send({ t: 'create', name: 'Host', pid: 'bothost12345' });
+    a.send({ t: 'create', name: 'Host', pid: 'bothost12345', settings: { timeLimitSec: 180 } });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined host bots');
     const CHARS = ['robo', 'neve', 'maga'];
 
@@ -2043,7 +2072,7 @@ async function testTemporaryPowerups() {
   }, async ({ url }) => {
     const AID = 'buffana12345';
     const a = await TestClient.connect(url);
-    a.send({ t: 'create', name: 'Ana', pid: AID, char: 'robo' });
+    a.send({ t: 'create', name: 'Ana', pid: AID, char: 'robo', settings: { timeLimitSec: 180 } });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana buffs');
     const b = await TestClient.connect(url);
     b.send({ t: 'join', room: ja.code, name: 'Bia', pid: 'buffbia12345', char: 'maga' });
@@ -2202,7 +2231,9 @@ async function testV15PowerupCapsAndNukeFlow() {
     const ANA = 'v15ana123456';
     const BIA = 'v15bia123456';
     const a = await TestClient.connect(url);
-    a.send({ t: 'create', name: 'Ana', pid: ANA, char: 'robo' });
+    // v1.6.0 final: cenário longo (4 NUKEs + buffs) usa 3:00 para a arena não
+    // fechar durante o teste (o fechamento em si é coberto no bloco [5]).
+    a.send({ t: 'create', name: 'Ana', pid: ANA, char: 'robo', settings: { timeLimitSec: 180 } });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana v1.5');
     const b = await TestClient.connect(url);
     b.send({ t: 'join', room: ja.code, name: 'Bia', pid: BIA, char: 'maga' });
@@ -2476,7 +2507,7 @@ async function testV15NukeThrowValidation() {
     const ANA = 'v15nukeana12';
     const BIA = 'v15nukebia12';
     const a = await TestClient.connect(url);
-    a.send({ t: 'create', name: 'Ana', pid: ANA, char: 'robo' });
+    a.send({ t: 'create', name: 'Ana', pid: ANA, char: 'robo', settings: { timeLimitSec: 180 } });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana nuke');
     const b = await TestClient.connect(url);
     b.send({ t: 'join', room: ja.code, name: 'Bia', pid: BIA, char: 'maga' });
@@ -2644,7 +2675,7 @@ async function testV153LobbyRemoveMagaNukeRange() {
     const GUEST = 'v153guest12';
     const THIRD = 'v153third12';
     const a = await TestClient.connect(url);
-    a.send({ t: 'create', name: 'Ana', pid: HOST, char: 'robo' });
+    a.send({ t: 'create', name: 'Ana', pid: HOST, char: 'robo', settings: { timeLimitSec: 180 } });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Ana v1.5.3');
     const b = await TestClient.connect(url);
     b.send({ t: 'join', room: ja.code, name: 'Bia', pid: GUEST, char: 'maga' });
@@ -3205,9 +3236,10 @@ async function testV2BotlabHeadless() {
   );
   // Velocidade: bots não têm bônus de fuga — o cruzeiro é o mesmo do humano (3,33 casas/s no nível 0) e o pico
   // acima dele só pode vir de +velocidade coletado (os dois lados usam o mesmo stepMsForPlayer). Reação rápida a bombas alheias.
+  // Com o padrão de 1:30 o seed 5 termina a partida em ~164 s (3 rodadas) e registra ~29 reações (antes, com 3:00, passava de 50).
   assert(
     s.players.every((p) => Math.abs(p.speedCruiseCellsPerSec - 1000 / 300) < 0.02) &&
-      s.reactionSamples > 50 && s.reactionAvgMs != null && s.reactionAvgMs < 200,
+      s.reactionSamples > 20 && s.reactionAvgMs != null && s.reactionAvgMs < 200,
     `v2 botlab: bots andam no mesmo cruzeiro do humano (3,33 casas/s), sem bônus de fuga (pico ${s.players.map((p) => p.maxSpeedCellsPerSec).join('/')} só por +velocidade) e reagem a bombas alheias (${s.reactionSamples} reações, média ~${s.reactionAvgMs} ms)`
   );
   // Sem travamento: stuckPlan baixo por bot e nenhum bot parado muito tempo sem plano.
@@ -3217,10 +3249,18 @@ async function testV2BotlabHeadless() {
     `v2 botlab: sem travamento — travado-com-plano=${s.stuckPlan} (máx por bot ${Math.max(...s.players.map((p) => p.stuckPlan))}), parado-sem-plano=${s.idleWait}, replanejamentos por stuck=${ev.filter((e) => e.t === 'stuck').length}`
   );
   // Habilidades: todos os três personagens usam a ativa e todas dão certo.
+  // No fim da partida (matchEnd) os bots podem trocar de personagem por sorteio
+  // (regra do jogo, RNG da seed), então identificamos cada bot pelo personagem
+  // INICIAL em res.meta.bots e pegamos as estatísticas pelo id — nunca pelo
+  // p.char final, que pode ter mudado depois do último abate.
   const by = s.abilities.byCharWhy;
-  const neve = s.players.find((p) => p.char === 'neve');
-  const maga = s.players.find((p) => p.char === 'maga');
-  const robos = s.players.filter((p) => p.char === 'robo');
+  const botByChar = (r, ch) => {
+    const m = (r.meta && r.meta.bots || []).find((b) => b.char === ch);
+    return m ? r.summary.players.find((p) => p.id === m.id) : null;
+  };
+  const neve = botByChar(res, 'neve');
+  const maga = botByChar(res, 'maga');
+  const robos = (res.meta.bots || []).filter((b) => b.char === 'robo').map((b) => s.players.find((p) => p.id === b.id));
   const magaOk = (by['maga:powerup:ok'] || 0) + (by['maga:cerco:ok'] || 0) + (by['maga:encurralada:ok'] || 0);
   // Revisão precision/Neve: o Neve só congela com critério (salvar/abater/bloquear)
   // ou erra pela escada de baixa precisão (congelar-chute = ingênuo; congelar-erro =
@@ -3292,7 +3332,7 @@ async function testV2BotlabHeadless() {
   const aborted3 = l3.list.filter((n) => n.status === 'aborted');
   const launched3 = l3.list.filter((n) => n.status === 'launched');
   const charging3 = l3.list.filter((n) => n.status === 'charging');
-  const neve3 = res3.summary.players.find((p) => p.char === 'neve');
+  const neve3 = botByChar(res3, 'neve'); // personagem inicial (pode trocar no matchEnd)
   const pushEv3 = res3.events.filter((e) => e.t === 'push');
   assert(
     res3.summary.seed === 3 && res3.summary.roundsPlayed >= 1 && l3.launches >= 1 && launched3.length === l3.launches &&
@@ -3307,6 +3347,15 @@ async function testV2BotlabHeadless() {
       pushEv3.every((e) => e.id === neve3.id && Array.isArray(e.from) && Array.isArray(e.to) && e.bomb != null) &&
       neve3.abilityOk >= neve3.pushes && res3.summary.abilities.ok === res3.summary.abilities.total,
     `v2 botlab: seed 3 — empurrões do Neve batem com os eventos push do trace (${neve3.pushes} empurrões, ${pushEv3.length} eventos push) e todas as habilidades dão certo`
+  );
+  // v1.6.0 final: os bots não podem mais ser esmagados pelo fechamento da
+  // arena/paredes azuis (antes morriam presos no anel ou em bolsões sem saída).
+  const arenaDeaths = (r) => r.events.filter((e) => e.t === 'die' && e.kind === 'arena');
+  const arena5 = arenaDeaths(res);
+  const arena3 = arenaDeaths(res3);
+  assert(
+    arena5.length === 0 && arena3.length === 0 && s.roundsPlayed >= 1 && res3.summary.roundsPlayed >= 1,
+    `v1.6.0 final botlab: nenhum bot morre esmagado pela arena nas seeds 5 e 3 (${s.roundsPlayed} + ${res3.summary.roundsPlayed} rodadas, ${arena5.length} + ${arena3.length} mortes por arena)`
   );
 }
 
@@ -3723,15 +3772,15 @@ async function testV16SharedRulesAndMaps() {
   const MAPS = require('../shared/maps.js');
   assert(
     Array.isArray(RULES.TIME_LIMIT_OPTIONS_SEC) && RULES.TIME_LIMIT_OPTIONS_SEC.join(',') === '60,90,120,150,180' &&
-      RULES.DEFAULT_TIME_LIMIT_SEC === 180 && RULES.WALL_WARN_MS === 3000 && RULES.WALL_CADENCE_MS === 4000 &&
+      RULES.DEFAULT_TIME_LIMIT_SEC === 90 && RULES.WALL_WARN_MS === 3000 && RULES.WALL_CADENCE_MS === 4000 &&
       RULES.WALL_END_GUARD_MS === 3000 && RULES.SHRINK_RINGS === 4 && RULES.SHRINK_W === 5 && RULES.SHRINK_H === 5,
-    'shared/rules.js: opções 60–180 s (passo 30 s, padrão 180), paredes azuis com 3 s de aviso e 4 s de cadência até T−3 s, 4 anéis até 5×5'
+    'shared/rules.js: opções 60–180 s (passo 30 s, padrão 90 = 1:30), paredes azuis com 3 s de aviso e 4 s de cadência até T−3 s, 4 anéis até 5×5'
   );
   const cleaned = [60, 90, 120, 150, 180].map((s) => RULES.cleanTimeLimitSec(s));
   const invalids = [0, 30, 59, 61, 200, 3600, -10, null, undefined, 'abc', NaN].map((v) => RULES.cleanTimeLimitSec(v));
   assert(
-    cleaned.join(',') === '60,90,120,150,180' && invalids.every((v) => v === 180),
-    'cleanTimeLimitSec aceita só 60/90/120/150/180 e cai no padrão 180 para qualquer outro valor'
+    cleaned.join(',') === '60,90,120,150,180' && invalids.every((v) => v === 90),
+    'cleanTimeLimitSec aceita só 60/90/120/150/180 e cai no padrão 90 (1:30) para qualquer outro valor'
   );
   let schedOk = true;
   let schedWhy = '';
@@ -3760,12 +3809,18 @@ async function testV16SharedRulesAndMaps() {
     }
   }
   assert(schedOk, 'buildRoundSchedule deriva tudo de T: anéis de T/3 a 2T/3, prévia min(10 s, intervalo/2), paredes de 3T/4+3 s a cada 4 s até T−3 s' + (schedOk ? '' : ' — ' + schedWhy));
+  const sc90 = RULES.buildRoundSchedule(90000);
+  assert(
+    sc90.shrinkTimes.join(',') === '30000,40000,50000,60000' && sc90.shrinkPreviewMs === 5000 &&
+      sc90.wallPlacements.length === 5 && sc90.wallPlacements[0] === 70500 && sc90.wallPlacements[4] === 86500 &&
+      RULES.formatClock(90000) === '1:30' && RULES.formatClock(65000) === '1:05' && RULES.formatClock(0) === '0:00',
+    'tempo padrão 1:30: anéis em 30/40/50/60 s (prévia 5 s, pisca 3 s) e 5 paredes azuis de 70,5 s a 86,5 s (4 s entre elas)'
+  );
   const sc180 = RULES.buildRoundSchedule(180000);
   assert(
     sc180.shrinkTimes.join(',') === '60000,80000,100000,120000' && sc180.shrinkPreviewMs === 10000 &&
-      sc180.wallPlacements.length === 10 && sc180.wallPlacements[0] === 138000 && sc180.wallPlacements[9] === 174000 &&
-      RULES.formatClock(180000) === '3:00' && RULES.formatClock(65000) === '1:05' && RULES.formatClock(0) === '0:00',
-    'tempo padrão 3:00: anéis em 60/80/100/120 s (prévia 10 s, pisca 3 s) e 10 paredes azuis de 138 s a 174 s (4 s entre elas)'
+      sc180.wallPlacements.length === 10 && sc180.wallPlacements[0] === 138000 && sc180.wallPlacements[9] === 174000,
+    'opção 3:00: anéis em 60/80/100/120 s (prévia 10 s, pisca 3 s) e 10 paredes azuis de 138 s a 174 s (4 s entre elas)'
   );
   // Paredes azuis de T=60 s: 48, 52 e 56 s (marcação 3 s antes em 45, 49 e 53 s).
   const sc60 = RULES.buildRoundSchedule(60000);
@@ -3826,6 +3881,137 @@ async function testV16SharedRulesAndMaps() {
   }
 }
 
+// [19] v1.6.0 final: no empate por tempo cada sobrevivente ganha +1 ponto; se
+// algum sobrevivente atinge a meta (3), a partida acaba na hora e o campeão é
+// o de maior placar (empate desempata pela menor vaga). O abate normal (1 vivo)
+// continua dando +1 só ao vencedor.
+async function testV160TimeoutScoring() {
+  console.log('\n[19] v1.6.0 final: empate por tempo (+1 por sobrevivente) e campeão antecipado');
+  const S = require('../server.js');
+  const T = S.TILE;
+  const NOW0 = 800000;
+  const work = [];
+  let seq = 0;
+  const make = (scoreA, scoreB, killB) => {
+    const room = S.createRoom('F' + (++seq), { timeLimitSec: 60 });
+    const a = S.addBot(room, { slot: 0, char: 'robo', level: 'easy' });
+    const b = S.addBot(room, { slot: 1, char: 'maga', level: 'easy' });
+    const c = S.addBot(room, { slot: 2, char: 'neve', level: 'easy' });
+    // Jogadores estáticos: isola a regra de fim de rodada (sem IA dos bots).
+    for (const p of [a, b, c]) p.isBot = false;
+    S.startRound(room, NOW0);
+    room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+    a.cx = 6; a.cy = 6; a.nx = 6; a.ny = 6; a.x = 6.5 * T; a.y = 6.5 * T;
+    b.cx = 8; b.cy = 6; b.nx = 8; b.ny = 6; b.x = 8.5 * T; b.y = 6.5 * T;
+    c.alive = false; // terceiro jogador não sobrevive até o fim do tempo
+    a.score = scoreA; b.score = scoreB;
+    if (killB) b.alive = false;
+    work.push(room.code);
+    return { room, a, b, c };
+  };
+  try {
+    // 1) Ninguém bate a meta: empate por tempo, cada sobrevivente soma +1.
+    const r1 = make(1, 0);
+    S.tickRoom(r1.room, NOW0 + 60001);
+    assert(
+      r1.room.phase === 'roundEnd' && r1.room.winnerId === null && r1.room.lastRoundReason === 'timeout' &&
+        r1.a.score === 2 && r1.b.score === 1 && r1.c.score === 0 && r1.room.championId === null &&
+        r1.a.alive === true && r1.b.alive === true && r1.c.alive === false &&
+        typeof r1.room.nextRoundAt === 'number' && r1.room.nextRoundAt > NOW0 + 60001,
+      'empate por tempo aos 60 s: Ana 1→2 e Bia 0→1 (+1 por sobrevivente), Caio segue com 0; lastRoundReason timeout, sem vencedor e próxima rodada agendada'
+    );
+
+    // 2) Os dois sobreviventes chegam à meta (2→3): campeão é o de menor vaga.
+    const r2 = make(2, 2);
+    S.tickRoom(r2.room, NOW0 + 60001);
+    assert(
+      r2.a.score === 3 && r2.b.score === 3 && r2.room.phase === 'matchEnd' && r2.room.championId === r2.a.id &&
+        r2.room.winnerId === null && r2.room.lastRoundReason === 'timeout' && r2.room.nextRoundAt === null,
+      'empate por tempo com os dois em 2 pontos: ambos vão a 3, a partida termina em matchEnd e o campeão é o da vaga 0 (desempate pela menor vaga)'
+    );
+
+    // 3) Só a vaga 1 bate a meta (2→3): ela é a campeã, mesmo com a vaga 0 somando ponto.
+    const r3 = make(1, 2);
+    S.tickRoom(r3.room, NOW0 + 60001);
+    assert(
+      r3.a.score === 2 && r3.b.score === 3 && r3.room.phase === 'matchEnd' && r3.room.championId === r3.b.id &&
+        r3.room.winnerId === null && r3.room.lastRoundReason === 'timeout',
+      'empate por tempo com Bia (vaga 1) indo de 2 a 3 pontos: Bia é a campeã da partida (matchEnd), mesmo com Ana somando +1 (1→2)'
+    );
+
+    // 4) Só a vaga 0 bate a meta (2→3), vaga 1 fica em 2: campeã é a vaga 0.
+    const r4 = make(2, 1);
+    S.tickRoom(r4.room, NOW0 + 60001);
+    assert(
+      r4.a.score === 3 && r4.b.score === 2 && r4.room.phase === 'matchEnd' && r4.room.championId === r4.a.id &&
+        r4.room.winnerId === null && r4.room.lastRoundReason === 'timeout',
+      'empate por tempo com Ana (vaga 0) indo de 2 a 3 pontos: Ana é a campeã (matchEnd) e Bia soma +1 (1→2) sem vencer a partida'
+    );
+
+    // 5) Sem empate por tempo (restou 1 vivo antes do limite): +1 só para o vencedor.
+    const r5 = make(0, 0, true);
+    S.tickRoom(r5.room, NOW0 + 1000);
+    assert(
+      r5.room.phase === 'roundEnd' && r5.room.winnerId === r5.a.id && r5.room.lastRoundReason === 'lastAlive' &&
+        r5.room.championId === null && r5.a.score === 1 && r5.b.score === 0,
+      'abate normal antes do tempo (Bia morreu, Ana viva): Ana vence a rodada e ganha +1 (1×0), sem empate por tempo'
+    );
+  } finally {
+    for (const code of work) S.rooms.delete(code);
+  }
+}
+
+// [20] v1.6.0 final: partida só com o jogador + bots — sair da partida volta
+// ao lobby da mesma sala (jogador, vaga, anfitrião e bots mantidos; dá para
+// jogar de novo); sair de novo já no lobby fecha a sala.
+async function testV160LeaveBotsToLobby() {
+  console.log('\n[20] v1.6.0 final: sair de partida só com bots volta ao lobby com os bots');
+  const ANA = 'leavana12345';
+  const a = await TestClient.connect();
+  const ja = await hostAndJoin(null).create(a, 'Ana', ANA);
+  const code = ja.code;
+  assert(ja.settings.timeLimitSec === 90, 'sala criada sem configurações nasce com tempo limite padrão de 90 s (1:30)');
+  a.send({ t: 'addBot', difficulty: 'easy', slot: 1 });
+  await a.waitFor((m) => m.t === 'room' && m.players.length === 2, 3000, 'bot 1');
+  a.send({ t: 'addBot', difficulty: 'easy', slot: 2 });
+  const room3 = await a.waitFor((m) => m.t === 'room' && m.players.length === 3, 3000, 'bot 2');
+  const botIds = room3.players.filter((p) => p.isBot).map((p) => p.id);
+  a.drain();
+  a.send({ t: 'start' });
+  const s0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'início da partida');
+  assert(s0.players.length === 3 && s0.players.filter((p) => p.bot).length === 2, 'partida começa com Ana e 2 bots');
+  a.drain();
+  a.send({ t: 'leave' });
+  const back = await a.waitFor((m) => m.t === 'room' && m.phase === 'lobby', 3000, 'volta ao lobby');
+  assert(
+    back.players.length === 3 && back.hostId === ANA && back.settings.timeLimitSec === 90 &&
+      back.players.some((p) => p.id === ANA && p.slot === 0) &&
+      botIds.every((id) => back.players.some((p) => p.id === id && p.isBot)) &&
+      botIds.length === 2,
+    'sair da partida só com bots devolve a sala ao lobby mantendo Ana (anfitriã, mesma vaga) e os 2 bots'
+  );
+  // A conexão continua viva: a mesma sala pode iniciar outra partida.
+  a.drain();
+  a.send({ t: 'start' });
+  const s1 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'nova partida');
+  assert(
+    s1.players.length === 3 && s1.players.every((p) => p.alive && p.inRound) && s1.players.filter((p) => p.bot).length === 2,
+    'a sala continua utilizável depois de voltar ao lobby: nova partida começa com Ana e os 2 bots vivos'
+  );
+  a.send({ t: 'leave' });
+  await a.waitFor((m) => m.t === 'room' && m.phase === 'lobby', 3000, 'lobby de novo');
+  a.send({ t: 'leave' });
+  await sleep(200);
+  const rooms = await apiRooms();
+  assert(
+    !rooms.rooms.some((r) => r.code === code) && !rooms.live.some((r) => r.code === code),
+    'sair de novo, já no lobby, fecha a sala de vez (some da lista e das transmissões ao vivo)'
+  );
+  assert(a.closed === false, 'a conexão do jogador não é fechada ao voltar ao lobby');
+  a.close();
+  await sleep(200);
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -3848,7 +4034,7 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=27/.test(htmlText) && /game\.js\?v=27/.test(htmlText), 'assets do HTML usam cache-busting ?v=27 (v1.6.0, snapshot_2)');
+    assert(/style\.css\?v=28/.test(htmlText) && /game\.js\?v=28/.test(htmlText), 'assets do HTML usam cache-busting ?v=28 (v1.6.0, final)');
     assert(/id="versionTag"[^>]*>v1\.6\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.6.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
@@ -4560,7 +4746,7 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js"><\/script>\s*<script src="\/shared\/maps\.js"><\/script>\s*<script src="game\.js\?v=27">/.test(htmlText),
+        /<script src="\/shared\/rules\.js"><\/script>\s*<script src="\/shared\/maps\.js"><\/script>\s*<script src="game\.js\?v=28">/.test(htmlText),
       'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js antes de game.js'
     );
     assert(
@@ -4603,26 +4789,15 @@ async function main() {
       'v1.6: no celular os botões de toque em paisagem cresceram (joystick 144 px, bomba 86 px, habilidade 72 px) e os seletores têm estado ativo no tema'
     );
 
-    // v1.6 snapshot_2: sala criada direto (sem configurar antes), configurações
-    // só no lobby, tempo por barra arrastável, tema do mapa só dentro da sala,
-    // arena centralizada e selo de eventos sem vazar da coluna.
+    // v1.6 snapshot_2 (mantido): barra arrastável, tema do mapa só dentro da
+    // sala, arena centralizada no desktop e selo de eventos sem vazar da coluna.
     assert(
-      /id="btnRoomCfgConfirm"[^>]*>Salvar alterações<\/button>/.test(htmlText) &&
-        !/Criar uma nova sala/.test(htmlText + '\n' + gameJsText) && !/openCreateRoomModal/.test(gameJsText) &&
-        !/mode:\s*'create'/.test(gameJsText) && !/data-cfg-time="/.test(gameJsText) &&
-        /btnMenuCreate'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*startCreate\(DEFAULT_SETTINGS\);/.test(gameJsText) &&
-        /btnInviteCreate'\)\.addEventListener\('click',[\s\S]{0,220}?startCreate\(DEFAULT_SETTINGS\);/.test(gameJsText) &&
-        /S\.room\.phase !== 'lobby'/.test(gameJsText) &&
-        /id="roomCfgModal"[\s\S]*?CONFIGURAÇÕES DA SALA[\s\S]*?Altere quem pode entrar e assistir/.test(htmlText),
-      'snapshot_2: "Criar Sala" cria a sala direto com os padrões (sem modal antes); configurações da sala só existem no lobby, em modo edição'
-    );
-    assert(
-      /<input type="range" class="time-range" id="roomCfgTime" min="60" max="180" step="30" value="180"/.test(htmlText) &&
-        /id="roomCfgTimeValue"/.test(htmlText) && /id="roomCfgTimeTicks"/.test(htmlText) &&
+      /<input type="range" class="time-range" id="roomCfgTime" min="60" max="180" step="30" value="90"/.test(htmlText) &&
+        /id="roomCfgTimeValue"[^>]*>1:30<\/output>/.test(htmlText) && /id="roomCfgTimeTicks"/.test(htmlText) &&
         /function setRoomCfgTime/.test(gameJsText) && /timeSel\.step = String\(step\)/.test(gameJsText) &&
-        /\$\('roomCfgTime'\)\.addEventListener\('input', onTimeSlide\)/.test(gameJsText) && !/time-opt/.test(cssText) && !/time-picker/.test(cssText) &&
+        /timeSliderEl\.addEventListener\('input', onTimeSlide\)/.test(gameJsText) && !/time-opt/.test(cssText) && !/time-picker/.test(cssText) &&
         /\.time-range\s*\{[\s\S]*?linear-gradient\(90deg, var\(--th-accent\)/.test(cssText),
-      'snapshot_2: tempo limite é uma barra (input range 60–180 s, passo 30 s) arrastável, com valor e marcos 1:00–3:00 atualizados ao vivo'
+      'snapshot_2: tempo limite é uma barra (input range 60–180 s, passo 30 s, padrão 90 s = 1:30) arrastável, com valor e marcos 1:00–3:00 atualizados ao vivo'
     );
     assert(
       /function applyBaseTheme/.test(gameJsText) && /applyBaseTheme\(true\)/.test(gameJsText) &&
@@ -4632,6 +4807,90 @@ async function main() {
         /body:not\(\.touch\) \.bomb-dock\s*\{[^}]*width:\s*240px;/.test(cssText) &&
         /body:not\(\.touch\) \.game-side \.event-badge\s*\{[^}]*white-space:\s*normal;/.test(cssText),
       'snapshot_2: menu usa tema base sem arte de mapa (mapa só dentro da sala), layout desktop centraliza o conjunto e a arena, e o selo de eventos quebra linha na coluna'
+    );
+
+    // v1.6.0 final: identidade do menu, modal de tipo de sala, último mapa
+    // salvo, hover do botão primário, animações da barra de tempo, empate +1
+    // por sobrevivente, saída com bots de volta ao lobby e IA foge da arena.
+    const menuBgCss = (cssText.match(/body\[data-screen="menu"\] \.map-bg\s*\{[^}]*\}/) || [''])[0];
+    assert(
+      /background:\s*none;/.test(menuBgCss) &&
+        /body\[data-screen="menu"\] \.map-bg::after\s*\{\s*display:\s*none;\s*\}/.test(cssText) &&
+        /const MENU_LOBBY_PALETTE = Object\.freeze\(\{[\s\S]*?bg: '#0a0d1a'[\s\S]*?bg2: '#2a3670'[\s\S]*?glowA: '#5c2a1c'[\s\S]*?glowB: '#4b2254'/.test(gameJsText) &&
+        /lobby: \{ \.\.\.t\.lobby, \.\.\.MENU_LOBBY_PALETTE \}/.test(gameJsText),
+      'v1.6.0 final: menu principal sem a camada opaca do mapa (.map-bg) e com a identidade clássica (azul #2a3670, roxo #4b2254, laranja #5c2a1c sobre #0a0d1a + orbes animados)'
+    );
+    assert(
+      /function openCreateRoomModal/.test(gameJsText) && /mode: 'create'/.test(gameJsText) && /mode: 'edit'/.test(gameJsText) &&
+        /function showRoomCfgModal/.test(gameJsText) && /Que tipo de sala você quer\?/.test(gameJsText) &&
+        /'Criar sala' : 'Salvar alterações'/.test(gameJsText) &&
+        /\$\('roomCfgMapSection'\)/.test(gameJsText) && /\$\('roomCfgTimeSection'\)/.test(gameJsText) && /\$\('roomCfgPermSection'\)/.test(gameJsText) &&
+        /if \(createMode\) return;/.test(gameJsText) && /if \(cfg\.mode === 'create'\)/.test(gameJsText) &&
+        /btnMenuCreate'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*soundUnlock\(\);\s*openCreateRoomModal\(\);/.test(gameJsText) &&
+        /btnInviteCreate'\)\.addEventListener\('click',[\s\S]{0,200}?openCreateRoomModal\(\);/.test(gameJsText) &&
+        /id="roomCfgMapSection"/.test(htmlText) && /id="roomCfgTimeSection"/.test(htmlText) && /id="roomCfgPermSection"/.test(htmlText),
+      'v1.6.0 final: "Criar Sala" e "Criar com convite" abrem o modal no modo criar (Pública/Código/Privada) e só confirmam a visibilidade; mapa, tempo e permissões ficam para o modo edição no lobby'
+    );
+    assert(
+      /const LAST_MAP_KEY = 'bombarena_last_map'/.test(gameJsText) && /function lastUsedMap\(\)/.test(gameJsText) &&
+        /function rememberMap\(mapId\)/.test(gameJsText) && /storeSet\(LAST_MAP_KEY, id\)/.test(gameJsText) &&
+        /mapId: lastUsedMap\(\), timeLimitSec: DEFAULT_TIME_LIMIT_SEC/.test(gameJsText) &&
+        /rememberMap\(cfg\.mapId\)/.test(gameJsText) && /rememberMap\(settings\.mapId\)/.test(gameJsText) &&
+        /S\.pendingCreate = cfg/.test(gameJsText) && /if \(S\.pendingCreate\)/.test(gameJsText) &&
+        /const DEFAULT_TIME_LIMIT_SEC = RULES \? RULES\.DEFAULT_TIME_LIMIT_SEC : 90;/.test(gameJsText) &&
+        /id="roundClock"[^>]*>⏱ 1:30</.test(htmlText),
+      'v1.6.0 final: último mapa usado fica salvo em localStorage (bombarena_last_map), é aplicado automaticamente ao abrir o modal de criar sala e na criação; editar a sala também atualiza; sem nome salvo a criação é retomada depois'
+    );
+    const primaryHover = (cssText.match(/\.btn\.primary:hover:not\(:disabled\)\s*\{[^}]*\}/) || [''])[0];
+    assert(
+      /background:\s*linear-gradient\(180deg, var\(--th-accent\) 0%, var\(--th-accent-strong\) 100%\);/.test(primaryHover) &&
+        /color:\s*var\(--th-accent-text\);/.test(primaryHover) && /filter:\s*brightness\(1\.12\)/.test(primaryHover) &&
+        /box-shadow:\s*0 14px 32px -10px var\(--th-glow-a\)/.test(primaryHover) &&
+        cssText.indexOf('.btn.primary:hover:not(:disabled)') > cssText.indexOf('.btn:hover:not(:disabled)'),
+      'v1.6.0 final: hover do botão primário mantém o gradiente de destaque e o texto de alto contraste (sem fundo escuro/cinza herdado de .btn:hover)'
+    );
+    assert(
+      /\.time-slider:hover,\s*\.time-slider:focus-within\s*\{/.test(cssText) && /\.time-slider\.dragging\s*\{/.test(cssText) &&
+        /\.time-slider:hover \.time-range[\s\S]{0,120}?height:\s*13px;/.test(cssText) &&
+        /\.time-range:hover::-webkit-slider-thumb\s*\{[\s\S]{0,220}?transform:\s*scale\(1\.12\);/.test(cssText) &&
+        /\.time-range:active::-webkit-slider-thumb,\s*\.time-slider\.dragging \.time-range::-webkit-slider-thumb\s*\{[\s\S]{0,160}?transform:\s*scale\(1\.24\);/.test(cssText) &&
+        /cursor:\s*grabbing;/.test(cssText) && /--fill:\s*50%;/.test(cssText) &&
+        /@keyframes timeValuePulse/.test(cssText) && /@keyframes timeTickPop/.test(cssText) &&
+        /\.time-slider-value\.pulse\s*\{\s*animation:\s*timeValuePulse/.test(cssText) && /\.time-tick\.active\s*\{[\s\S]{0,160}?animation:\s*timeTickPop/.test(cssText) &&
+        /\.time-tick:hover\s*\{[\s\S]{0,120}?transform:\s*translateY\(-1px\);/.test(cssText) &&
+        /timeSliderEl\.addEventListener\('pointerdown',\s*\(\)\s*=>\s*\{[\s\S]{0,120}?classList\.add\('dragging'\)/.test(gameJsText) &&
+        /window\.addEventListener\('pointerup',[\s\S]{0,80}?endSliderDrag\(\)/.test(gameJsText) &&
+        /window\.addEventListener\('pointercancel',[\s\S]{0,80}?endSliderDrag\(\)/.test(gameJsText) &&
+        /timeSliderEl\.addEventListener\('blur',[\s\S]{0,60}?endSliderDrag\(\)/.test(gameJsText) &&
+        /out\.classList\.add\('pulse'\)/.test(gameJsText) &&
+        /\$\('roomCfgTimeTicks'\)\.addEventListener\('click',[\s\S]{0,360}?setRoomCfgTime\(Number\(tick\.getAttribute\('data-cfg-time-tick'\)\)\)/.test(gameJsText) &&
+        /Sound\.tick\(\)/.test(gameJsText),
+      'v1.6.0 final: barra de duração com hover-effect (card/trilho/polegar/marcos) e animações de arrastar/soltar (classe dragging no pointerdown, pointerup/cancel/blur, pulso do valor e dos marcos, clique no marco toca tique)'
+    );
+    assert(
+      !/Empate se zerar com 2\+ vivos/.test(htmlText + '\n' + gameJsText) && !/ninguém pontua/i.test(htmlText + '\n' + gameJsText) &&
+        /Se zerar, cada sobrevivente ganha \+1 ponto/.test(gameJsText) &&
+        /Empate no tempo — cada sobrevivente ganhou \+1 ponto\./.test(gameJsText) &&
+        /Empate no tempo \(\+1 por sobrevivente\) — próxima rodada em \$\{sec\}s/.test(gameJsText) &&
+        /cada jogador vivo ganha 1 ponto e a rodada empata/.test(gameJsText) &&
+        /Se o tempo zerar com 2 ou mais jogadores vivos, a rodada termina em <b>empate por tempo<\/b> e <b>cada sobrevivente ganha 1 ponto<\/b>/.test(htmlText),
+      'v1.6.0 final: mensagem "Empate se zerar com 2+ vivos" removida; lobby, overlay, contagem, selo, relógio e ajuda explicam que cada sobrevivente ganha +1 ponto no empate por tempo'
+    );
+    assert(
+      /function onlyBotsLeftInMatch\(\)/.test(gameJsText) && /onlyBotsLeftInMatch\(\) && Net\.ws && Net\.ws\.readyState === 1/.test(gameJsText) &&
+        /Voltar ao lobby\?/.test(gameJsText) && /if \(inGame && onlyBotsLeftInMatch\(\)\)/.test(gameJsText) &&
+        /case 'leave':[\s\S]{0,700}?onlyBotsLeft[\s\S]{0,160}?abortToLobby\(room\)/.test(serverSource) &&
+        /lastRoundReason = timedOut \? 'timeout' :/.test(serverSource) && /if \(timedOut\) for \(const p of alive\) p\.score \+= 1;/.test(serverSource) &&
+        /const champion = winner[\s\S]{0,260}?timedOut[\s\S]{0,220}?p\.score >= MATCH_TARGET\)\.sort\(\(a, b\) => b\.score - a\.score \|\| a\.slot - b\.slot\)/.test(serverSource),
+      'v1.6.0 final: com só bots na partida, sair envia leave sem fechar o socket e o servidor devolve a sala ao lobby (jogador e bots mantidos); no empate por tempo cada sobrevivente ganha +1 e o campeão é o sobrevivente que atinge a meta (maior placar, depois menor vaga)'
+    );
+    assert(
+      /const BOT_ARENA_AVOID_MS = 14000;/.test(serverSource) && /const BOT_EXIT_MARGIN_MS = 450;/.test(serverSource) &&
+        /const BOT_ARENA_TRANSIT_EXTRA_MS = 1200;/.test(serverSource) && /const BOT_RING_PLANT_QUIET_MS = 4500;/.test(serverSource) &&
+        /function arenaDangerMap/.test(serverSource) && /function arenaCoreReach/.test(serverSource) && /function botOpenNeighbors/.test(serverSource) &&
+        /function botArenaQuiet/.test(serverSource) && /const arenaDanger = arenaDangerMap\(room\);\s*const arenaCut = now \+ BOT_ARENA_AVOID_MS;/.test(serverSource) &&
+        !/ARENA_BOT_TRACE_FLEE|process\.env\.BOT_ARENA_AVOID_MS|process\.env\.BOT_RING_PLANT_QUIET_MS/.test(serverSource),
+      'v1.6.0 final: IA dos bots trata anel/parede azul como zona de perigo (janela de 14 s, folga de saída, travessia só com tempo, sem plantar bomba perto do anel que vai fechar, sem entrar em becos sem saída ou bolsões fora do miolo)'
     );
 
     // Seleção opcional para depuração: SMOKE_ONLY=11,10 roda só esses blocos
@@ -4660,6 +4919,8 @@ async function main() {
       ['16', testV2BotlabHeadless],
       ['17', testPrecisionNeveNuke],
       ['18', testV16SharedRulesAndMaps],
+      ['19', testV160TimeoutScoring],
+      ['20', testV160LeaveBotsToLobby],
     ];
     for (const [name, fn] of tests) {
       if (!only.length || only.includes(name)) await fn();

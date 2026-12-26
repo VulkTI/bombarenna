@@ -27,10 +27,10 @@
   const MAX_PLAYERS = 4;
 
   // -------------------------------------------------------------------------
-  // Tempo limite da rodada (1:00 a 3:00, de 30 em 30 s)
+  // Tempo limite da rodada (1:00 a 3:00, de 30 em 30 s; padrão 1:30)
   // -------------------------------------------------------------------------
   const TIME_LIMIT_OPTIONS_SEC = Object.freeze([60, 90, 120, 150, 180]);
-  const DEFAULT_TIME_LIMIT_SEC = 180;
+  const DEFAULT_TIME_LIMIT_SEC = 90;
 
   function cleanTimeLimitSec(v) {
     const n = Number(v);
