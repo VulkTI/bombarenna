@@ -14,7 +14,7 @@
   const ROWS = RULES ? RULES.ROWS : 13;
   const W = COLS * TILE;
   const H = ROWS * TILE;
-  const TIME_LIMIT_OPTIONS_SEC = RULES ? RULES.TIME_LIMIT_OPTIONS_SEC : [60, 90, 120, 150, 180];
+  const TIME_LIMIT_OPTIONS_SEC = RULES ? RULES.TIME_LIMIT_OPTIONS_SEC : [90, 120, 150, 180];
   const DEFAULT_TIME_LIMIT_SEC = RULES ? RULES.DEFAULT_TIME_LIMIT_SEC : 90;
   const DEFAULT_MAP_ID = MAPS ? MAPS.DEFAULT_MAP_ID : 'arena-voltaica';
   function cleanTimeLimitSec(v) {
@@ -317,17 +317,57 @@
       /* ignora */
     }
   }
-  // Último mapa usado pelo jogador ao criar/editar a própria sala: fica salvo
-  // no computador (localStorage) e é aplicado automaticamente na próxima sala.
+  function storeSessionGet(k) {
+    try {
+      return window.sessionStorage.getItem(k);
+    } catch (_) {
+      return null;
+    }
+  }
+  function storeSessionSet(k, v) {
+    try {
+      window.sessionStorage.setItem(k, v);
+    } catch (_) {
+      /* ignora */
+    }
+  }
+  function storeSessionDel(k) {
+    try {
+      window.sessionStorage.removeItem(k);
+    } catch (_) {
+      /* ignora */
+    }
+  }
+  // v1.6.1: último mapa usado pelo jogador fica salvo apenas na sessão atual
+  // do navegador (sessionStorage). Ctrl+F5 / fechar a aba zera a escolha e o
+  // mapa volta ao padrão (nenhum mapa preferido lembrado).
   const LAST_MAP_KEY = 'bombarena_last_map';
   function lastUsedMap() {
-    return cleanMapId(storeGet(LAST_MAP_KEY) || DEFAULT_MAP_ID);
+    const stored = storeSessionGet(LAST_MAP_KEY);
+    return stored ? cleanMapId(stored) : DEFAULT_MAP_ID;
   }
   function rememberMap(mapId) {
     const id = cleanMapId(mapId);
-    storeSet(LAST_MAP_KEY, id);
+    storeSessionSet(LAST_MAP_KEY, id);
+    // Remove a chave legada que versões anteriores gravavam em localStorage.
+    storeDel(LAST_MAP_KEY);
     return id;
   }
+  // Ctrl+F5 (recarregar) mantém o sessionStorage no navegador; por isso a
+  // escolha é descartada explicitamente em toda recarga de página. A chave
+  // legada de localStorage também é limpa para não sobrar mapa persistido.
+  (function resetLastMapOnReload() {
+    try {
+      const nav = window.performance && window.performance.getEntriesByType
+        ? window.performance.getEntriesByType('navigation')[0]
+        : null;
+      const type = nav ? nav.type : window.performance && window.performance.navigation ? window.performance.navigation.type : 0;
+      if (type === 'reload' || type === 1) storeSessionDel(LAST_MAP_KEY);
+    } catch (_) {
+      /* ignora */
+    }
+    storeDel(LAST_MAP_KEY);
+  })();
 
   // =========================================================================
   // Tema visual do mapa (paleta + artes de fundo). O tema do mapa SÓ vale
@@ -534,6 +574,7 @@
     out: null,
     buffers: new Map(),
     loading: new Map(),
+    previewTickNodes: [],
     musicNode: null,
     victoryNode: null,
     musicWanted: false,
@@ -875,12 +916,24 @@
       }
       try {
         const ctx = this.ctx;
+        // v1.6.1: no máximo 6 tick.ogg simultâneos ao arrastar as barras de
+        // volume; o mais antigo cede lugar para o mais novo.
+        const active = this.previewTickNodes;
+        while (active.length >= 6) {
+          const old = active.shift();
+          try { old.stop(); } catch (_) { /* já parado */ }
+        }
         const src = ctx.createBufferSource();
         src.buffer = buf;
         const g = ctx.createGain();
         g.gain.value = vol;
         src.connect(g);
         g.connect(dest);
+        active.push(src);
+        src.onended = () => {
+          const i = active.indexOf(src);
+          if (i !== -1) active.splice(i, 1);
+        };
         src.start(0);
       } catch (_) {
         /* ignora */
@@ -2024,8 +2077,9 @@
     if (box) box.classList.remove('dragging');
   }
 
-  // Barrinha do tempo limite: 1:00–3:00, de 30 em 30 s (passo = opções - 1).
-  // setRoomCfgTime(sec) também dispara o pulso do valor e do marco ao mudar.
+  // Barrinha do tempo limite: 1:30–3:00, de 30 em 30 s (passo = opções - 1).
+  // setRoomCfgTime(sec) também dispara o pulso do valor, o pop do marco e o
+  // tick.ogg ao mudar de verdade (arrastar a barra ou clicar num marco).
   function setRoomCfgTime(sec) {
     const cur = cleanTimeLimitSec(sec);
     const prev = S.roomCfg.timeLimitSec;
@@ -2050,6 +2104,10 @@
     }
     for (const tick of document.querySelectorAll('#roomCfgTimeTicks [data-cfg-time-tick]')) {
       tick.classList.toggle('active', Number(tick.getAttribute('data-cfg-time-tick')) === cur);
+    }
+    if (changed && S.roomCfg && S.roomCfg.open) {
+      soundUnlock();
+      Sound.tick();
     }
   }
 
@@ -2082,7 +2140,7 @@
 
     $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
     $('cfgAllowJoin').checked = !!cfg.allowJoin;
-    // Mapa (cards com miniatura) e tempo limite (barra 1:00–3:00).
+    // Mapa (cards com miniatura) e tempo limite (barra 1:30–3:00).
     const mapSel = $('roomCfgMap');
     if (mapSel) {
       const maps = MAPS ? MAPS.listMaps() : [mapInfo(DEFAULT_MAP_ID)];
@@ -2106,8 +2164,12 @@
       const step = TIME_LIMIT_OPTIONS_SEC.length > 1 ? Math.min(...TIME_LIMIT_OPTIONS_SEC.slice(1).map((v, i) => Math.abs(v - TIME_LIMIT_OPTIONS_SEC[i]))) : 30;
       timeSel.step = String(step);
       const ticks = $('roomCfgTimeTicks');
-      if (ticks) {
+      if (ticks && ticks.dataset.opts !== TIME_LIMIT_OPTIONS_SEC.join(',')) {
+        // v1.6.1: só recria os marcos quando as opções mudam. Trocar a
+        // visibilidade (ou o mapa) redesenha o modal, mas não recria os
+        // marcos — assim o marco ativo não repete a animação timeTickPop.
         ticks.innerHTML = TIME_LIMIT_OPTIONS_SEC.map((v) => `<span class="time-tick" data-cfg-time-tick="${v}">${formatClock(v * 1000)}</span>`).join('');
+        ticks.dataset.opts = TIME_LIMIT_OPTIONS_SEC.join(',');
       }
     }
     setRoomCfgTime(cfg.timeLimitSec);
@@ -2741,7 +2803,6 @@
           <div class="lobby-time-box" title="Tempo limite da rodada">
             <span class="eyebrow">TEMPO LIMITE</span>
             <b>⏱ ${formatClock(s.timeLimitSec * 1000)}</b>
-            <small>Se zerar, cada sobrevivente ganha +1 ponto</small>
           </div>
         </div>
         <div class="badge-row">
@@ -7312,12 +7373,12 @@
     };
     timeSliderEl.addEventListener('input', onTimeSlide);
     timeSliderEl.addEventListener('change', onTimeSlide);
-    // clicar num marco (1:00 … 3:00) pula direto para aquele tempo
+    // clicar num marco (1:30 … 3:00) pula direto para aquele tempo; o
+    // tick.ogg toca dentro de setRoomCfgTime quando o tempo muda de verdade.
     $('roomCfgTimeTicks').addEventListener('click', (e) => {
       const tick = e.target.closest && e.target.closest('[data-cfg-time-tick]');
       if (!tick || !S.roomCfg.open) return;
       soundUnlock();
-      Sound.tick();
       setRoomCfgTime(Number(tick.getAttribute('data-cfg-time-tick')));
       clearTimeout(sliderTimer);
       timeSliderBox.classList.add('dragging');
