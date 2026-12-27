@@ -130,6 +130,8 @@
   const MOVE_SEND_MS = 50; // intervalo mínimo entre relatos de posição
   const BUMP_SEND_MS = 110; // intervalo entre pedidos de empurrão da bomba congelada (o servidor cobra 0,75 s)
   const JOY_DEAD = 0.16; // zona morta do joystick (fração do raio útil) — pequena para responder logo
+  const CORNER_SLIDE_MAX = 20; // folga perpendicular máx. do contorno de quina no teclado (px)
+  const CORNER_SLIDE_MAX_TOUCH = 6; // no joystick do celular o contorno é bem mais curto (px)
   const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
@@ -751,6 +753,10 @@
         if (def.art === 'portrait' && vh <= vw) continue;
         if (def.art === 'wide' && vh > vw) continue;
         const base = artToScreen(def.x, def.y, def.art, def.r);
+        // Gema totalmente fora da viewport: não avança o estado nem desenha
+        // (a margem cobre anéis, halo, clarão e o raio visual).
+        const cull = base.r * 8;
+        if (base.x + cull < 0 || base.x - cull > vw || base.y + cull < 0 || base.y - cull > vh) continue;
         const a = { x: base.x, y: base.y, r: base.r, s: base.s };
         // Máquina de estados: idle → charge (~1,2–1,9 s) → discharge (900 ms) → idle
         let st = g.mode;
@@ -1160,9 +1166,11 @@
       if (!hasGem && !hasWindmill) return clear();
       if (S.screen !== 'game') return clear();
       if (typeof document !== 'undefined') {
-        // Aba oculta ou overlay de fim de rodada: congela sem avançar o
-        // relógio das órbitas (retoma de onde parou quando voltar).
+        // Aba oculta, canvas fora da viewport ou overlay de fim de rodada:
+        // congela sem avançar o relógio das órbitas (retoma de onde parou).
         if (document.hidden) { lastNow = 0; return; }
+        if (!cv) cv = $('mapFx');
+        if (cv && !isOnScreen(cv)) { lastNow = 0; return; }
         if (document.querySelector && document.querySelector('.modal:not(.hidden)')) {
           // O moinho faz parte do cenário: congela em vez de sumir com as velas.
           if (!hasGem && hasWindmill) { lastNow = 0; return; }
@@ -2062,6 +2070,60 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
   }
+
+  // =========================================================================
+  // Pausa do que está fora da tela (viewport)
+  // - isOnScreen(el): teste síncrono usado pelos canvas/loops para não
+  //   atualizar nem desenhar quando o próprio elemento saiu da viewport.
+  // - OffscreenAnim: IntersectionObserver marca .anim-offscreen em qualquer
+  //   elemento sem interseção com a tela; o CSS pausa a animação do elemento
+  //   e dos pseudo-elementos. Um MutationObserver observa também os nós
+  //   criados depois (cards, salas, modais, HUD), então vale de forma geral.
+  // =========================================================================
+  const OFFSCREEN_ANIM_CLASS = 'anim-offscreen';
+  function isOnScreen(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 &&
+      r.right > 0 && r.left < window.innerWidth &&
+      r.bottom > 0 && r.top < window.innerHeight;
+  }
+  const OffscreenAnim = (() => {
+    let io = null;
+    let mo = null;
+    const watched = new WeakSet();
+    function watch(el) {
+      if (!io || !el || el.nodeType !== 1 || watched.has(el)) return;
+      watched.add(el);
+      io.observe(el);
+    }
+    function watchTree(root) {
+      if (!root || root.nodeType !== 1) return;
+      watch(root);
+      if (!root.querySelectorAll) return;
+      const list = root.querySelectorAll('*');
+      for (let i = 0; i < list.length; i++) watch(list[i]);
+    }
+    function start() {
+      if (io || typeof IntersectionObserver !== 'function') return;
+      io = new IntersectionObserver((entries) => {
+        for (let i = 0; i < entries.length; i++) {
+          const en = entries[i];
+          en.target.classList.toggle(OFFSCREEN_ANIM_CLASS, !en.isIntersecting);
+        }
+      });
+      watchTree(document.body);
+      if (typeof MutationObserver !== 'function') return;
+      mo = new MutationObserver((muts) => {
+        for (let i = 0; i < muts.length; i++) {
+          const added = muts[i].addedNodes;
+          for (let j = 0; j < added.length; j++) watchTree(added[j]);
+        }
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
+    return { start };
+  })();
 
   // Ajusta a arena ao espaço que sobra de verdade na tela: mede a topbar e o
   // HUD (que podem quebrar em duas linhas conforme o nº de jogadores/tela) e
@@ -4728,7 +4790,10 @@
     const wasActive = S.joy.pointerId != null;
     S.joy.pointerId = null;
     S.touchPointers.delete('joy');
-    if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    if (base) {
+      base.style.transform = '';
+      base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    }
     if (knob) {
       knob.style.setProperty('--jx', '0px');
       knob.style.setProperty('--jy', '0px');
@@ -4761,6 +4826,19 @@
     const base = $('joyBase');
     const knob = $('joyKnob');
     if (!base || !knob) return;
+    // Joystick flutuante: se o dedo começa fora do meio da base, a base
+    // desliza para ficar com o centro exatamente no ponto do toque inicial.
+    // O toque nasce no centro (raio zero, sem solavanco) e o arraste passa a
+    // ser medido desse ponto; ao soltar, a base volta ao lugar de origem.
+    const centerBaseAt = (e) => {
+      base.style.transform = '';
+      const r = base.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height / 2);
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        base.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      }
+    };
     const update = (e) => {
       const r = base.getBoundingClientRect();
       const cx = r.left + r.width / 2;
@@ -4813,6 +4891,7 @@
       soundUnlock();
       if (S.joy.pointerId != null && S.joy.pointerId !== e.pointerId) return;
       S.joy.pointerId = e.pointerId;
+      centerBaseAt(e);
       try {
         base.setPointerCapture(e.pointerId);
       } catch (_) {
@@ -5216,10 +5295,11 @@
   // Congelante, que continua sendo um obstáculo "de frente" (o Boneco de Neve
   // empurra, os demais param) — ninguém contorna a bomba congelada automaticamente.
   // Ajuste: só ativa quando o jogador está na quininha do bloco, faltando
-  // pouco para desviar: a folga perpendicular necessária precisa caber em
-  // meia caixa (HALF = 13 px), ou seja, o centro ainda está na casa vizinha e
-  // só a borda da caixa raspa o canto do bloco. De frente no bloco (folga
-  // maior), o jogador para em vez de deslizar sozinho até a quina.
+  // pouco para desviar: a folga perpendicular necessária precisa ser de até
+  // 20 px no teclado (cerca de 0,4 casa) e de apenas 6 px no joystick do
+  // celular, então o desvio só completa a quina quando o canto do bloco já
+  // está logo ali. De frente no bloco (folga maior), o jogador para em vez de
+  // deslizar sozinho até a quina.
   function cornerBlockedByFrozenBomb(snap, x, y, vx, vy) {
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
@@ -5241,7 +5321,7 @@
     const ax = Math.abs(vx);
     const ay = Math.abs(vy);
     const horizontal = ax >= ay;
-    const maxProbe = HALF;
+    const maxProbe = S.touchPointers && S.touchPointers.has('joy') ? CORNER_SLIDE_MAX_TOUCH : CORNER_SLIDE_MAX;
     const probeStep = 1;
     let best = null;
     if (horizontal) {
@@ -8571,16 +8651,21 @@
     lastRaf = now;
     const dtMs = Math.min(60, Math.max(1, now - lastFrame));
     lastFrame = now;
-    updateFx(dtMs / 1000);
     updateOverlayCountdown();
     if (S.screen === 'game' && S.snap && S.snap.map) {
+      // Arena fora da viewport: a simulação/entrada continua, mas partículas,
+      // efeitos e o desenho do canvas ficam parados até ela voltar à tela.
+      const arenaOnScreen = isOnScreen(canvas);
       if (S.snap.phase === 'playing') {
         updateLocalMovement(dtMs, S.snap, now);
         sendLocalMove(false);
       }
       updateEventBadge(now);
       updateRoundClock(now);
-      draw(now, dtMs);
+      if (arenaOnScreen) {
+        updateFx(dtMs / 1000);
+        draw(now, dtMs);
+      }
     }
     MapFx.frame(now);
     updateNukeHold(now);
@@ -9064,6 +9149,7 @@
     initAbilityUi();
     fsSetup();
     ModalShell.init();
+    OffscreenAnim.start();
 
     // dispositivos de toque
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');

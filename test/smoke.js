@@ -412,8 +412,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.7.0',
-    'healthz informa a versão do jogo (v1.7.0)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.7.1',
+    'healthz informa a versão do jogo (v1.7.1)'
   );
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '90,120,150,180' &&
@@ -5317,9 +5317,9 @@ async function testV17RenderLock() {
   try {
     const health = await waitHealth(BASE3, 8000);
     assert(
-      health.version === '1.7.0' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.join(',') === 'campos-gramados' &&
+      health.version === '1.7.1' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.join(',') === 'campos-gramados' &&
         health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
-      'v1.7.0: /healthz do servidor Render expõe lockedMapIds ["campos-gramados"] e versão 1.7.0'
+      'v1.7.0: /healthz do servidor Render expõe lockedMapIds ["campos-gramados"] e versão 1.7.1'
     );
     const mapsRes = await fetch(BASE3 + '/api/maps');
     const mapsJson = await mapsRes.json();
@@ -5378,8 +5378,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=37/.test(htmlText) && /game\.js\?v=37/.test(htmlText), 'assets do HTML usam cache-busting ?v=37 (v1.7.0)');
-    assert(/id="versionTag"[^>]*>v1\.7\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.7.0');
+    assert(/style\.css\?v=38/.test(htmlText) && /game\.js\?v=38/.test(htmlText), 'assets do HTML usam cache-busting ?v=38 (v1.7.1)');
+    assert(/id="versionTag"[^>]*>v1\.7\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.7.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -5646,6 +5646,67 @@ async function main() {
         /S\.touchPointers\.set\('joy', \{ x: vx, y: vy, mag \}\)/.test(gameJsText) && /raw\.mag != null \? raw\.mag : rawLen/.test(gameJsText),
       'v1.4.2: joystick analógico de verdade (direção contínua e magnitude dinâmica pela distância do centro)'
     );
+    // Joystick flutuante: tocar fora do meio da base desloca a base para
+    // deixar o centro exatamente no ponto inicial do dedo (sem solavanco) e
+    // o arraste seguinte é medido desse ponto; ao soltar, a base volta.
+    {
+      const joyResetSrc = (gameJsText.match(/function joyReset\(\) \{[\s\S]*?\n  \}/) || [''])[0];
+      const setupJoySrc = (gameJsText.match(/function setupJoystick\(\) \{[\s\S]*?\n  \}/) || [''])[0];
+      const listeners = {};
+      const makeClassList = () => {
+        const set = new Set();
+        return {
+          add: (...n) => n.forEach((x) => set.add(x)),
+          remove: (...n) => n.forEach((x) => set.delete(x)),
+          toggle: (n, f) => { const on = f === undefined ? !set.has(n) : !!f; if (on) set.add(n); else set.delete(n); return on; },
+          contains: (n) => set.has(n),
+        };
+      };
+      const fBase = {
+        style: { transform: '' },
+        classList: makeClassList(),
+        addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); },
+        setPointerCapture: () => {},
+        getBoundingClientRect: () => {
+          const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(fBase.style.transform || '');
+          const tx = m ? parseFloat(m[1]) : 0;
+          const ty = m ? parseFloat(m[2]) : 0;
+          return { left: 20 + tx, top: 500 + ty, width: 160, height: 160 };
+        },
+      };
+      const fKnobProps = {};
+      const fKnob = { style: { setProperty: (k, v) => { fKnobProps[k] = v; }, getPropertyValue: (k) => fKnobProps[k] || '' } };
+      const fS = { joy: { pointerId: null }, touchPointers: new Map(), local: { tapX: 0, tapY: 0, tapUntil: 0 } };
+      let joyApi = null;
+      try {
+        joyApi = new Function('$', 'soundUnlock', 'S', 'JOY_DEAD', joyResetSrc + '\n' + setupJoySrc + '\nreturn { setupJoystick, joyReset };')(
+          (id) => (id === 'joyBase' ? fBase : id === 'joyKnob' ? fKnob : null), () => {}, fS, 0.16
+        );
+      } catch (_) {
+        joyApi = null;
+      }
+      const fire = (type, e) => (listeners[type] || []).forEach((fn) => fn({ preventDefault() {}, pointerId: 7, ...e }));
+      let floatingOk = false;
+      if (joyApi && joyResetSrc && setupJoySrc) {
+        joyApi.setupJoystick();
+        // Base original: 160×160 em (20,500) → centro (100,580). Toca em (140,610): +40,+30.
+        fire('pointerdown', { clientX: 140, clientY: 610 });
+        const placed = fBase.style.transform === 'translate(40.0px, 30.0px)' &&
+          fKnobProps['--jx'] === '0.0px' && fKnobProps['--jy'] === '0.0px' &&
+          fKnobProps['--joy-mag'] === '0.000' && !fS.touchPointers.has('joy') && fBase.classList.contains('active');
+        // Arrasta +40 px a partir do novo centro (140,610) → direita, ~0,65 de força.
+        fire('pointermove', { clientX: 180, clientY: 610 });
+        const moved = fS.touchPointers.get('joy');
+        const drag = moved && moved.x > 0.6 && Math.abs(moved.y) < 1e-9 && moved.mag > 0.6 &&
+          fKnobProps['--jx'] === '40.0px' && fKnobProps['--jy'] === '0.0px' && fBase.classList.contains('dir-right');
+        fire('pointerup', { clientX: 180, clientY: 610 });
+        const released = fBase.style.transform === '' && !fBase.classList.contains('active') &&
+          fS.joy.pointerId === null && !fS.touchPointers.has('joy');
+        floatingOk = !!(placed && drag && released);
+      }
+      assert(floatingOk,
+        'joystick flutuante: toque fora do meio reposiciona a base com o centro no dedo (sem solavanco), arrasta medindo dali e volta ao soltar');
+    }
     assert(
       !/rememberTap\(\{ x: vx, y: vy \}\)/.test(gameJsText) && /function cornerSlideLocal/.test(gameJsText) && /kind = 3/.test(gameJsText) &&
         /const moved = stepLocal\(snap, L, ux, uy, dist\)/.test(gameJsText),
@@ -5915,9 +5976,8 @@ async function main() {
         /if \(!b\.frozen\) continue/.test(gameJsText) && /const probeStep = 1/.test(gameJsText),
       'v1.5.1: VFX de buffs no personagem e cliente contorna a borda de qualquer bloco (sonda 1 px) exceto bomba congelada'
     );
-    // Contorno só na quina: com a caixa raspando o canto do bloco (folga
-    // perpendicular <= HALF = 13 px) o desvio acontece; de frente no bloco
-    // (centro já dentro da faixa do bloco, folga > 13 px) o jogador para.
+    // Contorno só na quina: no teclado, folga perpendicular <= 20 px desvia
+    // e > 20 px para. No joystick do celular, o limite cai para 6 px.
     {
       const cornerFnSrc = (gameJsText.match(/function cornerSlideLocal\([^)]*\) \{[\s\S]*?\n  \}/) || [''])[0];
       const cT = 48, cHalf = 13, cCols = 6, cRows = 3, cW = cCols * cT, cH = cRows * cT;
@@ -5933,11 +5993,19 @@ async function main() {
         }
         return true;
       };
-      const cornerSlide = cornerFnSrc ? new Function('TILE', 'HALF', 'canOccupyLocal', 'cornerBlockedByFrozenBomb', cornerFnSrc + '\nreturn cornerSlideLocal;')(cT, cHalf, cCan, cNoBomb) : null;
+      const cS = { touchPointers: new Map() };
+      const cornerSlide = cornerFnSrc ? new Function('TILE', 'HALF', 'canOccupyLocal', 'cornerBlockedByFrozenBomb', 'S', 'CORNER_SLIDE_MAX', 'CORNER_SLIDE_MAX_TOUCH', cornerFnSrc + '\nreturn cornerSlideLocal;')(cT, cHalf, cCan, cNoBomb, cS, 20, 6) : null;
       const snap = { map: cMap.join(''), bombs: [] };
       const grazing = cornerSlide ? cornerSlide(snap, 83, 40, 1, 0, 1.5, new Set()) : null;
-      assert(cornerSlide && grazing && grazing.x === 83 && Math.abs(grazing.y - 38.5) < 1e-9 && !cornerSlide(snap, 83, 49, 1, 0, 1.5, new Set()),
-        'contorno automático só ativa na quina do bloco: raspando o canto (folga 5 px ≤ 13 px) desvia; de frente (folga 14 px) para');
+      const edge = cornerSlide ? cornerSlide(snap, 83, 55, 1, 0, 1.5, new Set()) : null;
+      const front = cornerSlide ? cornerSlide(snap, 83, 56, 1, 0, 1.5, new Set()) : null;
+      cS.touchPointers.set('joy', { x: 1, y: 0, mag: 1 });
+      const touchEdge = cornerSlide ? cornerSlide(snap, 83, 41, 1, 0, 1.5, new Set()) : null;
+      const touchFront = cornerSlide ? cornerSlide(snap, 83, 42, 1, 0, 1.5, new Set()) : null;
+      assert(cornerSlide && grazing && grazing.x === 83 && Math.abs(grazing.y - 38.5) < 1e-9 &&
+        edge && edge.x === 83 && Math.abs(edge.y - 53.5) < 1e-9 && !front &&
+        touchEdge && touchEdge.x === 83 && Math.abs(touchEdge.y - 39.5) < 1e-9 && !touchFront,
+        'contorno automático só na quina: teclado desvia com folga 5 px e 20 px (21 px para); joystick do celular só com folga 6 px (7 px para)');
     }
     // v1.5.1: troca de lugar — alerta suave próprio no pedido, som de troca de
     // personagem ao concluir e notificação em vez de modal
@@ -6127,8 +6195,8 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js\?v=37"><\/script>\s*<script src="\/shared\/maps\.js\?v=37"><\/script>\s*<script src="game\.js\?v=37">/.test(htmlText),
-      'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js (com ?v=37 na v1.7.0) antes de game.js'
+        /<script src="\/shared\/rules\.js\?v=38"><\/script>\s*<script src="\/shared\/maps\.js\?v=38"><\/script>\s*<script src="game\.js\?v=38">/.test(htmlText),
+      'v1.6: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js (com ?v=38 na v1.7.1) antes de game.js'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
@@ -6360,8 +6428,8 @@ async function main() {
       /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
         /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
         /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
-        /style\.css\?v=37/.test(htmlText) && /game\.js\?v=37/.test(htmlText),
-      'v1.6.2 (organização): escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=37)'
+        /style\.css\?v=38/.test(htmlText) && /game\.js\?v=38/.test(htmlText),
+      'v1.6.2 (organização): escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=38)'
     );
     assert(
       /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
@@ -6484,6 +6552,65 @@ async function main() {
       goneMascot.status === 404 && goneBanner.status === 404 && /<div class="menu-home" id="menuHome">\s*<div class="hero" id="menuGate">/.test(htmlText),
       'v1.7.1: arte de banner/mascote do menu removida de vez (URLs antigas respondem 404) e o menu volta ao layout clássico (hero + 2 cards)'
     );
+
+    // Pausa geral de animações fora da viewport: CSS pausa o elemento e os
+    // pseudo-elementos; IntersectionObserver + MutationObserver marcam todos
+    // os nós (inclusive criados depois); o canvas da arena e o MapFx param de
+    // atualizar/desenhar quando seus canvas saem da tela; gemas secundárias
+    // fora da viewport não avançam estado.
+    {
+      const offSrc = (gameJsText.match(/const OffscreenAnim = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/) || [''])[0];
+      const ioObserved = [];
+      let ioCb = null;
+      let moCb = null;
+      let moOpts = null;
+      function FakeIO(cb) { ioCb = cb; }
+      FakeIO.prototype.observe = function (el) { ioObserved.push(el); };
+      function FakeMO(cb) { moCb = cb; }
+      FakeMO.prototype.observe = function (target, opts) { moOpts = { target, opts }; };
+      const mkEl = (id) => ({
+        id, nodeType: 1, kids: [], marks: [],
+        classList: { toggle(cls, on) { this.el.marks.push([cls, !!on]); } },
+        querySelectorAll() { return this.kids; },
+      });
+      const body = mkEl('body');
+      const child = mkEl('child');
+      body.kids = [child];
+      body.classList.el = body;
+      child.classList.el = child;
+      let api = null;
+      try {
+        api = offSrc ? new Function('document', 'IntersectionObserver', 'MutationObserver', 'OFFSCREEN_ANIM_CLASS', offSrc + '\nreturn OffscreenAnim;')({ body }, FakeIO, FakeMO, 'anim-offscreen') : null;
+      } catch (_) { api = null; }
+      if (api) api.start();
+      const added = mkEl('added');
+      const nested = mkEl('nested');
+      added.kids = [nested];
+      added.classList.el = added;
+      nested.classList.el = nested;
+      if (moCb) moCb([{ addedNodes: [added, { nodeType: 3 }] }]);
+      if (ioCb) {
+        ioCb([
+          { target: child, isIntersecting: false },
+          { target: body, isIntersecting: true },
+          { target: nested, isIntersecting: false },
+        ]);
+      }
+      assert(
+        /\.anim-offscreen,\s*\n\s*\.anim-offscreen::before,\s*\n\s*\.anim-offscreen::after \{ animation-play-state: paused !important; \}/.test(cssText) &&
+          /const OFFSCREEN_ANIM_CLASS = 'anim-offscreen';/.test(gameJsText) && /function isOnScreen\(el\)/.test(gameJsText) &&
+          /new IntersectionObserver\(\(entries\) => \{/.test(gameJsText) && /new MutationObserver\(\(muts\) => \{/.test(gameJsText) &&
+          /OffscreenAnim\.start\(\);/.test(gameJsText) && !!api && ioObserved.length === 4 &&
+          ioObserved[0].id === 'body' && ioObserved[1].id === 'child' && ioObserved[2].id === 'added' && ioObserved[3].id === 'nested' &&
+          moOpts && moOpts.target.id === 'body' && moOpts.opts.subtree === true && moOpts.opts.childList === true &&
+          child.marks.some((m) => m[0] === 'anim-offscreen' && m[1] === true) &&
+          body.marks.some((m) => m[0] === 'anim-offscreen' && m[1] === false) &&
+          nested.marks.some((m) => m[0] === 'anim-offscreen' && m[1] === true) &&
+          /const arenaOnScreen = isOnScreen\(canvas\);[\s\S]*?if \(arenaOnScreen\) \{\s*updateFx\(dtMs \/ 1000\);\s*draw\(now, dtMs\);/.test(gameJsText) &&
+          /if \(cv && !isOnScreen\(cv\)\) \{ lastNow = 0; return; \}/.test(gameJsText) && /const cull = base\.r \* 8;/.test(gameJsText),
+        'pausa geral fora da viewport: CSS pausa animation-play-state via .anim-offscreen; IntersectionObserver/MutationObserver marcam e observam elementos novos; canvas da arena, #mapFx e gemas secundárias param quando fora da tela'
+      );
+    }
 
     // Seleção opcional para depuração: SMOKE_ONLY=11,10 roda só esses blocos
     // (os asserts estáticos acima continuam rodando).

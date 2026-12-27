@@ -168,6 +168,13 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .hidden { display: none !important; }
 
+/* Fora da viewport: o IntersectionObserver do game.js marca os elementos sem
+   interseção com a tela. A pausa vale para a animação CSS do próprio elemento
+   e dos seus pseudo-elementos; cada filho animado também é observado. */
+.anim-offscreen,
+.anim-offscreen::before,
+.anim-offscreen::after { animation-play-state: paused !important; }
+
 /* --------------------------------------------------------------------------
    Fundo decorativo
    -------------------------------------------------------------------------- */

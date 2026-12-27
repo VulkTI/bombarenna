@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=37">
+  <link rel="stylesheet" href="style.css?v=38">
 </head>
 <body data-screen="menu">
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -58,7 +58,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.7.0</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v1.7.1</span>
         </div>
       </div>
       <div class="top-actions">
@@ -499,18 +499,17 @@
       <button class="modal-close" id="btnHelpClose" type="button" aria-label="Fechar ajuda"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg#i-close"></use></svg></button>
       <h2 id="helpTitle">Como jogar</h2>
       <div class="update-log" id="updateLog" role="region" aria-label="Update log">
-        <h3 class="update-log-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg#i-sparkle"></use></svg> Update log — V1.7</h3>
+        <h3 class="update-log-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg#i-sparkle"></use></svg> Update log — V1.7.1</h3>
         <ul class="update-log-list">
-          <li><b>Campos Gramados:</b> novo mapa campestre com moinho, flores e efeitos próprios — chega em breve ao servidor oficial.</li>
-          <li><b>Raio da Arena Voltaica:</b> novo evento da arena com aviso, impacto em cruz e efeitos de Shock, Supercharged e Atordoamento.</li>
-          <li><b>Áudio:</b> ao sair da partida nenhum som continua tocando; se o anfitrião começar outra partida, os jingles de vitória/derrota param na hora.</li>
-          <li><b>Interface:</b> ícones SVG, modais com foco preso e fechamento por Esc, configurações da sala no lobby com barra de tempo limite de 1:30 a 3:00.</li>
-          <li><b>Servidor oficial:</b> Campos Gramados bloqueado com cadeado e aviso “Em breve” (fundo ofuscado).</li>
+          <li><b>Joystick flutuante:</b> no celular, tocar fora do meio da base reposiciona o joystick com o centro no ponto do toque (sem solavanco) e volta ao lugar ao soltar.</li>
+          <li><b>Contorno de quinas:</b> no teclado o desvio de quina vale para folga de até 20 px; no joystick do celular, até 6 px. De frente no bloco, o personagem para.</li>
+          <li><b>Animações fora da tela:</b> animações, arena, efeitos do mapa e gemas pausam quando saem da tela e retomam de onde pararam ao voltar.</li>
+          <li><b>Ajuda atualizada:</b> a tela de ajuda explica o joystick flutuante e os novos limites de contorno de quinas.</li>
         </ul>
       </div>
       <div class="help-grid">
         <div class="help-item"><b>🎯 Objetivo</b><span>Seja o último de pé em cada rodada. Cada vitória vale 1 ponto; quem chegar a 3 pontos primeiro vence a partida.</span></div>
-        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel, e dá para andar na diagonal combinando duas direções). Ao esbarrar numa parede, tijolo ou bomba o personagem nunca atravessa: desliza para o lado livre ou contorna a quina na direção do movimento (o cliente contorna sozinho só quando você está na quininha do bloco, faltando até meia caixa — 13 px — para desviar; de frente no bloco, para; a exceção é a bomba congelada pelo Toque Congelante, que não é contornada automaticamente). No celular, o <b>joystick analógico</b> responde à distância do centro em qualquer direção: um toque leve perto do centro anda devagar; levar até o fim do curso anda na velocidade máxima; solte para parar.</span></div>
+        <div class="help-item"><b>🕹️ Controles</b><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para andar (o movimento é livre, por pixel, e dá para andar na diagonal combinando duas direções). Ao esbarrar numa parede, tijolo ou bomba o personagem nunca atravessa: desliza para o lado livre ou contorna a quina na direção do movimento (o cliente contorna sozinho só quando você está na quininha do bloco, faltando até 20 px no teclado — cerca de 0,4 casa — ou só 6 px no joystick do celular; de frente no bloco, para; a exceção é a bomba congelada pelo Toque Congelante, que não é contornada automaticamente). No celular, o <b>joystick analógico</b> responde à distância do centro em qualquer direção: um toque leve perto do centro anda devagar; levar até o fim do curso anda na velocidade máxima; solte para parar. Se o dedo começar fora do meio da base, o <b>joystick se reposiciona sozinho</b> para ficar com o centro exatamente onde o toque começou (o movimento continua a partir dali, sem solavanco) e volta ao lugar ao soltar.</span></div>
         <div class="help-item"><b>💣 Bombas</b><span><kbd>Espaço</kbd>, <kbd>Enter</kbd> ou o botão de bomba para plantar. O botão <b>afunda</b> enquanto você segura e a bomba só é plantada quando você <b>solta</b> (segurar não solta várias). A bomba padrão explode após ~2 segundos e solta chamas em cruz: o fogo para em paredes de pedra, destrói tijolos e é bloqueado por eles. Você pode sair de cima da sua bomba, mas não consegue entrar numa casa que já tem outra bomba. O botão mostra o número de bombas prontas e escurece enquanto recarrega, clareando no sentido anti-horário até a próxima ficar disponível.</span></div>
         <div class="help-item"><b>☢️ NUKE</b><span>O power-up <b>NUKE</b> substitui a bomba padrão (inclusive o ícone do botão): com ele armado, <b>segure o botão de bomba por 0,45 s</b> para lançá-lo. O círculo em volta do botão enche no sentido horário e some ao lançar; soltar antes de 0,45 s cancela a carga. O centro da explosão é o <b>pixel exato</b> em que você <b>começou a segurar</b> (por isso um lançamento deslocado dentro da casa pode cobrir mais ou menos casas: no centro do mapa o raio 2 pega 13 casas; na quina, 12) e a bomba usa o mesmo tempo de pavio da bomba padrão (~2,2 s). Durante a carga o jogador fica parado e o mapa mostra uma <b>prévia ao vivo</b> com a mira no ponto capturado, o círculo tracejado do alcance e as casas que serão cobertas. Um <b>toque rápido</b> (soltar antes de 0,45 s) cancela a carga e planta uma <b>bomba comum</b> no lugar, sem gastar o NUKE. Enquanto o pavio corre, o mapa marca o <b>círculo de raio 2 casas</b> — que cresce <b>+0,25 casa por carga de +alcance</b> ativa no lançamento (até <b>2,75 casas</b> com 3 cargas), sempre medido do centro exato até o centro de cada casa (no raio 2,75 a quina chega a cobrir 24 casas): um <b>círculo vermelho surge do centro e se expande até o tamanho do círculo tracejado da área</b>, e o anel interno de arcos fica <b>girando</b> (acelerando no fim). Na <b>metade final do pavio</b>, a bomba nuclear <b>surge no céu e cai em trajetória curva</b>, perdendo a velocidade horizontal e <b>girando até apontar para baixo</b> no impacto. A bomba nuclear é <b>imune ao Toque Congelante</b>: não pode ser congelada nem empurrada (só bombas comuns congelam). Destrói tijolos, é barrada por paredes fixas e detona outras bombas em cadeia. Dá para guardar até <b>3</b> cargas; depois de usar, a bomba padrão volta.</span></div>
         <div class="help-item"><b>🎁 Power-ups</b><span>Aparecem ao destruir tijolos: <b>+bomba</b> é uma bomba extra <b>guardada</b> que não recarrega — ela só é usada enquanto a bomba padrão está em campo/recarregando (a padrão tem prioridade), e o contador do botão soma padrão + extras. <b>+alcance</b> e <b>+velocidade</b> são <b>temporários</b>: +1 casa de chamas por <b>10 s</b> e +1 nível de velocidade por <b>7 s</b>; pegar outro reinicia o tempo. Cada acúmulo é limitado a <b>3×</b> (alcance máximo 4 casas; velocidade máxima 3 níveis) e aparece como um efeito visual no personagem que fica mais forte a cada nível — o HUD não mostra mais indicadores de power-ups. O <b>NUKE</b> também sente o +alcance: cada carga ativa aumenta o raio da explosão em <b>+0,25 casa</b> (2 casas no lançamento sem cargas, até 2,75 com 3). Chamas posteriores queimam power-ups não coletados.</span></div>
@@ -531,8 +530,8 @@
   <div class="conn-banner hidden" id="connBanner" role="status">Reconectando…</div>
   <div class="toast hidden" id="toast" role="status"></div>
 
-  <script src="/shared/rules.js?v=37"></script>
-  <script src="/shared/maps.js?v=37"></script>
-  <script src="game.js?v=37"></script>
+  <script src="/shared/rules.js?v=38"></script>
+  <script src="/shared/maps.js?v=38"></script>
+  <script src="game.js?v=38"></script>
 </body>
 </html>
