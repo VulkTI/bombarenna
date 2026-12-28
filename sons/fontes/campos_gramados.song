@@ -1,0 +1,394 @@
+# BombArena - Tema de Campos Gramados ("Brisa entre Flores")
+# Pastoral-arcade ensolarado: 108 BPM, Do maior (C major), 4/4, 48 compassos = 192 beats.
+# 108 BPM = 24500 amostras por beat a 44,1 kHz -> loop de 192 beats = 4 704 000 amostras
+# (106,6667 s) exatas. Contraste com a Arena Voltaica (synthwave, Re menor, 144 BPM).
+#
+# Forma (compassos de 4 beats):
+#   intro   (4)  C  | C  | F  | G                 harpa, pad, vento, passaros, chocalho, chamada da flauta
+#   temaA   (8)  C  | Am | F  | G  | C | Em | F | G    flauta (tema), harpa, baixo acustico, kit leve
+#   temaB   (8)  Am | F  | C  | G  | Am | F | Dm | G   flauta (2o tema), marimba saltitante, palmas
+#   refrao  (8)  F  | G  | C  | Am | F | G | C | G     flauta (gancho), harpa aguda, cordas, kit cheio
+#   ponte   (4)  Dm | Am | F  | G                 respiro pastoral: flauta + ocarina, harpa, pad, passaros
+#   refrao2 (8)  F  | G  | C  | Am | F | G | C | G     gancho com ocarina em tercas/sextas, sinos
+#   volta   (8)  C  | Am | F  | G  | C | Em | F | G    tema A completo (flauta + ocarina 8vb), kit cheio
+#
+# O arranjo repete a forma DUAS vezes (96 compassos = 213,33 s): a gerar_sons.py
+# (layer_loop) dobra tudo o que passa do ponto de loop (4 704 000 amostras) de volta
+# para o inicio, sample a sample, como se o ciclo ja estivesse rodando ha varias voltas:
+# a cauda de reverb/delay/sustain do fim da volta emenda no comeco sem corte nem clique.
+#
+# Obs.: no formato .song o caractere # inicia comentario; esta musica e toda em Do maior
+# (teclas brancas: C D E F G A B), entao nao ha sustenidos nos nomes das notas.
+
+title: BombArena - Campos Gramados (Brisa entre Flores)
+bpm: 108
+sample_rate: 44100
+time_signature: 4/4
+swing: 0
+key: C major
+fade_in: 0
+fade_out: 0
+normalize: true
+peak_db: -1.0
+
+# --- estrutura --------------------------------------------------------------
+section intro    4 bars
+section temaA    8 bars
+section temaB    8 bars
+section refrao   8 bars
+section ponte    4 bars
+section refrao2  8 bars
+section volta    8 bars
+arrangement: intro temaA temaB refrao ponte refrao2 volta intro temaA temaB refrao ponte refrao2 volta
+
+# --- harmonia: pad / cordas (1 acorde por compasso) -------------------------
+pattern pd_C:  E3+G3+C4:4
+pattern pd_Am: E3+A3+C4:4
+pattern pd_F:  F3+A3+C4:4
+pattern pd_G:  D3+G3+B3:4
+pattern pd_Em: E3+G3+B3:4
+pattern pd_Dm: D3+F3+A3:4
+pattern pd_intro:  @pd_C @pd_C @pd_F @pd_G
+pattern pd_temaA:  @pd_C @pd_Am @pd_F @pd_G @pd_C @pd_Em @pd_F @pd_G
+pattern pd_temaB:  @pd_Am @pd_F @pd_C @pd_G @pd_Am @pd_F @pd_Dm @pd_G
+pattern pd_refrao: @pd_F @pd_G @pd_C @pd_Am @pd_F @pd_G @pd_C @pd_G
+pattern pd_ponte:  @pd_Dm @pd_Am @pd_F @pd_G
+
+# --- harpa / pizzicato (arpejos de colcheias) -------------------------------
+pattern hp_C:  arp:C4+E4+G4+C5+E5:0.5:updown:0.8:4
+pattern hp_Am: arp:A3+C4+E4+A4+C5:0.5:updown:0.8:4
+pattern hp_F:  arp:A3+C4+F4+A4+C5:0.5:updown:0.8:4
+pattern hp_G:  arp:G3+B3+D4+G4+B4:0.5:updown:0.8:4
+pattern hp_Em: arp:E3+G3+B3+E4+G4:0.5:updown:0.8:4
+pattern hp_Dm: arp:D4+F4+A4+D5+F5:0.5:updown:0.8:4
+pattern hp_intro:  @hp_C @hp_C @hp_F @hp_G
+pattern hp_temaA:  @hp_C @hp_Am @hp_F @hp_G @hp_C @hp_Em @hp_F @hp_G
+pattern hp_temaB:  @hp_Am @hp_F @hp_C @hp_G @hp_Am @hp_F @hp_Dm @hp_G
+pattern hp_ponte:  @hp_Dm @hp_Am @hp_F @hp_G
+pattern hp2_C:  G4:0.5 C5:0.5 E5:0.5 G5:0.5 C6:0.5 G5:0.5 E5:0.5 C5:0.5
+pattern hp2_Am: A4:0.5 C5:0.5 E5:0.5 A5:0.5 C6:0.5 A5:0.5 E5:0.5 C5:0.5
+pattern hp2_F:  A4:0.5 C5:0.5 F5:0.5 A5:0.5 C6:0.5 A5:0.5 F5:0.5 C5:0.5
+pattern hp2_G:  G4:0.5 B4:0.5 D5:0.5 G5:0.5 B5:0.5 G5:0.5 D5:0.5 B4:0.5
+pattern hp2_refrao: @hp2_F @hp2_G @hp2_C @hp2_Am @hp2_F @hp2_G @hp2_C @hp2_G
+
+# --- marimba (ostinato saltitante) ------------------------------------------
+pattern mb_C:  G4:0.5 C5:0.5 E5:0.25 G5:0.25 E5:0.5 C5:0.5 E5:0.25 G5:0.25 E5:0.5 C5:0.5
+pattern mb_Am: A4:0.5 C5:0.5 E5:0.25 A5:0.25 E5:0.5 C5:0.5 E5:0.25 A5:0.25 E5:0.5 C5:0.5
+pattern mb_F:  A4:0.5 C5:0.5 F5:0.25 A5:0.25 F5:0.5 C5:0.5 F5:0.25 A5:0.25 F5:0.5 C5:0.5
+pattern mb_G:  G4:0.5 B4:0.5 D5:0.25 G5:0.25 D5:0.5 B4:0.5 D5:0.25 G5:0.25 D5:0.5 B4:0.5
+pattern mb_Em: G4:0.5 B4:0.5 E5:0.25 G5:0.25 E5:0.5 B4:0.5 E5:0.25 G5:0.25 E5:0.5 B4:0.5
+pattern mb_Dm: A4:0.5 D5:0.5 F5:0.25 A5:0.25 F5:0.5 D5:0.5 F5:0.25 A5:0.25 F5:0.5 D5:0.5
+pattern mb_temaB:  @mb_Am @mb_F @mb_C @mb_G @mb_Am @mb_F @mb_Dm @mb_G
+pattern mb_refrao: @mb_F @mb_G @mb_C @mb_Am @mb_F @mb_G @mb_C @mb_G
+pattern mb_volta:  @mb_C @mb_Am @mb_F @mb_G @mb_C @mb_Em @mb_F @mb_G
+pattern mb_intro:  r:15 C5:0.25 E5:0.25 G5:0.25 C6:0.25
+
+# --- baixo acustico ---------------------------------------------------------
+pattern ba_C:  C2:1.5 G2:0.5 C3:1 G2:0.5 C3:0.5
+pattern ba_Am: A2:1.5 E3:0.5 A2:1 E3:0.5 C3:0.5
+pattern ba_F:  F2:1.5 C3:0.5 F2:1 C3:0.5 A2:0.5
+pattern ba_G:  G2:1.5 D3:0.5 G2:1 D3:0.5 B2:0.5
+pattern ba_Em: E2:1.5 B2:0.5 E2:1 B2:0.5 G2:0.5
+pattern ba_Dm: D2:1.5 A2:0.5 D2:1 A2:0.5 D2:0.5
+pattern ba_intro:  C2:2 C3:2 C2:2 G2:2 F2:2 C3:2 G2:2 D3:2
+pattern ba_temaA:  @ba_C @ba_Am @ba_F @ba_G @ba_C @ba_Em @ba_F @ba_G
+pattern ba_temaB:  @ba_Am @ba_F @ba_C @ba_G @ba_Am @ba_F @ba_Dm @ba_G
+pattern ba_ponte:  D2:2 A2:2 A2:2 E3:2 F2:2 C3:2 G2:2 D3:2
+pattern bk_C:  C2:0.5 G2:0.5 C3:0.5 G2:0.5 C2:0.5 C3:0.5 G2:0.5 G2:0.5
+pattern bk_Am: A2:0.5 E3:0.5 A3:0.5 E3:0.5 A2:0.5 A3:0.5 E3:0.5 E3:0.5
+pattern bk_F:  F2:0.5 C3:0.5 F3:0.5 C3:0.5 F2:0.5 F3:0.5 C3:0.5 C3:0.5
+pattern bk_G:  G2:0.5 D3:0.5 G3:0.5 D3:0.5 G2:0.5 G3:0.5 D3:0.5 D3:0.5
+pattern bk_refrao: @bk_F @bk_G @bk_C @bk_Am @bk_F @bk_G @bk_C @bk_G
+
+# --- sub-baixo (notas inteiras) ---------------------------------------------
+pattern sb_C:  C2:4
+pattern sb_Am: A1:4
+pattern sb_F:  F1:4
+pattern sb_G:  G1:4
+pattern sb_Em: E1:4
+pattern sb_Dm: D2:4
+pattern sb_intro:  @sb_C @sb_C @sb_F @sb_G
+pattern sb_temaA:  @sb_C @sb_Am @sb_F @sb_G @sb_C @sb_Em @sb_F @sb_G
+pattern sb_temaB:  @sb_Am @sb_F @sb_C @sb_G @sb_Am @sb_F @sb_Dm @sb_G
+pattern sb_refrao: @sb_F @sb_G @sb_C @sb_Am @sb_F @sb_G @sb_C @sb_G
+pattern sb_ponte:  @sb_Dm @sb_Am @sb_F @sb_G
+
+# --- melodia da flauta / ocarina --------------------------------------------
+pattern mel_intro:  r:8 r:1 G5:0.5 E5:0.5 G5:0.5 C6:0.5 A5:1 G5:0.5 B5:0.5 D6:0.5 B5:0.5 A5:1 G5:1
+pattern mel_temaA:  E5:0.5 G5:0.5 C6:1 B5:0.5 A5:0.5 G5:1 | A5:0.5 C6:0.5 A5:0.5 G5:0.5 E5:1 D5:0.5 E5:0.5 | F5:0.5 A5:0.5 C6:1 A5:0.5 F5:0.5 A5:1 | G5:0.5 B5:0.5 D6:1 B5:0.5 A5:0.5 G5:1 | E5:0.5 G5:0.5 C6:1 B5:0.5 A5:0.5 G5:1 | B5:0.5 A5:0.5 G5:0.5 E5:0.5 G5:1 A5:0.5 B5:0.5 | C6:0.5 A5:0.5 F5:0.5 A5:0.5 C6:1 A5:0.5 G5:0.5 | G5:1 B5:1 D6:1 B5:0.5 A5:0.5
+pattern mel_temaB:  A5:0.5 C6:0.5 B5:0.5 A5:0.5 E5:1 G5:0.5 A5:0.5 | C6:0.5 A5:0.5 F5:0.5 A5:0.5 C6:1 D6:0.5 C6:0.5 | E5:0.5 G5:0.5 C6:0.5 B5:0.5 A5:0.5 G5:0.5 E5:1 | D5:0.5 G5:0.5 B5:0.5 A5:0.5 G5:1 A5:0.5 B5:0.5 | C6:0.5 B5:0.5 A5:0.5 E5:0.5 A5:1 G5:0.5 A5:0.5 | F5:0.5 A5:0.5 C6:0.5 A5:0.5 F5:1 A5:0.5 G5:0.5 | D5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:1 E5:0.5 F5:0.5 | G5:0.5 B5:0.5 D6:0.5 B5:0.5 G5:1 A5:0.5 B5:0.5
+pattern mel_refrao: C6:0.5 A5:0.5 C6:0.5 D6:0.5 C6:1 A5:1 | B5:0.5 G5:0.5 B5:0.5 C6:0.5 D6:1 B5:1 | E6:1 C6:0.5 E6:0.5 D6:1 C6:1 | A5:0.5 C6:0.5 E6:1 D6:0.5 C6:0.5 A5:1 | C6:0.5 A5:0.5 C6:0.5 D6:0.5 C6:1 A5:1 | B5:0.5 D6:0.5 E6:0.5 D6:0.5 B5:1 G5:1 | C6:1 E6:0.5 D6:0.5 C6:1 G5:0.5 A5:0.5 | B5:0.5 A5:0.5 G5:0.5 A5:0.5 B5:1 D6:1
+pattern mel_ponte:  A5:1.5 F5:0.5 D5:1 F5:1 | E5:1.5 C5:0.5 E5:1 A5:1 | F5:1 A5:1 C6:1.5 A5:0.5 | B5:1 G5:1 A5:1 B5:1
+pattern oc_ponte:   r:8 A4:1 C5:1 F5:1.5 C5:0.5 | D5:1 B4:1 C5:1 D5:1
+pattern oc_refrao:  A5:0.5 F5:0.5 A5:0.5 F5:0.5 A5:1 F5:1 | G5:0.5 D5:0.5 G5:0.5 G5:0.5 B5:1 G5:1 | C6:1 G5:0.5 C6:0.5 G5:1 E5:1 | E5:0.5 A5:0.5 C6:1 A5:0.5 A5:0.5 E5:1 | A5:0.5 F5:0.5 A5:0.5 F5:0.5 A5:1 F5:1 | G5:0.5 B5:0.5 C6:0.5 B5:0.5 G5:1 D5:1 | G5:1 C6:0.5 A5:0.5 G5:1 E5:1 | G5:0.5 D5:0.5 B4:0.5 D5:0.5 G5:1 B5:1
+
+# --- sinos (glockenspiel) e passaros ----------------------------------------
+pattern sn_refrao: F6:1 r:7 E6:1 r:7 F6:1 r:7 C6:1 r:3 G6:1 r:3
+pattern sn_volta:  E6:1 r:7 C6:1 r:7 E6:1 r:7 A6:1 r:3 C6:1 r:3
+pattern ps_intro:  r:1.5 G6:0.125 E6:0.125 r:0.25 A6:0.125 G6:0.125 r:1.75 | r:2.5 C7:0.125 A6:0.125 G6:0.125 E6:0.125 r:1 | r:4 | r:1.5 E6:0.125 G6:0.125 A6:0.125 G6:0.125 r:2
+pattern ps_ponte:  r:0.5 E6:0.125 G6:0.125 r:0.25 A6:0.125 G6:0.125 r:2.75 | r:4 | r:2 C7:0.125 A6:0.125 G6:0.125 E6:0.125 r:1.5 | r:4
+pattern ps_volta:  r:8 | r:2.5 G6:0.125 E6:0.125 A6:0.125 G6:0.125 r:1 | r:12 | r:1.5 C7:0.125 A6:0.125 G6:0.125 E6:0.125 r:2 | r:4
+
+# --- percussao leve (bumbo macio, madeira, chocalho, palmas, pratos) --------
+pattern kb_intro:   r:4 r:4 kick:2:0.5 r:2 kick:2:0.5 r:1.5 kick:0.5:0.4
+pattern kb_a:       kick:2:0.65 kick:1.5:0.55 kick:0.5:0.42
+pattern kb_a_fill:  kick:2:0.65 kick:1:0.55 kick:0.5:0.42 kick:0.5:0.5
+pattern kb_b:       kick:1.5:0.65 kick:0.5:0.42 kick:1.5:0.58 kick:0.5:0.42
+pattern kb_b_fill:  kick:1.5:0.65 kick:0.5:0.42 kick:1:0.58 kick:0.5:0.45 kick:0.5:0.5
+pattern kb_r:       kick:1:0.74 kick:1:0.52 kick:1:0.7 kick:1:0.52
+pattern kb_r_fill:  kick:1:0.74 kick:1:0.52 kick:1:0.7 kick:0.25:0.52 kick:0.25:0.5 kick:0.5:0.55
+pattern kb_p:       kick:2:0.5 r:2
+pattern md_intro:   r:1 rim:2:0.5 rim:1:0.55
+pattern md_a:       r:1 rim:0.75:0.55 rim:1.25:0.28 rim:0.75:0.6 rim:0.25:0.28
+pattern md_a_fill:  r:1 rim:0.75:0.55 rim:1.25:0.3 rim:0.5:0.6 rim:0.25:0.4 rim:0.25:0.5
+pattern md_b:       r:1 rim:0.75:0.55 rim:0.75:0.3 rim:0.5:0.35 rim:0.75:0.6 rim:0.25:0.3
+pattern md_ref:     r:1 rim:0.75:0.6 rim:0.75:0.32 rim:0.5:0.38 rim:0.5:0.62 rim:0.25:0.35 rim:0.25:0.4
+pattern md_ponte:   r:1 rim:2:0.5 rim:1:0.55
+pattern md_fill:    r:1 rim:0.75:0.55 rim:0.75:0.3 rim:0.5:0.4 rim:0.25:0.6 rim:0.25:0.4 rim:0.25:0.5 rim:0.25:0.6
+pattern sh_8:       shaker:0.5:0.62 shaker:0.5:0.34 shaker:0.5:0.5 shaker:0.5:0.34 shaker:0.5:0.62 shaker:0.5:0.34 shaker:0.5:0.5 shaker:0.5:0.36
+pattern sh_16:      shaker:0.25:0.58 shaker:0.25:0.22 shaker:0.25:0.38 shaker:0.25:0.24 shaker:0.25:0.58 shaker:0.25:0.22 shaker:0.25:0.38 shaker:0.25:0.24 shaker:0.25:0.6 shaker:0.25:0.24 shaker:0.25:0.4 shaker:0.25:0.26 shaker:0.25:0.58 shaker:0.25:0.22 shaker:0.25:0.42 shaker:0.25:0.28
+pattern cl_back:    r:1 clap:2:0.58 clap:1:0.62
+pattern cl_fill:    r:1 clap:2:0.58 clap:0.5:0.62 clap:0.25:0.42 clap:0.25:0.5
+pattern pr_ref:     crash:0.5:0.5 openhat:1:0.34 openhat:1:0.4 openhat:1:0.34 openhat:0.5:0.42
+pattern pr_oh:      r:0.5 openhat:1:0.34 openhat:1:0.4 openhat:1:0.34 openhat:0.5:0.42
+
+# --- instrumentos -----------------------------------------------------------
+instrument dr       preset=drums
+instrument flauta   preset=flute noise=0.12 cutoff=6200 attack=0.04 decay=0.1 sustain=0.88 release=0.14 vibrato_hz=5.2 vibrato_cents=8 vibrato_delay=0.16
+instrument ocarina  wave=additive harmonics=1,0.3,0.12,0.06,0.03 noise=0.04 cutoff=5200 attack=0.03 decay=0.1 sustain=0.85 release=0.12 vibrato_hz=5.0 vibrato_cents=6 vibrato_delay=0.15
+instrument harpa    preset=pluck cutoff=4200 resonance=1.1 cutoff_env_octaves=1.2 cutoff_env_time=0.08 decay=0.32 sustain=0 release=0.22 noise=0.02
+instrument harpa2   preset=pluck cutoff=5200 resonance=1.05 cutoff_env_octaves=1.2 cutoff_env_time=0.07 decay=0.26 sustain=0 release=0.2 noise=0.02
+instrument marimba  preset=marimba harmonics=1,0.55,0.3,0.16,0.08,0.04 decay=0.28 release=0.18
+instrument pad      preset=pad attack=0.45 decay=0.5 sustain=0.85 release=1.1 cutoff=1500
+instrument cordas   preset=strings attack=0.2 cutoff=2600 release=0.6
+instrument baixo    preset=bass cutoff=480 resonance=0.9 cutoff_env_octaves=1.2 cutoff_env_time=0.1 attack=0.006 decay=0.28 sustain=0.55 release=0.07
+instrument sub      preset=sub_bass attack=0.01 release=0.12
+instrument sino     preset=bell fm_ratio=3.5 fm_index=2.0 fm_decay=0.4 decay=1.2 sustain=0 release=0.5 cutoff=8000
+instrument passaro  preset=flute wave=sine noise=0.03 cutoff=0 attack=0.004 decay=0.06 sustain=0.25 release=0.05 vibrato_hz=0 vibrato_cents=0 pitch_env_semitones=5 pitch_env_time=0.03
+instrument vento    wave=noise attack=1.4 decay=0.5 sustain=0.85 release=1.8 cutoff=1400 tremolo_hz=0.17 tremolo_depth=0.6
+
+# --- percussao: bumbo macio (fonte do ducking) ------------------------------
+track bumbo instrument=dr gain_db=-5.5 pan=0 reverb=0.05 reverb_decay=1.0
+[intro] gain_db=-7.5
+notes: @kb_intro
+[temaA] gain_db=-6
+notes: @kb_a*7 @kb_a_fill
+[temaB] gain_db=-5.5
+notes: @kb_b*7 @kb_b_fill
+[refrao] gain_db=-4.5
+notes: @kb_r*7 @kb_r_fill
+[ponte] gain_db=-8
+notes: @kb_p*3 kick:2:0.5 r:1.5 kick:0.5:0.45
+[refrao2] gain_db=-4.5
+notes: @kb_r*3 @kb_r @kb_r*3 @kb_r_fill
+[volta] gain_db=-4.5
+notes: @kb_r*3 @kb_r @kb_r*3 @kb_r_fill
+
+# --- percussao: madeira (woodblock) -----------------------------------------
+track madeira instrument=dr gain_db=-3 pan=-0.3 reverb=0.12 reverb_decay=1.2
+[intro] gain_db=-5
+notes: r:4 r:4 @md_intro @md_intro
+[temaA] gain_db=-3
+notes: @md_a*7 @md_a_fill
+[temaB] gain_db=-2.5
+notes: @md_b*7 @md_a_fill
+[refrao] gain_db=-2
+notes: @md_ref*7 @md_a_fill
+[ponte] gain_db=-4.5
+notes: @md_ponte*4
+[refrao2] gain_db=-2
+notes: @md_ref*7 @md_a_fill
+[volta] gain_db=-2
+notes: @md_ref*6 @md_ref @md_fill
+
+# --- percussao: chocalho (shaker) -------------------------------------------
+track chocalho instrument=dr gain_db=-3 pan=0.35 reverb=0.08 reverb_decay=1.0
+[intro] gain_db=-5.5
+notes: @sh_8*4
+[temaA] gain_db=-3.5
+notes: @sh_8*8
+[temaB] gain_db=-3
+notes: @sh_16*8
+[refrao] gain_db=-2
+notes: @sh_16*8
+[ponte] gain_db=-5.5
+notes: @sh_8*4
+[refrao2] gain_db=-2
+notes: @sh_16*8
+[volta] gain_db=-2
+notes: @sh_16*8
+
+# --- percussao: palmas (backbeat) -------------------------------------------
+track palmas instrument=dr gain_db=-3.5 pan=0.15 reverb=0.16 reverb_decay=1.4
+[temaB] gain_db=-6
+notes: @cl_back*7 @cl_fill
+[refrao] gain_db=-3.5
+notes: @cl_back*7 @cl_fill
+[refrao2] gain_db=-3.5
+notes: @cl_back*3 @cl_fill @cl_back*3 @cl_fill
+[volta] gain_db=-3.5
+notes: @cl_back*6 @cl_back @cl_fill
+
+# --- percussao: pratos (crash + chimbau aberto nos contratempos) ------------
+track pratos instrument=dr gain_db=-3 pan=-0.15 reverb=0.14 reverb_decay=1.6
+[temaB] gain_db=-4.5
+notes: crash:4:0.38 r:28
+[refrao] gain_db=-3
+notes: @pr_ref @pr_oh*7
+[refrao2] gain_db=-3
+notes: @pr_ref @pr_oh*3 @pr_ref @pr_oh*3
+[volta] gain_db=-3
+notes: @pr_ref @pr_oh*7
+
+# --- baixo acustico (ducking no bumbo) --------------------------------------
+track baixo instrument=baixo gain_db=-12.5 pan=0 highpass=38 duck_source=bumbo duck_db=4 duck_attack=0.004 duck_release=0.14 duck_trigger=kick
+[intro] gain_db=-14
+notes: @ba_intro
+[temaA] gain_db=-12.5
+notes: @ba_temaA
+[temaB] gain_db=-12
+notes: @ba_temaB
+[refrao] gain_db=-11.5
+notes: @bk_refrao
+[ponte] gain_db=-13.5
+notes: @ba_ponte
+[refrao2] gain_db=-11.5
+notes: @bk_refrao
+[volta] gain_db=-11.5
+notes: @bk_refrao
+
+# --- sub-baixo --------------------------------------------------------------
+track sub instrument=sub gain_db=-20.5 pan=0 duck_source=bumbo duck_db=4 duck_attack=0.004 duck_release=0.18 duck_trigger=kick
+[intro] gain_db=-21.5
+notes: r:8 @sb_F @sb_G
+[temaA] gain_db=-20.5
+notes: @sb_temaA
+[temaB] gain_db=-20.5
+notes: @sb_temaB
+[refrao] gain_db=-19.5
+notes: @sb_refrao
+[ponte] gain_db=-21
+notes: @sb_ponte
+[refrao2] gain_db=-19.5
+notes: @sb_refrao
+[volta] gain_db=-19.5
+notes: @sb_refrao
+
+# --- harpa / pizzicato ------------------------------------------------------
+track harpa instrument=harpa gain_db=-8.5 pan=-0.28 reverb=0.24 reverb_decay=2.0 delay=0.12 delay_beats=0.75 delay_feedback=0.22
+[intro] gain_db=-8
+notes: @hp_intro
+[temaA] gain_db=-10
+notes: @hp_temaA
+[temaB] gain_db=-12.5
+notes: @hp_temaB
+[refrao] instrument=harpa2 gain_db=-9 pan=-0.22
+notes: @hp2_refrao
+[ponte] gain_db=-11
+notes: @hp_ponte
+[refrao2] instrument=harpa2 gain_db=-8.5 pan=-0.22
+notes: @hp2_refrao
+[volta] gain_db=-9
+notes: @hp_temaA
+
+# --- marimba (ostinato) -----------------------------------------------------
+track marimba instrument=marimba gain_db=-9.8 pan=0.3 reverb=0.2 reverb_decay=1.8 delay=0.1 delay_beats=0.5 delay_feedback=0.18
+[intro] gain_db=-12.3
+notes: @mb_intro
+[temaB] gain_db=-9.3
+notes: @mb_temaB
+[refrao] gain_db=-12.8
+notes: @mb_refrao
+[refrao2] gain_db=-11.8
+notes: @mb_refrao
+[volta] gain_db=-11.3
+notes: @mb_volta
+
+# --- pad (colchao quente de cordas) -----------------------------------------
+track pad instrument=pad gain_db=-15.2 pan=0 reverb=0.36 reverb_decay=2.4 duck_source=bumbo duck_db=2 duck_attack=0.01 duck_release=0.2 duck_trigger=kick
+[intro] gain_db=-14.7 lowpass=1300
+notes: @pd_intro
+[temaA] gain_db=-15.7
+notes: @pd_temaA
+[temaB] gain_db=-15.7
+notes: @pd_temaB
+[refrao] gain_db=-14.2 lowpass=2200
+notes: @pd_refrao
+[ponte] gain_db=-13.2 lowpass=1600 reverb=0.44
+notes: @pd_ponte
+[refrao2] gain_db=-14.2 lowpass=2200
+notes: @pd_refrao
+[volta] gain_db=-14.7 lowpass=2000
+notes: @pd_temaA
+
+# --- cordas (oitava acima, sustentando o refrao e a ponte) ------------------
+track cordas instrument=cordas gain_db=-16.3 pan=0 reverb=0.42 reverb_decay=2.6
+[refrao] gain_db=-16.8 octave=1
+notes: @pd_refrao
+[ponte] gain_db=-15.8 octave=1
+notes: @pd_ponte
+[refrao2] gain_db=-16.3 octave=1
+notes: @pd_refrao
+[volta] gain_db=-17.3 octave=1
+notes: @pd_temaA
+
+# --- flauta (lead) ----------------------------------------------------------
+track flauta instrument=flauta gain_db=-13 pan=0.1 reverb=0.26 reverb_decay=2.0 delay=0.1 delay_beats=0.75 delay_feedback=0.2
+[intro] gain_db=-14.5
+notes: @mel_intro
+[temaA] gain_db=-13.5
+notes: @mel_temaA
+[temaB] gain_db=-13
+notes: @mel_temaB
+[refrao] gain_db=-12
+notes: @mel_refrao
+[ponte] gain_db=-15.5 reverb=0.32
+notes: @mel_ponte
+[refrao2] gain_db=-12
+notes: @mel_refrao
+[volta] gain_db=-12.5
+notes: @mel_temaA
+
+# --- ocarina (contracanto / harmonia) ---------------------------------------
+track ocarina instrument=ocarina gain_db=-14.2 pan=-0.2 reverb=0.28 reverb_decay=2.0
+[ponte] gain_db=-15.2
+notes: @oc_ponte
+[refrao2] gain_db=-14.2
+notes: @oc_refrao
+[volta] gain_db=-14.7
+notes: @mel_temaA-12
+
+# --- sinos (brilho nas cabecas de frase) ------------------------------------
+track sino instrument=sino gain_db=-12.7 pan=0.35 reverb=0.4 reverb_decay=2.4
+[refrao] gain_db=-13.2
+notes: @sn_refrao
+[refrao2] gain_db=-12.2
+notes: @sn_refrao
+[volta] gain_db=-12.7
+notes: @sn_volta
+
+# --- passaros (gorjeios discretos) ------------------------------------------
+track passaros instrument=passaro gain_db=-18 pan=-0.45 reverb=0.42 reverb_decay=2.2
+[intro] gain_db=-17
+notes: @ps_intro
+[ponte] gain_db=-17.5
+notes: @ps_ponte
+[volta] gain_db=-18.5
+notes: @ps_volta
+
+# --- vento (kamada de ar, bem baixa, so para dar respiro de prado) ----------
+track vento instrument=vento gain_db=-13 pan=0 highpass=260 reverb=0.3 reverb_decay=2.0
+[intro] gain_db=-12
+notes: C4:8 G4:8
+[temaA] gain_db=-15
+notes: C4:8 E4:8 G4:8 C4:8
+[temaB] gain_db=-16
+notes: A3:8 F3:8 C4:8 G3:8
+[refrao] gain_db=-18
+notes: F3:8 G3:8 C4:8 A3:8
+[ponte] gain_db=-12
+notes: D3:8 A3:8
+[refrao2] gain_db=-18
+notes: F3:8 G3:8 C4:8 A3:8
+[volta] gain_db=-15
+notes: C4:8 E4:8 F3:8 G3:8

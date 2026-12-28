@@ -13,6 +13,8 @@ Saida:
     public/assets/audio/<nome>.ogg   (OGG Vorbis 44,1 kHz)  <- usados pelo jogo em /assets/audio/*.ogg
     sons/mp3/<nome>.mp3   (MP3 44,1 kHz, nao versionado)
     fontes: sons/fontes/*.song  +  receitas/ajustes definidos neste script
+    + no fim (secao 5) a trilha propria de Campos Gramados: fontes/campos_gramados.song
+      -> public/assets/audio/bombarena_campos_gramados.ogg (loop perfeito, 108 BPM, Do maior)
 """
 import os
 import shutil
@@ -217,7 +219,8 @@ ORDER = [
     "som_ligar",
     "selecao_personagem", "escudo_quebrar", "escudo_expirar", "alerta_troca",
 ]
-assert sorted(ORDER) == sorted(p.stem for p in FINAL.glob("*.wav")), "lista ORDER desatualizada"
+# (bombarena_campos_gramados.wav e a trilha propria de Campos Gramados, gerada a parte na secao 5)
+assert sorted(ORDER) == sorted(p.stem for p in FINAL.glob("*.wav") if p.stem != "bombarena_campos_gramados"), "lista ORDER desatualizada"
 
 OUT_OGG.mkdir(parents=True, exist_ok=True)
 OUT_MP3.mkdir(parents=True, exist_ok=True)
@@ -235,3 +238,38 @@ for name in ORDER:
         run(["plot", str(wav), "-o", str(png), "--width", "900", "--height", "360"])
 
 print(f"\n[OK] {len(ORDER)} sons -> {OUT_OGG} e {OUT_MP3}")
+
+
+# =============================================================================
+# 5) MUSICA PROPRIA DE CAMPOS GRAMADOS (loop perfeito/gapless)
+# =============================================================================
+def gerar_musica_campos_gramados():
+    """Renderiza fontes/campos_gramados.song e grava a trilha propria de Campos Gramados.
+
+    O score e pastoral-arcade (108 BPM, Do maior, 4/4, 48 compassos por volta) e o
+    arranjo repete a forma DUAS vezes (96 compassos = 213,33 s): a skill renderiza
+    loop + uma volta inteira de sobra. layer_loop corta em exatamente uma volta
+    (192 beats a 108 BPM = 106,6667 s = 4 704 000 amostras) e dobra a sobra de volta
+    para o inicio, sample a sample, como se o loop ja estivesse rodando ha varias
+    voltas: a cauda de reverb/delay/sustain do fim emenda no comeco sem fade, corte
+    nem clique (mesma tecnica do jogo_vitoria). Saida: public/assets/audio/
+    bombarena_campos_gramados.ogg (OGG Vorbis 44,1 kHz estereo, ~2 MB)."""
+    loop_seconds = 192 * 60.0 / 108.0            # 106,6667 s = 4 704 000 amostras
+    name = "bombarena_campos_gramados"
+    render(name + "_raw", "campos_gramados.song")     # tmp_sfx/raw/bombarena_campos_gramados_raw.wav
+    layer_loop(name, loop_seconds=loop_seconds, peak_db=-1.0)
+    wav = FINAL / (name + ".wav")
+    run(["convert", str(wav), "-o", str(OUT_OGG / (name + ".ogg")), "--quality", "0.5", "--force"])
+    run(["convert", str(wav), "-o", str(OUT_MP3 / (name + ".mp3")), "--quality", "0.6", "--force"])
+    x, sr = sf.read(str(wav), always_2d=True)
+    pk = 20 * np.log10(np.abs(x).max())
+    rms = 10 * np.log10(np.mean(x ** 2))
+    print(f"\n[OK] {name}: loop de {len(x) / sr:.4f}s ({len(x)} amostras, {x.shape[1]} ch) "
+          f"pico {pk:.1f} dBFS, rms {rms:.1f} dBFS -> {OUT_OGG / (name + '.ogg')}")
+    if WANT_PNG:
+        png = TMP / (name + ".png")
+        marks = "intro=0-8.889,temaA=8.889-26.667,temaB=26.667-44.444,refrao=44.444-62.222,ponte=62.222-71.111,refrao2=71.111-88.889,volta=88.889-106.667"
+        run(["plot", str(wav), "-o", str(png), "--width", "1600", "--height", "640", "--marks", marks])
+
+
+gerar_musica_campos_gramados()

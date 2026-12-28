@@ -38,22 +38,53 @@
   }
 
   // -------------------------------------------------------------------------
+  // Dificuldade da sala: 'normal' (padrão) | 'hard' (modo difícil)
+  // -------------------------------------------------------------------------
+  const DIFFICULTY_OPTIONS = Object.freeze(['normal', 'hard']);
+  const DEFAULT_DIFFICULTY = 'normal';
+
+  function cleanDifficulty(v) {
+    return v === 'hard' ? 'hard' : DEFAULT_DIFFICULTY;
+  }
+
+  // -------------------------------------------------------------------------
   // Eventos da arena, todos derivados do tempo limite T:
   //  - fechamento em anéis: começa em T/3 e termina em 2T/3 (4 anéis no mapa
   //    15×13; cada passo fecha 1 casa de cada lado: 13×11 → 11×9 → 9×7 → 7×5
   //    → 5×5);
   //  - Raio da Arena Voltaica (evento especial do mapa `voltaic-gem`):
-  //    cronograma próprio via buildBoltSchedule — primeira marcação em T/4,
-  //    marcação 2 s antes de cada impacto, intervalo g(n) = max(2 s, 5 s ×
-  //    0,8^(n−1)) e potência p(n) = g(n)/5 s (piso 0,4); último impacto em
-  //    T − 3 s;
+  //    cronograma próprio via buildBoltSchedule — primeira marcação em T/4
+  //    no normal e T/6 no modo difícil, marcação 2 s antes de cada impacto,
+  //    intervalo g(n) = max(2 s, 5 s × 0,8^(n−1)) no normal (decaimento 0,6
+  //    no modo difícil) e potência p(n) = g(n)/5 s (piso 0,4); último
+  //    impacto em T − 3 s;
   //  - Rajada de Vento (evento especial do mapa `meadow-gust`, Campos
   //    Gramados): rajadas aleatórias via buildGustSchedule — a primeira
-  //    começa em max(6 s, 18% de T), cada uma dura 2,6–4,2 s, empurra para a
+  //    começa em max(5 s, 12% de T), cada uma dura 2,6–4,2 s, empurra para a
   //    esquerda com pico de 0,06–0,10 px/ms (abaixo do passo base 0,16 px/ms)
   //    multiplicado pelo envelope suave gustEnvelope (rampa de até 0,9 s na
-  //    entrada e na saída) e os intervalos entre rajadas são de 9–16 s; a
-  //    última termina até T − 3 s. Mapas sem evento especial só têm anéis.
+  //    entrada e na saída) e os intervalos entre rajadas são de 5–9 s; a
+  //    última termina até T − 3 s.
+  //  - Borboleta Ladra de Bombas (evento especial `borboleta-ladra`, Campos
+  //    Gramados, independente da Rajada de Vento — os dois eventos coexistem
+  //    na mesma partida): cronograma aleatório via buildThiefSchedule — com
+  //    1 jogador, 0 a 3 tentativas por rodada (15% nenhuma, 50% uma, 27%
+  //    duas, 8% três); a 1ª em max(6 s, 15% de T)..45% de T, as próximas a
+  //    cada 13–22 s, nenhuma começando depois de T − 8 s. No modo difícil
+  //    (`difficulty === 'hard'`) os botes não têm teto e são agressivos:
+  //    ataca sem parar até a guarda de T − 8 s, 1ª em
+  //    max(2,5 s, 3% de T)..12% de T, intervalos de 5–8,5 s por lane e
+  //    escalonamento de lanes de 0,4–0,9 s. Com mais
+  //    jogadores (2..4) cada jogador extra abre uma lane própria de
+  //    borboleta (até 4 slots/lanes), mas não soma tentativa
+  //    (THIEF_EXTRA_PER_PLAYER = 0, teto total 3): a rodada fica no sorteio
+  //    base 0–3, espalhado entre lanes, com as largadas escalonadas em
+  //    0,9–2,4 s entre si (no máximo 3 borboletas/botes por rodada). Cada tentativa
+  //    do plano é um bote devido: se ela abandonar o alvo antes (alvo morreu
+  //    ou plantou NUKE), volta ao poleiro e tenta de novo com outro alvo
+  //    elegível, sem gastar a tentativa. Rajada e
+  //    Borboleta usam RNGs injetáveis e independentes (buildGustSchedule e
+  //    buildThiefSchedule). Mapas sem evento especial só têm anéis.
   // -------------------------------------------------------------------------
   const SHRINK_W = 5;
   const SHRINK_H = 5;
@@ -90,7 +121,15 @@
   const BOLT_STUN_MS = 1000;
   const BOLT_SHOCK_MS = 3000;
   const BOLT_SHOCK_SLOW = 0.5;
-  const BOLT_WEAK_BELOW = 7;
+  // Modo difícil (`room.settings.difficulty === 'hard'`): Shock mais longo
+  // (stun 2 s × p, lentidão 5 s × p), intervalo decaindo mais rápido
+  // (0,6 em vez de 0,8), chegando ao piso de 2 s mais cedo, e primeira
+  // marcação mais cedo: T/6 em vez de T/4 (1º impacto em T/6 + 2 s).
+  const BOLT_HARD_STUN_MS = 2000;
+  const BOLT_HARD_SHOCK_MS = 5000;
+  const BOLT_HARD_INTERVAL_DECAY = 0.6;
+  const BOLT_HARD_FIRST_DIV = 6;
+  const BOLT_HARD_FIRST_FRAC = 1 / BOLT_HARD_FIRST_DIV;
   const NUKE_DAZE_MS = 3000;
   const NUKE_DAZE_MIN = 0.01;
   const NUKE_DAZE_MAX = 0.20;
@@ -98,10 +137,10 @@
   // Rajada de Vento (evento especial `meadow-gust`): rajadas aleatórias que
   // empurram os jogadores para a esquerda (direção -1 em px).
   const GUST_DIR = -1;
-  const GUST_FIRST_FRAC = 0.18;
-  const GUST_FIRST_MIN_MS = 6000;
-  const GUST_MIN_GAP_MS = 9000;
-  const GUST_MAX_GAP_MS = 16000;
+  const GUST_FIRST_FRAC = 0.12;
+  const GUST_FIRST_MIN_MS = 5000;
+  const GUST_MIN_GAP_MS = 5000;
+  const GUST_MAX_GAP_MS = 9000;
   const GUST_MIN_DURATION_MS = 2600;
   const GUST_MAX_DURATION_MS = 4200;
   const GUST_END_GUARD_MS = 3000;
@@ -204,25 +243,398 @@
     return { firstAt, gusts };
   }
 
+  // Borboleta Ladra de Bombas (evento especial `borboleta-ladra`, Campos
+  // Gramados): evento próprio, independente da Rajada de Vento (os dois
+  // rodam juntos na mesma partida). Constantes calibráveis do cronograma, do
+  // voo e da largada (px/ms no tabuleiro 720×624 = 15×13 casas; 1 casa = 48 px).
+  const THIEF_MAX_ATTEMPTS = 3;       // teto de botes por borboleta/rodada (abandonar o alvo não gasta)
+  // Escala por jogadores (1..MAX_PLAYERS): jogadores extras abrem lanes
+  // próprias de borboleta (até MAX_PLAYERS ladras ao mesmo tempo), mas não
+  // somam tentativas — THIEF_EXTRA_PER_PLAYER = 0 (teto
+  // THIEF_MAX_ATTEMPTS_TOTAL = THIEF_MAX_ATTEMPTS = 3): o total sorteado
+  // continua 0–3 (15% nenhuma, 50% uma, 27% duas, 8% três), só espalhado
+  // entre as lanes (no máximo 3 borboletas/botes por rodada, uma lane por
+  // tentativa). A lane 0 larga em t0 e cada lane seguinte em t0 + acúmulo de
+  // THIEF_LANE_STAGGER_MIN_MS..MAX_MS.
+  const THIEF_EXTRA_PER_PLAYER = 0;
+  const THIEF_MAX_ATTEMPTS_TOTAL = THIEF_MAX_ATTEMPTS + (MAX_PLAYERS - 1) * THIEF_EXTRA_PER_PLAYER;
+  const THIEF_LANE_STAGGER_MIN_MS = 900;
+  const THIEF_LANE_STAGGER_MAX_MS = 2400;
+  const THIEF_INV_MAX = 1;            // inventário: no máximo uma bomba carregada
+  const THIEF_BUTTERFLIES = 5;        // borboletas do cenário (índice 0..4)
+  // Quantidade de tentativas por partida (faixas cumulativas do sorteio):
+  // 15% nenhuma; +50% = 65% uma; +27% = 92% duas; +8% = 100% três (média ~1,3).
+  const THIEF_NONE_FRAC = 0.15;
+  const THIEF_ONE_FRAC = 0.50;
+  const THIEF_TWO_FRAC = 0.27;
+  // Janela da 1ª tentativa: max(6 s, 15% de T) .. max(1º+1 s, 45% de T).
+  const THIEF_FIRST_MIN_MS = 6000;
+  const THIEF_FIRST_MIN_FRAC = 0.15;
+  const THIEF_FIRST_MAX_FRAC = 0.45;
+  // Intervalo entre tentativas (início a início): 13–22 s.
+  const THIEF_GAP_MIN_MS = 13000;
+  const THIEF_GAP_MAX_MS = 22000;
+  // Nenhuma tentativa começa nos últimos THIEF_END_GUARD_MS da rodada.
+  const THIEF_END_GUARD_MS = 8000;
+  // Tempo de carregamento da bomba roubada (pavio pausado): 4–9 s.
+  const THIEF_CARRY_MIN_MS = 4000;
+  const THIEF_CARRY_MAX_MS = 9000;
+  // Antecipação da largada perto do fim: larga até THIEF_ROUND_END_MARGIN_MS
+  // antes de T (mas carrega ao menos THIEF_MIN_CARRY_MS depois de roubar).
+  const THIEF_ROUND_END_MARGIN_MS = 1500;
+  const THIEF_MIN_CARRY_MS = 250;
+  // Voo e cálculo do bote: o tempo de voo real (distância × fator de curva /
+  // THIEF_STRIKE_SPEED) + THIEF_SAFETY_MS precisa caber no pavio restante da
+  // bomba (senão ela foge e volta a perseguir). O voo de ronda/carregamento
+  // é lento e flutuante; o bote é mais decidido, mas ainda visível.
+  const THIEF_SPEED = 0.085;          // px/ms (≈1 casa a cada 0,56 s; 720 px em ~8,5 s)
+  const THIEF_STRIKE_SPEED = 0.18;    // px/ms: velocidade do bote (≈1 casa a cada 0,27 s)
+  const THIEF_STRIKE_DETOUR = 1.1;    // fator do voo real no cálculo (curva/hesitação)
+  const THIEF_SAFETY_MS = 850;        // margem de segurança do cálculo do bote
+  const THIEF_TURN_RATE = 0.009;      // giro máx. do corpo (rad/ms; ~180° em ~350 ms)
+  const THIEF_CATCH_R = 14;           // px: distância para considerar a bomba pega
+  const THIEF_SPAWN_MARGIN = 140;     // px fora do tabuleiro por onde ela entra
+  const THIEF_ORBIT_R = 130;          // px: raio amplo da órbita de perseguição ao alvo
+  const THIEF_ORBIT_SQUASH = 0.78;    // achatamento vertical da órbita
+  const THIEF_ORBIT_W = 0.00055;      // rad/ms (~1 volta a cada 11,4 s; ronda lenta)
+  const THIEF_HOVER_MS = 950;         // pausa/hesitação pairando na ronda
+  const THIEF_HOVER_GAP_MS = 3100;    // intervalo entre pausas na órbita
+  const THIEF_FLEE_SPEED = 0.145;     // px/ms: passo de fuga (mais rápido que a ronda, sem ser teleporte)
+  const THIEF_DROP_SAFETY_MS = 300;   // folga mínima para sair da área da própria bomba depois de largar
+  const THIEF_RECONFIRM_MS = 150;     // margem mínima para reconferir o bote em andamento
+  const THIEF_CARRY_PAD = 18;         // px de folga nas bordas enquanto carrega
+  // Largada física da bomba roubada: a borboleta escolhe uma casa-alvo,
+  // voa até ela por rota segura e só solta quando está de fato em cima da
+  // casa (nunca teleporta a bomba).
+  const THIEF_DROP_R = 12;            // px: distância máx. do centro da casa-alvo para soltar
+  const THIEF_DROP_ETA_PAD_MS = 250;  // ms: folga para chegar ao alvo antes de dropAt (inicia o voo quando o tempo restante <= ETA + folga)
+  const THIEF_DROP_RETRY_MS = 200;    // ms: intervalo entre novas procuras de casa-alvo quando nenhuma é válida
+  const THIEF_DROP_ROAM_R = 150;      // px do mapa: raio do passeio lento ao redor da casa-alvo enquanto espera dropAt
+  const THIEF_WANDER_RETARGET_MS = 4500; // tempo máx. voando a um ponto de ronda
+  const THIEF_ROAM_MIN_DIST = 130;    // px: distância mínima do próximo ponto de passeio/ronda (voos amplos)
+  const THIEF_FLAME_GRACE_MS = 180;   // folga após a chama apagar para voltar a circular
+  const THIEF_PATH_MAX = 12;          // amostras do trajeto enviadas no snapshot
+  const THIEF_JOIN_MS = 2600;         // cliente: tempo para sair da posição ambiente e convergir ao trajeto do servidor
+  // Modo difícil (só em `difficulty === 'hard'`): em vez de largar a bomba
+  // roubada numa casa aleatória, a borboleta pontua cada casa-alvo pela
+  // armadilha que a explosão faria ali — cobre jogador(es) vivo(s), com
+  // bônus se for o alvo do roubo e bônus por poucas saídas livres ortogonais
+  // da casa do jogador que fiquem fora da explosão (cantos/corredores).
+  const THIEF_HARD_COVER_SCORE = 100;   // por jogador vivo coberto pela explosão
+  const THIEF_HARD_TARGET_BONUS = 60;   // extra se o jogador coberto é o alvo do roubo
+  const THIEF_HARD_EXIT_SCORE = 25;     // por saída ortogonal bloqueada/presa na explosão (4 - saídas livres)
+  // Modo difícil (`difficulty === 'hard'`): os botes da borboleta não têm
+  // teto — ela ataca sem parar até a guarda de T − 8 s: 1ª tentativa em
+  // [max(2,5 s, 3% de T), 12% de T], intervalos de 5–8,5 s entre tentativas da
+  // mesma lane e escalonamento das lanes de 0,4–0,9 s. As frações de
+  // quantidade (THIEF_HARD_NONE/ONE/TWO_FRAC) ficam em 0 e não são mais
+  // usadas para limitar o plano (mantidas por compatibilidade).
+  const THIEF_HARD_NONE_FRAC = 0;
+  const THIEF_HARD_ONE_FRAC = 0;
+  const THIEF_HARD_TWO_FRAC = 0;
+  const THIEF_HARD_FIRST_MIN_MS = 2500;
+  const THIEF_HARD_FIRST_MIN_FRAC = 0.03;
+  const THIEF_HARD_FIRST_MAX_FRAC = 0.12;
+  const THIEF_HARD_GAP_MIN_MS = 5000;
+  const THIEF_HARD_GAP_MAX_MS = 8500;
+  const THIEF_HARD_LANE_STAGGER_MIN_MS = 400;
+  const THIEF_HARD_LANE_STAGGER_MAX_MS = 900;
+  // Modo difícil: a borboleta fica bem mais agressiva na perseguição e no
+  // bote — orbita mais colada no alvo, quase sem hesitação, voa mais rápido,
+  // dá o bote mais rápido e com menos margem de segurança (alcança a bomba
+  // de muito mais longe), e carrega/larga mais depressa para voltar a atacar.
+  const THIEF_HARD_SPEED = 0.13;
+  const THIEF_HARD_STRIKE_SPEED = 0.30;
+  const THIEF_HARD_STRIKE_DETOUR = 1.05;
+  const THIEF_HARD_SAFETY_MS = 420;
+  const THIEF_HARD_RECONFIRM_MS = 80;
+  const THIEF_HARD_ORBIT_R = 72;
+  const THIEF_HARD_ORBIT_W = 0.0009;
+  const THIEF_HARD_HOVER_MS = 180;
+  const THIEF_HARD_HOVER_GAP_MS = 4200;
+  const THIEF_HARD_CARRY_MIN_MS = 2500;
+  const THIEF_HARD_CARRY_MAX_MS = 5000;
+  const THIEF_HARD_TRAP_WINDOW_MS = 1200;
+
+  // Visitas casuais da borboleta (mesma borboleta do cenário descendo para
+  // dentro da arena só para passear, sem interagir com bombas/jogadores):
+  // independentes das tentativas de roubo. Por partida: 12% nenhuma, 50% uma,
+  // 30% duas, 8% três. A 1ª cai em [max(5 s, 6% de T), 24% de T], as próximas
+  // a cada 12–20 s; cada visita dura 9–14 s (descida + passeio + volta) e
+  // nenhuma começa nos últimos 7 s da rodada. `rng` é injetável nos testes.
+  const THIEF_VISIT_NONE_FRAC = 0.12;
+  const THIEF_VISIT_ONE_FRAC = 0.50;
+  const THIEF_VISIT_TWO_FRAC = 0.30;
+  const THIEF_VISIT_FIRST_MIN_MS = 5000;
+  const THIEF_VISIT_FIRST_MIN_FRAC = 0.06;
+  const THIEF_VISIT_FIRST_MAX_FRAC = 0.24;
+  const THIEF_VISIT_GAP_MIN_MS = 12000;
+  const THIEF_VISIT_GAP_MAX_MS = 20000;
+  const THIEF_VISIT_MIN_MS = 9000;
+  const THIEF_VISIT_MAX_MS = 14000;
+  const THIEF_VISIT_END_GUARD_MS = 7000;
+  const THIEF_VISIT_MISS_MS = 6000;   // visita atrasada além disso é pulada
+  const THIEF_VISIT_LEAD_MS = 3500;   // tempo mínimo restante na rodada para iniciar uma visita
+  const THIEF_VISIT_MAX = 3;          // teto de visitas por partida
+
+  // Poleiro de cada borboleta no cenário, em fração da arte (x/y da lista
+  // `fx.meadow.butterflies` larga): o servidor projeta esse ponto para fora
+  // do tabuleiro (mesma direção a partir do centro) para a borboleta sair e
+  // voltar do lugar de onde ela está no cenário.
+  const THIEF_PERCH = [
+    { x: 0.175, y: 0.600 },
+    { x: 0.265, y: 0.760 },
+    { x: 0.745, y: 0.740 },
+    { x: 0.825, y: 0.580 },
+    { x: 0.800, y: 0.820 },
+  ];
+
+  /**
+   * Ponto do cenário (fora do tabuleiro, a THIEF_SPAWN_MARGIN px da borda)
+   * de onde a borboleta `idx` sai e para onde volta, na direção do poleiro
+   * dela em THIEF_PERCH. Coordenadas em px do tabuleiro (720×624).
+   * @param {number} idx índice da borboleta (0..4)
+   * @returns {{x:number, y:number}}
+   */
+  function thiefRoost(idx) {
+    const n = THIEF_PERCH.length;
+    const p = THIEF_PERCH[((Math.floor(Number(idx) || 0) % n) + n) % n];
+    const m = THIEF_SPAWN_MARGIN;
+    const cx = MAP_W / 2, cy = MAP_H / 2;
+    const dx = (p.x - 0.5) * MAP_W * 2.2;
+    const dy = (p.y - 0.5) * MAP_H * 1.6;
+    let t = Infinity;
+    if (dx > 1e-6) t = Math.min(t, (MAP_W + m - cx) / dx);
+    else if (dx < -1e-6) t = Math.min(t, (-m - cx) / dx);
+    if (dy > 1e-6) t = Math.min(t, (MAP_H + m - cy) / dy);
+    else if (dy < -1e-6) t = Math.min(t, (-m - cy) / dy);
+    if (!Number.isFinite(t)) t = 0;
+    return {
+      x: Math.round((cx + dx * t) * 10) / 10,
+      y: Math.round((cy + dy * t) * 10) / 10,
+    };
+  }
+
+  /**
+   * Cronograma das visitas casuais da borboleta (ms relativos ao início da
+   * rodada): 0–3 visitas (12%/50%/30%/8%), 1ª em [max(5 s, 6% de T), 24% de
+   * T], intervalo 12–20 s, duração 9–14 s, nada começando depois de
+   * T − 7 s. `rng` injetável nos testes (rolagem da quantidade, 1º horário e,
+   * por visita: intervalo e duração).
+   * @param {number} limitMs tempo limite em milissegundos
+   * @param {() => number} [rng] gerador [0, 1) (padrão Math.random)
+   * @returns {{count:number, visits:Array<{at:number, ms:number}>}}
+   */
+  function buildThiefVisitSchedule(limitMs, rng) {
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const T = Math.max(1000, Number(limitMs) || DEFAULT_TIME_LIMIT_SEC * 1000);
+    const clamp01 = (v) => Math.max(0, Math.min(0.999999, Number(v) || 0));
+    const roll = clamp01(rand());
+    let count = 0;
+    if (roll >= THIEF_VISIT_NONE_FRAC) {
+      if (roll < THIEF_VISIT_NONE_FRAC + THIEF_VISIT_ONE_FRAC) count = 1;
+      else if (roll < THIEF_VISIT_NONE_FRAC + THIEF_VISIT_ONE_FRAC + THIEF_VISIT_TWO_FRAC) count = 2;
+      else count = THIEF_VISIT_MAX;
+    }
+    const firstLo = Math.max(THIEF_VISIT_FIRST_MIN_MS, Math.round(T * THIEF_VISIT_FIRST_MIN_FRAC));
+    const firstHi = Math.max(firstLo + 1000, Math.round(T * THIEF_VISIT_FIRST_MAX_FRAC));
+    const lastStart = T - THIEF_VISIT_END_GUARD_MS;
+    const visits = [];
+    let at = firstLo + clamp01(rand()) * (firstHi - firstLo);
+    for (let i = 0; i < count && i < THIEF_VISIT_MAX; i++) {
+      if (i > 0) at += THIEF_VISIT_GAP_MIN_MS + clamp01(rand()) * (THIEF_VISIT_GAP_MAX_MS - THIEF_VISIT_GAP_MIN_MS);
+      if (at > lastStart + 1e-9) break;
+      const ms = Math.round(THIEF_VISIT_MIN_MS + clamp01(rand()) * (THIEF_VISIT_MAX_MS - THIEF_VISIT_MIN_MS));
+      visits.push({ at: Math.round(at), ms });
+    }
+    return { count, visits };
+  }
+
+  // Hash FNV-1a de string → uint32 e PRNG mulberry32: usados para semear as
+  // visitas por rodada (mesmo resultado para todos; não consomem o rng das
+  // tentativas de roubo).
+  function hashSeed(str) {
+    const s = String(str);
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function mulberry32(seed) {
+    let a = (Number(seed) || 0) >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /**
+   * Cronograma da Borboleta Ladra de Bombas (evento `borboleta-ladra`):
+   * sorteia o índice da borboleta do cenário e as tentativas (horários em ms
+   * relativos ao início da rodada). Com `playerCount` ausente/1 o
+   * comportamento (e o consumo de RNG) é exatamente o legado de 1 lane: 0–3
+   * tentativas — 15% nenhuma, 50% uma, 27% duas, 8% três; a 1ª cai em
+   * [max(6 s, 15% de T), max(1º+1 s, 45% de T)], as seguintes a cada 13–22 s,
+   * e nenhuma começa depois de T − 8 s. Com 2+ jogadores: mesmos 2 primeiros
+   * sorteios (borboleta e rolagem base) e mesma janela do 1º horário (t0);
+   * `lanes = players` (1..MAX_PLAYERS) e `count = min(THIEF_MAX_ATTEMPTS_TOTAL,
+   * base + extra)` — sem bônus por jogador extra (`THIEF_EXTRA_PER_PLAYER = 0`),
+   * então o total segue 0–3 (teto 3), só distribuído entre lanes. A tentativa i
+   * vai para a lane `i % lanes`; a lane 0 começa em t0 e cada lane j>0 em
+   * t0 + acúmulo de THIEF_LANE_STAGGER_MIN_MS..MAX_MS; as tentativas
+   * seguintes da mesma lane somam THIEF_GAP_MIN_MS..MAX_MS. Nenhuma começa
+   * depois de T − THIEF_END_GUARD_MS (a lane para). No modo difícil
+   * (`difficulty === 'hard'`) só mudam as faixas/frações (mesma estrutura e
+   * mesma ordem de chamadas ao `rng`): sem teto de botes — as mesmas faixas
+   * geram tentativas continuamente até a guarda de T − 8 s; 1ª em
+   * [max(2,5 s, 3% de T), max(1º+1 s, 12% de T)]; intervalos de 5–8,5 s entre
+   * tentativas da mesma lane; escalonamento das lanes de 0,4–0,9 s. `rng` é
+   * injetável nos testes (1ª chamada: índice da borboleta; 2ª: quantidade;
+   * depois: t0, escalonamentos das lanes e intervalos). Cada item do plano é um bote
+   * devido: se ela desistir do alvo antes do bote (alvo morreu/saiu ou
+   * plantou NUKE), volta ao poleiro e tenta de novo com outro alvo elegível
+   * sem consumir a tentativa; o roubo em si depende de o alvo plantar uma
+   * bomba que dê tempo de bote.
+   * @param {number} limitMs tempo limite em milissegundos
+   * @param {() => number} [rng] gerador [0, 1) (padrão Math.random)
+   * @param {number} [playerCount] jogadores da rodada (1..MAX_PLAYERS; ausente = 1)
+   * @param {string} [difficulty] 'hard' usa as constantes THIEF_HARD_*; ausente/outro = normal
+   * @returns {{butterfly:number, attempts:Array<{at:number, lane?:number}>, count:number, firstAt:number|null, lanes:number}}
+   */
+  function buildThiefSchedule(limitMs, rng, playerCount, difficulty) {
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const T = Math.max(1000, Number(limitMs) || DEFAULT_TIME_LIMIT_SEC * 1000);
+    const clamp01 = (v) => Math.max(0, Math.min(0.999999, Number(v) || 0));
+    const hard = difficulty === 'hard';
+    const noneFrac = hard ? THIEF_HARD_NONE_FRAC : THIEF_NONE_FRAC;
+    const oneFrac = hard ? THIEF_HARD_ONE_FRAC : THIEF_ONE_FRAC;
+    const twoFrac = hard ? THIEF_HARD_TWO_FRAC : THIEF_TWO_FRAC;
+    const gapMin = hard ? THIEF_HARD_GAP_MIN_MS : THIEF_GAP_MIN_MS;
+    const gapMax = hard ? THIEF_HARD_GAP_MAX_MS : THIEF_GAP_MAX_MS;
+    const staggerMin = hard ? THIEF_HARD_LANE_STAGGER_MIN_MS : THIEF_LANE_STAGGER_MIN_MS;
+    const staggerMax = hard ? THIEF_HARD_LANE_STAGGER_MAX_MS : THIEF_LANE_STAGGER_MAX_MS;
+    const firstMinMs = hard ? THIEF_HARD_FIRST_MIN_MS : THIEF_FIRST_MIN_MS;
+    const firstMinFrac = hard ? THIEF_HARD_FIRST_MIN_FRAC : THIEF_FIRST_MIN_FRAC;
+    const firstMaxFrac = hard ? THIEF_HARD_FIRST_MAX_FRAC : THIEF_FIRST_MAX_FRAC;
+    const butterfly = Math.floor(clamp01(rand()) * THIEF_BUTTERFLIES);
+    const roll = clamp01(rand());
+    let base = 0;
+    if (roll >= noneFrac) {
+      if (roll < noneFrac + oneFrac) base = 1;
+      else if (roll < noneFrac + oneFrac + twoFrac) base = 2;
+      else base = THIEF_MAX_ATTEMPTS;
+    }
+    const firstLo = Math.max(firstMinMs, Math.round(T * firstMinFrac));
+    const firstHi = Math.max(firstLo + 1000, Math.round(T * firstMaxFrac));
+    const lastStart = T - THIEF_END_GUARD_MS;
+    const players = Math.max(1, Math.min(MAX_PLAYERS, Math.floor(Number(playerCount)) || 1));
+    // Modo legado (1 jogador / ausente): mesmos sorteios e mesmo formato de
+    // saída de sempre ({ at } sem lane), só acrescentando lanes: 1. No modo
+    // difícil não há teto: segue gerando tentativas até a guarda T − 8 s.
+    if (players <= 1) {
+      const attempts = [];
+      let at = firstLo + clamp01(rand()) * (firstHi - firstLo);
+      if (hard) {
+        while (at <= lastStart + 1e-9) {
+          attempts.push({ at: Math.round(at) });
+          at += gapMin + clamp01(rand()) * (gapMax - gapMin);
+        }
+        return { butterfly, attempts, count: attempts.length, firstAt: attempts.length ? attempts[0].at : null, lanes: 1 };
+      }
+      const count = base;
+      for (let i = 0; i < count && i < THIEF_MAX_ATTEMPTS; i++) {
+        if (i > 0) at += gapMin + clamp01(rand()) * (gapMax - gapMin);
+        if (at > lastStart + 1e-9) break;
+        attempts.push({ at: Math.round(at) });
+      }
+      return { butterfly, attempts, count, firstAt: attempts.length ? attempts[0].at : null, lanes: 1 };
+    }
+    // 2+ jogadores: uma lane por jogador. Normal: o total não ganha bônus por
+    // jogador extra (THIEF_EXTRA_PER_PLAYER = 0; teto THIEF_MAX_ATTEMPTS_TOTAL
+    // = 3), só é espalhado entre lanes, que largam escalonadas a partir de t0.
+    // Difícil: sem teto — cada lane repete a cada gapMin..gapMax até T − 8 s.
+    const lanes = players;
+    const extra = players - 1;
+    const count = hard ? Infinity : Math.min(THIEF_MAX_ATTEMPTS_TOTAL, base + extra * THIEF_EXTRA_PER_PLAYER);
+    const t0 = firstLo + clamp01(rand()) * (firstHi - firstLo);
+    const laneStart = [t0];
+    for (let j = 1; j < lanes; j++) {
+      const stagger = staggerMin + clamp01(rand()) * (staggerMax - staggerMin);
+      laneStart.push(laneStart[j - 1] + stagger);
+    }
+    const attempts = [];
+    const laneNext = new Array(lanes).fill(0);
+    const laneDone = new Array(lanes).fill(false);
+    for (let i = 0; i < count; i++) {
+      const lane = i % lanes;
+      if (laneDone[lane]) continue;
+      let at;
+      if (laneNext[lane] <= 0) at = laneStart[lane];
+      else at = laneNext[lane] + gapMin + clamp01(rand()) * (gapMax - gapMin);
+      if (at > lastStart + 1e-9) { laneDone[lane] = true; if (hard && laneDone.every(Boolean)) break; continue; }
+      laneNext[lane] = at;
+      attempts.push({ at: Math.round(at), lane });
+    }
+    attempts.sort((a, b) => (a.at - b.at) || (a.lane - b.lane));
+    return { butterfly, attempts, count: hard ? attempts.length : count, firstAt: attempts.length ? attempts[0].at : null, lanes };
+  }
+
+  /**
+   * Saco embaralhado (Fisher-Yates) das borboletas 0..THIEF_BUTTERFLIES-1 para
+   * revezar quem é a Borboleta Ladra: cada saque usa um índice distinto até
+   * esgotar o saco (as 5 aparecem em até 5 rodadas) e o primeiro índice de um
+   * saco novo nunca repete o último sorteado (lastIdx). `rng` é injetável
+   * nos testes.
+   * @param {() => number} [rng] gerador [0, 1) (padrão Math.random)
+   * @param {number} [lastIdx] último índice sorteado na rodada anterior (-1/ausente = nenhum)
+   * @returns {number[]} saco embaralhado (use shift() para sacar)
+   */
+  function thiefButterflyBag(rng, lastIdx) {
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const clamp01 = (v) => Math.max(0, Math.min(0.999999, Number(v) || 0));
+    const bag = [];
+    for (let i = 0; i < THIEF_BUTTERFLIES; i++) bag.push(i);
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(clamp01(rand()) * (i + 1));
+      const tmp = bag[i]; bag[i] = bag[j]; bag[j] = tmp;
+    }
+    const last = Number.isInteger(lastIdx) && lastIdx >= 0 && lastIdx < THIEF_BUTTERFLIES ? lastIdx : -1;
+    if (last >= 0 && bag[0] === last && bag.length > 1) {
+      const j = 1 + Math.floor(clamp01(rand()) * (bag.length - 1));
+      const tmp = bag[0]; bag[0] = bag[j]; bag[j] = tmp;
+    }
+    return bag;
+  }
+
   /**
    * Cronograma do Raio da Arena Voltaica (ms relativos ao início da rodada):
-   * primeira marcação em T/4; impacto em T/4 + 2 s; cada impacto seguinte é
-   * g(n) depois, com g(n) = max(2 s, 5 s × 0,8^(n−1)); potência
-   * p(n) = g(n) / 5 s (piso 0,4). O último impacto cabe em T − 3 s.
+   * primeira marcação em T/4 no normal e em T/6 no modo difícil ('hard',
+   * BOLT_HARD_FIRST_DIV); impacto em marcação + 2 s; cada impacto seguinte é
+   * g(n) depois, com g(n) = max(2 s, 5 s × decay^(n−1)), decay = 0,8 no
+   * normal e 0,6 no modo difícil; potência p(n) = g(n) / 5 s (piso 0,4).
+   * O último impacto cabe em T − 3 s.
    * @param {number} limitMs tempo limite em milissegundos
+   * @param {string} [difficulty] 'hard' usa BOLT_HARD_FIRST_DIV e BOLT_HARD_INTERVAL_DECAY; ausente/outro = normal
    * @returns {{firstMarkAt:number, strikes:Array<{at:number, markAt:number, potency:number}>}}
    */
-  function buildBoltSchedule(limitMs) {
+  function buildBoltSchedule(limitMs, difficulty) {
     const T = Math.max(1000, Number(limitMs) || DEFAULT_TIME_LIMIT_SEC * 1000);
-    const firstMarkAt = T / 4;
+    const hard = difficulty === 'hard';
+    const firstMarkAt = hard ? T / BOLT_HARD_FIRST_DIV : T / 4;
     const warnMs = BOLT_WARN_MS;
     const last = T - BOLT_END_GUARD_MS;
     const strikes = [];
     let n = 0;
     let at = firstMarkAt + warnMs;
+    const decay = hard ? BOLT_HARD_INTERVAL_DECAY : BOLT_INTERVAL_DECAY;
     const floorPotency = BOLT_MIN_INTERVAL_MS / BOLT_BASE_INTERVAL_MS;
     while (at <= last + 1e-9 && strikes.length < 1000) {
-      const potency = Math.max(floorPotency, Math.pow(BOLT_INTERVAL_DECAY, n));
+      const potency = Math.max(floorPotency, Math.pow(decay, n));
       const atR = Math.round(at * 1000) / 1000;
       const markR = Math.round((at - warnMs) * 1000) / 1000;
       strikes.push({ at: atR, markAt: markR, potency: Math.round(potency * 1e6) / 1e6 });
@@ -271,13 +683,38 @@
   return {
     COLS, ROWS, TILE, MAP_W, MAP_H, MATCH_TARGET, MAX_PLAYERS,
     TIME_LIMIT_OPTIONS_SEC, DEFAULT_TIME_LIMIT_SEC, cleanTimeLimitSec,
+    DIFFICULTY_OPTIONS, DEFAULT_DIFFICULTY, cleanDifficulty,
     SHRINK_W, SHRINK_H, SHRINK_BOUNDS, SHRINK_RINGS, SHRINK_BLINK_MS, SHRINK_MAX_PREVIEW_MS,
     BOLT_WARN_MS, BOLT_BASE_INTERVAL_MS, BOLT_MIN_INTERVAL_MS, BOLT_INTERVAL_DECAY, BOLT_END_GUARD_MS,
     BOLT_BASE_SUPERCHARGED_MS, BOLT_ROBOT_CD_MS, BOLT_SPEED_BONUS, BOLT_CD_REDUCTION, BOLT_STUN_MS, BOLT_SHOCK_MS,
-    BOLT_SHOCK_SLOW, BOLT_WEAK_BELOW, NUKE_DAZE_MS, NUKE_DAZE_MIN, NUKE_DAZE_MAX,
+    BOLT_SHOCK_SLOW, BOLT_HARD_STUN_MS, BOLT_HARD_SHOCK_MS, BOLT_HARD_INTERVAL_DECAY,
+    BOLT_HARD_FIRST_DIV, BOLT_HARD_FIRST_FRAC,
+    NUKE_DAZE_MS, NUKE_DAZE_MIN, NUKE_DAZE_MAX,
     GUST_DIR, GUST_FIRST_FRAC, GUST_FIRST_MIN_MS, GUST_MIN_GAP_MS, GUST_MAX_GAP_MS,
     GUST_MIN_DURATION_MS, GUST_MAX_DURATION_MS, GUST_END_GUARD_MS, GUST_SPEED_MIN, GUST_SPEED_MAX,
     GUST_ENVELOPE_MS, gustEnvelope, GUST_SCENE_LEAD_MS, GUST_SCENE_RELEASE_MS, GUST_SCENE_PEAK, gustSceneEnvelope,
+    THIEF_MAX_ATTEMPTS, THIEF_EXTRA_PER_PLAYER, THIEF_MAX_ATTEMPTS_TOTAL,
+    THIEF_LANE_STAGGER_MIN_MS, THIEF_LANE_STAGGER_MAX_MS,
+    THIEF_INV_MAX, THIEF_BUTTERFLIES, THIEF_NONE_FRAC, THIEF_ONE_FRAC, THIEF_TWO_FRAC,
+    THIEF_FIRST_MIN_MS, THIEF_FIRST_MIN_FRAC, THIEF_FIRST_MAX_FRAC, THIEF_GAP_MIN_MS, THIEF_GAP_MAX_MS, THIEF_END_GUARD_MS,
+    THIEF_CARRY_MIN_MS, THIEF_CARRY_MAX_MS, THIEF_ROUND_END_MARGIN_MS, THIEF_MIN_CARRY_MS,
+    THIEF_SPEED, THIEF_STRIKE_SPEED, THIEF_STRIKE_DETOUR, THIEF_FLEE_SPEED, THIEF_DROP_SAFETY_MS, THIEF_RECONFIRM_MS,
+    THIEF_SAFETY_MS, THIEF_TURN_RATE, THIEF_CATCH_R, THIEF_SPAWN_MARGIN,
+    THIEF_ORBIT_R, THIEF_ORBIT_SQUASH, THIEF_ORBIT_W, THIEF_HOVER_MS, THIEF_HOVER_GAP_MS, THIEF_CARRY_PAD, THIEF_WANDER_RETARGET_MS,
+    THIEF_ROAM_MIN_DIST, THIEF_FLAME_GRACE_MS, THIEF_PATH_MAX, THIEF_JOIN_MS,
+    THIEF_VISIT_NONE_FRAC, THIEF_VISIT_ONE_FRAC, THIEF_VISIT_TWO_FRAC, THIEF_VISIT_FIRST_MIN_MS, THIEF_VISIT_FIRST_MIN_FRAC,
+    THIEF_VISIT_FIRST_MAX_FRAC, THIEF_VISIT_GAP_MIN_MS, THIEF_VISIT_GAP_MAX_MS, THIEF_VISIT_MIN_MS, THIEF_VISIT_MAX_MS,
+    THIEF_VISIT_END_GUARD_MS, THIEF_VISIT_MISS_MS, THIEF_VISIT_LEAD_MS, THIEF_VISIT_MAX,
+    THIEF_DROP_R, THIEF_DROP_ETA_PAD_MS, THIEF_DROP_RETRY_MS, THIEF_DROP_ROAM_R,
+    THIEF_HARD_COVER_SCORE, THIEF_HARD_TARGET_BONUS, THIEF_HARD_EXIT_SCORE,
+    THIEF_HARD_NONE_FRAC, THIEF_HARD_ONE_FRAC, THIEF_HARD_TWO_FRAC,
+    THIEF_HARD_FIRST_MIN_MS, THIEF_HARD_FIRST_MIN_FRAC, THIEF_HARD_FIRST_MAX_FRAC,
+    THIEF_HARD_GAP_MIN_MS, THIEF_HARD_GAP_MAX_MS,
+    THIEF_HARD_LANE_STAGGER_MIN_MS, THIEF_HARD_LANE_STAGGER_MAX_MS,
+    THIEF_HARD_SPEED, THIEF_HARD_STRIKE_SPEED, THIEF_HARD_STRIKE_DETOUR, THIEF_HARD_SAFETY_MS, THIEF_HARD_RECONFIRM_MS,
+    THIEF_HARD_ORBIT_R, THIEF_HARD_ORBIT_W, THIEF_HARD_HOVER_MS, THIEF_HARD_HOVER_GAP_MS,
+    THIEF_HARD_CARRY_MIN_MS, THIEF_HARD_CARRY_MAX_MS, THIEF_HARD_TRAP_WINDOW_MS,
+    THIEF_PERCH, thiefRoost, buildThiefSchedule, buildThiefVisitSchedule, thiefButterflyBag, hashSeed, mulberry32,
     buildBoltSchedule, buildGustSchedule, buildRoundSchedule, formatClock,
   };
 });

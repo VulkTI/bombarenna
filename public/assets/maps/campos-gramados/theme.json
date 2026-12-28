@@ -74,6 +74,16 @@
     "kind": "meadow-gust",
     "name": "Rajada de Vento"
   },
+  "events": [
+    {
+      "kind": "meadow-gust",
+      "name": "Rajada de Vento"
+    },
+    {
+      "kind": "borboleta-ladra",
+      "name": "Borboleta Ladra"
+    }
+  ],
   "fx": {
     "ambient": "meadow",
     "sprites": {
@@ -132,7 +142,7 @@
       "windDir": -1,
       "sway": {
         "wide": [
-          { "key": "swayWideL", "rect": [0, 429, 680, 435], "phase": 0.0 },
+          { "key": "swayWideL", "rect": [0, 465, 680, 399], "phase": 0.0 },
           { "key": "swayWideR", "rect": [1357, 430, 691, 434], "phase": 1.37 }
         ],
         "portrait": [

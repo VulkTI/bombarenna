@@ -11,7 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
 
-const PORT = 3999;
+// SMOKE_PORT permite rodar a suíte em outra porta quando a 3999 está ocupada
+// (ex.: por outro worktree rodando os testes ao mesmo tempo).
+const PORT = Number(process.env.SMOKE_PORT) || 3999;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WS_URL = `ws://127.0.0.1:${PORT}`;
 const TILE = 48;
@@ -412,8 +414,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.7.2',
-    'healthz informa a versão do jogo (v1.7.2)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.8.0',
+    'healthz informa a versão do jogo (v1.8.0)'
   );
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '90,120,150,180' &&
@@ -424,13 +426,15 @@ async function testRoomWithBots() {
       health.boltIntervalDecay === 0.8 && health.boltEndGuardMs === 3000 && health.boltBaseSuperchargedMs === 6000 &&
       health.boltRobotCdMs === 12000 &&
       health.boltSpeedBonus === 1.5 && health.boltCdReduction === 0.3 && health.boltStunMs === 1000 &&
-      health.boltShockMs === 3000 && health.boltShockSlow === 0.5 && health.boltWeakBelow === 7 &&
+      health.boltShockMs === 3000 && health.boltShockSlow === 0.5 && !('boltWeakBelow' in health) &&
+      health.boltHardStunMs === 2000 && health.boltHardShockMs === 5000 && health.boltHardIntervalDecay === 0.6 &&
+      health.boltHardFirstFrac === 1 / 6 &&
       health.nukeDazeMs === 3000 && health.nukeDazeMin === 0.01 && health.nukeDazeMax === 0.2 &&
-      health.gustDir === -1 && health.gustFirstFrac === 0.18 && health.gustFirstMinMs === 6000 &&
-      health.gustMinGapMs === 9000 && health.gustMaxGapMs === 16000 && health.gustMinDurationMs === 2600 &&
+      health.gustDir === -1 && health.gustFirstFrac === 0.12 && health.gustFirstMinMs === 5000 &&
+      health.gustMinGapMs === 5000 && health.gustMaxGapMs === 9000 && health.gustMinDurationMs === 2600 &&
       health.gustMaxDurationMs === 4200 && health.gustEndGuardMs === 3000 && health.gustSpeedMin === 0.06 && health.gustSpeedMax === 0.1 &&
       health.gustEnvelopeMs === 900 && health.gustSceneLeadMs === 2000 && health.gustSceneReleaseMs === 2000 && health.gustScenePeak === 2,
-    'v1.9: healthz informa tempo limite (90–180 s, padrão 90), mapas (arena-voltaica + campos-gramados), as constantes do Raio (aviso 2 s, base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150% velocidade, −30% CD, Shock 1 s/3 s/−50%, fraco <7, Atordoamento 3 s/1%–20%) e as da Rajada de Vento (direção -1, 18%/6 s, intervalo 9–16 s, duração 2,6–4,2 s, guarda 3 s, pico 0,06–0,10 px/ms, envelope 0,9 s, aceleração do cenário com 2 s de antecedência, pico 2× e 2 s de retorno) — sem gemWarnMs/gemCadenceMs'
+    'v1.9: healthz informa tempo limite (90–180 s, padrão 90), mapas (arena-voltaica + campos-gramados), as constantes do Raio (aviso 2 s, base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150% velocidade, −30% CD, Shock 1 s/3 s/−50%, modo difícil stun 2 s / lentidão 5 s / decaimento 0,6, sem boltWeakBelow, Atordoamento 3 s/1%–20%) e as da Rajada de Vento (direção -1, 12%/5 s, intervalo 5–9 s, duração 2,6–4,2 s, guarda 3 s, pico 0,06–0,10 px/ms, envelope 0,9 s, aceleração do cenário com 2 s de antecedência, pico 2× e 2 s de retorno) — sem gemWarnMs/gemCadenceMs'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -855,8 +859,16 @@ async function testArenaEvents() {
         s0.event.shrinkPreviewMs === 5000 && s0.event.strikes.marking === false &&
         s0.event.gust && s0.event.gust.active === false && s0.event.gust.dir === -1 && s0.event.gust.speed === 0 &&
         s0.event.gust.left === 0 && s0.event.gust.power === 0 && s0.event.gust.durationMs === 0 &&
-        s0.event.gust.count === 0 && s0.event.gust.total >= 3 && s0.event.gust.in === 16200,
-      'v1.9: Campos Gramados declara a Rajada de Vento (kind meadow-gust, name Rajada de Vento, gust agendado com primeira rajada em 16,2 s = 18% de 90 s, direção -1) e mantém strikes zerado + fechamento em anéis (4 anéis, prévia de 5 s)'
+        s0.event.gust.count === 0 && s0.event.gust.total >= 3 && s0.event.gust.in === 10800 &&
+        // Eventos do prado coexistem: lista com os dois kinds + estado
+        // independente de cada um no mesmo snapshot (gust e thief).
+        Array.isArray(s0.event.kinds) && s0.event.kinds.join(',') === 'meadow-gust,borboleta-ladra' &&
+        Array.isArray(s0.event.events) && s0.event.events.length === 2 &&
+        s0.event.events[0].kind === 'meadow-gust' && s0.event.events[0].name === 'Rajada de Vento' &&
+        s0.event.events[1].kind === 'borboleta-ladra' && s0.event.events[1].name === 'Borboleta Ladra' &&
+        !!s0.event.thief && s0.event.thief.phase === 'idle' && s0.event.thief.active === false &&
+        s0.event.thief.inv.max === 1 && s0.event.thief.total <= 3,
+      'v1.9+: Campos Gramados declara Rajada de Vento (primário/legado: kind meadow-gust, name Rajada de Vento, gust agendado com primeira rajada em 10,8 s = 12% de 90 s, direção -1) E Borboleta Ladra (kind borboleta-ladra) juntas — snapshot traz kinds/events com os dois, gust e thief (idle) no mesmo estado, strikes zerado + fechamento em anéis (4 anéis, prévia de 5 s)'
     );
 
     // Mapa e tempo só podem mudar no lobby: durante a partida o pedido é ignorado.
@@ -904,7 +916,8 @@ async function testArenaEvents() {
       if (s.phase === 'playing' && s.event) {
         const ev = s.event;
         if (ev.kind !== 'meadow-gust' || ev.name !== 'Rajada de Vento' || ev.strikes.total !== 0 || ev.strikes.placed !== 0 ||
-          !Array.isArray(ev.strikes.pending) || ev.strikes.pending.length !== 0 || ev.strikes.warnMs !== 0 || !ev.gust) sawSpecial = true;
+          !Array.isArray(ev.strikes.pending) || ev.strikes.pending.length !== 0 || ev.strikes.warnMs !== 0 || !ev.gust ||
+          !ev.thief || !Array.isArray(ev.kinds) || ev.kinds.join(',') !== 'meadow-gust,borboleta-ladra') sawSpecial = true;
         if (ev.gust) {
           const g = ev.gust;
           if (g.dir !== -1 || !(g.total >= 3) || !(g.count >= 0 && g.count <= g.total)) sawSpecial = true;
@@ -985,16 +998,17 @@ async function testArenaEvents() {
     );
     assert(
       crushed && crushed.phase === 'playing' && crushed.tile === '1' && crushed.dieWall &&
-        caioMinX != null && caioMinX <= 547 && caioMinX >= 295 && sawGustPush,
-      'Caio no corredor (13,1) foi empurrado pela rajada para a esquerda com o empurrão suave (x 648 → ~300–546, ~102–330 px por rajada, direção -1) e esmagado pelo primeiro anel — ' +
+        caioMinX != null && caioMinX <= 547 && caioMinX >= 61 && sawGustPush,
+      'Caio no corredor (13,1) foi empurrado pelas rajadas para a esquerda com o empurrão suave (x 648 → até ~61, ~102–330 px por rajada, direção -1) e esmagado pelo primeiro anel — ' +
         JSON.stringify({ crushed, caioMinX, sawGustPush })
     );
     assert(
       doneSnap && doneSnap.event.w === 5 && doneSnap.event.h === 5 && doneSnap.event.shrinkIn === null &&
         doneSnap.event.nextSides === null && doneSnap.event.strikes.placed === 0 && doneSnap.event.strikes.nextIn === null &&
         doneSnap.event.kind === 'meadow-gust' && doneSnap.event.elapsedMs >= 59000 && doneSnap.event.elapsedMs <= 61500 &&
-        doneSnap.event.gust && doneSnap.event.gust.dir === -1 && doneSnap.event.gust.total >= 3,
-      'fechamento termina em 2T/3 (~60 s) no quadrado central 5×5; a Rajada de Vento (kind meadow-gust) não interfere nos anéis e mantém o plano de rajadas (direção -1)'
+        doneSnap.event.gust && doneSnap.event.gust.dir === -1 && doneSnap.event.gust.total >= 3 &&
+        doneSnap.event.thief && doneSnap.event.kinds.join(',') === 'meadow-gust,borboleta-ladra',
+      'fechamento termina em 2T/3 (~60 s) no quadrado central 5×5; a Rajada de Vento e a Borboleta Ladra (eventos coexistentes do prado) não interferem nos anéis e a rajada mantém o plano (direção -1)'
     );
     let outsideAllWalls = true;
     for (let y = 0; y < 13; y++) {
@@ -1018,9 +1032,10 @@ async function testArenaEvents() {
     }
     assert(
       lastPlay && lastPlay.event && lastPlay.event.kind === 'meadow-gust' && lastPlay.event.elapsedMs >= 80000 &&
+        lastPlay.event.thief && lastPlay.event.kinds.join(',') === 'meadow-gust,borboleta-ladra' &&
         centerFree === 19 && centerUnchanged && !sawSpecial && !sawRiseFx &&
-        gustSpeedOk && sawGustActive && sawGustStart && sawGustEnd && sawGustPush && caioMinX <= 547 && caioMinX >= 295,
-      'v1.9: Campos Gramados — depois dos anéis (~60 s) o miolo 5×5 segue intacto (19 casas livres + 6 paredes fixas, igual ao início) até o tempo acabar; a Rajada de Vento soprou (fx gustStart/gustEnd, pico 0,06–0,10 px/ms com envelope suave de 0,9 s, duração 2,6–4,2 s, poder 0–1) empurrando os jogadores para a esquerda (Caio 648 → ~300–546), sem wallRise, gemStrike nem boltStrike — ' +
+        gustSpeedOk && sawGustActive && sawGustStart && sawGustEnd && sawGustPush && caioMinX <= 547 && caioMinX >= 61,
+      'v1.9: Campos Gramados — depois dos anéis (~60 s) o miolo 5×5 segue intacto (19 casas livres + 6 paredes fixas, igual ao início) até o tempo acabar; a Rajada de Vento soprou (fx gustStart/gustEnd, pico 0,06–0,10 px/ms com envelope suave de 0,9 s, duração 2,6–4,2 s, poder 0–1) empurrando os jogadores para a esquerda (Caio 648 → ~61–546), sem wallRise, gemStrike nem boltStrike — ' +
         JSON.stringify({
           el: lastPlay && lastPlay.event ? lastPlay.event.elapsedMs : null,
           kind: lastPlay && lastPlay.event ? lastPlay.event.kind : 'sem-event',
@@ -3347,8 +3362,9 @@ async function testV2BotlabHeadless() {
       s.nukes.explosions >= 1 && s.nukes.explosions <= s.nukes.launches &&
       // v1.9: Campo de Força sozinho não absorve mais Nuke; com a seed 5 os bots
       // ainda fogem a pé (a IA não conta com o escudo), mas podem ser encurralados
-      // por outra bomba durante a fuga e morrer para o próprio Nuke (2 de 9).
-      s.nukes.selfHarm <= 2 && s.nukes.totalVictims >= 0 && s.nukes.totalVictims <= s.nukes.explosions,
+      // por outra bomba durante a fuga e morrer para o próprio Nuke (2 de 9; com
+      // o raio sempre em cruz na v1.7.7 o fim de rodada fica mais perigoso: 3 de 15).
+      s.nukes.selfHarm <= 3 && s.nukes.totalVictims >= 0 && s.nukes.totalVictims <= s.nukes.explosions,
     `v2 botlab: NUKE — ${s.nukes.launches} lançamento(s) de ${s.nukes.charges} carga(s), todos com hold >= 450 ms, ${aborted.length} aborto(s) abaixo de 450 ms sem lançar, ${charging.length} em andamento, ${s.nukes.explosions} explosão(ões), autodano=${s.nukes.selfHarm}, vítimas=${s.nukes.totalVictims}`
   );
   assert(
@@ -3592,7 +3608,11 @@ async function testPrecisionNeveNuke() {
   const saveRoom = (blockExit) => {
     const { room, neve, enemy } = makeRoom('robo');
     for (let x = 2; x <= 9; x++) { wall(room, x, 5); wall(room, x, 7); }
-    if (blockExit) { for (const x of [10, 11, 12]) { wall(room, x, 5); wall(room, x, 7); } wall(room, 10, 6); }
+    if (blockExit) {
+      for (const x of [10, 11, 12]) { wall(room, x, 5); wall(room, x, 7); }
+      wall(room, 10, 6);
+      wall(room, 4, 6); // nem empurrar a bomba para longe abre fuga: não há empurrão válido
+    }
     put(neve, 6, 6); put(enemy, 13, 11);
     const now = NOW0 + 1000;
     enemy.range = 4; enemy.abilityReadyAt = now + 99999;
@@ -3613,7 +3633,196 @@ async function testPrecisionNeveNuke() {
     const blocked = saveRoom(true);
     assert(S.botNeveFindSave(blocked.room, blocked.neve, blocked.now, 350) === null &&
       S.botNeveFreeze(blocked.room, blocked.neve, blocked.now, blocked.danger, lvOf(1), true) === false && blocked.b.frozenUntil === 0,
-      'Neve D: se congelar não cria fuga viável, não gasta a habilidade');
+      'Neve D: se congelar (nem congelar + empurrar) não cria fuga viável, não gasta a habilidade');
+  }
+
+  // --- Empurrão de FUGA: bomba congelada bloqueando a única rota; o Neve empurra e sobrevive ---
+  const trapRoom = (opts = {}) => {
+    const { room, neve, enemy } = makeRoom('robo');
+    wall(room, 5, 6);
+    for (const x of [6, 7, 8, 9, 10]) { wall(room, x, 5); wall(room, x, 7); }
+    wall(room, 11, 6);
+    room.map[5][9] = S.T_EMPTY; room.map[4][9] = S.T_EMPTY; // ramificação segura (9,5)→(9,4)
+    put(neve, 6, 6); put(enemy, 13, 11);
+    const now = NOW0 + 1000;
+    enemy.abilityReadyAt = now + 99999;
+    let b;
+    if (opts.enemyFresh) {
+      // Bomba inimiga FRESCA bloqueando o corredor: sem congelar+empurrar, o Neve morre.
+      enemy.range = 2;
+      b = addBomb(room, enemy, now - 800, 'default', 7, 6);
+      b.explodeAt = now + 1200;
+    } else {
+      neve.range = 2;
+      b = addBomb(room, opts.enemyOwned ? enemy : neve, now - 500, 'default', 7, 6);
+      b.explodeAt = now + S.CHARS.neve.freezeMs;
+      b.frozenUntil = b.explodeAt;
+      b.frozenBy = neve.id; b.nextPushAt = 0;
+      neve.frozenBombId = b.id;
+    }
+    put(neve, 6, 6);
+    return { room, neve, enemy, b, now, danger: S.dangerMap(room, null, now) };
+  };
+  {
+    const { room, neve, b, now } = trapRoom();
+    const plans = S.botNevePushEscapePlans(room, neve, now, 350);
+    assert(plans.length >= 1 && plans[0].dir === 4 && plans[0].k === 2 && plans[0].F.x === 9 && plans[0].F.y === 6 &&
+      plans.some((pl) => pl.k === 3 && pl.F.x === 10),
+      `Neve empurrão de fuga: bomba congelada em (7,6) bloqueando o corredor → planos validados empurram para a direita (k=2→F=(9,6); k=3→F=(10,6)) (${plans.map((pl) => 'k=' + pl.k).join(',')})`);
+    const unfrozen = trapRoom();
+    unfrozen.b.frozenUntil = 0; unfrozen.b.explodeAt = unfrozen.now + S.FUSE_MS;
+    assert(S.botNevePushEscapePlans(unfrozen.room, unfrozen.neve, unfrozen.now, 350).length === 0 &&
+      S.botNeveEscapePush(unfrozen.room, unfrozen.neve, unfrozen.now, lvOf(1)) === false && !unfrozen.neve.ai.neveEscape,
+      'Neve empurrão de fuga: bomba não congelada não é empurrada (só bomba congelada entra no plano de fuga)');
+    S.BOT_LEVELS.testperfect = lvOf(1);
+    const origRandom = Math.random;
+    Math.random = () => 0.5; // determinístico no tick
+    try {
+      neve.botLevel = 'testperfect';
+      room.lastTick = now;
+      for (let t = now + 50; t <= now + 3300; t += 50) S.tickRoom(room, t);
+    } finally { Math.random = origRandom; delete S.BOT_LEVELS.testperfect; }
+    const pushes = room.devTrace.filter((e) => e.t === 'push');
+    assert(pushes.length === 2 && pushes[0].from.join(',') === '7,6' && pushes[0].to.join(',') === '8,6' &&
+      pushes[1].from.join(',') === '8,6' && pushes[1].to.join(',') === '9,6' && b.x === 9 && b.y === 6,
+      `Neve empurrão de fuga: executor empurra a congelada 7,6→8,6→9,6 e para (${pushes.map((e) => e.from.join(',') + '→' + e.to.join(',')).join(' ')})`);
+    assert(neve.alive === true, 'Neve empurrão de fuga: ao empurrar a bomba que bloqueava o corredor o bot sobrevive à explosão (precision=1)');
+  }
+  {
+    const { room, neve, b, now } = trapRoom({ enemyFresh: true });
+    const danger = S.dangerMap(room, null, now);
+    const save = S.botNeveFindSave(room, neve, now, 350);
+    assert(save && save.bomb.id === b.id && save.push === true,
+      'Neve A2 (salva-vidas com empurrão): bomba inimiga fresca bloqueando a única fuga → congelar + empurrar é aceito como salva-vidas');
+    const res = S.botNeveFreeze(room, neve, now, danger, lvOf(1), true);
+    const ev = room.devTrace.find((e) => e.t === 'ability');
+    assert(res === true && b.frozenUntil === now + S.CHARS.neve.freezeMs && b.explodeAt === now + S.CHARS.neve.freezeMs &&
+      ev && ev.why === 'salvar' && ev.err === null && ev.bombId === b.id && !neve.ai.nevePlan,
+      'Neve A2 (precision=1): congela a bomba inimiga que bloqueia (why=salvar, sem plano B, sem erro)');
+    S.BOT_LEVELS.testperfect = lvOf(1);
+    const origRandom = Math.random;
+    Math.random = () => 0.5;
+    try {
+      neve.botLevel = 'testperfect';
+      room.lastTick = now;
+      for (let t = now + 50; t <= now + 3300; t += 50) S.tickRoom(room, t);
+    } finally { Math.random = origRandom; delete S.BOT_LEVELS.testperfect; }
+    const pushes = room.devTrace.filter((e) => e.t === 'push');
+    assert(pushes.length === 2 && pushes[0].to.join(',') === '8,6' && pushes[1].to.join(',') === '9,6' && neve.alive === true,
+      `Neve A2: depois de congelar, o executor empurra a bomba 7,6→8,6→9,6 e o bot sobrevive (${pushes.length} empurrões)`);
+  }
+  {
+    // Segurança: empurrar para um beco que continua na explosão da congelada não salva → sem plano.
+    const { room, neve, b, now } = trapRoom();
+    wall(room, 9, 5); wall(room, 9, 4);
+    b.range = 4; // qualquer casa final cobre a casa para onde o empurrador recua
+    const plans = S.botNevePushEscapePlans(room, neve, now, 350);
+    const acted = S.botNeveEscapePush(room, neve, now, lvOf(1));
+    assert(plans.length === 0 && acted === false && !neve.ai.neveEscape && neve.ai.mode !== 'push',
+      'Neve empurrão de fuga (segurança): empurrar para um beco ainda coberto pela explosão não é aceito (0 planos, não entra em modo push)');
+  }
+  {
+    // Escada de erros também no empurrão de fuga: precision=1 não sorteia (nem consome RNG).
+    const origRandom = Math.random;
+    try {
+      const { room, neve, now } = trapRoom();
+      Math.random = () => { throw new Error('RNG chamado com precision=1'); };
+      const okP1 = S.botNeveEscapePush(room, neve, now, lvOf(1));
+      Math.random = origRandom;
+      assert(okP1 === true && neve.ai.neveEscape && neve.ai.neveEscape.dir === 4 && neve.ai.mode === 'push',
+        'Neve empurrão de fuga: precision=1 assume o plano ótimo sem sortear erro (não consome RNG)');
+      const tryLow = (r1, r2) => {
+        const t = trapRoom();
+        const seq = [r1, r2];
+        let i = 0;
+        Math.random = () => (i < seq.length ? seq[i++] : 0.5);
+        let acted;
+        try { acted = S.botNeveEscapePush(t.room, t.neve, t.now, lvOf(0.35)); } finally { Math.random = origRandom; }
+        return { acted, t };
+      };
+      const skip = tryLow(0.999, 0);
+      const target = tryLow(0.999, 0.25);
+      const naive = tryLow(0.999, 0.75);
+      const over = tryLow(0.999, 0.45);
+      const margin = tryLow(0.999, 0.95);
+      const good = tryLow(0.01, 0.5);
+      assert(skip.acted === false && target.acted === false && naive.acted === false &&
+        !skip.t.neve.ai.neveEscape && !target.t.neve.ai.neveEscape && !naive.t.neve.ai.neveEscape &&
+        skip.t.neve.ai.mode !== 'push' && target.t.neve.ai.mode !== 'push' && naive.t.neve.ai.mode !== 'push',
+        'Neve empurrão de fuga (precision 0.35): erros skip/target/naive deixam passar o empurrão (não assume o plano)');
+      assert(over.acted === true && over.t.neve.ai.neveEscape && over.t.neve.ai.mode === 'push' &&
+        margin.acted === true && margin.t.neve.ai.neveEscape && margin.t.neve.ai.mode === 'push' &&
+        good.acted === true && good.t.neve.ai.neveEscape && good.t.neve.ai.mode === 'push',
+        'Neve empurrão de fuga (precision 0.35): erros overpush/margin e o acerto executam o empurrão de fuga');
+    } finally { Math.random = origRandom; }
+  }
+  {
+    // NUKE nunca entra em plano de empurrão/congelamento, nem num estado artificial de congelada.
+    const t = trapRoom();
+    const { room, neve, enemy, now } = t;
+    room.bombs = []; room.flames = []; room.powerups = []; room.devTrace = [];
+    put(neve, 6, 6); put(enemy, 13, 11);
+    const nk = addBomb(room, neve, now - 100, 'nuke', 7, 6);
+    nk.range = 2; nk.frozenUntil = now + 3000; nk.explodeAt = now + 3000; nk.nextPushAt = 0;
+    assert(S.botNevePushEscapePlans(room, neve, now, 350).length === 0 &&
+      S.botNevePressPlans(room, neve, now, 350, lvOf(1)).length === 0 &&
+      S.botNeveFreeze(room, neve, now, S.dangerMap(room, null, now), lvOf(1), true) === false &&
+      nk.frozenUntil === now + 3000 && nk.explodeAt === now + 3000,
+      'Neve empurrão (NUKE): a IA nunca planeja empurrar/congelar bomba nuclear, nem num estado artificial de congelada');
+  }
+
+  // --- B2) ataque empurrado (pressão): própria bomba congelada empurrada até F cobre a saída do inimigo ---
+  {
+    const { room, neve, enemy } = makeRoom('robo');
+    for (let y = 5; y <= 10; y++) { wall(room, 4, y); wall(room, 6, y); }
+    wall(room, 5, 11); wall(room, 5, 12); wall(room, 4, 11); wall(room, 6, 11); wall(room, 7, 10); wall(room, 6, 12);
+    room.map[10][6] = S.T_EMPTY; // nicho em (6,10): o inimigo alcança 3 casas, só 2 ficam cobertas
+    neve.range = 2;
+    put(neve, 5, 5); put(enemy, 5, 10);
+    const now = NOW0 + 1000;
+    enemy.abilityReadyAt = now + 99999;
+    const b = addBomb(room, neve, now, 'default', 5, 6);
+    b.explodeAt = now + 1500;
+    put(neve, 5, 5);
+    const danger = S.dangerMap(room, null, now);
+    const kill = S.botNeveKillPlans(room, neve, now, 350, lvOf(1));
+    const press = S.botNevePressPlans(room, neve, now, 350, lvOf(1));
+    const best = press[0];
+    assert(kill.length === 0 && best && best.k === 2 && best.F.x === 5 && best.F.y === 8 && best.enemyIds.length === 1 &&
+      best.cover >= 0.55 && best.open <= 3,
+      `Neve B2: sem morte garantida (inimigo alcança nicho fora da explosão), o plano de ataque empurrado cobre 2/3 das casas e empurra a própria bomba até F=(5,8) (${best ? 'cover=' + best.cover.toFixed(2) + ', open=' + best.open : 'sem plano'})`);
+    const res = S.botNeveFreeze(room, neve, now, danger, lvOf(1), true);
+    const ev = room.devTrace.find((e) => e.t === 'ability');
+    assert(res === true && b.frozenUntil === now + 3000 && neve.ai.nevePlan && neve.ai.nevePlan.k === 2 && neve.ai.nevePlan.F.y === 8 &&
+      ev && ev.why === 'abater' && ev.err === null && ev.planPress === 1,
+      'Neve B2: congela a própria bomba com why=abater (planPress=1) e grava o plano validado');
+    S.BOT_LEVELS.testperfect = lvOf(1);
+    const origRandom = Math.random;
+    Math.random = () => 0.5;
+    try {
+      neve.botLevel = 'testperfect';
+      room.lastTick = now;
+      for (let t = now + 50; t <= now + 3300; t += 50) S.tickRoom(room, t);
+    } finally { Math.random = origRandom; delete S.BOT_LEVELS.testperfect; }
+    const pushes = room.devTrace.filter((e) => e.t === 'push');
+    assert(pushes.length === 2 && pushes[0].from.join(',') === '5,6' && pushes[0].to.join(',') === '5,7' &&
+      pushes[1].from.join(',') === '5,7' && pushes[1].to.join(',') === '5,8' && neve.alive === true,
+      `Neve B2: executor empurra a própria bomba congelada 5,6→5,7→5,8 e o bot sobrevive à explosão (${pushes.map((e) => e.from.join(',') + '→' + e.to.join(',')).join(' ')})`);
+  }
+  {
+    // Partida real (botlab, seed fixa): 4× Neve difícil usa empurrão ofensivo (B2) e de fuga, sem empurrar NUKE.
+    const { runBotlab } = require('../scripts/botlab.js');
+    const res = await runBotlab({ bots: 4, difficulty: 'hard,hard,hard,hard', chars: 'neve,neve,neve,neve', rounds: 4, seed: 5, quiet: true });
+    const ev = res.events;
+    const pushes = ev.filter((e) => e.t === 'push');
+    const pressEv = ev.filter((e) => e.t === 'ability' && e.char === 'neve' && e.ok && e.why === 'abater' && e.planPress === 1);
+    const nukePush = pushes.filter((e) => {
+      const ex = ev.find((x) => x.t === 'explode' && x.bomb === e.bomb);
+      return ex && ex.kind === 'nuke';
+    });
+    assert(res.summary.roundsPlayed >= 1 && pushes.length > 0 && pressEv.length > 0 && nukePush.length === 0 &&
+      pushes.every((e) => e.id != null && e.bomb != null && Array.isArray(e.from) && Array.isArray(e.to)),
+      `Neve empurrão (botlab seed 5, 4× Neve difícil): ${pushes.length} empurrão(ões) do Neve, ${pressEv.length} plano(s) B2 (abater com empurrão) e 0 empurrão de NUKE`);
   }
 
   // --- Humano Neve × NUKE (mesma regra do servidor: nearbyBomb pula NUKE; aviso NUKE_IMMUNE sem gastar/recarregar) ---
@@ -3902,8 +4111,9 @@ async function testV16SharedRulesAndMaps() {
     RULES.BOLT_WARN_MS === 2000 && RULES.BOLT_BASE_INTERVAL_MS === 5000 && RULES.BOLT_MIN_INTERVAL_MS === 2000 && RULES.BOLT_INTERVAL_DECAY === 0.8 &&
       RULES.BOLT_END_GUARD_MS === 3000 && RULES.BOLT_BASE_SUPERCHARGED_MS === 6000 && RULES.BOLT_ROBOT_CD_MS === 12000 && RULES.BOLT_SPEED_BONUS === 1.5 &&
       RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 && RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 &&
-      RULES.BOLT_WEAK_BELOW === 7 && RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 && !('GEM_WARN_MS' in RULES),
-    'v1.8.0: constantes do Raio (aviso 2 s, intervalo base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150%/s, −30% CD, Shock 1 s/3 s/−50%, fraco <7) e do Atordoamento (3 s, 1%–20%)'
+      RULES.BOLT_HARD_STUN_MS === 2000 && RULES.BOLT_HARD_SHOCK_MS === 5000 && RULES.BOLT_HARD_INTERVAL_DECAY === 0.6 &&
+      !('BOLT_WEAK_BELOW' in RULES) && RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 && !('GEM_WARN_MS' in RULES),
+    'v1.8.0: constantes do Raio (aviso 2 s, intervalo base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150%/s, −30% CD, Shock 1 s/3 s/−50%, modo difícil stun 2 s / lentidão 5 s / decaimento 0,6, sem BOLT_WEAK_BELOW) e do Atordoamento (3 s, 1%–20%)'
   );
   assert(
     boltOk && bolt1.firstMarkAt === 22500 && bolt1.strikes.length === 28 &&
@@ -3945,8 +4155,8 @@ async function testV16SharedRulesAndMaps() {
     }
   }
   assert(
-    RULES.GUST_DIR === -1 && RULES.GUST_FIRST_FRAC === 0.18 && RULES.GUST_FIRST_MIN_MS === 6000 &&
-      RULES.GUST_MIN_GAP_MS === 9000 && RULES.GUST_MAX_GAP_MS === 16000 &&
+    RULES.GUST_DIR === -1 && RULES.GUST_FIRST_FRAC === 0.12 && RULES.GUST_FIRST_MIN_MS === 5000 &&
+      RULES.GUST_MIN_GAP_MS === 5000 && RULES.GUST_MAX_GAP_MS === 9000 &&
       RULES.GUST_MIN_DURATION_MS === 2600 && RULES.GUST_MAX_DURATION_MS === 4200 && RULES.GUST_END_GUARD_MS === 3000 &&
       RULES.GUST_SPEED_MIN === 0.06 && RULES.GUST_SPEED_MAX === 0.10 && RULES.GUST_ENVELOPE_MS === 900 &&
       RULES.GUST_SCENE_LEAD_MS === 2000 && RULES.GUST_SCENE_RELEASE_MS === 2000 && RULES.GUST_SCENE_PEAK === 2 &&
@@ -3965,11 +4175,11 @@ async function testV16SharedRulesAndMaps() {
       (() => { let acc = 0; for (let t = 0.5; t < 2600; t += 1) acc += RULES.gustEnvelope(t, 2600); return Math.abs(acc - 1700) < 2; })() &&
       (() => { let acc = 0; for (let t = 0.5; t < 4200; t += 1) acc += RULES.gustEnvelope(t, 4200); return Math.abs(acc - 3300) < 2; })() &&
       (() => { let acc = 0; for (let t = 0.5; t < 2000; t += 1) acc += RULES.gustEnvelope(t, 2000); return Math.abs(acc - 1300) < 2; })() &&
-      gustOk && gustMin.firstAt === 16200 && gustMin.gusts.length === 6 &&
-      gustMin.gusts[0].startAt === 16200 && gustMin.gusts[0].endAt === 18800 && gustMin.gusts[0].durationMs === 2600 &&
-      gustMin.gusts[0].speed === 0.06 && gustMin.gusts[0].power === 0 && gustMin.gusts[1].startAt === 27800 &&
-      gustMax.gusts.length === 4 && gustMax.gusts[0].durationMs === 4200 && gustMax.gusts[0].speed === 0.1 && gustMax.gusts[0].power === 1 &&
-      gustMax.gusts[3].endAt === 81000 && gustMid.gusts.length >= 8 && gustMid.gusts[0].startAt === 32400 &&
+      gustOk && gustMin.firstAt === 10800 && gustMin.gusts.length === 10 &&
+      gustMin.gusts[0].startAt === 10800 && gustMin.gusts[0].endAt === 13400 && gustMin.gusts[0].durationMs === 2600 &&
+      gustMin.gusts[0].speed === 0.06 && gustMin.gusts[0].power === 0 && gustMin.gusts[1].startAt === 18400 &&
+      gustMax.gusts.length === 6 && gustMax.gusts[0].durationMs === 4200 && gustMax.gusts[0].speed === 0.1 && gustMax.gusts[0].power === 1 &&
+      gustMax.gusts[5].endAt === 81000 && gustMid.gusts.length === 15 && gustMid.gusts[0].startAt === 21600 &&
       typeof RULES.buildGustSchedule(90000) === 'object' && RULES.buildGustSchedule(90000).gusts.length >= 3 &&
       (() => {
         let k = 0;
@@ -3978,12 +4188,14 @@ async function testV16SharedRulesAndMaps() {
         const b = RULES.buildGustSchedule(90000, () => 0.5);
         return JSON.stringify(a.gusts) !== JSON.stringify(b.gusts) && a.gusts.length >= 3;
       })(),
-    'v1.9: Rajada de Vento — constantes (direção -1, 1ª em max(6 s, 18% de T), duração 2,6–4,2 s, intervalo 9–16 s, pico 0,06–0,10 px/ms, envelope suave de 0,9 s — 0 no início/fim, smoothstep até 1, 1 no platô, deslocamento efetivo speed×(duração−0,9 s) = 102–330 px — e fim ≤ T−3 s), aceleração do cenário (0 até 2 s antes, smoothstep até 0.5 no meio da rampa e 1 no início, platô durante a rajada, 0.5 em 2 s após o fim e 0 no fim da rampa) e buildGustSchedule aleatório (1:30 → 6 rajadas no mínimo / 4 no máximo; 3:00 → 8+); ' + (gustOk ? 'ok' : gustWhy)
+    'v1.9: Rajada de Vento — constantes (direção -1, 1ª em max(5 s, 12% de T), duração 2,6–4,2 s, intervalo 5–9 s, pico 0,06–0,10 px/ms, envelope suave de 0,9 s — 0 no início/fim, smoothstep até 1, 1 no platô, deslocamento efetivo speed×(duração−0,9 s) = 102–330 px — e fim ≤ T−3 s), aceleração do cenário (0 até 2 s antes, smoothstep até 0.5 no meio da rampa e 1 no início, platô durante a rajada, 0.5 em 2 s após o fim e 0 no fim da rampa) e buildGustSchedule aleatório (1:30 → 10 rajadas no mínimo / 6 no máximo; 3:00 → 15); ' + (gustOk ? 'ok' : gustWhy)
   );
   const gram = MAPS.getMap('campos-gramados');
   const gramTheme = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'campos-gramados', 'theme.json'), 'utf8'));
   const evVol = MAPS.eventFor('arena-voltaica');
   const evGram = MAPS.eventFor('campos-gramados');
+  const volEvents = MAPS.eventsFor('arena-voltaica');
+  const gramEvents = MAPS.eventsFor('campos-gramados');
   assert(
     maps.length === 2 && vol && vol.id === 'arena-voltaica' && vol.name === 'Arena Voltaica' && MAPS.DEFAULT_MAP_ID === 'arena-voltaica' &&
       MAPS.cleanMapId('arena-voltaica') === 'arena-voltaica' && MAPS.cleanMapId('nao-existe') === 'arena-voltaica' &&
@@ -4029,7 +4241,18 @@ async function testV16SharedRulesAndMaps() {
       !('icon' in evGram) && !('tone' in evGram) && !('pendingLabel' in evGram) && !('nextLabel' in evGram) &&
       MAPS.normalizeEvent({ kind: 'meadow-gust' }).name === 'Rajada de Vento' &&
       MAPS.normalizeEvent({ kind: 'meadow-gust', name: 'Outro Vento' }).name === 'Outro Vento' &&
-      MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust' &&
+      MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust,borboleta-ladra' &&
+      // Contrato de lista de eventos: `event` é o primário/legado (1º de
+      // `eventsFor`); Campos Gramados declara Rajada + Borboleta juntas e a
+      // Arena Voltaica continua com o Raio sozinho.
+      Array.isArray(volEvents) && volEvents.length === 1 && volEvents[0].kind === 'voltaic-gem' && vol.events && vol.events.length === 1 &&
+      Array.isArray(gramEvents) && gramEvents.length === 2 &&
+      gramEvents[0].kind === 'meadow-gust' && gramEvents[0].name === 'Rajada de Vento' &&
+      gramEvents[1].kind === 'borboleta-ladra' && gramEvents[1].name === 'Borboleta Ladra' &&
+      gram.events && gram.events.length === 2 && JSON.stringify(gram.events) === JSON.stringify(gramEvents) &&
+      MAPS.normalizeEvent({ kind: 'borboleta-ladra' }).name === 'Borboleta Ladra' &&
+      MAPS.normalizeEvents([{ kind: 'borboleta-ladra' }, { kind: 'meadow-gust', name: 'Rajada de Vento' }, { kind: 'borboleta-ladra' }, { kind: 'walls' }]).map((e) => e.kind).join(',') === 'borboleta-ladra,meadow-gust' &&
+      MAPS.normalizeEvents(null).length === 0 && MAPS.normalizeEvents({ kind: 'voltaic-gem' }).length === 1 &&
       gram.fx && gram.fx.ambient === 'meadow' && !gram.fx.gem &&
       gram.arena && gram.arena.floor === '#2f6b2e' && gram.arena.wall && gram.arena.wall.mid === '#5c6f36' &&
       gram.arena.brick && gram.arena.brick.top === '#c98a4b' && gram.lobby && gram.lobby.accent === '#ffd166' &&
@@ -4038,9 +4261,16 @@ async function testV16SharedRulesAndMaps() {
       Object.keys(themeJson.event).length === 2 &&
       gramTheme.event && gramTheme.event.kind === 'meadow-gust' && gramTheme.event.name === 'Rajada de Vento' &&
       Object.keys(gramTheme.event).length === 2 && JSON.stringify(gramTheme.event) === JSON.stringify(evGram) &&
-      MAPS.eventFor('nao-existe') === null && MAPS.normalizeEvent({ kind: 'invalido' }) === null && MAPS.normalizeEvent({ kind: 'walls' }) === null &&
-      MAPS.mergeTheme(gram).fx.ambient === 'meadow' && MAPS.mergeTheme(gram).event.kind === 'meadow-gust',
-    'v1.9: Arena Voltaica declara o evento voltaic-gem "Raio da Arena Voltaica" ({kind,name}, sem icon/tone/labels) e mantém a gema em fx.gem (% da arte: 50%/11,5% na larga, retrato em 12,5%); Campos Gramados declara o evento meadow-gust "Rajada de Vento" ({kind,name}, espelhado no theme.json e em normalizeEvent), mantendo paleta verde e ambient meadow'
+      Array.isArray(gramTheme.events) && gramTheme.events.length === 2 &&
+      JSON.stringify(gramTheme.events) === JSON.stringify(gramEvents) &&
+      gramTheme.events.every((e) => Object.keys(e).length === 2) &&
+      MAPS.eventFor('nao-existe') === null && MAPS.eventsFor('nao-existe').length === 0 &&
+      MAPS.normalizeEvent({ kind: 'invalido' }) === null && MAPS.normalizeEvent({ kind: 'walls' }) === null &&
+      MAPS.mergeTheme(gram).fx.ambient === 'meadow' && MAPS.mergeTheme(gram).event.kind === 'meadow-gust' &&
+      MAPS.mergeTheme(gram).events.length === 2 && MAPS.mergeTheme(gram).events[1].kind === 'borboleta-ladra' &&
+      MAPS.mergeTheme(gramTheme).events.length === 2 && MAPS.mergeTheme(themeJson).events.length === 1 &&
+      MAPS.mergeTheme(themeJson).events[0].kind === 'voltaic-gem',
+    'v1.9+: Arena Voltaica declara só o evento voltaic-gem "Raio da Arena Voltaica" ({kind,name}, sem icon/tone/labels, gema em fx.gem); Campos Gramados declara os DOIS eventos — meadow-gust "Rajada de Vento" (primário/legado em `event`/`eventFor`) e borboleta-ladra "Borboleta Ladra" ({kind,name}, lista `events`/`eventsFor` espelhada no theme.json e em normalizeEvents/mergeTheme), mantendo paleta verde e ambient meadow; EVENT_KINDS = voltaic-gem,meadow-gust,borboleta-ladra'
   );
   const wmG = gram.fx && gram.fx.windmill;
   const wmT = gramTheme.fx && gramTheme.fx.windmill;
@@ -4068,7 +4298,7 @@ async function testV16SharedRulesAndMaps() {
     b.x > 0.05 && b.x < 0.95 && b.y > 0.3 && b.y < 0.95 && b.size > 0 && b.size < 0.15 && b.period >= 10 && b.drift > 0 &&
     typeof b.filter === 'string');
   const okSway = (sw) => sw && Array.isArray(sw.wide) && sw.wide.length === 2 && Array.isArray(sw.portrait) && sw.portrait.length === 1 &&
-    sw.wide[0].key === 'swayWideL' && JSON.stringify(sw.wide[0].rect) === JSON.stringify([0, 429, 680, 435]) &&
+    sw.wide[0].key === 'swayWideL' && JSON.stringify(sw.wide[0].rect) === JSON.stringify([0, 465, 680, 399]) &&
     sw.wide[1].key === 'swayWideR' && JSON.stringify(sw.wide[1].rect) === JSON.stringify([1357, 430, 691, 434]) &&
     sw.portrait[0].key === 'swayPortrait' && JSON.stringify(sw.portrait[0].rect) === JSON.stringify([0, 1161, 1080, 759]) &&
     sw.wide.concat(sw.portrait).every((L) => Number.isFinite(L.phase) && L.rect[0] >= 0 && L.rect[1] >= 0 && L.rect[0] + L.rect[2] <= 2048 && L.rect[1] + L.rect[3] <= 1920);
@@ -4140,8 +4370,12 @@ async function testV16SharedRulesAndMaps() {
       api.maps[0].id === 'arena-voltaica' && api.maps[0].assets && api.maps[0].assets.thumb === 'thumb.jpg' &&
       api.maps[1].id === 'campos-gramados' && api.maps[1].name === 'Campos Gramados' && api.maps[0].event && api.maps[0].event.kind === 'voltaic-gem' &&
       api.maps[1].event && api.maps[1].event.kind === 'meadow-gust' && api.maps[1].event.name === 'Rajada de Vento' &&
+      Array.isArray(api.maps[1].events) && api.maps[1].events.length === 2 &&
+      api.maps[1].events[0].kind === 'meadow-gust' && api.maps[1].events[0].name === 'Rajada de Vento' &&
+      api.maps[1].events[1].kind === 'borboleta-ladra' && api.maps[1].events[1].name === 'Borboleta Ladra' &&
+      Array.isArray(api.maps[0].events) && api.maps[0].events.length === 1 && api.maps[0].events[0].kind === 'voltaic-gem' &&
       api.maps[1].assets && api.maps[1].assets.thumb === 'thumb.jpg' && api.maps[1].fx && api.maps[1].fx.sprites && api.maps[1].fx.sprites.butterfly === 'fx/butterfly-sheet.webp',
-    'GET /api/maps devolve o registro de mapas (2 mapas: arena-voltaica com evento voltaic-gem e campos-gramados com evento meadow-gust "Rajada de Vento", ambos com assets e fx.sprites) em JSON'
+    'GET /api/maps devolve o registro de mapas (2 mapas: arena-voltaica com evento voltaic-gem; campos-gramados com os dois eventos — `event`/events[0] meadow-gust "Rajada de Vento" + events[1] borboleta-ladra "Borboleta Ladra" —, ambos com assets e fx.sprites) em JSON'
   );
   for (const rel of ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg']) {
     const r = await fetch(BASE + '/assets/maps/campos-gramados/' + rel);
@@ -4224,11 +4458,11 @@ async function testV16SharedRulesAndMaps() {
   assert(
     JSON.stringify(jpgDims('match-ultrawide.jpg')) === JSON.stringify({ w: 2048, h: 864 }) &&
       JSON.stringify(jpgDims('match-portrait.jpg')) === JSON.stringify({ w: 1080, h: 1920 }) &&
-      JSON.stringify(webpDims('meadow-sway-wide-l.webp', 'campos-gramados')) === JSON.stringify({ w: 680, h: 435 }) &&
+      JSON.stringify(webpDims('meadow-sway-wide-l.webp', 'campos-gramados')) === JSON.stringify({ w: 680, h: 399 }) &&
       JSON.stringify(webpDims('meadow-sway-wide-r.webp', 'campos-gramados')) === JSON.stringify({ w: 691, h: 434 }) &&
       JSON.stringify(webpDims('meadow-sway-portrait.webp', 'campos-gramados')) === JSON.stringify({ w: 1080, h: 759 }) &&
       swayBufs.every((b) => b.indexOf(Buffer.from('ALPH')) > 0 && b.length > 20000),
-    'v1.8.x: match-ultrawide.jpg de Campos Gramados em 21:9 (2048×864), match-portrait.jpg 1080×1920 e as 3 camadas de flores que balançam são WebP com alfa (wide-l 680×435, wide-r 691×434, portrait 1080×759 = rects de fx.meadow.sway)'
+    'v1.8.x: match-ultrawide.jpg de Campos Gramados em 21:9 (2048×864), match-portrait.jpg 1080×1920 e as 3 camadas de flores que balançam são WebP com alfa (wide-l 680×399, wide-r 691×434, portrait 1080×759 = rects de fx.meadow.sway)'
   );
   // v1.8.x: bandeirola do moinho em sprite sheet horizontal (12 quadros de
   // 144×72 = 1728×72, WebP com alfa) gerada por scripts/gen-campos-art.py.
@@ -4439,11 +4673,11 @@ async function testV160LeaveBotsToLobby() {
 }
 
 // [21] v1.8.0: Raio da Arena Voltaica — servidor in-process com timestamps
-// sintéticos (sem rede): agenda/potência, fila de marcações, forte × fraco,
-// nada destruído, Shock, Supercharged, corte de 50%, Nuke/Atordoamento,
-// snapshot/fx e IA dos bots.
+// sintéticos (sem rede): agenda/potência, fila de marcações, impacto sempre
+// em cruz de 5 casas, modo difícil (cronograma/Shock), nada destruído, Shock,
+// Supercharged, corte de 50%, Nuke/Atordoamento, snapshot/fx e IA dos bots.
 async function testV18VoltaicBolt() {
-  console.log('\n[21] v1.8.0: Raio da Arena Voltaica — agenda/fila, forte × fraco, Shock, Supercharged, corte 50%, Nuke/Atordoamento, snapshot e bots');
+  console.log('\n[21] v1.8.0: Raio da Arena Voltaica — agenda/fila, cruz de 5 casas, modo difícil, Shock, Supercharged, corte 50%, Nuke/Atordoamento, snapshot e bots');
   const S = require('../server.js');
   const RULES = require('../shared/rules.js');
   const T = S.TILE;
@@ -4515,12 +4749,14 @@ async function testV18VoltaicBolt() {
           RULES.BOLT_INTERVAL_DECAY === 0.8 && RULES.BOLT_END_GUARD_MS === 3000 && RULES.BOLT_BASE_SUPERCHARGED_MS === 6000 &&
           RULES.BOLT_ROBOT_CD_MS === 12000 &&
           RULES.BOLT_SPEED_BONUS === 1.5 && RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 &&
-          RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 && RULES.BOLT_WEAK_BELOW === 7 &&
+          RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 &&
+          RULES.BOLT_HARD_STUN_MS === 2000 && RULES.BOLT_HARD_SHOCK_MS === 5000 && RULES.BOLT_HARD_INTERVAL_DECAY === 0.6 &&
+          !('BOLT_WEAK_BELOW' in RULES) &&
           RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 &&
           RULES.BOLT_WARN_MS === 2000 && RULES.BOLT_BASE_SUPERCHARGED_MS === 6000 && RULES.BOLT_SPEED_BONUS === 1.5 &&
-          RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 && RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 && RULES.BOLT_WEAK_BELOW === 7 &&
+          RULES.BOLT_CD_REDUCTION === 0.3 && RULES.BOLT_STUN_MS === 1000 && RULES.BOLT_SHOCK_MS === 3000 && RULES.BOLT_SHOCK_SLOW === 0.5 &&
           RULES.NUKE_DAZE_MS === 3000 && RULES.NUKE_DAZE_MIN === 0.01 && RULES.NUKE_DAZE_MAX === 0.2 && RULES.buildEventTimes === undefined && RULES.GEM_WARN_MS === undefined,
-        'v1.8: constantes BOLT_*/NUKE_DAZE_* em shared/rules.js (aviso 2 s, base 5 s, piso 2 s, decay 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150%, −30%, Shock 1 s/3 s/50%, fraco <7, Atordoamento 3 s 1%–20%) e GEM_*/buildEventTimes removidos'
+        'v1.8/v1.10: constantes BOLT_*/NUKE_DAZE_* em shared/rules.js (aviso 2 s, base 5 s, piso 2 s, decay 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150%, −30%, Shock 1 s/3 s/50%, modo difícil stun 2 s / lentidão 5 s / decay 0,6, sem BOLT_WEAK_BELOW, Atordoamento 3 s 1%–20%) e GEM_*/buildEventTimes removidos'
       );
       assert(
         s90.firstMarkAt === 22500 && s90.strikes.length === 28 &&
@@ -4650,10 +4886,10 @@ async function testV18VoltaicBolt() {
       evC.idx = 0; evC.gust = null; evC.pending = []; camp.fx = [];
       const ce0 = snaps(camp, NOW0).event;
       assert(
-        defaultPlan.length >= 3 && defaultPlan[0].startAt === 16200 &&
+        defaultPlan.length >= 6 && defaultPlan[0].startAt === 10800 &&
           defaultPlan.every((g, i) => g.speed >= 0.06 && g.speed <= 0.10 && g.durationMs >= 2600 && g.durationMs <= 4200 &&
-            g.endAt <= 87000 && (i === 0 || g.startAt - defaultPlan[i - 1].endAt >= 9000)),
-        'v1.9: rodada real de Campos Gramados (1:30) nasce com plano aleatório de Rajadas de Vento (1ª em 16,2 s, pico 0,06–0,10 px/ms, 2,6–4,2 s, fim ≤ 87 s, intervalo ≥ 9 s)'
+            g.endAt <= 87000 && (i === 0 || g.startAt - defaultPlan[i - 1].endAt >= 5000)),
+        'v1.9: rodada real de Campos Gramados (1:30) nasce com plano aleatório de Rajadas de Vento (1ª em 10,8 s, pico 0,06–0,10 px/ms, 2,6–4,2 s, 6–10 rajadas, fim ≤ 87 s, intervalo ≥ 5 s)'
       );
       assert(
         ce0 && ce0.kind === 'meadow-gust' && ce0.name === 'Rajada de Vento' && ce0.strikes &&
@@ -4780,31 +5016,33 @@ async function testV18VoltaicBolt() {
         'v1.8: 36 sorteios uniformes ficam todos em 1..13 × 1..11 e podem cair em casa com tijolo (alvo aceita qualquer casa do miolo)'
       );
 
-      // Forte × fraco no impacto, com o fechamento em anéis rodando junto.
+      // Impacto sempre em cruz de 5 casas em qualquer tamanho de miolo
+      // (13×11, 11×9, 9×7, 7×5 e 5×5), com o fechamento em anéis rodando
+      // junto: não existe mais raio fraco (`weak` é sempre false).
       const r2 = mkRoom('arena-voltaica', 90);
       const [k1, k2] = startRoom(r2, NOW0, [['k1', 'maga'], ['k2', 'neve']]);
       place(k1, 2, 2); place(k2, 12, 10);
       r2.fx = [];
-      // 1) 24,5 s: miolo 13×11 → forte.
+      // 1) 24,5 s: miolo 13×11 → cruz.
       queueBolt(r2, 8, 6, 24500, 1);
       S.updateArenaEvents(r2, NOW0 + 24500);
       let fx = boltFx(r2);
       assert(
         fx.length === 1 && fx[0].weak === false && fx[0].cells.length === 5 &&
           ['8,6', '9,6', '7,6', '8,7', '8,5'].every((k) => fx[0].cells.some((c) => c.x + ',' + c.y === k)),
-        'v1.8: com miolo 13×11 o impacto é FORTE — cruz de alcance 1 com 5 casas [alvo, +x, −x, +y, −y]'
+        'v1.10: com miolo 13×11 o impacto é sempre em cruz de alcance 1 com 5 casas [alvo, +x, −x, +y, −y] (weak false)'
       );
-      // 2) 32 s: 1 anel fechado (11×9) → ainda forte.
+      // 2) 32 s: 1 anel fechado (11×9) → cruz.
       queueBolt(r2, 8, 6, 32000, 0.4);
       S.updateArenaEvents(r2, NOW0 + 32000);
       fx = boltFx(r2);
       assert(
         fx.length === 2 && fx[1].weak === false && fx[1].cells.length === 5 && r2.events.bounds.l === 2 && r2.events.bounds.r === 12 &&
           r2.events.bounds.t === 2 && r2.events.bounds.b === 10,
-        'v1.8: miolo 11×9 (1 anel fechado) ainda é FORTE — cruz de 5 casas'
+        'v1.10: miolo 11×9 (1 anel fechado) continua em cruz de 5 casas (weak false)'
       );
-      // 3) 49,999 s (miolo 9×7) → forte; 4) 50,000 s (3º anel fecha antes do
-      //    raio no mesmo tick → 7×5) → fraco, só o alvo.
+      // 3) 49,999 s (miolo 9×7) → cruz; 4) 50,000 s (3º anel fecha antes do
+      //    raio no mesmo tick → 7×5) → continua cruz de 5 casas.
       queueBolt(r2, 8, 5, 49999, 0.4);
       queueBolt(r2, 9, 5, 50000, 0.4);
       S.updateArenaEvents(r2, NOW0 + 49999);
@@ -4812,23 +5050,25 @@ async function testV18VoltaicBolt() {
       assert(
         fx.length === 3 && fx[2].x === 8 && fx[2].weak === false && fx[2].cells.length === 5 && r2.events.bounds.l === 3 && r2.events.bounds.r === 11 &&
           r2.events.bounds.t === 3 && r2.events.bounds.b === 9,
-        'v1.8: miolo 9×7 (2 anéis) ainda é FORTE — limite exato de largura/altura ≥ 7'
+        'v1.10: miolo 9×7 (2 anéis) em cruz de 5 casas (weak false)'
       );
       S.updateArenaEvents(r2, NOW0 + 50000);
       fx = boltFx(r2);
       assert(
-        fx.length === 4 && fx[3].x === 9 && fx[3].y === 5 && fx[3].weak === true && fx[3].cells.length === 1 && fx[3].cells[0].x === 9 && fx[3].cells[0].y === 5 &&
+        fx.length === 4 && fx[3].x === 9 && fx[3].y === 5 && fx[3].weak === false && fx[3].cells.length === 5 &&
+          fx[3].cells.map((c) => c.x + ',' + c.y).join(' ') === '9,5 10,5 8,5 9,6 9,4' &&
           r2.events.bounds.l === 4 && r2.events.bounds.r === 10 && r2.events.bounds.t === 4 && r2.events.bounds.b === 8,
-        'v1.8: 7×5 (3º anel fechado no mesmo tick) torna o impacto FRACO — só a casa alvo (cells 1), decisão pelos bounds do instante do impacto'
+        'v1.10: 7×5 (3º anel fechado no mesmo tick) NÃO tem mais raio fraco — impacto em cruz de 5 casas (alvo/+x/−x/+y/−y, weak false)'
       );
-      // 5) 65 s: 5×5 → fraco, só o alvo.
+      // 5) 65 s: 5×5 → cruz de 5 casas.
       queueBolt(r2, 6, 6, 65000, 0.4);
       S.updateArenaEvents(r2, NOW0 + 65000);
       fx = boltFx(r2);
       assert(
-        fx.length === 5 && fx[4].weak === true && fx[4].cells.length === 1 && r2.events.bounds.l === 5 && r2.events.bounds.r === 9 &&
-          r2.events.bounds.t === 4 && r2.events.bounds.b === 8,
-        'v1.8: miolo 5×5 (4 anéis) é FRACO — só a casa alvo, sem cruz'
+        fx.length === 5 && fx[4].weak === false && fx[4].cells.length === 5 &&
+          fx[4].cells.map((c) => c.x + ',' + c.y).join(' ') === '6,6 7,6 5,6 6,7 6,5' &&
+          r2.events.bounds.l === 5 && r2.events.bounds.r === 9 && r2.events.bounds.t === 4 && r2.events.bounds.b === 8,
+        'v1.10: miolo 5×5 (4 anéis) também é cruz de 5 casas (weak false) — o raio não tem mais versão fraca'
       );
 
       // Bounds projetados e área auxiliar usada pela IA dos bots.
@@ -4843,10 +5083,14 @@ async function testV18VoltaicBolt() {
       );
       const areaA = S.boltAreaForStrike(pr, { x: 8, y: 6, at: NOW0 + 41000 });
       const areaB = S.boltAreaForStrike(pr, { x: 8, y: 6, at: NOW0 + 51000 });
+      const areaE = S.boltAreaForStrike(pr, { x: 0, y: 0, at: NOW0 + 1000 });
       assert(
         areaA.length === 5 && areaA.some(([x, y]) => x === 8 && y === 6) && areaA.some(([x, y]) => x === 7 && y === 6) &&
-          areaB.length === 1 && areaB[0][0] === 8 && areaB[0][1] === 6,
-        'v1.8: boltAreaForStrike devolve a cruz (5) quando o impacto projetado é forte (9×7) e só o alvo (1) quando é fraco (7×5)'
+          areaA.map(([x, y]) => x + ',' + y).join(' ') === '8,6 9,6 7,6 8,7 8,5' &&
+          areaB.length === 5 && areaB.some(([x, y]) => x === 7 && y === 6) && areaB.some(([x, y]) => x === 9 && y === 6) &&
+          areaB.some(([x, y]) => x === 8 && y === 7) && areaB.some(([x, y]) => x === 8 && y === 5) &&
+          areaE.length === 3 && areaE.every(([x, y]) => x >= 0 && y >= 0 && x < S.COLS && y < S.ROWS),
+        'v1.10: boltAreaForStrike devolve sempre a cruz de 5 casas (9×7 e 7×5) recortada nos limites do mapa (canto (0,0) → 3 casas)'
       );
 
       // Alvo marcado continua válido se o anel fechar a casa antes do impacto.
@@ -4863,7 +5107,160 @@ async function testV18VoltaicBolt() {
       assert(
         sealedNow && fxSealed.length === 1 && fxSealed[0].x === 1 && fxSealed[0].y === 5 && fxSealed[0].weak === false && fxSealed[0].cells.length === 5 &&
           cellsSealed === '0,5 1,4 1,5 1,6 2,5' && rc.map[5][1] === S.T_WALL && q1.alive && q2.alive,
-        'v1.8: alvo marcado em (1,5) continua válido mesmo depois de o anel fechar a casa (vira parede em 30 s); aos 30,5 s o raio forte cai ali com cruz recortada no mapa e nada muda no tabuleiro'
+        'v1.8/v1.10: alvo marcado em (1,5) continua válido mesmo depois de o anel fechar a casa (vira parede em 30 s); aos 30,5 s o raio cai ali com cruz de 5 casas recortada no mapa (5 casas, weak false) e nada muda no tabuleiro'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // B2) v1.10: Modo difícil do Raio (`room.settings.difficulty === 'hard'`):
+    //     cronograma com decaimento 0,6 (mais raios, piso 0,4 mais cedo),
+    //     Shock 2 s × p de stun + 5 s × p de lentidão, sala gera o plano hard
+    //     no startMatch, cruz de 5 casas também em 7×5/5×5 (alvo mata não-Robô
+    //     e Robô em CD; Robô fora do CD absorve; adjacente leva Shock).
+    // -----------------------------------------------------------------------
+    {
+      // (a) Cronograma hard: 1:30 → 34 raios (contra 28 no normal), 1ª
+      //     marcação em T/6 (mais cedo que T/4 do normal), 1º impacto em
+      //     T/6 + 2 s, intervalos max(2000, 5000×p) com p(n) =
+      //     max(0,4, 0,6^n), último ≤ T − 3 s.
+      const s90h = RULES.buildBoltSchedule(90000, 'hard');
+      const s90n = RULES.buildBoltSchedule(90000);
+      const hardSchedOk = (sc, limit) =>
+        sc.firstMarkAt === limit / 6 && sc.strikes[0].at === limit / 6 + 2000 && sc.strikes[0].potency === 1 &&
+        sc.strikes.every((st) => st.markAt === st.at - 2000 && st.potency >= 0.4 && st.potency <= 1 && st.at <= limit - 3000) &&
+        sc.strikes.every((st, i) => Math.abs(st.potency - Math.round(Math.max(0.4, Math.pow(0.6, i)) * 1e6) / 1e6) < 1e-9) &&
+        sc.strikes.every((st, i) => i === 0 || Math.abs((st.at - sc.strikes[i - 1].at) - Math.max(2000, 5000 * sc.strikes[i - 1].potency)) < 1e-6);
+      const s120h = RULES.buildBoltSchedule(120000, 'hard');
+      assert(
+        RULES.BOLT_HARD_FIRST_DIV === 6 && RULES.BOLT_HARD_FIRST_FRAC === 1 / 6 &&
+          s90h.firstMarkAt === 15000 && s90h.strikes.length === 34 && s90h.strikes.length > s90n.strikes.length &&
+          s90h.strikes[0].at === 17000 && s90h.strikes[0].at < s90n.strikes[0].at &&
+          s90h.strikes[0].markAt === 15000 && s90h.strikes[0].potency === 1 &&
+          s90h.strikes[1].at === 22000 && s90h.strikes[1].potency === 0.6 &&
+          s90h.strikes[2].at === 25000 && s90h.strikes[2].potency === 0.4 &&
+          s90h.strikes[33].at === 87000 && s90h.strikes[33].potency === 0.4 &&
+          hardSchedOk(s90h, 90000) && hardSchedOk(s120h, 120000) && s120h.firstMarkAt === 20000 &&
+          s120h.strikes[0].at === 22000 && s120h.strikes[2].at === 30000 && s120h.strikes.length === 46 &&
+          s120h.strikes[45].at === 116000 &&
+          RULES.buildBoltSchedule(90000, 'normal').firstMarkAt === 22500 &&
+          RULES.buildBoltSchedule(90000, 'normal').strikes.length === 28 && RULES.buildBoltSchedule(90000, 'medium').strikes.length === 28 &&
+          RULES.buildBoltSchedule(90000, undefined).strikes.length === 28 &&
+          RULES.buildBoltSchedule(90000, undefined).firstMarkAt === 22500,
+        'v1.10/v1.11 (hard): buildBoltSchedule(90000, "hard") → 34 raios (normal 28), 1ª marca em T/6 = 15 s e 1º impacto em 17 s (normal 22,5 s/24,5 s), 2º em 22 s (p 0,6), 3º em 25 s (p 0,4 piso) e depois de 2 em 2 s até 87 s; intervalos max(2 s, 5 s×p) com decay 0,6, piso 0,4 e último ≤ T−3 s; 2:00 hard → marca 20 s, 1º impacto 22 s, 2º 27 s, 3º 30 s e depois de 2 em 2 s até 116 s, 46 raios'
+      );
+
+      // (b) Sala com room.settings.difficulty = 'hard': S.startMatch gera o
+      //     cronograma hard em room.events e o snapshot traz event.difficulty.
+      const rh = mkRoom('arena-voltaica', 90);
+      rh.settings.difficulty = 'hard';
+      const [hh1, hh2] = [human(rh, 'hh1', 'maga'), human(rh, 'hh2', 'neve')];
+      S.startMatch(rh, NOW0);
+      const evH = S.snapshot(rh, NOW0).event;
+      assert(
+        evH && evH.kind === 'voltaic-gem' && evH.difficulty === 'hard' && evH.strikes &&
+          evH.strikes.total === 34 && evH.strikes.nextIn === 17000 && evH.strikes.warnMs === 2000 && evH.strikes.placed === 0 &&
+          rh.events.difficulty === 'hard' && rh.events.hard === true && rh.events.plan.length === 34 &&
+          rh.events.plan.every((st, i) => st.at === s90h.strikes[i].at && st.markAt === s90h.strikes[i].markAt && st.potency === s90h.strikes[i].potency),
+        'v1.10/v1.11 (hard): sala com room.settings.difficulty = "hard" — S.startMatch gera room.events.plan com os 34 raios hard (at/markAt/potency iguais a buildBoltSchedule(90000, "hard")), ev.difficulty/ev.hard = "hard"/true e snapshot event.difficulty === "hard" com strikes.total 34 e nextIn 17000'
+      );
+      const rn = mkRoom('arena-voltaica', 90);
+      human(rn, 'nn1', 'maga'); human(rn, 'nn2', 'neve');
+      S.startMatch(rn, NOW0);
+      const evN = S.snapshot(rn, NOW0).event;
+      assert(
+        evN && evN.difficulty === 'normal' && evN.strikes.total === 28 && rn.events.difficulty === 'normal' && rn.events.hard === false &&
+          rn.events.plan.length === 28 && rn.events.plan.every((st, i) => st.at === s90n.strikes[i].at && st.potency === s90n.strikes[i].potency),
+        'v1.10: sala sem dificuldade (ou normal) mantém os 28 raios do cronograma normal, ev.difficulty === "normal", ev.hard === false e snapshot event.difficulty === "normal"'
+      );
+
+      // (c) Shock no modo difícil: stun 2 s × p e lentidão 5 s × p; no normal
+      //     continua 1 s × p e 3 s × p. Sempre com fator 1 − 0,5p.
+      const shockProbe = (diff, potency, px, py) => {
+        const r = mkRoom('arena-voltaica', 180);
+        if (diff) r.settings.difficulty = diff;
+        const [v] = startRoom(r, NOW0, [['v', 'maga']]);
+        place(v, px, py);
+        const T0 = NOW0 + 5000;
+        queueBolt(r, 8, 6, 5000, potency);
+        S.updateArenaEvents(r, T0);
+        return { snap: snapP(r, 'v', T0), p: v, r, T0 };
+      };
+      const hp1 = shockProbe('hard', 1, 9, 6);
+      const hp04 = shockProbe('hard', 0.4, 8, 7);
+      const np1 = shockProbe(null, 1, 9, 6);
+      const np04 = shockProbe('normal', 0.4, 8, 5);
+      assert(
+        hp1.snap.stunLeft === 2000 && hp1.snap.shockLeft === 5000 && Math.abs(hp1.snap.shockSlow - 0.5) < 1e-9 &&
+          Math.abs(S.speedMultFor(hp1.p, hp1.T0 + 100) - 0.5) < 1e-9 && Math.abs(S.speedMultFor(hp1.p, hp1.T0 + 2000) - 0.5) < 1e-9 &&
+          Math.abs(S.speedMultFor(hp1.p, hp1.T0 + 4999) - 0.5) < 1e-9 && S.speedMultFor(hp1.p, hp1.T0 + 5000) === 1 &&
+          hp04.snap.stunLeft === 800 && hp04.snap.shockLeft === 2000 && Math.abs(hp04.snap.shockSlow - 0.2) < 1e-9,
+        'v1.10 (hard): Shock no modo difícil p=1 → stunLeft 2000 e shockLeft 5000 (lentidão 0,5× até 5 s); p=0,4 → stunLeft 800 e shockLeft 2000 (fator 0,2)'
+      );
+      assert(
+        np1.snap.stunLeft === 1000 && np1.snap.shockLeft === 3000 && Math.abs(np1.snap.shockSlow - 0.5) < 1e-9 &&
+          np04.snap.stunLeft === 400 && np04.snap.shockLeft === 1200 && Math.abs(np04.snap.shockSlow - 0.2) < 1e-9,
+        'v1.10: no modo normal o Shock continua 1000/3000 (p=1, fator 0,5) e 400/1200 (p=0,4, fator 0,2)'
+      );
+
+      // (d/e) Modo difícil em miolo 7×5 e 5×5: o impacto é cruz de 5 casas
+      //       (não-Robô adjacente leva Shock hard), o não-Robô no alvo morre
+      //       (cause bolt) e o Robô no alvo (fora do CD) absorve.
+      const d75 = mkRoom('arena-voltaica', 90);
+      d75.settings.difficulty = 'hard';
+      const [dNeve, dMaga] = startRoom(d75, NOW0, [['dn', 'neve'], ['dm', 'maga']]);
+      d75.events.plan = []; d75.events.pending = []; d75.events.idx = 0; d75.events.placed = 0;
+      place(dMaga, 6, 5); place(dNeve, 7, 5);
+      d75.fx = [];
+      queueBolt(d75, 6, 5, 51000, 1);
+      S.updateArenaEvents(d75, NOW0 + 51000);
+      const fx75 = boltFx(d75);
+      const snDN = snapP(d75, 'dn', NOW0 + 51000);
+      const dieDM = d75.fx.find((f) => f.k === 'die' && f.id === 'dm');
+      assert(
+        d75.events.bounds.l === 4 && d75.events.bounds.r === 10 && d75.events.bounds.t === 4 && d75.events.bounds.b === 8 &&
+          fx75.length === 1 && fx75[0].weak === false && fx75[0].cells.length === 5 &&
+          fx75[0].cells.map((c) => c.x + ',' + c.y).join(' ') === '6,5 7,5 5,5 6,6 6,4' &&
+          dMaga.alive === false && dieDM && dieDM.cause === 'bolt' && dieDM.x === 6 && dieDM.y === 5 &&
+          dNeve.alive === true && snDN.stunLeft === 2000 && snDN.shockLeft === 5000 && Math.abs(snDN.shockSlow - 0.5) < 1e-9,
+        'v1.10 (hard, 7×5): no miolo 7×5 o raio mantém a cruz de 5 casas (alvo/+x/−x/+y/−y), mata o não-Robô no alvo (die cause bolt) e aplica Shock hard p=1 (stun 2000, lentidão 5000) no não-Robô adjacente'
+      );
+
+      const d55 = mkRoom('arena-voltaica', 90);
+      d55.settings.difficulty = 'hard';
+      const [d55Neve, d55Maga] = startRoom(d55, NOW0, [['e55n', 'neve'], ['e55m', 'maga']]);
+      place(d55Maga, 6, 6); place(d55Neve, 6, 7);
+      d55.fx = [];
+      queueBolt(d55, 6, 6, 61000, 0.4);
+      S.updateArenaEvents(d55, NOW0 + 61000);
+      const fx55 = boltFx(d55);
+      const sn55 = snapP(d55, 'e55n', NOW0 + 61000);
+      const die55 = d55.fx.find((f) => f.k === 'die' && f.id === 'e55m');
+      assert(
+        d55.events.bounds.l === 5 && d55.events.bounds.r === 9 && d55.events.bounds.t === 4 && d55.events.bounds.b === 8 &&
+          fx55.length === 1 && fx55[0].weak === false && fx55[0].cells.length === 5 &&
+          fx55[0].cells.map((c) => c.x + ',' + c.y).join(' ') === '6,6 7,6 5,6 6,7 6,5' &&
+          d55Maga.alive === false && die55 && die55.cause === 'bolt' && die55.x === 6 && die55.y === 6 &&
+          d55Neve.alive === true && sn55.stunLeft === 800 && sn55.shockLeft === 2000 && Math.abs(sn55.shockSlow - 0.2) < 1e-9,
+        'v1.10 (hard, 5×5): no miolo 5×5 o raio mantém a cruz de 5 casas, mata o não-Robô no alvo (die cause bolt) e o não-Robô adjacente leva Shock hard p=0,4 (stun 800, lentidão 2000)'
+      );
+
+      const dRb = mkRoom('arena-voltaica', 90);
+      dRb.settings.difficulty = 'hard';
+      const [dRobo, dNear] = startRoom(dRb, NOW0, [['drb', 'robo'], ['dnr', 'maga']]);
+      place(dRobo, 6, 6); place(dNear, 7, 6);
+      dRb.fx = [];
+      queueBolt(dRb, 6, 6, 51000, 1);
+      S.updateArenaEvents(dRb, NOW0 + 51000);
+      const fxRb = boltFx(dRb);
+      const snRb = snapP(dRb, 'drb', NOW0 + 51000);
+      const snNear = snapP(dRb, 'dnr', NOW0 + 51000);
+      assert(
+        dRb.events.bounds.l === 4 && dRb.events.bounds.r === 10 && dRb.events.bounds.t === 4 && dRb.events.bounds.b === 8 &&
+          fxRb.length === 1 && fxRb[0].robotHit === true && fxRb[0].weak === false && fxRb[0].cells.length === 5 &&
+          dRobo.alive === true && snRb.supercharged && snRb.supercharged.total === 6000 && snRb.supercharged.left === 6000 &&
+          snRb.boltCdLeft === 12000 && !dRb.fx.some((f) => f.k === 'die') &&
+          dNear.alive === true && snNear.stunLeft === 2000 && snNear.shockLeft === 5000,
+        'v1.10 (hard, 7×5): no modo difícil o Robô fora do CD no alvo do raio em miolo 7×5 absorve (Supercharged 6000 ms, CD 12000 ms, robotHit true) e o não-Robô adjacente da cruz leva Shock hard (stun 2000, lentidão 5000)'
       );
     }
 
@@ -5731,7 +6128,7 @@ async function testV18VoltaicBolt() {
           dieA && dieA.cause === 'bolt' && dieA.x === 8 && dieA.y === 6 && dieA.color === neve.color &&
           maga.alive && sMaga.stunLeft === 1000 && sMaga.shockLeft === 3000 && Math.abs(sMaga.shockSlow - 0.5) < 1e-9 &&
           sMaga.boltCdLeft === 0 && sFar.alive && sFar.stunLeft === 0 && sFar.shockLeft === 0 && sFar.supercharged === null,
-        'v1.9: raio forte com alvo (8,6) mata o não-Robô na casa alvo (fx die cause bolt, em (8,6) com a cor do jogador) e mantém o Shock p=1 no bloco adjacente (9,6); quem está fora da cruz não é afetado'
+        'v1.9: raio com alvo (8,6) mata o não-Robô na casa alvo (fx die cause bolt, em (8,6) com a cor do jogador) e mantém o Shock p=1 no bloco adjacente (9,6); quem está fora da cruz não é afetado'
       );
 
       // I2) Robô absorve (CD = 12 s) → na cruz durante o CD leva Shock e o
@@ -5822,8 +6219,8 @@ async function testV18VoltaicBolt() {
   }
 }
 
-async function testV17RenderLock() {
-  console.log('\n[22] v1.7.0: Render real bloqueia Campos Gramados (healthz/api maps + criar/alterar sala)');
+async function testV18ReleaseUnlock() {
+  console.log('\n[22] v1.8.0: Campos Gramados liberado no Render (sem bloqueio de mapa; healthz/api maps + criar/alterar sala)');
   const PORT3 = 3997;
   const BASE3 = `http://127.0.0.1:${PORT3}`;
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
@@ -5838,16 +6235,16 @@ async function testV17RenderLock() {
   try {
     const health = await waitHealth(BASE3, 8000);
     assert(
-      health.version === '1.7.2' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.join(',') === 'campos-gramados' &&
+      health.version === '1.8.0' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
         health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
-      'v1.7.0: /healthz do servidor Render expõe lockedMapIds ["campos-gramados"] e versão 1.7.2'
+      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.8.0 e os dois mapas'
     );
     const mapsRes = await fetch(BASE3 + '/api/maps');
     const mapsJson = await mapsRes.json();
     assert(
       mapsRes.ok && mapsJson.defaultMapId === 'arena-voltaica' && Array.isArray(mapsJson.lockedMapIds) &&
-        mapsJson.lockedMapIds.join(',') === 'campos-gramados' && mapsJson.maps.length === 2,
-      'v1.7.0: /api/maps no Render informa lockedMapIds com campos-gramados'
+        mapsJson.lockedMapIds.length === 0 && mapsJson.maps.length === 2,
+      'v1.8.0: /api/maps no Render não bloqueia nenhum mapa (lockedMapIds vazio)'
     );
     const a = await TestClient.connect(url);
     a.send({
@@ -5856,14 +6253,14 @@ async function testV17RenderLock() {
     });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Rita');
     assert(
-      ja.settings && ja.settings.mapId === 'arena-voltaica',
-      'v1.7.0: criar sala pedindo campos-gramados no Render cai para arena-voltaica (makeSettings)'
+      ja.settings && ja.settings.mapId === 'campos-gramados',
+      'v1.8.0: criar sala pedindo campos-gramados no Render mantém campos-gramados (makeSettings)'
     );
     a.send({ t: 'settings', settings: { mapId: 'campos-gramados', timeLimitSec: 120 } });
-    const locked = await a.waitFor((m) => m.t === 'room' && m.settings && m.settings.timeLimitSec === 120, 2500, 'sala após settings');
+    const changed = await a.waitFor((m) => m.t === 'room' && m.settings && m.settings.timeLimitSec === 120, 2500, 'sala após settings');
     assert(
-      locked.settings && locked.settings.mapId === 'arena-voltaica' && locked.settings.timeLimitSec === 120,
-      'v1.7.0: alterar mapa para campos-gramados no Render é recusado e cai para arena-voltaica (settings)'
+      changed.settings && changed.settings.mapId === 'campos-gramados' && changed.settings.timeLimitSec === 120,
+      'v1.8.0: alterar mapa para campos-gramados no Render é aceito e mantém campos-gramados (settings)'
     );
     a.close();
   } catch (err) {
@@ -5899,8 +6296,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=45/.test(htmlText) && /game\.js\?v=45/.test(htmlText), 'assets do HTML usam cache-busting ?v=45 (v1.9)');
-    assert(/id="versionTag"[^>]*>v1\.7\.2<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.7.2');
+    assert(/style\.css\?v=54/.test(htmlText) && /game\.js\?v=54/.test(htmlText), 'assets do HTML usam cache-busting ?v=54 (v1.8.0)');
+    assert(/id="versionTag"[^>]*>v1\.8\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.8.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -6065,11 +6462,12 @@ async function main() {
     const arenaEventsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
     const mapsSrc0 = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
     assert(
-      /const REAL_RENDER_SERVER =/.test(serverSource) && /process\.env\.RENDER === 'true'/.test(serverSource) &&
-        /const LOCKED_MAP_IDS = REAL_RENDER_SERVER \? \['campos-gramados'\] : \[\];/.test(serverSource) &&
+      !/REAL_RENDER_SERVER/.test(serverSource) && /const LOCKED_MAP_IDS = \[\];/.test(serverSource) &&
         /lockedMapIds: LOCKED_MAP_IDS/.test(serverSource) && /mapId: allowedMapId\(s\.mapId\)/.test(serverSource) &&
-        /if \(raw\.mapId !== undefined\) next\.mapId = allowedMapId\(raw\.mapId\)/.test(serverSource),
-      'v1.7.0: servidor bloqueia Campos Gramados no Render real (healthz/api maps, makeSettings e settings) e mantém o mapa liberado fora do Render'
+        /if \(raw\.mapId !== undefined\) next\.mapId = allowedMapId\(raw\.mapId\)/.test(serverSource) &&
+        !/onrender\.com/i.test(gameJsText) && /lockedMaps: \{\}/.test(gameJsText) &&
+        /for \(const id of h\.lockedMapIds\) next\[cleanMapId\(id\)\] = true;/.test(gameJsText),
+      'v1.8.0: Campos Gramados liberado — servidor sem bloqueio por Render (LOCKED_MAP_IDS vazio) e cliente sem pré-bloqueio por host onrender.com, mantendo allowedMapId, lockedMaps e a leitura de lockedMapIds do /healthz'
     );
     assert(
       ['active: new Set()', 'this.active.delete(handle);', 'stopAll(fade) {', "defeatNode = this.play('loseGame')", 'Sound.stopAll(0);', 'Sound.stopDefeat(0);', 'Sound.stopVictory(0);', 'isMapLocked(cfg.mapId)', 'isMapLocked(mapId)'].every((needle) => gameJsText.includes(needle)),
@@ -6684,15 +7082,198 @@ async function main() {
     );
     const sonsDir = path.join(__dirname, '..', 'public', 'assets', 'audio');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
-    let sonsOk = sonFiles.length === 23 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
+    let sonsOk = sonFiles.length === 25 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
       sonFiles.includes('som_ligar.ogg') && !sonFiles.includes('som_desligar.ogg') &&
-      sonFiles.includes('raio_atingir.ogg') && sonFiles.includes('trovao.ogg');
+      sonFiles.includes('raio_atingir.ogg') && sonFiles.includes('trovao.ogg') &&
+      sonFiles.includes('rajada_vento.ogg') &&
+      sonFiles.includes('bombarena_campos_gramados.ogg');
     for (const f of sonFiles) {
       const r = await fetch(BASE + '/assets/audio/' + encodeURIComponent(f));
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 23 OGG de public/assets/audio (sem som_desligar.ogg, com tick.ogg, alerta_troca.ogg, raio_atingir.ogg e trovao.ogg) ficam disponíveis em /assets/audio/*.ogg');
+    assert(sonsOk, 'os 25 OGG de public/assets/audio (sem som_desligar.ogg, com tick.ogg, alerta_troca.ogg, raio_atingir.ogg, trovao.ogg, rajada_vento.ogg e a trilha própria bombarena_campos_gramados.ogg) ficam disponíveis em /assets/audio/*.ogg');
+    // Trilha própria de Campos Gramados ("Brisa entre Flores"): OGG Vorbis
+    // 44,1 kHz estéreo com 48 compassos a 108 BPM = 4 704 000 amostras exatas
+    // (106,667 s em loop perfeito). O header de identificação Vorbis traz
+    // canais/taxa e a última página Ogg traz a posição de granulo final.
+    const meadowOggRes = await fetch(BASE + '/assets/audio/bombarena_campos_gramados.ogg');
+    const meadowOggBody = Buffer.from(await meadowOggRes.arrayBuffer());
+    const meadowHdr = meadowOggRes.ok && /audio\/ogg/.test(meadowOggRes.headers.get('content-type') || '') &&
+      meadowOggBody.length > 1000000 && meadowOggBody.toString('latin1', 0, 4) === 'OggS';
+    let meadowRate = 0, meadowCh = 0, meadowLastGranule = -1, meadowEnd = -1;
+    if (meadowHdr) {
+      const idOff = 27 + meadowOggBody[26];
+      meadowCh = meadowOggBody[idOff + 11];
+      meadowRate = meadowOggBody.readUInt32LE(idOff + 12);
+      for (let off = 0; off + 27 <= meadowOggBody.length; ) {
+        if (meadowOggBody.toString('latin1', off, off + 4) !== 'OggS') break;
+        const nseg = meadowOggBody[off + 26];
+        let lac = 0;
+        for (let i = 0; i < nseg; i++) lac += meadowOggBody[off + 27 + i];
+        meadowLastGranule = Number(meadowOggBody.readBigInt64LE(off + 6));
+        off += 27 + nseg + lac;
+        meadowEnd = off;
+      }
+    }
+    assert(
+      meadowHdr && meadowCh === 2 && meadowRate === 44100 && meadowEnd === meadowOggBody.length &&
+        meadowLastGranule === (48 * 4 * 60 * 44100) / 108,
+      'trilha própria de Campos Gramados (bombarena_campos_gramados.ogg): OGG Vorbis 44,1 kHz estéreo com 48 compassos a 108 BPM = 4 704 000 amostras (106,667 s), header OggS e páginas íntegras até o fim'
+    );
+    // v1.9: ventania da Rajada de Vento (Campos Gramados) — OGG próprio em
+    // loop exato de 5,0 s (220 500 amostras, 44,1 kHz mono, Vorbis), fonte
+    // reprodutível em sons/fontes/gerar_rajada_vento.py e integração presa ao
+    // estado da rajada (event.gust.active/left/durationMs/power).
+    const gustOggRes = await fetch(BASE + '/assets/audio/rajada_vento.ogg');
+    const gustOggBody = Buffer.from(await gustOggRes.arrayBuffer());
+    const gustHdrOk = gustOggRes.ok && /audio\/ogg/.test(gustOggRes.headers.get('content-type') || '') &&
+      gustOggBody.length > 20000 && gustOggBody.toString('latin1', 0, 4) === 'OggS';
+    let gustCh = 0, gustRate = 0, gustLastGranule = -1, gustEnd = -1, gustVorbis = false;
+    if (gustHdrOk) {
+      const idOff = 27 + gustOggBody[26];
+      gustCh = gustOggBody[idOff + 11];
+      gustRate = gustOggBody.readUInt32LE(idOff + 12);
+      gustVorbis = gustOggBody[idOff] === 1 && gustOggBody.toString('latin1', idOff + 1, idOff + 7) === 'vorbis';
+      for (let off = 0; off + 27 <= gustOggBody.length; ) {
+        if (gustOggBody.toString('latin1', off, off + 4) !== 'OggS') break;
+        const nseg = gustOggBody[off + 26];
+        let lac = 0;
+        for (let i = 0; i < nseg; i++) lac += gustOggBody[off + 27 + i];
+        gustLastGranule = Number(gustOggBody.readBigInt64LE(off + 6));
+        off += 27 + nseg + lac;
+        gustEnd = off;
+      }
+    }
+    assert(
+      gustHdrOk && gustVorbis && gustCh === 1 && gustRate === 44100 && gustEnd === gustOggBody.length &&
+        gustLastGranule === 5 * 44100,
+      'v1.9: rajada_vento.ogg é servido em /assets/audio como OGG Vorbis 44,1 kHz mono, loop exato de 5,0 s (220 500 amostras), header OggS/Vorbis e páginas íntegras até o fim'
+    );
+    const gerarVentoPath = path.join(__dirname, '..', 'sons', 'fontes', 'gerar_rajada_vento.py');
+    const gerarVentoSrc = fs.existsSync(gerarVentoPath) ? fs.readFileSync(gerarVentoPath, 'utf8') : '';
+    assert(
+      /def sintetizar\(\)/.test(gerarVentoSrc) && /def gerar_rajada_vento\(wav=False\)/.test(gerarVentoSrc) &&
+        /OUT_OGG = ROOT \/ "public" \/ "assets" \/ "audio" \/ "rajada_vento\.ogg"/.test(gerarVentoSrc) &&
+        /--wav/.test(gerarVentoSrc) && /LOOP_SECONDS = 5\.0/.test(gerarVentoSrc),
+      'v1.9: fonte reprodutível da ventania em sons/fontes/gerar_rajada_vento.py (sintetizar() + gerar_rajada_vento() → public/assets/audio/rajada_vento.ogg, loop de 5,0 s)'
+    );
+    assert(
+      /gust:\s*'assets\/audio\/rajada_vento\.ogg'/.test(gameJsText) &&
+        /gust:\s*0\.6,/.test(gameJsText) &&
+        /function gustAudioTarget\(now\) \{\s*if \(typeof document !== 'undefined' && document\.hidden\) return 0;\s*const snap = S\.snap;\s*if \(S\.screen !== 'game' \|\| !snap \|\| snap\.phase !== 'playing'\) return 0;\s*const g = snap\.event && snap\.event\.gust;\s*if \(!g \|\| !g\.active\) return 0;\s*const elapsed = Math\.max\(0, now - S\.snapAt\);\s*const rem = \(g\.left \|\| 0\) - elapsed;\s*if \(rem <= 0\) return 0;[\s\S]*?return gustEnv\(age, dur\) \* \(0\.55 \+ 0\.45 \* power\);/.test(gameJsText) &&
+        /Sound\.setGust\(gustAudioTarget\(now\)\);/.test(gameJsText) &&
+        /setGust\(level\) \{[\s\S]*?AudioState\.sfxAudible\(\)[\s\S]*?src\.loop = true;[\s\S]*?g\.connect\(this\.sfxBus \|\| this\.master\);[\s\S]*?g\.setTargetAtTime\(this\.gustGain\(lvl\), t, 0\.07\);/.test(gameJsText) &&
+        /stopAllLoops\(fade\) \{\s*this\.stopMusic\(fade\);\s*this\.stopVictory\(fade\);\s*this\.stopDefeat\(fade\);\s*this\.stopGust\(fade\);\s*\}/.test(gameJsText) &&
+        /if \(name === 'gust' && this\.gustWanted && !this\.gustNode\) this\.setGust\(this\.gustLevel\);/.test(gameJsText) &&
+        /document\.addEventListener\('visibilitychange', \(\) => \{\s*if \(document\.hidden\) \{\s*releaseAllInputs\(\);(?:\s*\/\/[^\n]*)*\s*Sound\.setGust\(0\);/.test(gameJsText),
+      'v1.9: ventania da Rajada de Vento no cliente — SOUND_FILES/SOUND_GAIN.gust (rajada_vento.ogg, ganho 0.6), gustAudioTarget lê event.gust.active/left/durationMs/power e zera fora de playing/aba oculta, o loop único fica no sfxBus (respeita volumes/mudo), setGust é chamado todo quadro, stopAllLoops para o som e visibilitychange silencia a aba oculta'
+    );
+    {
+      // Unidade: gustAudioTarget (potência × envelope, estados que zeram) e
+      // Sound.setGust/stopGust (no máximo um nó, reaproveitado no fade, sem
+      // tocar com SFX mudo). Extrai os métodos reais do public/game.js.
+      const gustSrc = (gameJsText.match(/function gustAudioTarget\(now\) \{[\s\S]*?\n  \}/) || [''])[0];
+      const gustTarget = (Sobj, hidden, now) => {
+        try {
+          return new Function('S', 'gustEnv', 'document', gustSrc + '\nreturn gustAudioTarget;')(
+            Sobj, (age, dur) => (dur > 0 ? 0.5 : 0), { hidden }
+          )(now);
+        } catch (_) {
+          return null;
+        }
+      };
+      const gSnap = (active, left, dur, power, phase) => ({
+        phase: phase || 'playing', event: { gust: { active, left, durationMs: dur, power } },
+      });
+      const targetOk = !!gustSrc &&
+        gustTarget({ screen: 'game', snap: gSnap(true, 2000, 3000, 1), snapAt: 1000 }, false, 1500) === 0.5 &&
+        Math.abs(gustTarget({ screen: 'game', snap: gSnap(true, 2000, 3000, 0), snapAt: 1000 }, false, 1500) - 0.5 * 0.55) < 1e-9 &&
+        gustTarget({ screen: 'game', snap: gSnap(false, 0, 0, 0), snapAt: 1000 }, false, 1500) === 0 &&
+        gustTarget({ screen: 'game', snap: gSnap(true, 200, 3000, 1), snapAt: 1000 }, false, 1500) === 0 &&
+        gustTarget({ screen: 'game', snap: gSnap(true, 2000, 3000, 1, 'roundEnd'), snapAt: 1000 }, false, 1500) === 0 &&
+        gustTarget({ screen: 'game', snap: gSnap(true, 2000, 3000, 1, 'matchEnd'), snapAt: 1000 }, false, 1500) === 0 &&
+        gustTarget({ screen: 'lobby', snap: gSnap(true, 2000, 3000, 1), snapAt: 1000 }, false, 1500) === 0 &&
+        gustTarget({ screen: 'game', snap: gSnap(true, 2000, 3000, 1), snapAt: 1000 }, true, 1500) === 0 &&
+        gustTarget({ screen: 'game', snap: gSnap(true, 2000, 3000, 1), snapAt: 1000 }, false, 3500) === 0;
+      let soundOk = false;
+      const ga = gameJsText.indexOf('    gustGain(level) {');
+      const gb = gameJsText.indexOf('    // Jingle de campeão', ga);
+      if (ga >= 0 && gb > ga) {
+        try {
+          const block = gameJsText.slice(ga, gb);
+          const mkParam = () => ({
+            value: 0.0001,
+            setValueAtTime(v) { this.value = v; },
+            cancelScheduledValues() {},
+            cancelAndHoldAtTime() { return this.value; },
+            setTargetAtTime(v) { this.value = v; },
+          });
+          let clock = 0;
+          const srcs = [];
+          const ctx = {
+            get currentTime() { return clock; },
+            createBufferSource() {
+              const src = {
+                loop: false, started: false, stops: [], ended: false, dest: null,
+                connect() {}, start() { this.started = true; },
+                stop(t) { if (this.ended) throw new Error('ended'); this.stops.push(t); },
+              };
+              srcs.push(src);
+              return src;
+            },
+            createGain() {
+              const g = { gain: mkParam(), dest: null, connect(d) { this.dest = d; } };
+              return g;
+            },
+          };
+          const sfxBus = {};
+          const AudioMock = { aud: true, sfxAudible() { return this.aud; } };
+          const Snd = {
+            ctx, master: {}, sfxBus, buffers: new Map(), gustNode: null, gustLevel: 0, gustWanted: false,
+            loads: [],
+            load(n) { this.loads.push(n); },
+          };
+          new Function('SOUND_GAIN', 'AudioState', 'Sound', 'Object.assign(Sound, {' + block + '});')({ gust: 0.6 }, AudioMock, Snd);
+          Snd.setGust(0.8);                                                      // buffer ainda não decodificado
+          const a = Snd.gustWanted && Snd.loads.includes('gust') && srcs.length === 0;
+          Snd.buffers.set('gust', {});
+          Snd.setGust(0.8);                                                      // cria o loop no sfxBus
+          const h = Snd.gustNode;
+          const b = srcs.length === 1 && h && h.src.started && h.src.loop && h.gain.dest === sfxBus && Math.abs(h.gain.gain.value - 0.48) < 1e-9;
+          clock = 1;
+          Snd.setGust(0.4);                                                      // só ajusta o ganho, sem cópia
+          const c = srcs.length === 1 && Snd.gustNode === h && Math.abs(h.gain.gain.value - 0.24) < 1e-9;
+          Snd.setGust(0);                                                        // desvanece e agenda o stop
+          const d = srcs.length === 1 && h.stopping === true && h.src.stops.length === 1 && h.src.stops[0] > clock + 0.4;
+          clock += 0.1;
+          Snd.setGust(0.9);                                                      // volta durante o fade: reusa o mesmo nó
+          const e = srcs.length === 1 && Snd.gustNode === h && h.stopping === false && h.src.stops[h.src.stops.length - 1] > clock + 80000 && Math.abs(h.gain.gain.value - 0.54) < 1e-9;
+          Snd.stopGust(0);                                                       // parada imediata (stopAll)
+          const f = h.stopping === true && h.src.stops[h.src.stops.length - 1] === clock;
+          h.src.ended = true;
+          h.src.onended();                                                       // nó antigo terminou
+          AudioMock.aud = false;
+          Snd.setGust(0.9);                                                      // SFX mudo: não cria nem mantém audível
+          const g = Snd.gustNode === null && srcs.length === 1 && Snd.gustWanted === false;
+          AudioMock.aud = true;
+          Snd.setGust(0.5);                                                      // volta a criar um único nó novo
+          const i = srcs.length === 2 && Snd.gustNode && Snd.gustNode.src.started && Math.abs(Snd.gustNode.gain.gain.value - 0.3) < 1e-9;
+          soundOk = !!(a && b && c && d && e && f && g && i);
+        } catch (_) {
+          soundOk = false;
+        }
+      }
+      assert(targetOk, 'v1.9: gustAudioTarget = gustEnv(age, dur) × (0.55 + 0.45 × power) só com a rajada ativa em playing na tela de jogo e aba visível; zera com rajada inativa, após left, em roundEnd/matchEnd, no lobby ou com document.hidden');
+      assert(soundOk, 'v1.9: Sound.setGust/stopGust mantêm no máximo um loop da ventania no sfxBus (carrega o OGG sob demanda, segura o ganho pelo nível, desvanece e para ao zerar, reusa o mesmo nó se a rajada voltar durante o fade, não toca com SFX mudo e cria nó novo depois do ended)');
+    }
+    const gerarSonsSrc = fs.readFileSync(path.join(__dirname, '..', 'sons', 'fontes', 'gerar_sons.py'), 'utf8');
+    const campoSong = path.join(__dirname, '..', 'sons', 'fontes', 'campos_gramados.song');
+    assert(
+      fs.existsSync(campoSong) && /title:\s*BombArena - Campos Gramados \(Brisa entre Flores\)/.test(fs.readFileSync(campoSong, 'utf8')) &&
+        /def gerar_musica_campos_gramados\(\)[\s\S]*?campos_gramados\.song[\s\S]*?layer_loop\(name, loop_seconds=loop_seconds, peak_db=-1\.0\)[\s\S]*?OUT_OGG \/ \(name \+ "\.ogg"\)[\s\S]*?"--quality", "0\.5"/.test(gerarSonsSrc),
+      'fontes da trilha de Campos Gramados: score sons/fontes/campos_gramados.song e gerar_musica_campos_gramados() em sons/fontes/gerar_sons.py regeneram o OGG em loop (layer_loop)'
+    );
     const tickRes = await fetch(BASE + '/assets/audio/tick.ogg');
     const tickBody = Buffer.from(await tickRes.arrayBuffer());
     assert(
@@ -6703,7 +7284,7 @@ async function main() {
     const traversal = await fetch(BASE + '/assets/audio/%2e%2e/%2e%2e/%2e%2e/server.js');
     assert(traversal.status === 403 || traversal.status === 404 || traversal.status === 400, 'rota /assets/audio não escapa da pasta de áudio');
     await traversal.arrayBuffer();
-    const audioFiles = []; // (coleta acima já validou todos os 21 OGGs)
+    const audioFiles = []; // (coleta acima já validou todos os 25 OGGs)
     const cssText = await (await fetch(BASE + '/style.css')).text();
     const visStates = ['public', 'code', 'private'].map((v) => ({
       html: new RegExp(`data-cfg-vis="${v}"`).test(htmlText),
@@ -6716,8 +7297,8 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js\?v=45"><\/script>\s*<script src="\/shared\/maps\.js\?v=45"><\/script>\s*<script src="game\.js\?v=45">/.test(htmlText),
-      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js (com ?v=45 na v1.9) antes de game.js'
+        /<script src="\/shared\/rules\.js\?v=54"><\/script>\s*<script src="\/shared\/maps\.js\?v=54"><\/script>\s*<script src="update-log\.js\?v=54"><\/script>\s*<script src="game\.js\?v=54">/.test(htmlText),
+      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=54) antes de game.js'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
@@ -6735,6 +7316,16 @@ async function main() {
         /function updateEventBadge/.test(gameJsText) && /function updateRoundClock/.test(gameJsText) &&
         /lastRoundReason === 'timeout'/.test(gameJsText) && /Tempo esgotado!/.test(gameJsText),
       'v1.6: sons em assets/audio, selo de eventos (anéis; oculto na Arena Voltaica), relógio e overlay de empate por tempo'
+    );
+    assert(
+      /musicMeadow:\s*'assets\/audio\/bombarena_campos_gramados\.ogg'/.test(gameJsText) &&
+        /musicMeadow:\s*0\.25/.test(gameJsText) &&
+        /musicTrack\(\)\s*\{\s*return cleanMapId\(activeMapId\(\)\) === 'campos-gramados' \? 'musicMeadow' : 'music';/.test(gameJsText) &&
+        /onBufferReady\(name\)\s*\{[\s\S]*?name === this\.musicTrack\(\) && this\.musicWanted && !this\.musicNode\) this\.startMusic\(\)/.test(gameJsText) &&
+        /startMusic\(\)\s*\{\s*this\.musicWanted = true;\s*const key = this\.musicTrack\(\);[\s\S]*?if \(this\.musicNode && this\.musicKey === key\) return;[\s\S]*?this\.stopNode\(old, 0\);[\s\S]*?this\.musicKey = key;\s*this\.musicNode = this\.makeLoop\(key, 0\.25\);/.test(gameJsText) &&
+        /stopMusic\(fade\)\s*\{\s*this\.musicWanted = false;\s*this\.musicKey = null;\s*this\.musicNode = this\.stopNode\(this\.musicNode/.test(gameJsText) &&
+        /music:\s*0\.25/.test(gameJsText),
+      'trilha por mapa: SOUND_FILES/SOUND_GAIN têm musicMeadow (bombarena_campos_gramados.ogg, ganho 0.25), musicTrack() escolhe a faixa pelo mapa ativo (campos-gramados → musicMeadow; demais → music), onBufferReady só inicia a faixa do mapa atual, startMusic mantém a faixa entre rodadas e troca sem sobreposição (corta a antiga com fade 0) e stopMusic limpa a chave'
     );
     assert(
       /buildRoundSchedule\(room\.settings\.timeLimitSec \* 1000\)/.test(serverSource) &&
@@ -6876,6 +7467,7 @@ async function main() {
     const mapsSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
     assert(
       /'campos-gramados'/.test(mapsSrc) && /normalizeEvent/.test(mapsSrc) && /eventFor/.test(mapsSrc) &&
+        /normalizeEvents/.test(mapsSrc) && /eventsFor/.test(mapsSrc) && /'borboleta-ladra'/.test(mapsSrc) && /Borboleta Ladra/.test(mapsSrc) &&
         /'voltaic-gem'/.test(mapsSrc) && /Raio da Arena Voltaica/.test(mapsSrc) && /'meadow-gust'/.test(mapsSrc) && /Rajada de Vento/.test(mapsSrc) &&
         /ambient: 'meadow'/.test(mapsSrc) && /ambient: 'storm'/.test(mapsSrc) &&
         /portraitY: 12\.5/.test(mapsSrc) && /'campos-gramados'[\s\S]{0,700}assets: \{[\s\S]{0,200}thumb: 'thumb\.jpg'/.test(mapsSrc) &&
@@ -6895,20 +7487,20 @@ async function main() {
         /RULES\.gustEnvelope\(now - cur\.startAt, cur\.endAt - cur\.startAt\)/.test(arenaEventsSource) &&
         /return g\.speed \* RULES\.gustEnvelope\(now - g\.startAt, g\.endAt - g\.startAt\);/.test(arenaEventsSource) &&
         /function gustSnapshot/.test(arenaEventsSource) && /k: 'gustStart'/.test(arenaEventsSource) && /k: 'gustEnd'/.test(arenaEventsSource) &&
-        /buildGustSchedule\(sched\.limitMs\)/.test(arenaEventsSource) && /GUST_DIR/.test(arenaEventsSource) &&
+        /buildGustSchedule\(sched\.limitMs(?:, rng)?\)/.test(arenaEventsSource) && /GUST_DIR/.test(arenaEventsSource) &&
         /function updateArenaEvents/.test(arenaEventsSource) && /strikes: \{/.test(arenaEventsSource) && /pending: pendingInfo/.test(arenaEventsSource) &&
         /gust: gustSnapshot\(ev, now\)/.test(arenaEventsSource) &&
         !/pickFork|gemStrike|GEM_|buildEventTimes|crystalWalls|ARENA_MIN_FREE_CELLS/.test(arenaEventsSource + '\n' + serverSource) &&
         !/\bwalls\b|wallRise|wallPending|wallsPlaced|wallIdx|pickWallCell|DEFAULT_EVENT|WALL_/.test(arenaEventsSource) &&
         !/\bwalls\b|wallRise|wallPending|wallsPlaced|wallIdx|WALL_|wallWarnMs|wallCadenceMs/.test(serverSource) &&
-        /createRoundEvents\(sched, now, MAP_REGISTRY\.eventFor\(room\.settings\.mapId\)\)/.test(serverSource) &&
+        /createRoundEvents\(sched, now, MAP_REGISTRY\.eventsFor\(room\.settings\.mapId\)\)/.test(serverSource) &&
         /Array\.isArray\(ev\.pending\)/.test(serverSource) && /boltWarnMs: RULES\.BOLT_WARN_MS/.test(serverSource) &&
         /gustSpeedAt\(room, now\)/.test(serverSource) && /gustSpeedAt: gustSpeedAt|const \{ peekNextShrink, updateArenaEvents, arenaEventInfo, gustSpeedAt \}/.test(serverSource) &&
         /sweepContinuous, commitContinuous,/.test(serverSource) && /gustDir: RULES\.GUST_DIR/.test(serverSource) && /gustSpeedMax: RULES\.GUST_SPEED_MAX/.test(serverSource) &&
         /gustEnvelopeMs: RULES\.GUST_ENVELOPE_MS/.test(serverSource) &&
         /GUST_ENVELOPE_MS/.test(fs.readFileSync(path.join(__dirname, '..', 'shared', 'rules.js'), 'utf8')) &&
         /function gustEnvelope/.test(fs.readFileSync(path.join(__dirname, '..', 'shared', 'rules.js'), 'utf8')),
-      'v1.9: arena-events.js tem os kinds voltaic-gem (Raio: pickBoltTarget/fireBolt, fila ev.pending, fx boltStrike, strikes.pending array) e meadow-gust (Rajada de Vento: tickGust/pushPlayerLeft, buildGustSchedule, fx gustStart/gustEnd, gustSnapshot em event.gust, gustSpeedAt), sem garfo/gemStrike/pickFork/GEM_*/buildEventTimes; mapa sem evento gera kind null e plano vazio; server.js usa o evento do mapa, injeta sweepContinuous/commitContinuous, libera crédito com gustSpeedAt e expõe as constantes bolt*/nukeDaze*/gust* no healthz'
+      'v1.9: arena-events.js tem os kinds voltaic-gem (Raio: pickBoltTarget/fireBolt, fila ev.pending, fx boltStrike, strikes.pending array) e meadow-gust (Rajada de Vento: tickGust/pushPlayerLeft, buildGustSchedule, fx gustStart/gustEnd, gustSnapshot em event.gust, gustSpeedAt), sem garfo/gemStrike/pickFork/GEM_*/buildEventTimes; mapa sem evento gera kind null e plano vazio; server.js usa a lista de eventos do mapa (eventsFor), injeta sweepContinuous/commitContinuous, libera crédito com gustSpeedAt e expõe as constantes bolt*/nukeDaze*/gust* no healthz'
     );
     assert(
       /function gustEnv\(elapsedMs, durationMs\)/.test(gameJsText) && /RULES\.gustEnvelope\(elapsedMs, durationMs\)/.test(gameJsText) &&
@@ -6924,21 +7516,23 @@ async function main() {
         /pre = gustSceneEnv\(Math\.min\(now, nextStartAt\), nextStartAt, nextStartAt\);/.test(gameJsText) &&
         /gustSceneBoost = meadowFx \? meadowGustSceneTarget\(now\) : 0;/.test(gameJsText) &&
         /sceneRate = 1 \+ \(gustScenePeak\(\) - 1\) \* gustSceneBoost;/.test(gameJsText) &&
+        /gustRotorRate = 1 \+ \(GUST_ROTOR_PEAK - 1\) \* gustSceneBoost;/.test(gameJsText) &&
         /sceneT \+= dt \* 0\.001 \* sceneRate;/.test(gameJsText) &&
-        /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* sceneRate\)/.test(gameJsText) &&
+        /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* gustRotorRate\)/.test(gameJsText) &&
         !/Rajada! Vento para a esquerda/.test(gameJsText) && !/Rajada em \$\{sec\(gustIn\)\}s/.test(gameJsText) &&
         !/badge\.classList\.toggle\('gust'/.test(gameJsText) && !/\.event-badge\.gust\s*\{/.test(cssText) &&
         !/@keyframes gustPulse/.test(cssText) && /event-badge\.warn\s*\{/.test(cssText) && !/event-badge\.(violet|blue)/.test(cssText) &&
         !/Rajada em|Rajada!|💨/.test(htmlText) &&
         /0,06–0,10 px\/ms/.test(htmlText) && /passando por cima da arena/.test(htmlText) && /2 s antes/.test(htmlText) && /2 s depois/.test(htmlText) &&
         /Rajadas de Vento/.test(htmlText) && !/Campos Gramados<\/b> não tem evento especial/.test(htmlText),
-      'v1.9: cliente prevê a Rajada de Vento com o mesmo envelope suave do servidor (gustEnv → RULES.gustEnvelope em applyLocalGust, tolerância ampliada no syncLocal), acelera o cenário com rampa de 2 s antes da rajada, pico 2× durante ela e retorno de 2 s depois (gustSceneEnvelope/meadowGustSceneTarget → sceneRate em sceneT e no rotor, mantendo a pose por gustK) e não mostra nenhum aviso em texto da rajada no selo (só o fechamento em anéis; classes warn/gust removidas) — ajuda atualizada (pico 0,06–0,10 px/ms, transição suave, aceleração do cenário, efeitos passando por cima da arena) sem "Campos Gramados não tem evento especial"'
+      'v1.9: cliente prevê a Rajada de Vento com o mesmo envelope suave do servidor (gustEnv → RULES.gustEnvelope em applyLocalGust, tolerância ampliada no syncLocal), acelera o cenário com rampa de 2 s antes da rajada, pico 2× durante ela e retorno de 2 s depois (gustSceneEnvelope/meadowGustSceneTarget → sceneRate em sceneT e gustRotorRate no rotor do moinho, com pico próprio de 5×, mantendo a pose por gustK) e não mostra nenhum aviso em texto da rajada no selo (só o fechamento em anéis; classes warn/gust removidas) — ajuda atualizada (pico 0,06–0,10 px/ms, transição suave, aceleração do cenário, efeitos passando por cima da arena) sem "Campos Gramados não tem evento especial"'
     );
     assert(
       /ev\.strikes/.test(gameJsText) && /ev\.kind === 'voltaic-gem'/.test(gameJsText) && /f\.k === 'boltStrike'/.test(gameJsText) &&
         /function drawWallMarkers/.test(gameJsText) && /function drawBoltMark/.test(gameJsText) && /function drawBoltFx/.test(gameJsText) &&
         /FxSprites\.get\('boltMark'\)/.test(gameJsText) && /FxSprites\.get\('boltArrive'\)/.test(gameJsText) &&
-        /sprKey = weak \? 'boltBurstSingle' : 'boltBurst'/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
+        /const sprKey = 'boltBurst';/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
+        !/sprKey = weak \?/.test(gameJsText) && !/f\.weak \?/.test(gameJsText) &&
         /S\.boltFx\.push/.test(gameJsText) && /function drawBoltAuras/.test(gameJsText) && /function localStunned/.test(gameJsText) &&
         /function localStepMs/.test(gameJsText) && /function localBombFuseMs/.test(gameJsText) &&
         /id="mapFx"/.test(htmlText) &&
@@ -6947,7 +7541,7 @@ async function main() {
         /function drawGemBeams/.test(gameJsText) && /function strokeGemBolt/.test(gameJsText) && /drawGemBeams\(now, ev\)/.test(gameJsText) &&
         /function beamPath/.test(gameJsText) && /function boltBeams/.test(gameJsText) && /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate \}/.test(gameJsText) &&
         !/gemStrike|crystalWalls|crystalSig|Descarga da Gema|Gema carregando|event-badge\.violet/.test(gameJsText),
-      'v1.8.0: cliente lê ev.strikes (pending array), pinta a marcação branca pulsante (boltMark), traça o raio da gema até o bloco alvo (beamPath/boltBeams no MapFx + strokeGemBolt/drawGemBeams no canvas da arena, arco de carga na marcação e raio cheio no impacto), trata boltStrike (S.boltFx + drawBoltFx com sprites boltArrive/boltBurst/boltBurstSingle e fallback procedural), desenha auras (Supercharged/Shock/Atordoamento), prevê stun/velocidade/pavio, mantém a camada MapFx da gema e o ambiente do mapa — sem gemStrike/crystalWalls/Descarga'
+      'v1.8.0/v1.10: cliente lê ev.strikes (pending array), pinta a marcação branca pulsante (boltMark), traça o raio da gema até o bloco alvo (beamPath/boltBeams no MapFx + strokeGemBolt/drawGemBeams no canvas da arena, arco de carga na marcação e raio cheio no impacto), trata boltStrike (S.boltFx + drawBoltFx com sprites boltArrive/boltBurst sempre em cruz e fallback procedural; sem ramo fraco/boltBurstSingle), desenha auras (Supercharged/Shock/Atordoamento), prevê stun/velocidade/pavio, mantém a camada MapFx da gema e o ambiente do mapa — sem gemStrike/crystalWalls/Descarga'
     );
     assert(
       /if \(shieldLeft > 0\) drawShieldBubble\(x, by, now, shieldLeft\)/.test(gameJsText) &&
@@ -6986,8 +7580,8 @@ async function main() {
       /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
         /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
         /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
-        /style\.css\?v=45/.test(htmlText) && /game\.js\?v=45/.test(htmlText) && /shared\/rules\.js\?v=45/.test(htmlText) && /shared\/maps\.js\?v=45/.test(htmlText),
-      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=45)'
+        /style\.css\?v=54/.test(htmlText) && /game\.js\?v=54/.test(htmlText) && /shared\/rules\.js\?v=54/.test(htmlText) && /shared\/maps\.js\?v=54/.test(htmlText),
+      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=54)'
     );
     assert(
       /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
@@ -6995,13 +7589,45 @@ async function main() {
       'v1.6.2 (organização): camadas fecháveis com Esc em uma única tabela (ESC_LAYERS + closeTopEscLayer), fechando só a camada do topo'
     );
     assert(
-      /id="helpModal"[\s\S]*?id="updateLog"[\s\S]*?Update log — V1\.7[\s\S]*?<\/ul>\s*<\/div>\s*<div class="help-grid">/.test(htmlText) &&
+      /id="helpModal"[\s\S]*?id="updateLog"[\s\S]*?Update log — V1\.8[\s\S]*?<\/ul>\s*<div class="update-log-history hidden" id="updateLogHistory">[\s\S]*?<\/div>\s*<\/div>\s*<div class="help-grid">/.test(htmlText) &&
         /\.update-log\s*\{/.test(cssText) && /\.update-log-title\s*\{/.test(cssText) &&
         /\.map-opt\.locked,\s*\.map-opt\.locked:hover\s*\{/.test(cssText) &&
         /\.map-opt-thumb\.locked img\s*\{[\s\S]*?filter:\s*blur\(4px\)/.test(cssText) &&
         /\.map-opt\.locked \.map-opt-check \{ display: none; \}/.test(cssText),
-      'v1.7.0: ajuda tem bloco Update log — V1.7 e o card de mapa bloqueado tem cadeado/aviso Em breve, miniatura desfocada e clique desabilitado'
+      'v1.8.0: ajuda tem bloco Update log — V1.8 e o card de mapa mantém o estilo de bloqueio (cadeado/aviso Em breve, miniatura desfocada e clique desabilitado) para eventual mapa bloqueado — no lançamento nenhum mapa está bloqueado'
     );
+    {
+      const updateLogJsText = fs.readFileSync(path.join(__dirname, '..', 'public', 'update-log.js'), 'utf8');
+      const updateLogMdText = fs.readFileSync(path.join(__dirname, '..', 'docs', 'update-log-jogador.md'), 'utf8');
+      const pkgText = fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8');
+      const historySource = gameJsText.slice(gameJsText.indexOf('function appendUpdateInline'), gameJsText.indexOf('function openBotModal'));
+      assert(
+        /id="btnUpdateLogAll"[^>]*aria-expanded="false"[^>]*aria-controls="updateLogHistory"/.test(htmlText) &&
+          /id="updateLogHistory"[^>]*>[\s\S]*?id="btnUpdateLogToggleAll"[\s\S]*?id="updateLogVersions"/.test(htmlText) &&
+          /window\.BOMBARENA_UPDATE_LOG\s*=\s*\{/.test(updateLogJsText) &&
+          /"version":\s*"V1\.8\.0"/.test(updateLogJsText) && /"version":\s*"V1\.1\.0"/.test(updateLogJsText) &&
+          (updateLogJsText.match(/"version":\s*"V\d/g) || []).length === (updateLogMdText.match(/^## V\d/gm) || []).length &&
+          /"update-log":\s*"node scripts\/build-update-log\.js"/.test(pkgText) &&
+          /function renderUpdateLogHistory\(\)/.test(historySource) && /function appendUpdateInline\(parent, text\)/.test(historySource) &&
+          /document\.createElement\('details'\)/.test(historySource) && /details\.open = true/.test(historySource) &&
+          /appendUpdateInline\(/.test(historySource) && !/\.innerHTML\s*=/.test(historySource) &&
+          /addEventListener\('click', \(\) => toggleUpdateLogHistory\(\)\)/.test(gameJsText) &&
+          /addEventListener\('toggle', syncUpdateLogExpandAll, true\)/.test(gameJsText) &&
+          /\.update-log-versions\s*\{[\s\S]*?max-height:\s*min\(48vh, 460px\);[\s\S]*?overflow-y:\s*auto;/.test(cssText) &&
+          /\.update-log-version\s*\{/.test(cssText) && /\.update-log-sublist\s*\{/.test(cssText) &&
+          /\.update-log-list code\s*\{/.test(cssText),
+        'update log completo na ajuda: botão "Ver todas as atualizações" expande o histórico gerado de docs/update-log-jogador.md (update-log.js) com todas as versões em acordeão (mais recente aberta), renderização segura sem innerHTML, rolagem interna e script npm run update-log'
+      );
+      const forbidden = /Render|MapFx|RNG|px\/ms|sessionStorage|\btier\b|sprites?|canvas|\bOGG\b|WebKit|Open Graph|manifest|\bcommit\b|\bbranch\b|README|servidor oficial|\btestes?\b|\bHUD\b|\bmodais?\b|\bmodal\b|jingle|\bfade\b|\bbuffs?\b|\bsessão\b|\blayout\b|\bmobile\b|analógico|\bHz\b|dano negado|\bcarregamento\b|\bviewport\b|\bSVG\b|\bPNG\b|\bWebP\b|\bWebAudio\b|\bDOM\b/i;
+      const latestBlockHtml = htmlText.slice(htmlText.indexOf('id="updateLog"'), htmlText.indexOf('id="updateLogHistory"'));
+      const latestBlockText = latestBlockHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      assert(
+        /"source":\s*"docs\/update-log-jogador\.md"/.test(updateLogJsText) &&
+          !forbidden.test(updateLogJsText) && !forbidden.test(latestBlockText) &&
+          /Modo Difícil/.test(latestBlockText) && /Ajustes e correções/.test(latestBlockText),
+        'update log do jogador: bloco atual e histórico completo sem termos internos ou referências de desenvolvimento (com Campos Gramados liberado na V1.8.0, os nomes do mapa e dos eventos podem aparecer)'
+      );
+    }
 
     // v1.7.0: rework visual (ícones SVG, arte do menu, tokens novos, shell de
     // modal com focus trap) e sprites de FX integrados ao mapa.
@@ -7036,24 +7662,25 @@ async function main() {
         /orbitPhase\[i\] \+= dt \* RINGS\[i\]\.speed \* spin;/.test(gameJsText) &&
         /if \(ov && !ov\.classList\.contains\('hidden'\)\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
         /FxSprites\.get\('boltMark'\)/.test(gameJsText) && /FxSprites\.get\('boltArrive'\)/.test(gameJsText) &&
-        /sprKey = weak \? 'boltBurstSingle' : 'boltBurst'/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
+        /const sprKey = 'boltBurst';/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
+        !/boltBurstSingle' : 'boltBurst'/.test(gameJsText) &&
         /boltFx: \[\]/.test(gameJsText) && !/crystalWalls: new Set\(\)/.test(gameJsText) && !/FxSprites\.get\('crystal'\)|FxSprites\.get\('rune'\)/.test(gameJsText) &&
         /spr\('pollen'\)/.test(gameJsText) && /spr\('butterfly'\)/.test(gameJsText) &&
         /if \(document\.querySelector\('\.modal:not\(\.hidden\)'\)\) return;/.test(gameJsText) &&
         /const sig = \(S\.themeMapId \|\| ''\) \+ '\|' \+ dpr \+ '\|' \+ snap\.map \+ '\|' \+ sprSig;/.test(gameJsText),
-      'v1.8.0: sprites de FX por mapa entram no jogo com fallback procedural (gema idle/carga/descarga no MapFx com órbitas integradas por dt, anéis procedurais, descarga de 900 ms, âncora pela proporção real 2048×864/9:16 e pausa com overlay; boltArrive/boltBurst/boltBurstSingle/boltMark no Raio; pólen/borboleta no ambiente), o cache do tabuleiro não depende mais de cristais e o ambiente pausa com modal aberto'
+      'v1.8.0/v1.10: sprites de FX por mapa entram no jogo com fallback procedural (gema idle/carga/descarga no MapFx com órbitas integradas por dt, anéis procedurais, descarga de 900 ms, âncora pela proporção real 2048×864/9:16 e pausa com overlay; boltArrive/boltBurst/boltMark no Raio — sempre em cruz, sem usar boltBurstSingle; pólen/borboleta no ambiente), o cache do tabuleiro não depende mais de cristais e o ambiente pausa com modal aberto'
     );
     assert(
       /function coverRect\(imgAspect\)/.test(gameJsText) && /function drawWindmill\(dt, frozen\)/.test(gameJsText) &&
         /FxSprites\.get\(wm\.spriteKey \|\| 'windmillRotor'\)/.test(gameJsText) &&
         /const hasWindmill = !!\(fx && fx\.windmill\);/.test(gameJsText) && /const hasGem = !!\(fx && fx\.gem\);/.test(gameJsText) &&
-        /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* sceneRate\)/.test(gameJsText) && /if \(hasWindmill\) drawWindmill\(dt, false\);/.test(gameJsText) &&
+        /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* gustRotorRate\)/.test(gameJsText) && /if \(hasWindmill\) drawWindmill\(dt, false\);/.test(gameJsText) &&
         /return \{ x: \(cw - rw\) \/ 2, y: \(ch - rh\) \/ 2, w: rw, h: rh, cw, ch \};/.test(gameJsText) &&
         /coverRect\(portrait \? 9 \/ 16 : 2048 \/ 864\)/.test(gameJsText) && !/coverRect\(portrait \? 9 \/ 16 : 16 \/ 9\)/.test(gameJsText) &&
         /const hubY = rc\.y \+ \(art\.baseY - wm\.hub \* art\.h\) \* rc\.h;/.test(gameJsText) &&
         /if \(hasGem \|\| \(!hasWindmill && !hasMeadow\)\) return clear\(\);/.test(gameJsText) && /drawWindmill\(0, true\)/.test(gameJsText) &&
         /if \(!hasGem && hasWindmill\) \{ lastNow = 0; return; \}/.test(gameJsText),
-      'v1.8.0: Campos Gramados anima o rotor do moinho no MapFx (sprite windmillRotor ancorado pela arte cover 2048×864 (21:9)/9:16, giro por dt limitado e multiplicado por sceneRate na Rajada, congelado em modal/overlay, parado em prefers-reduced-motion e limpo fora do jogo), mantendo a gema da Arena Voltaica intacta'
+      'v1.8.0: Campos Gramados anima o rotor do moinho no MapFx (sprite windmillRotor ancorado pela arte cover 2048×864 (21:9)/9:16, giro por dt limitado e multiplicado por gustRotorRate na Rajada (moinho a 5× no pico, contra 2× do resto do cenário), congelado em modal/overlay, parado em prefers-reduced-motion e limpo fora do jogo), mantendo a gema da Arena Voltaica intacta'
     );
     assert(
       /function drawWindmillFlag\(t, frozen\)/.test(gameJsText) && /function drawSunRays\(t, frozen\)/.test(gameJsText) &&
@@ -7074,7 +7701,7 @@ async function main() {
         /if \(resize \|\| key !== sunKey \|\| \(!frozen && sunNo - sunDrawnNo >= 2\)\) \{/.test(gameJsText) &&
         /if \(gKey !== sunGradKey\) \{/.test(gameJsText) &&
         /b\.globalAlpha = Math\.max\(0, Math\.min\(1, ha\)\);/.test(gameJsText),
-      'v1.9: MapFx desenha a bandeirola do moinho (sprite sheet windmillFlag, quadro por floor(t*fps), âncora no mastro, quadro 0 em prefers-reduced-motion) e os raios de sol aditivos (fx.sun em buffer próprio com fade antes do horizonte, feixes em cunhas com oscilação/pulso, fase zero em reduced-motion) dentro de drawMeadow, congelando com modal/overlay/aba oculta; na Rajada de Vento (gustK) o leque ganha +30% de brilho e bandeirola/sol seguem sceneT acelerado por sceneRate (2× no pico), enquanto o rotor do moinho também multiplica a fase por sceneRate; buffer do sol a 1/4 da resolução (SUN_DS = 4) reconstruído a cada 2 quadros pintados com gradientes em cache'
+      'v1.9: MapFx desenha a bandeirola do moinho (sprite sheet windmillFlag, quadro por floor(t*fps), âncora no mastro, quadro 0 em prefers-reduced-motion) e os raios de sol aditivos (fx.sun em buffer próprio com fade antes do horizonte, feixes em cunhas com oscilação/pulso, fase zero em reduced-motion) dentro de drawMeadow, congelando com modal/overlay/aba oculta; na Rajada de Vento (gustK) o leque ganha +30% de brilho e bandeirola/sol seguem sceneT acelerado por sceneRate (2× no pico), enquanto o rotor do moinho multiplica a fase por gustRotorRate (pico próprio de 5×, maior que o do cenário); buffer do sol a 1/4 da resolução (SUN_DS = 4) reconstruído a cada 2 quadros pintados com gradientes em cache'
     );
     // v1.8.x: cenário de Campos Gramados no #mapFx (fx.meadow) e arena sem
     // ambiente de prado (drawAmbient só trata 'storm').
@@ -7114,7 +7741,8 @@ async function main() {
           !/1 \+ 0\.8 \* gustK/.test(gameJsText) && !/1 \+ 0\.9 \* gustK/.test(gameJsText) && !/1 \+ 1\.1 \* gustK/.test(gameJsText) && !/1 \+ 0\.7 \* gustK/.test(gameJsText) && !/10 \* gustK/.test(gameJsText) &&
           /function meadowGustTarget\(now\)/.test(gameJsText) && /const gTarget = meadowFx \? meadowGustTarget\(now\) : 0;/.test(gameJsText) &&
           /function meadowGustSceneTarget\(now\)/.test(gameJsText) && /sceneRate = 1 \+ \(gustScenePeak\(\) - 1\) \* gustSceneBoost;/.test(gameJsText) &&
-          /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* sceneRate\)/.test(gameJsText) &&
+          /gustRotorRate = 1 \+ \(GUST_ROTOR_PEAK - 1\) \* gustSceneBoost;/.test(gameJsText) &&
+          /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* gustRotorRate\)/.test(gameJsText) &&
           /const headX = dir < 0 \? rc\.x \+ rc\.w \+ pad - k \* span : rc\.x - pad - len \+ k \* span;/.test(gameJsText) &&
           /spr\('pollen'\)/.test(gameJsText) && /spr\('butterfly'\)/.test(gameJsText) &&
           /const pollen = spr\('pollen'\);/.test(gameJsText) && /const sheet = spr\('butterfly'\);/.test(gameJsText) &&
@@ -7122,7 +7750,30 @@ async function main() {
           /if \(frontRectVal\) return frontRectVal;/.test(gameJsText) && /frontRectVal = fr\.width > 0 && fr\.height > 0/.test(gameJsText) &&
           ambSrc.length > 200 && /if \(mode !== 'storm'\) return;/.test(ambSrc) && !/meadow/.test(ambSrc.replace(/Campos Gramados não tem ambiente dentro[\s\S]*?fx\.meadow\)\./, '')) &&
           !/'pollen'\)|'butterfly'\)|rgba\(226, 255, 198/.test(ambSrc),
-        'v1.9: cenário de Campos Gramados (fx.meadow): fundo no #mapFx atrás da arena (flores com cisalhamento, moinho, bandeirola, raios de sol) e efeitos aéreos (riscos de vento, pétalas, pólen, borboletas, windDir -1) passando POR CIMA da arena pelo #arenaFront (canvas .arena-fx dentro do .arena-shell, z var(--z-2) acima do #arena e abaixo de faixas/overlay z 4/5/6), com o #mapFx recortado fora do retângulo da arena (clip evenodd) para a passagem contínua pelas bordas sem duplicar; pose neutra/limpeza da frente em prefers-reduced-motion e congelamento em modal/overlay; a Rajada de Vento acelera suavemente o cenário (sceneRate = 1 + (pico 2× − 1) × gustSceneEnvelope: rampa de 2 s antes da rajada, pico durante ela e retorno de 2 s depois) em sceneT e no rotor do moinho, e gustK (alvo pelo gustEnvelope do empurrão) muda a POSE — flores mais inclinadas para a esquerda (storm), riscos de vento com curva/brilho maiores (+35%/+50%, mesmos 8 slots, período, comprimento e grossura) e sol +30% mais brilhante; borboletas usam matiz pré-aplicada em cache (tintedSheet, sem ctx.filter por quadro) e frontRect reaproveita a medição do ensure(); drawAmbient do canvas da arena só mantém a tempestade da Arena Voltaica'
+        'v1.9: cenário de Campos Gramados (fx.meadow): fundo no #mapFx atrás da arena (flores com cisalhamento, moinho, bandeirola, raios de sol) e efeitos aéreos (riscos de vento, pétalas, pólen, borboletas, windDir -1) passando POR CIMA da arena pelo #arenaFront (canvas .arena-fx dentro do .arena-shell, z var(--z-2) acima do #arena e abaixo de faixas/overlay z 4/5/6), com o #mapFx recortado fora do retângulo da arena (clip evenodd) para a passagem contínua pelas bordas sem duplicar; pose neutra/limpeza da frente em prefers-reduced-motion e congelamento em modal/overlay; a Rajada de Vento acelera suavemente o cenário (sceneRate = 1 + (pico 2× − 1) × gustSceneEnvelope: rampa de 2 s antes da rajada, pico durante ela e retorno de 2 s depois) em sceneT e, no rotor do moinho, gustRotorRate com pico próprio de 5× (moinho a 5× no pico da rajada), e gustK (alvo pelo gustEnvelope do empurrão) muda a POSE — flores mais inclinadas para a esquerda (storm), riscos de vento com curva/brilho maiores (+35%/+50%, mesmos 8 slots, período, comprimento e grossura) e sol +30% mais brilhante; borboletas usam matiz pré-aplicada em cache (tintedSheet, sem ctx.filter por quadro) e frontRect reaproveita a medição do ensure(); drawAmbient do canvas da arena só mantém a tempestade da Arena Voltaica'
+      );
+    }
+    // v1.9.x: moinho a 5× no pico da Rajada de Vento — pico próprio do rotor
+    // (GUST_ROTOR_PEAK) maior que o do resto do cenário (RULES.GUST_SCENE_PEAK).
+    {
+      const rulesLocal = require('../shared/rules.js');
+      const rotorPeakMatch = gameJsText.match(/const GUST_ROTOR_PEAK = ([0-9.]+);/);
+      const rotorPeak = rotorPeakMatch ? Number(rotorPeakMatch[1]) : NaN;
+      const rotorRateCalc = gameJsText.match(/sceneRate = 1 \+ \(gustScenePeak\(\) - 1\) \* gustSceneBoost;\s*gustRotorRate = 1 \+ \(GUST_ROTOR_PEAK - 1\) \* gustSceneBoost;/);
+      const rotorCalcAt = gameJsText.indexOf('gustRotorRate = 1 + (GUST_ROTOR_PEAK - 1) * gustSceneBoost;');
+      const meadowDrawAt = gameJsText.indexOf('if (hasMeadow) drawMeadow(dt, false);');
+      const windmillDrawAt = gameJsText.indexOf('if (hasWindmill) drawWindmill(dt, false);');
+      assert(
+        rotorPeak === 5 && rotorPeak > rulesLocal.GUST_SCENE_PEAK && /Pico de giro do rotor do moinho/.test(gameJsText) &&
+          /let gustRotorRate = 1;/.test(gameJsText) &&
+          !!rotorRateCalc && rotorCalcAt > 0 && meadowDrawAt > rotorCalcAt && windmillDrawAt > rotorCalcAt &&
+          /sceneT \+= dt \* 0\.001 \* sceneRate;/.test(gameJsText) &&
+          /drawWindmillFlag\(sceneT, frozen\);/.test(gameJsText) &&
+          /rotorPhase = \(rotorPhase \+ dt \* 0\.001 \* speed \* gustRotorRate\) % \(Math\.PI \* 2\);/.test(gameJsText) &&
+          !/speed \* sceneRate/.test(gameJsText) &&
+          (gameJsText.match(/gustRotorRate = 1;/g) || []).length >= 4 &&
+          /const speed = Number\.isFinite\(wm\.speed\) \? wm\.speed : 0\.8;/.test(gameJsText),
+        'v1.9.x: moinho a 5× no pico da Rajada de Vento (GUST_ROTOR_PEAK = 5 > RULES.GUST_SCENE_PEAK = 2; gustRotorRate = 1 + 4 × gustSceneBoost calculado junto de sceneRate e antes de drawWindmill, resetado em configure/clear/reduced-motion, com sceneT e a bandeirola mantendo o 2× do cenário)'
       );
     }
     assert(
@@ -7154,6 +7805,68 @@ async function main() {
         /resetSecondary\(\);/.test(gameJsText) && !/gemStrike|crystalWalls/.test(gameJsText),
       'v1.8.x: MapFx anima as gemas secundárias (idle/charge/discharge por gema; raio roxo visual drawVisualBolt para fora, sem mirar casas; intervalo encolhe com o avanço da rodada via ev.limitMs/S.snapAt) e os destroços flutuantes (atlas debris via FxSprites), mapeando px da arte para a tela com cover e pausando junto com o MapFx (modal/overlay/aba oculta/reduced-motion)'
     );
+    // Otimização da Arena Voltaica (MapFx): drawOrbit em lotes, pacing por
+    // estado da gema principal, camada de decoração a ~30 fps e tier leve.
+    {
+      const giMatch = gameJsText.match(/function gemPaceInfo\(now, ev, snapAt, strikeMs\) \{[\s\S]*?\n    \}/);
+      let calcGemInfo = null;
+      if (giMatch) {
+        try {
+          calcGemInfo = new Function('now', 'ev', 'snapAt', 'strikeMs', 'GEM_DISCHARGE_MS', 'FX_GEM_HOT_MS', giMatch[0] + '\nreturn gemPaceInfo(now, ev, snapAt, strikeMs);');
+        } catch (_) { calcGemInfo = null; }
+      }
+      const gemDisMs = Number((gameJsText.match(/const GEM_DISCHARGE_MS = (\d+);/) || [])[1]);
+      const gemHotMs = Number((gameJsText.match(/const FX_GEM_HOT_MS = (\d+);/) || [])[1]);
+      const mkEv = (inMs) => ({ kind: 'voltaic-gem', strikes: { pending: inMs == null ? [] : [{ x: 3, y: 4, in: inMs }], warnMs: 2000 } });
+      const giIdle = calcGemInfo ? calcGemInfo(5000, mkEv(null), 5000, -1e9, gemDisMs, gemHotMs) : null;
+      const giMorna = calcGemInfo ? calcGemInfo(5000, mkEv(1500), 5000, -1e9, gemDisMs, gemHotMs) : null;
+      const giHot = calcGemInfo ? calcGemInfo(5000, mkEv(800), 5000, -1e9, gemDisMs, gemHotMs) : null;
+      const giLonge = calcGemInfo ? calcGemInfo(5000, mkEv(2000), 5000, -1e9, gemDisMs, gemHotMs) : null;
+      const giStale = calcGemInfo ? calcGemInfo(6500, mkEv(100), 5000, -1e9, gemDisMs, gemHotMs) : null;
+      const giDis = calcGemInfo ? calcGemInfo(5000, mkEv(null), 5000, 4200, gemDisMs, gemHotMs) : null;
+      const giPos = calcGemInfo ? calcGemInfo(5200, mkEv(null), 5000, 4200, gemDisMs, gemHotMs) : null;
+      const orbitSrc = gameJsText.slice(gameJsText.indexOf('function drawOrbit('), gameJsText.indexOf('function beamPath('));
+      assert(
+        /const FX_GEM_HOT_MS = 800;/.test(gameJsText) &&
+          /const ORBIT_SEGS = 40;/.test(gameJsText) && /const ORBIT_SEGS_LOW = 28;/.test(gameJsText) &&
+          /const ORBIT_BANDS = 4;/.test(gameJsText) && /function buildOrbitTable\(n\)/.test(gameJsText) &&
+          /new Float32Array\(ORBIT_SEGS \+ 1\)/.test(gameJsText) &&
+          /function drawOrbit\(g, a, front, phases, boost, coreRgb, glowRgb\) \{/.test(gameJsText) &&
+          orbitSrc.length > 400 && !/const pts = \[\];/.test(orbitSrc) && !/pts\.push\(/.test(orbitSrc) && !/ringPoint\(/.test(orbitSrc) &&
+          /for \(let band = 0; band < ORBIT_BANDS; band\+\+\) \{/.test(orbitSrc) &&
+          /g\.stroke\(\);/.test(orbitSrc) && /drawStar4\(/.test(orbitSrc) && /drawBead\(/.test(orbitSrc) &&
+          giIdle && !giIdle.pending && giIdle.hot === false &&
+          giMorna && giMorna.pending && giMorna.rem === 1500 && giMorna.hot === false &&
+          giHot && giHot.pending && giHot.hot === true &&
+          giLonge && giLonge.pending && giLonge.rem === 2000 && giLonge.hot === false &&
+          giStale && giStale.rem === 0 && giStale.hot === true &&
+          giDis && giDis.discharging && giDis.hot === true && giPos && giPos.discharging === false && giPos.hot === false,
+        'v1.9.x (perf Arena): drawOrbit sem pontos/objetos por segmento (tabela de seno/cosseno pré-computada, 40 segmentos por anel, 28 no tier leve, 4 faixas de brilho com um caminho/stroke por faixa e passe), mantendo cometa/estrela/runas; janela quente da gema = descarga (<900 ms) ou pending[0] com rem <= FX_GEM_HOT_MS = 800, nunca a mera existência de pending (no fim da rodada pending fica contínuo), com rem limitado a 0'
+      );
+      assert(
+        /function gemPaceInfo\(now, ev, snapAt, strikeMs\)/.test(gameJsText) && /const gemPace = hasGem \? gemPaceInfo\(now, ev, S\.snapAt, strikeAt\) : null;/.test(gameJsText) &&
+          /if \(hasMeadow \|\| hasGem\) \{/.test(gameJsText) && /if \(hasMeadow && !hasGem\) \{/.test(gameJsText) &&
+          /else if \(hasGem && !gemPace\.hot\) \{/.test(gameJsText) &&
+          /const pace = fxLoadTier \? FX_LOW_PACE : FX_MEADOW_PACE;/.test(gameJsText) &&
+          /if \(lastPaint > 0 && now - lastPaint < pace\) return;/.test(gameJsText) &&
+          /if \(slowAcc > 1200 && fxLoadTier === 0\) \{/.test(gameJsText) && /if \(fxLoadTier === 1 && calmAcc > 6000\) \{/.test(gameJsText) &&
+          /const perfKey = \(fx && fx\.meadow \? 1 : 0\)/.test(gameJsText) && /if \(perfKey !== fxPerfKey\) \{/.test(gameJsText),
+        'v1.9.x (perf Arena): gema principal sem trava na janela quente/descarga e ~30 fps (tier leve 42 ms) em ociosidade/morna; EMA/tier leve roda também com hasGem, com os mesmos limiares do prado (EMA > 21 ms por ~1,2 s → tier 1; volta após ~6 s com EMA < 18,5 ms; zera só quando prado ↔ gema muda)'
+      );
+      assert(
+        /function drawDecoLayer\(now, dt, ev\)/.test(gameJsText) && /decoCv = document\.createElement\('canvas'\);/.test(gameJsText) &&
+          /decoC\.setTransform\(scale, 0, 0, scale, 0, 0\);/.test(gameJsText) &&
+          /if \(decoDirty \|\| lastDecoAt <= 0 \|\| now - lastDecoAt >= decoPace\) \{/.test(gameJsText) &&
+          /const decoPace = fxLoadTier \? FX_LOW_PACE : FX_MEADOW_PACE;/.test(gameJsText) &&
+          /if \(ddt > 50\) ddt = 50;/.test(gameJsText) && /drawDebris\(now\);/.test(gameJsText) && /drawSecondaryGems\(now, dt, ev, !!ev\);/.test(gameJsText) &&
+          /c\.drawImage\(decoCv, 0, 0, vw, vh\);/.test(gameJsText) &&
+          /function clearDeco\(\)/.test(gameJsText) && /clearDeco\(\);/.test(gameJsText) && /lastDecoNow = 0;/.test(gameJsText) &&
+          /if \(decoCv && \(decoCv\.width !== cv\.width \|\| decoCv\.height !== cv\.height\)\) \{/.test(gameJsText) &&
+          /if \(lastNow <= 0\) lastDecoNow = 0;/.test(gameJsText) &&
+          /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate \};/.test(gameJsText),
+        'v1.9.x (perf Arena): destroços e gemas secundárias em camada offscreen própria (decoCv) com dt próprio limitado a 50 ms e redesenho a ~30 fps (tier leve 42 ms), composta no #mapFx com um drawImage por quadro pintado; clear()/pausas limpam e congelam as duas camadas; API pública do MapFx intacta'
+      );
+    }
     // v1.8.x (fix): no layout de computador a arena ocupa quase toda a altura e
     // fica por cima do #mapFx; em janelas baixas/largas (widescreen) a arte
     // cobria a gema superior. gemAnchor mantém a gema inteira no vão acima da
@@ -7289,7 +8002,8 @@ async function main() {
       ['19', testV160TimeoutScoring],
       ['20', testV160LeaveBotsToLobby],
       ['21', testV18VoltaicBolt],
-      ['22', testV17RenderLock],
+      ['22', testV18ReleaseUnlock],
+      ['23', testV2ThiefButterfly],
     ];
     for (const [name, fn] of tests) {
       if (!only.length || only.includes(name)) await fn();
@@ -7308,6 +8022,2234 @@ async function main() {
       /* ignora */
     }
     setTimeout(() => process.exit(process.exitCode || 0), 150);
+  }
+}
+
+// [23] Borboleta Ladra de Bombas (evento próprio `borboleta-ladra`, Campos
+// Gramados): regras/cronograma, fluxo completo in-process (perseguição, bote,
+// roubo com pavio pausado, largada em casa livre, morte com bomba, NUKE,
+// congelada, alvo morto, fuga de bomba de outro, fim de rodada), snapshot/fx
+// e ganchos de desenho no cliente (sem rede; timestamps sintéticos).
+async function testV2ThiefButterfly() {
+  console.log('\n[23] Borboleta Ladra de Bombas — cronograma, voo/roubo, segurança, visitas casuais, snapshot/fx e desenho');
+  const S = require('../server.js');
+  const RULES = require('../shared/rules.js');
+  const MAPS = require('../shared/maps.js');
+  const gameJsText = fs.readFileSync(path.join(__dirname, '..', 'public', 'game.js'), 'utf8');
+  const serverJsText = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const arenaEventsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
+  const rulesSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'rules.js'), 'utf8');
+  const T = S.TILE;
+  const NOW0 = 1000000;
+
+  // A) Estático: contrato do evento, constantes e ganchos do cliente/servidor.
+  assert(
+    MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust,borboleta-ladra' &&
+      MAPS.eventFor('campos-gramados').kind === 'meadow-gust' && MAPS.eventFor('campos-gramados').name === 'Rajada de Vento' &&
+      Array.isArray(MAPS.eventsFor('campos-gramados')) && MAPS.eventsFor('campos-gramados').length === 2 &&
+      MAPS.eventsFor('campos-gramados').map((e) => e.kind).join(',') === 'meadow-gust,borboleta-ladra' &&
+      MAPS.eventsFor('campos-gramados')[1].name === 'Borboleta Ladra' &&
+      MAPS.eventsFor('arena-voltaica').map((e) => e.kind).join(',') === 'voltaic-gem' &&
+      MAPS.eventsFor('nao-existe').length === 0,
+    'Campos Gramados declara os DOIS eventos (meadow-gust primário/legado + borboleta-ladra) e a Arena Voltaica mantém só voltaic-gem'
+  );
+  assert(
+    Number.isFinite(RULES.THIEF_SPEED) && RULES.THIEF_SPEED === 0.085 &&
+      RULES.THIEF_STRIKE_SPEED === 0.18 && RULES.THIEF_STRIKE_DETOUR === 1.1 && RULES.THIEF_FLEE_SPEED === 0.145 &&
+      RULES.THIEF_SAFETY_MS === 850 && RULES.THIEF_RECONFIRM_MS === 150 && RULES.THIEF_DROP_SAFETY_MS === 300 &&
+      RULES.THIEF_SPAWN_MARGIN === 140 && RULES.THIEF_ORBIT_R === 130 && RULES.THIEF_ORBIT_SQUASH === 0.78 &&
+      RULES.THIEF_ORBIT_W === 0.00055 && RULES.THIEF_HOVER_MS === 950 && RULES.THIEF_HOVER_GAP_MS === 3100 &&
+      RULES.THIEF_ROAM_MIN_DIST === 130 && RULES.THIEF_CARRY_PAD === 18 && RULES.THIEF_PATH_MAX === 12 &&
+      RULES.THIEF_JOIN_MS === 2600 && RULES.THIEF_FLAME_GRACE_MS === 180 &&
+      RULES.THIEF_DROP_R === 12 && RULES.THIEF_DROP_ETA_PAD_MS === 250 &&
+      RULES.THIEF_DROP_RETRY_MS === 200 && RULES.THIEF_DROP_ROAM_R === 150 &&
+      RULES.THIEF_MAX_ATTEMPTS === 3 && RULES.THIEF_INV_MAX === 1 && RULES.THIEF_BUTTERFLIES === 5 &&
+      RULES.MAX_PLAYERS === 4 && RULES.THIEF_EXTRA_PER_PLAYER === 0 &&
+      RULES.THIEF_MAX_ATTEMPTS_TOTAL === 3 &&
+      RULES.THIEF_LANE_STAGGER_MIN_MS === 900 && RULES.THIEF_LANE_STAGGER_MAX_MS === 2400 &&
+      RULES.THIEF_CARRY_MIN_MS === 4000 && RULES.THIEF_CARRY_MAX_MS === 9000 &&
+      RULES.THIEF_ROUND_END_MARGIN_MS === 1500 && RULES.THIEF_MIN_CARRY_MS === 250 &&
+      RULES.THIEF_END_GUARD_MS === 8000 &&
+      RULES.THIEF_VISIT_NONE_FRAC === 0.12 && RULES.THIEF_VISIT_ONE_FRAC === 0.50 && RULES.THIEF_VISIT_TWO_FRAC === 0.30 &&
+      RULES.THIEF_VISIT_FIRST_MIN_MS === 5000 && RULES.THIEF_VISIT_GAP_MIN_MS === 12000 && RULES.THIEF_VISIT_GAP_MAX_MS === 20000 &&
+      RULES.THIEF_VISIT_MIN_MS === 9000 && RULES.THIEF_VISIT_MAX_MS === 14000 && RULES.THIEF_VISIT_END_GUARD_MS === 7000 &&
+      RULES.THIEF_VISIT_MISS_MS === 6000 && RULES.THIEF_VISIT_LEAD_MS === 3500 && RULES.THIEF_VISIT_MAX === 3 &&
+      Array.isArray(RULES.THIEF_PERCH) && RULES.THIEF_PERCH.length === 5 &&
+      typeof RULES.thiefRoost === 'function' && typeof RULES.buildThiefSchedule === 'function' &&
+      typeof RULES.buildThiefVisitSchedule === 'function' && typeof RULES.thiefButterflyBag === 'function' &&
+      typeof RULES.hashSeed === 'function' && typeof RULES.mulberry32 === 'function',
+    'constantes calibráveis THIEF_* (voo lento/rápido, margens, ronda, visita, largada física drop R/ETA/retry/roam, escala por jogadores: THIEF_EXTRA_PER_PLAYER/THIEF_MAX_ATTEMPTS_TOTAL/THIEF_LANE_STAGGER_MIN_MS/MAX_MS) e funções thiefRoost/buildThiefSchedule/buildThiefVisitSchedule/thiefButterflyBag/hashSeed/mulberry32 exportadas em shared/rules.js'
+  );
+  {
+    const r0 = RULES.thiefRoost(0), r2 = RULES.thiefRoost(2), r4 = RULES.thiefRoost(4);
+    assert(
+      r0.x < 0 && r0.y > 0 && r0.y < 624 && Math.abs(r0.x + RULES.THIEF_SPAWN_MARGIN) < 0.11 &&
+        r2.x > 720 && r2.x <= 720 + RULES.THIEF_SPAWN_MARGIN + 0.11 && r2.y > 0 && r2.y < 624 &&
+        r4.x > 720 && r4.y > 624 - 0.01 && r4.y <= 624 + RULES.THIEF_SPAWN_MARGIN + 0.11 &&
+        RULES.thiefRoost(5).x === r0.x && RULES.thiefRoost(5).y === r0.y,
+      'thiefRoost(idx): poleiro no cenário FORA do tabuleiro (a THIEF_SPAWN_MARGIN px da borda), na direção do poleiro de cada borboleta (0..4), índices circulares'
+    );
+  }
+  {
+    const sizeBlock = ((gameJsText.match(/const ambSz =[\s\S]*?st\.sz = ambSz \+ \(arenaSz - ambSz\) \* me;/) || [''])[0] || '').replace(/\/\/[^\n]*/g, '');
+    const bfDrawBlock = (gameJsText.slice(gameJsText.indexOf('function drawButterflies(t)'), gameJsText.indexOf('// Borboleta Ladra de Bombas (evento próprio')) || '');
+    assert(
+      /function drawThiefButterfly\(t, rect\)/.test(gameJsText) &&
+        /drawPetals\(sceneT\);\s*\n\s*drawPollen\(sceneT\);\s*\n\s*drawButterflies\(sceneT\);\s*\n\s*drawThiefButterfly\(sceneT, rect\);/.test(gameJsText) &&
+        /const hidden = thiefFrame\(t, frontRect\(\)\)\.hidden;/.test(gameJsText) &&
+        /if \(hidden\.indexOf\(i\) >= 0\) continue;/.test(gameJsText) &&
+        /function ambientButterflyAt\(/.test(gameJsText) && /function thiefStates\(/.test(gameJsText) &&
+        /function thiefFrame\(t, rect\)/.test(gameJsText) &&
+        /Array\.isArray\(ev\.thieves\) && ev\.thieves\.length \? ev\.thieves : \(ev\.thief \? \[ev\.thief\] : \[\]\)/.test(gameJsText) &&
+        /if \(!th \|\| th\.active !== true\) continue;/.test(gameJsText) &&
+        /const a = ambientButterflyAt\(st\.idx, t, list, rc\);/.test(gameJsText) &&
+        bfDrawBlock.length > 0 && !/fade/.test(bfDrawBlock) &&
+        !/vw \+ sz/.test(bfDrawBlock) &&
+        !/const fade = Math\.pow\(Math\.sin\(Math\.PI \* k\), 0\.55\)/.test(gameJsText) &&
+        !/c\.globalAlpha = fade/.test(gameJsText) &&
+        /const a = ambientButterflyAt\(i, t, list, rc\);/.test(gameJsText) &&
+        /globalAlpha = 1;/.test(gameJsText) &&
+        /const u = t \/ period \+ phase;/.test(gameJsText) &&
+        /drift \* 0\.5 \* Math\.sin\(a \+ seed \* 0\.5\)/.test(gameJsText) &&
+        /fade: 1,/.test(gameJsText) &&
+        /slots: Object\.create\(null\)/.test(gameJsText) &&
+        /sl\.exiting = idx >= 0;\s*\n\s*sl\.exitStart = ms;[\s\S]{0,220}?sl\.exitFrom = \{ x: prev\.x, y: prev\.y \};/.test(gameJsText) &&
+        /mode: 'exit', idx,/.test(gameJsText) && /if \(ek >= 1\) \{/.test(gameJsText) &&
+        /st\.mode === 'active' && th && th\.carrying && th\.bomb/.test(gameJsText) &&
+        /const th = st\.thief;/.test(gameJsText) &&
+        /thiefVis\.frame = \{ states, hidden \};/.test(gameJsText) &&
+        /hidden\.push\(idx\);/.test(gameJsText) &&
+        /const states = thiefFrame\(t, rect\)\.states \|\| \[\];/.test(gameJsText) &&
+        /alpha: 1,/.test(gameJsText) &&
+        /const THIEF_ARENA_SCALE = 0\.75;/.test(gameJsText) &&
+        /const THIEF_SIZE_BLEND_PX = 40;/.test(gameJsText) &&
+        /const arenaSz = Math\.min\(ambSz, \(rect\.width \/ THIEF_MAP_W\) \* THIEF_TILE \* THIEF_ARENA_SCALE\);/.test(gameJsText) &&
+        /const inside = Math\.min\(mx, my, THIEF_MAP_W - mx, THIEF_MAP_H - my\);/.test(gameJsText) &&
+        /mk = Math\.max\(0, Math\.min\(1, inside \/ THIEF_SIZE_BLEND_PX\)\);/.test(gameJsText) &&
+        /st\.sz = ambSz \+ \(arenaSz - ambSz\) \* me;/.test(gameJsText) &&
+        sizeBlock.length > 0 && !/\b(?:phase|carrying|bomb|targetId|strikeId|flee)\b|\bth\./.test(sizeBlock) &&
+        /tintedSheet\(sheet, st\.def && st\.def\.filter\)/.test(gameJsText) &&
+        /const fps = 13 \+ \(idx % 3\) \* 2;/.test(gameJsText) &&
+        /const frameT = t;|thiefVis\.frameT === t/.test(gameJsText) &&
+        /c\.rotate\(tilt\)/.test(gameJsText) && /c\.scale\(-1, 1\)/.test(gameJsText) &&
+        /THIEF_JOIN_MS/.test(gameJsText) && /st\.mode === 'active' && th && th\.carrying && th\.bomb/.test(gameJsText) &&
+        /th\.carrying && th\.bomb/.test(gameJsText) &&
+        /thiefSteal' && f\.k !== 'thiefDrop' && f\.k !== 'thiefDie'/.test(gameJsText),
+      'cliente (multi-borboleta): borboletas ambientes em voo contínuo (curva fechada, alpha 1, sem fade); CADA índice ativo (event.thieves com fallback para event.thief) sai do bando via hidden e é desenhada com o mesmo sprite/matiz/batida de asa (ambientButterflyAt, tintedSheet, fps 13+(idx%3)*2, rotate(tilt), scale(-1,1)); slots independentes por idx com entrada/saída suaves e saída ao trocar de rodada; tamanho puramente posicional (36 px do mapa dentro da arena, ambiente no prado, lerp de 40 px na borda, nunca pela fase/carga); ícone da bomba proporcional por slot (st.thief) só enquanto carrega; lê fx thiefSteal/thiefDrop/thiefDie'
+    );
+  }
+  assert(
+    /function thiefMove\(/.test(arenaEventsSrc) && /function thiefStepEscape\(/.test(arenaEventsSrc) &&
+      /function thiefRouteDist\(/.test(arenaEventsSrc) && /function thiefFlightMs\(/.test(arenaEventsSrc) &&
+      /function thiefCanSteal\(/.test(arenaEventsSrc) && /function thiefPickSteal\(/.test(arenaEventsSrc) &&
+      /function thiefDropCells\(/.test(arenaEventsSrc) && /function dropThiefBomb\(/.test(arenaEventsSrc) &&
+      /function thiefDropCellFree\(/.test(arenaEventsSrc) && /function thiefDropEscapeOk\(/.test(arenaEventsSrc) &&
+      /function thiefDropTargetValid\(/.test(arenaEventsSrc) && /function thiefPickDropTarget\(/.test(arenaEventsSrc) &&
+      /function thiefDropRoamPoint\(/.test(arenaEventsSrc) &&
+      /if \(!cur \|\| cur\.x !== cell\.x \|\| cur\.y !== cell\.y\) return false;/.test(arenaEventsSrc) &&
+      /Math\.hypot\(th\.x - cen\.x, th\.y - cen\.y\) > RULES\.THIEF_DROP_R/.test(arenaEventsSrc) &&
+      !/b\.x = pick\.x/.test(arenaEventsSrc) &&
+      /dropThiefBomb\(room, ev, th, now, cell\)/.test(arenaEventsSrc) &&
+      /if \(item\.dropCell && !thiefDropTargetValid\(room, ev, th, now, item, item\.dropCell, threats, cb\)\)/.test(arenaEventsSrc) &&
+      /th\.bomb = null;\s*\n\s*resetThiefIdle\(th\);/.test(arenaEventsSrc) &&
+      /function startThiefVisit\(/.test(arenaEventsSrc) && /function tickThiefVisit\(/.test(arenaEventsSrc) &&
+      /function startThiefVisitHome\(/.test(arenaEventsSrc) && /function thiefClaimVisit\(/.test(arenaEventsSrc) &&
+      /function tickThiefVisitHome\(/.test(arenaEventsSrc) && /function buildThiefVisitSchedule/.test(rulesSrc) &&
+      /k: 'thiefVisitStart'/.test(arenaEventsSrc) && /k: 'thiefVisitEnd'/.test(arenaEventsSrc) &&
+      /nuke: b\.kind === 'nuke'/.test(arenaEventsSrc) && /visit: primary \? \{/.test(arenaEventsSrc) &&
+      /thiefVisits/.test(arenaEventsSrc) && /thiefVisitIdx/.test(arenaEventsSrc) &&
+      /if \(thiefInFlames\(room, th, now\)\) \{ killThief\(room, ev, th, now\); return; \}/.test(arenaEventsSrc) &&
+      /thiefVisits = RULES\.buildThiefVisitSchedule\(sched\.limitMs, visitRng\)\.visits/.test(arenaEventsSrc),
+    'servidor: voo seguro (thiefMove/thiefStepEscape/thiefRouteDist/thiefFlightMs), bote com rota real (thiefCanSteal/thiefPickSteal), largada FÍSICA (casa-alvo livre/segura/alcançável em thiefDropCells/thiefDropCellFree/thiefDropEscapeOk/thiefDropTargetValid/thiefPickDropTarget/thiefDropRoamPoint; dropThiefBomb só solta em cima da casa-alvo a ≤ THIEF_DROP_R px, sem teleporte; revalidação em voo; sai com a bomba se impossível antes do fim), visitas casuais (startThiefVisit/tickThiefVisit/thiefVisitHome/thiefClaimVisit, fx thiefVisitStart/thiefVisitEnd, snapshot.visit) e cronograma de visitas com RNG semeado próprio'
+  );
+  assert(
+    /function thiefClearNav\(th\)/.test(arenaEventsSrc) &&
+      /const THIEF_NAV_ARRIVE = 6;/.test(arenaEventsSrc) && /const THIEF_NAV_TTL_MS = 1800;/.test(arenaEventsSrc) &&
+      /function thiefStepNav\(/.test(arenaEventsSrc) && /function thiefThreatSig\(/.test(arenaEventsSrc) &&
+      /if \(th\.navAfter !== destKey\) thiefClearNav\(th\);/.test(arenaEventsSrc) &&
+      /if \(th\.navX != null && th\.navAfter !== '#escape'\) thiefClearNav\(th\);/.test(arenaEventsSrc) &&
+      /function thiefLocalDanger\(threats, th\)/.test(arenaEventsSrc) &&
+      /function tickThiefFlee\(room, ev, th, now, dt\)/.test(arenaEventsSrc) &&
+      /if \(thiefLocalDanger\(threats, th\)\) \{[\s\S]{0,260}?thiefClearNav\(th\);\s*\n\s*th\.vx = 0; th\.vy = 0;/.test(arenaEventsSrc) &&
+      /thiefClearNav\(th\);\s*\n\s*th\.phase = 'hunt';\s*\n\s*th\.fleeReason = null;\s*\n\s*th\.strikeId = null;/.test(arenaEventsSrc),
+    'fuga da borboleta: navegação com waypoint comprometido (thiefClearNav/thiefStepNav, TTL e assinatura de ameaças, limpo em reset/início/troca de destino) e fuga sem vaivém (thiefLocalDanger: ao chegar na casa segura com perigo na vizinhança pousa/paira com vx=vy=0 até o perigo local passar; só então volta a hunt mantendo o alvo)'
+  );
+  assert(
+    /function drawRoomThiefButterfly\(room, now, exclude\)/.test(serverJsText) &&
+      /room\.thiefBag/.test(serverJsText) && /room\.thiefLastIdx/.test(serverJsText) &&
+      /RULES\.thiefButterflyBag/.test(serverJsText) &&
+      /room\.events\.thief\.idx = THIEF_TEST_BUTTERFLY != null\s*\n\s*\? THIEF_TEST_BUTTERFLY\s*\n\s*: drawRoomThiefButterfly\(room, now\);/.test(serverJsText) &&
+      /slot\.idx = drawRoomThiefButterfly\(room, now, usedThiefIdx\);/.test(serverJsText) &&
+      /const playerCount = room\.players\.size;/.test(serverJsText) &&
+      /createRoundEvents\(sched, now, MAP_REGISTRY\.eventsFor\(room\.settings\.mapId\), undefined, undefined, playerCount, room\.settings\.difficulty\)/.test(serverJsText) &&
+      /function thiefButterflyBag\(rng, lastIdx\)/.test(rulesSrc),
+    'variedade de borboletas: cada sala saca o índice de um saco embaralhado (thiefButterflyBag) que reveza as 5 sem repetir a anterior; slots extras da rodada recebem índices distintos via exclude; o override ARENA_THIEF_BUTTERFLY continua tendo prioridade'
+  );
+  assert(
+    /T_BRICK, nukeBlastCellsAt, nukeRadius: NUKE_RADIUS, flameMs: FLAME_MS/.test(serverJsText) &&
+      /!bomb\.thiefDetached/.test(serverJsText) && /ARENA_THIEF_AT_MS/.test(serverJsText) &&
+      /ARENA_THIEF_BUTTERFLY/.test(serverJsText) && /ARENA_THIEF_VISIT_AT_MS/.test(serverJsText) &&
+      /ARENA_THIEF_VISIT_MS/.test(serverJsText) && /room\.events\.thiefVisits = THIEF_TEST_VISIT_AT_MS/.test(serverJsText) &&
+      /room\.events\.thiefPlan/.test(serverJsText) && /thiefTestVisitAtMs: THIEF_TEST_VISIT_AT_MS/.test(serverJsText) &&
+      /thieves: thiefSnapshots\(ev, now\)/.test(arenaEventsSrc) && /thief: thiefSnapshot\(ev, now\)/.test(arenaEventsSrc) &&
+      /function thiefSnapshots\(ev, now\)/.test(arenaEventsSrc) && /thiefLanes: hasThief \? thiefLanes : 0/.test(arenaEventsSrc) &&
+      /buildThiefSchedule\(sched\.limitMs, rng, playerCount, diff\)/.test(arenaEventsSrc) &&
+      /buildThiefSchedule\(sched\.limitMs, rng, undefined, difficulty\)\.attempts/.test(arenaEventsSrc) &&
+      /thief: hasThief && thieves \? thieves\[0\] : null,\s*\n\s*thieves,/.test(arenaEventsSrc) &&
+      /function tickThief\(room, ev, now\)/.test(arenaEventsSrc) &&
+      /function tickThiefSlot\(room, ev, th, now\)/.test(arenaEventsSrc) &&
+      /function thiefSlotPlanStats\(ev, th, now\)/.test(arenaEventsSrc) &&
+      /function thiefItemLane\(item\)/.test(arenaEventsSrc) &&
+      /const list = Array\.isArray\(ev\.thieves\) && ev\.thieves\.length/.test(arenaEventsSrc) &&
+      /thiefItemLane\(it\) !== lane/.test(arenaEventsSrc) &&
+      /if \(th === ev\.thief\) \{/.test(arenaEventsSrc) &&
+      /if \(!primary\) return;/.test(arenaEventsSrc) &&
+      /function thiefSlotSnapshot\(ev, th, now\)/.test(arenaEventsSrc) &&
+      /visit: primary \? \{/.test(arenaEventsSrc) &&
+      /lane,/.test(arenaEventsSrc) && /maxSteals: total,/.test(arenaEventsSrc) &&
+      /gust: gustSnapshot\(ev, now\)/.test(arenaEventsSrc) &&
+      /hasGust = kinds\.includes\('meadow-gust'\)/.test(arenaEventsSrc) && /hasThief = kinds\.includes\('borboleta-ladra'\)/.test(arenaEventsSrc) &&
+      /for \(const spec of specs\)/.test(arenaEventsSrc) && /kinds: Array\.isArray\(ev\.kinds\)/.test(arenaEventsSrc) &&
+      /ev\.thiefPlan/.test(arenaEventsSrc) && /ev\.thiefIdx/.test(arenaEventsSrc) &&
+      /!ev\.hasGust/.test(arenaEventsSrc) && /if \(!ev \|\| !ev\.thief\) return null;/.test(arenaEventsSrc) &&
+      /Sound\.synth\('gust'\)/.test(gameJsText) && /Sound\.synth\('thiefSteal'\)/.test(gameJsText) &&
+      /ev && ev\.gust \? ev\.gust : null/.test(gameJsText),
+    'servidor/cliente: eventos do mapa em lista (eventsFor → createRoundEvents com playerCount), Rajada e Borboleta com plano/estado próprios (plan/gust vs thiefPlan/thiefIdx/thiefs/thiefLanes/thiefVisits) e tickados na mesma rodada; snapshot traz gust, thief (slot primário) e thieves (todos os slots), deps do bote, thiefDetached, overrides de teste (roubo e visita), sons próprios de cada um e cliente sem depender de ev.kind único'
+  );
+  assert(
+    RULES.THIEF_EXTRA_PER_PLAYER === 0 && RULES.THIEF_MAX_ATTEMPTS_TOTAL === 3 &&
+      RULES.THIEF_LANE_STAGGER_MIN_MS === 900 && RULES.THIEF_LANE_STAGGER_MAX_MS === 2400 &&
+      /THIEF_EXTRA_PER_PLAYER/.test(rulesSrc) && /THIEF_LANE_STAGGER_MIN_MS/.test(rulesSrc),
+    'múltiplas borboletas: constantes THIEF_EXTRA_PER_PLAYER (0, sem bônus por jogador extra), THIEF_MAX_ATTEMPTS_TOTAL (3) e THIEF_LANE_STAGGER_MIN/MAX_MS (900–2400 ms) exportadas em shared/rules.js'
+  );
+  {
+    const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+    assert(
+      RULES.DIFFICULTY_OPTIONS && RULES.DIFFICULTY_OPTIONS.join(',') === 'normal,hard' &&
+        typeof RULES.cleanDifficulty === 'function' && RULES.cleanDifficulty('hard') === 'hard' &&
+        RULES.cleanDifficulty('normal') === 'normal' && RULES.cleanDifficulty('x') === 'normal' &&
+        RULES.THIEF_HARD_COVER_SCORE === 100 && RULES.THIEF_HARD_TARGET_BONUS === 60 && RULES.THIEF_HARD_EXIT_SCORE === 25 &&
+        RULES.THIEF_HARD_NONE_FRAC === 0 && RULES.THIEF_HARD_ONE_FRAC === 0 && RULES.THIEF_HARD_TWO_FRAC === 0 &&
+        RULES.THIEF_HARD_FIRST_MIN_MS === 2500 && RULES.THIEF_HARD_FIRST_MIN_FRAC === 0.03 && RULES.THIEF_HARD_FIRST_MAX_FRAC === 0.12 &&
+        RULES.THIEF_HARD_GAP_MIN_MS === 5000 && RULES.THIEF_HARD_GAP_MAX_MS === 8500 &&
+        RULES.THIEF_HARD_LANE_STAGGER_MIN_MS === 400 && RULES.THIEF_HARD_LANE_STAGGER_MAX_MS === 900 &&
+        RULES.THIEF_HARD_SPEED === 0.13 && RULES.THIEF_HARD_STRIKE_SPEED === 0.30 && RULES.THIEF_HARD_SAFETY_MS === 420 &&
+        RULES.THIEF_HARD_ORBIT_R === 72 && RULES.THIEF_HARD_CARRY_MAX_MS === 5000 &&
+        /function thiefTuning\(ev\)/.test(arenaEventsSrc) && /const cfg = thiefTuning\(ev\);/.test(arenaEventsSrc) &&
+        RULES.THIEF_MAX_ATTEMPTS_TOTAL === 3 && RULES.THIEF_EXTRA_PER_PLAYER === 0 &&
+        /THIEF_HARD_NONE_FRAC/.test(rulesSrc) && /THIEF_HARD_FIRST_MIN_MS/.test(rulesSrc) && /THIEF_HARD_GAP_MIN_MS/.test(rulesSrc) &&
+        /THIEF_HARD_LANE_STAGGER_MIN_MS/.test(rulesSrc) &&
+        /difficulty: RULES\.cleanDifficulty\(s\.difficulty\)/.test(serverJsText) &&
+        /if \(raw\.difficulty !== undefined\) next\.difficulty = RULES\.cleanDifficulty\(raw\.difficulty\)/.test(serverJsText) &&
+        /difficulty: room\.settings\.difficulty/.test(serverJsText) &&
+        /defaultDifficulty: 'normal'/.test(serverJsText) && /difficulties: RULES\.DIFFICULTY_OPTIONS/.test(serverJsText) &&
+        /createRoundEvents\(sched, now, MAP_REGISTRY\.eventsFor\(room\.settings\.mapId\), undefined, undefined, playerCount, room\.settings\.difficulty\)/.test(serverJsText) &&
+        /function thiefTrapScore\(room, ev, th, item, cell\)/.test(arenaEventsSrc) &&
+        /const hard = !!ev\.hard/.test(arenaEventsSrc) && /item\.trap = !!pick\.trap/.test(arenaEventsSrc) &&
+        /const trapRun = !!\(ev\.hard && \(item\.trap/.test(arenaEventsSrc) &&
+        /ev\.hard && item\.trap && !force && !\(item\.hardTrapFallback > 0 && now >= item\.hardTrapFallback\) && thiefTrapScore\(room, ev, th, item, cell\) <= 0/.test(arenaEventsSrc) &&
+        /difficulty: ev\.difficulty \|\| 'normal'/.test(arenaEventsSrc) && /hard,/.test(arenaEventsSrc),
+      'modo difícil (servidor/regras): cleanDifficulty/DIFFICULTY_OPTIONS e constantes THIEF_HARD_* em shared/rules.js; makeSettings/settings (só lobby)/roomsApiPayload/healthz/startRound em server.js; createRoundEvents marca ev.hard/ev.difficulty antes dos planos, arenaEventInfo expõe difficulty e a Borboleta usa thiefTrapScore/item.trap/trapRun só com ev.hard'
+    );
+    assert(
+      /id="roomCfgDiffSection"/.test(htmlSrc) && /id="roomCfgDiff"/.test(htmlSrc) &&
+        /data-cfg-diff="normal"/.test(htmlSrc) && /data-cfg-diff="hard"/.test(htmlSrc) && /id="roomCfgDiffHint"/.test(htmlSrc) &&
+        /difficulty: 'normal'/.test(gameJsText) && /difficulty: cleanDifficulty\(s\.difficulty\)/.test(gameJsText) &&
+        /roomCfgDiffSection/.test(gameJsText) && /roomCfgDiff'\)\.addEventListener\('click'/.test(gameJsText) &&
+        /Modo difícil/.test(gameJsText) && /Modo normal/.test(gameJsText) &&
+        /\.diff-picker\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(cssSrc) &&
+        /\.diff-opt\.active\[data-cfg-diff="normal"\]/.test(cssSrc) && /\.diff-opt\.active\[data-cfg-diff="hard"\]/.test(cssSrc) &&
+        /\.diff-picker\s*\{\s*grid-template-columns:\s*1fr;\s*\}/.test(cssSrc) && /\.state-badge\.diff-hard/.test(cssSrc),
+      'modo difícil (UI): seção #roomCfgDiffSection com botões data-cfg-diff normal/hard e hint #roomCfgDiffHint no modal da sala, estilos .diff-picker/.diff-opt (2 colunas, ativo normal/difícil, empilhado no mobile), DEFAULT_SETTINGS/readSettings/confirmRoomCfg com difficulty e selo de dificuldade no lobby'
+    );
+  }
+
+  // B) Cronogramas determinísticos (rng injetável) e createRoundEvents.
+  {
+    const mk = (arr) => { let i = 0; return () => arr[i++ % arr.length]; };
+    const s0 = RULES.buildThiefSchedule(90000, mk([0.4, 0.05, 0.5]));
+    const s1 = RULES.buildThiefSchedule(90000, mk([0.0, 0.2, 0.5, 0.5]));
+    const s2 = RULES.buildThiefSchedule(90000, mk([0.99, 0.7, 0.0, 0.0, 0.99]));
+    const s3 = RULES.buildThiefSchedule(90000, mk([0.3, 0.99, 0.5, 0.5, 0.5, 0.5]));
+    assert(
+      s0.attempts.length === 0 && s0.butterfly === 2 && s0.firstAt === null &&
+        s0.lanes === 1 && s0.attempts.every((a) => !('lane' in a)) &&
+        s1.attempts.length === 1 && s1.butterfly === 0 && s1.lanes === 1 && !('lane' in s1.attempts[0]) &&
+        s1.attempts[0].at >= 13500 && s1.attempts[0].at <= 40500 &&
+        s2.attempts.length === 2 && s2.butterfly === 4 && s2.lanes === 1 &&
+        s2.attempts[1].at - s2.attempts[0].at >= RULES.THIEF_GAP_MIN_MS && s2.attempts[1].at - s2.attempts[0].at <= RULES.THIEF_GAP_MAX_MS &&
+        s3.attempts.length === 3 && s3.lanes === 1 && s3.attempts.every((a) => a.at <= 90000 - RULES.THIEF_END_GUARD_MS) &&
+        JSON.stringify(s3) === JSON.stringify(RULES.buildThiefSchedule(90000, mk([0.3, 0.99, 0.5, 0.5, 0.5, 0.5]), 1)),
+      'buildThiefSchedule legado (playerCount ausente/1): lanes 1, 0–3 tentativas (15%/50%/27%/8%), itens { at } sem lane, borboleta 0..4, 1ª em max(6 s,15%)..45% de T, intervalo 13–22 s, nada depois de T−8 s — playerCount 1 idêntico ao ausente'
+    );
+    let bad = 0;
+    for (let i = 0; i < 300; i++) {
+      const lim = [30000, 60000, 90000, 120000][i % 4];
+      const s = RULES.buildThiefSchedule(lim, () => ((i * 0.137) % 1));
+      if (s.attempts.length > RULES.THIEF_MAX_ATTEMPTS || s.lanes !== 1) bad++;
+      for (const a of s.attempts) if (a.at > lim - RULES.THIEF_END_GUARD_MS || 'lane' in a) bad++;
+    }
+    assert(bad === 0, 'buildThiefSchedule legado: 300 sorteios respeitam teto (3), lanes 1, itens sem lane e guarda de fim de rodada');
+
+    // B1b) Escala por jogadores (2..4): lanes = jogadores, sem bônus de
+    // tentativa por jogador extra (total 0–3, teto 3), largadas escalonadas
+    // 0,9–2,4 s, intervalo da mesma lane 13–22 s, máx. 3 por lane, nada
+    // depois de T−8 s.
+    {
+      const seqRng = (vals) => { let i = 0; return () => vals[i++ % vals.length]; };
+      const rollsBase3 = [0.4, 0.99, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+      const sc1 = RULES.buildThiefSchedule(90000, seqRng(rollsBase3), 1);
+      const scL = RULES.buildThiefSchedule(90000, seqRng(rollsBase3));
+      const sc2 = RULES.buildThiefSchedule(90000, seqRng(rollsBase3), 2);
+      const sc3 = RULES.buildThiefSchedule(90000, seqRng(rollsBase3), 3);
+      const sc4 = RULES.buildThiefSchedule(90000, seqRng(rollsBase3), 4);
+      const firstByLane = (sc) => {
+        const m = new Map();
+        for (const a of sc.attempts) if (!m.has(a.lane)) m.set(a.lane, a.at);
+        return m;
+      };
+      const laneFirstOk = (sc, lanes) => {
+        const m = firstByLane(sc);
+        for (let l = 0; l < lanes; l++) if (m.has(l)) {
+          if (l > 0 && m.has(l - 1)) {
+            const d = m.get(l) - m.get(l - 1);
+            if (d < RULES.THIEF_LANE_STAGGER_MIN_MS - 1 || d > RULES.THIEF_LANE_STAGGER_MAX_MS + 1) return false;
+          }
+        } else if (l < lanes - 1) return false; // lanes faltantes só no fim (guarda)
+        return true;
+      };
+      const laneGapOk = (sc, lanes) => {
+        for (let l = 0; l < lanes; l++) {
+          const arr = sc.attempts.filter((a) => a.lane === l);
+          if (arr.length > RULES.THIEF_MAX_ATTEMPTS) return false;
+          for (let k = 1; k < arr.length; k++) {
+            const gap = arr[k].at - arr[k - 1].at;
+            if (gap < RULES.THIEF_GAP_MIN_MS - 1 || gap > RULES.THIEF_GAP_MAX_MS + 1) return false;
+          }
+        }
+        return true;
+      };
+      const rollsBase0 = [0.4, 0.05, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+      const z1 = RULES.buildThiefSchedule(90000, seqRng(rollsBase0), 1);
+      const z2 = RULES.buildThiefSchedule(90000, seqRng(rollsBase0), 2);
+      const z3 = RULES.buildThiefSchedule(90000, seqRng(rollsBase0), 3);
+      const z4 = RULES.buildThiefSchedule(90000, seqRng(rollsBase0), 4);
+      assert(
+        JSON.stringify(sc1) === JSON.stringify(scL) && sc1.attempts.length === 3 && sc1.lanes === 1 &&
+          sc2.lanes === 2 && sc3.lanes === 3 && sc4.lanes === 4 &&
+          sc2.attempts.length === 3 && sc3.attempts.length === 3 && sc4.attempts.length === 3 &&
+          sc2.attempts.length === sc1.attempts.length && sc3.attempts.length === sc1.attempts.length && sc4.attempts.length === sc1.attempts.length &&
+          sc2.attempts.every((a) => a.lane < 2) && sc3.attempts.every((a) => a.lane < 3) && sc4.attempts.every((a) => a.lane < 4) &&
+          sc4.attempts.map((a) => a.lane).join(',') === '0,1,2' &&
+          sc4.attempts.length <= RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+          [sc2, sc3, sc4].every((sc, i) => {
+            const lanes = i + 2;
+            return sc.attempts.every((a) => Number.isInteger(a.lane) && a.lane >= 0 && a.lane < lanes && a.at <= 90000 - RULES.THIEF_END_GUARD_MS) &&
+              sc.firstAt === sc.attempts[0].at && laneFirstOk(sc, lanes) && laneGapOk(sc, lanes);
+          }) &&
+          z1.attempts.length === 0 && z2.attempts.length === 0 && z3.attempts.length === 0 && z4.attempts.length === 0 &&
+          z2.lanes === 2 && z3.lanes === 3 && z4.lanes === 4 && z4.attempts.every((a) => a.lane >= 0 && a.lane < 4) &&
+          z4.attempts.length <= RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+          z4.attempts.length === Math.min(RULES.THIEF_MAX_ATTEMPTS_TOTAL, Math.round(0) + (4 - 1) * RULES.THIEF_EXTRA_PER_PLAYER),
+        'buildThiefSchedule com 2, 3 e 4 jogadores: lanes = jogadores, sem bônus de tentativa por jogador extra (rolagem base 3 → 3 tentativas em 2/3/4 jogadores, teto ' + RULES.THIEF_MAX_ATTEMPTS_TOTAL + '; base 0 → 0), itens { at, lane }, lane 0 em t0, largadas das lanes escalonadas em 0,9–2,4 s, intervalos da mesma lane em 13–22 s, máx. 3 por lane e nada depois de T−8 s'
+      );
+      let badMulti = 0;
+      let sawPlayers = new Set();
+      let minAttemptsByPlayers = [Infinity, Infinity, Infinity, Infinity];
+      for (let i = 0; i < 300; i++) {
+        const players = (i % 4) + 1;
+        const lim = [30000, 60000, 90000, 120000][i % 4];
+        const s = RULES.buildThiefSchedule(lim, RULES.mulberry32(RULES.hashSeed('thief-multi-' + i)), players);
+        sawPlayers.add(players);
+        minAttemptsByPlayers[players - 1] = Math.min(minAttemptsByPlayers[players - 1], s.attempts.length);
+        if (s.lanes !== players) badMulti++;
+        if (players === 1) {
+          if (s.attempts.length > RULES.THIEF_MAX_ATTEMPTS) badMulti++;
+          for (const a of s.attempts) {
+            if ('lane' in a || a.at > lim - RULES.THIEF_END_GUARD_MS) badMulti++;
+          }
+          continue;
+        }
+        if (s.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL) badMulti++;
+        if (s.attempts.length > s.count) badMulti++;
+        const maxCount = Math.min(RULES.THIEF_MAX_ATTEMPTS_TOTAL, RULES.THIEF_MAX_ATTEMPTS + (players - 1) * RULES.THIEF_EXTRA_PER_PLAYER);
+        if (s.count > maxCount) badMulti++;
+        if (s.attempts.length && s.firstAt !== s.attempts[0].at) badMulti++;
+        const perLane = Array.from({ length: players }, () => []);
+        let lastAt = -1;
+        for (const a of s.attempts) {
+          if (!Number.isInteger(a.lane) || a.lane < 0 || a.lane >= players) { badMulti++; continue; }
+          if (!Number.isInteger(a.at) || a.at < 0 || a.at > lim - RULES.THIEF_END_GUARD_MS) badMulti++;
+          if (a.at < lastAt) badMulti++;
+          lastAt = a.at;
+          perLane[a.lane].push(a.at);
+        }
+        for (let l = 0; l < players; l++) {
+          const arr = perLane[l];
+          if (arr.length > RULES.THIEF_MAX_ATTEMPTS) badMulti++;
+          for (let k = 1; k < arr.length; k++) {
+            const gap = arr[k] - arr[k - 1];
+            if (gap < RULES.THIEF_GAP_MIN_MS - 1 || gap > RULES.THIEF_GAP_MAX_MS + 1) badMulti++;
+          }
+        }
+        const firsts = [];
+        for (let l = 0; l < players; l++) if (perLane[l].length) firsts.push(perLane[l][0]);
+        for (let k = 1; k < firsts.length; k++) {
+          const d = firsts[k] - firsts[k - 1];
+          if (d < RULES.THIEF_LANE_STAGGER_MIN_MS - 1 || d > RULES.THIEF_LANE_STAGGER_MAX_MS + 1) badMulti++;
+        }
+        if (perLane[players - 1].length && !perLane[players - 2].length) badMulti++;
+        const firstLo = Math.max(RULES.THIEF_FIRST_MIN_MS, Math.round(lim * RULES.THIEF_FIRST_MIN_FRAC));
+        const firstHi = Math.max(firstLo + 1000, Math.round(lim * RULES.THIEF_FIRST_MAX_FRAC));
+        if (perLane[0].length && (perLane[0][0] < firstLo - 1 || perLane[0][0] > firstHi + 1)) badMulti++;
+      }
+      assert(
+        badMulti === 0 && sawPlayers.size === 4,
+        'buildThiefSchedule multi: 300 sorteios (1..4 jogadores, T de 30–120 s) respeitam lanes = jogadores, teto total (' + RULES.THIEF_MAX_ATTEMPTS_TOTAL + '), teto base+extra, item lane 0..lanes-1, máx. 3 por lane, intervalos 13–22 s da mesma lane, escalonamento 0,9–2,4 s entre primeiras largadas, lane 0 dentro da janela inicial e guarda T−8 s (erros: ' + badMulti + ')'
+      );
+    }
+
+    // B1c) Modo difícil: sem teto de botes — ataca sem parar até a guarda
+    // T − 8 s (o sorteio de quantidade é ignorado), 1ª em [max(2,5 s, 3% de
+    // T), 12% de T], intervalos de 5–8,5 s por lane, stagger de lanes 0,4–0,9 s.
+    // Normal/ausente continua idêntico ao legado acima.
+    {
+      const hSeq = (arr) => { let i = 0; return () => arr[i++ % arr.length]; };
+      const mkHard = (T, roll, rest) => RULES.buildThiefSchedule(T, hSeq([0.4, roll].concat(rest || [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5])), 1, 'hard');
+      const zeros = new Array(80).fill(0.0);
+      const ones = new Array(80).fill(0.999999);
+      const h1 = mkHard(180000, 0.05, zeros);
+      const h2 = mkHard(180000, 0.25, zeros);
+      const h3 = mkHard(180000, 0.65, zeros);
+      const h1b = mkHard(180000, 0.0999, zeros);
+      const h2a = mkHard(180000, 0.10, zeros);
+      const h3a = mkHard(180000, 0.40, zeros);
+      const hardFirstLo = (T) => Math.max(RULES.THIEF_HARD_FIRST_MIN_MS, Math.round(T * RULES.THIEF_HARD_FIRST_MIN_FRAC));
+      const hardFirstHi = (T) => Math.max(hardFirstLo(T) + 1000, Math.round(T * RULES.THIEF_HARD_FIRST_MAX_FRAC));
+      const lowT90 = mkHard(90000, 0.70, zeros);
+      const highT90 = mkHard(90000, 0.70, ones);
+      const lowT60 = mkHard(60000, 0.70, zeros);
+      const highT60 = mkHard(60000, 0.70, ones);
+      assert(
+        RULES.THIEF_HARD_NONE_FRAC === 0 && RULES.THIEF_HARD_ONE_FRAC === 0 && RULES.THIEF_HARD_TWO_FRAC === 0 &&
+          h1.count === 34 && h1.attempts.length === 34 && h1.count > RULES.THIEF_MAX_ATTEMPTS &&
+          h2.count === 34 && h3.count === 34 && h1b.count === 34 && h2a.count === 34 && h3a.count === 34 &&
+          JSON.stringify(h1.attempts) === JSON.stringify(h2.attempts) &&
+          JSON.stringify(h1.attempts) === JSON.stringify(h3.attempts) &&
+          JSON.stringify(h1.attempts) === JSON.stringify(h1b.attempts) &&
+          JSON.stringify(h1.attempts) === JSON.stringify(h2a.attempts) &&
+          JSON.stringify(h1.attempts) === JSON.stringify(h3a.attempts) &&
+          h1.attempts.every((a) => !('lane' in a)) && h1.lanes === 1 &&
+          hardFirstLo(90000) === 2700 && hardFirstHi(90000) === 10800 &&
+          hardFirstLo(60000) === 2500 && hardFirstHi(60000) === 7200 &&
+          hardFirstLo(180000) === 5400 && hardFirstHi(180000) === 21600 &&
+          lowT90.count === 16 && lowT90.firstAt === 2700 && highT90.firstAt === 10800 &&
+          lowT60.count === 10 && lowT60.firstAt === 2500 && highT60.count === 6 && highT60.firstAt <= 7200 &&
+          highT90.attempts[1].at - highT90.attempts[0].at === 8500 &&
+          h3.attempts[1].at - h3.attempts[0].at === 5000 &&
+          h3.attempts.every((a, i) => i === 0 || a.at - h3.attempts[i - 1].at === 5000) &&
+          lowT90.attempts[15].at === 77700 &&
+          h3.attempts.every((a) => a.at <= 180000 - RULES.THIEF_END_GUARD_MS),
+        'v1.11 (hard, borboleta): sem teto no difícil — o sorteio de quantidade (0,05/0,25/0,65/0,9999/0,40) é ignorado e o plano segue até a guarda T−8 s: 1 jogador T=180 s → 34 botes (gap mín. 5000 ms; gap máx. 8500 ms → 9 em T=90 s e 6 em T=60 s), 1ª em [max(2,5 s, 3% de T), 12% de T] (T=1:30 → 2,7–10,8 s; T=1:00 → 2,5–7,2 s), itens { at } sem lane com 1 jogador e nada depois de T−8 s'
+      );
+      // Sem teto com 2/3/4 jogadores (cada lane repete até T−8 s) e stagger
+      // das lanes em 0,4–0,9 s.
+      const hardMulti = (players, stagger, gap) =>
+        RULES.buildThiefSchedule(180000, hSeq([0.4, 0.70, 0.0, stagger, stagger, stagger].concat(new Array(200).fill(gap))), players, 'hard');
+      const hm2z = hardMulti(2, 0.0, 0.0);
+      const hm3z = hardMulti(3, 0.0, 0.0);
+      const hm4z = hardMulti(4, 0.0, 0.0);
+      const hm2x = hardMulti(2, 0.999999, 0.5);
+      const hm3x = hardMulti(3, 0.999999, 0.5);
+      const hm4x = hardMulti(4, 0.999999, 0.5);
+      const staggerOk = (sc, lanes, lo, hi) => {
+        const m = new Map();
+        for (const a of sc.attempts) if (!m.has(a.lane)) m.set(a.lane, a.at);
+        for (let l = 1; l < lanes; l++) {
+          if (!m.has(l)) continue;
+          if (!m.has(l - 1)) return false;
+          const d = m.get(l) - m.get(l - 1);
+          if (d < lo - 1 || d > hi + 1) return false;
+        }
+        return true;
+      };
+      const laneGapsOk = (sc, lanes, lo, hi) => {
+        const m = new Map();
+        for (const a of sc.attempts) { if (!m.has(a.lane)) m.set(a.lane, []); m.get(a.lane).push(a.at); }
+        for (let l = 0; l < lanes; l++) {
+          const arr = m.get(l) || [];
+          if (!arr.length) return false;
+          for (let k = 1; k < arr.length; k++) {
+            const d = arr[k] - arr[k - 1];
+            if (d < lo - 1 || d > hi + 1) return false;
+          }
+        }
+        return true;
+      };
+      const hardGuard = 180000 - RULES.THIEF_END_GUARD_MS;
+      assert(
+        hm2z.lanes === 2 && hm3z.lanes === 3 && hm4z.lanes === 4 &&
+          hm2z.attempts.length === 68 && hm3z.attempts.length === 102 && hm4z.attempts.length === 136 &&
+          hm2z.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL && hm3z.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+          hm2z.attempts.every((a) => a.at <= hardGuard) && hm3z.attempts.every((a) => a.at <= hardGuard) && hm4z.attempts.every((a) => a.at <= hardGuard) &&
+          hm2x.attempts.every((a) => a.at <= hardGuard) && hm3x.attempts.every((a) => a.at <= hardGuard) && hm4x.attempts.every((a) => a.at <= hardGuard) &&
+          hm2x.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL && hm4x.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+          laneGapsOk(hm2z, 2, 5000, 5000) && laneGapsOk(hm3z, 3, 5000, 5000) && laneGapsOk(hm4z, 4, 5000, 5000) &&
+          laneGapsOk(hm2x, 2, 5000, 8500) && laneGapsOk(hm3x, 3, 5000, 8500) && laneGapsOk(hm4x, 4, 5000, 8500) &&
+          staggerOk(hm2z, 2, 400, 900) && staggerOk(hm3z, 3, 400, 900) && staggerOk(hm4z, 4, 400, 900) &&
+          staggerOk(hm2x, 2, 400, 900) && staggerOk(hm3x, 3, 400, 900) && staggerOk(hm4x, 4, 400, 900) &&
+          hm4x.attempts.find((a) => a.lane === 1).at - hm4x.attempts.find((a) => a.lane === 0).at === 900 &&
+          hm4z.attempts.find((a) => a.lane === 2).at - hm4z.attempts.find((a) => a.lane === 1).at === 400,
+        'v1.11 (hard, borboleta multi): sem teto com 2/3/4 jogadores — cada lane repete até T−8 s (gaps de 5,0 s → 34 tentativas por lane: 68/102/136; gaps de 5–8,5 s com stagger 0,9 s → 25 por lane: 50/75/100, também > 3), itens { at, lane } ordenados, largadas das lanes escalonadas em 0,4–0,9 s (mín. 400 ms, máx. 900 ms) e nada depois de T−8 s'
+      );
+      // 300 sorteios aleatórios no difícil: sem teto, janela, gaps,
+      // stagger e guarda.
+      let badHard = 0;
+      const hardCounts = [0, 0];
+      for (let i = 0; i < 300; i++) {
+        const players = (i % 4) + 1;
+        const lim = [30000, 60000, 90000, 120000][i % 4];
+        const s = RULES.buildThiefSchedule(lim, RULES.mulberry32(RULES.hashSeed('thief-hard-' + i)), players, 'hard');
+        if (s.attempts.length > RULES.THIEF_MAX_ATTEMPTS) hardCounts[1] += 1; else hardCounts[0] += 1;
+        if (s.lanes !== players) badHard++;
+        if (s.count !== s.attempts.length || s.attempts.length < RULES.THIEF_MAX_ATTEMPTS) badHard++;
+        if (lim >= 60000 && s.attempts.length <= RULES.THIEF_MAX_ATTEMPTS) badHard++;
+        const lo = Math.max(RULES.THIEF_HARD_FIRST_MIN_MS, Math.round(lim * RULES.THIEF_HARD_FIRST_MIN_FRAC));
+        const hi = Math.max(lo + 1000, Math.round(lim * RULES.THIEF_HARD_FIRST_MAX_FRAC));
+        const perLane = Array.from({ length: players }, () => []);
+        let lastAt = -1;
+        for (const a of s.attempts) {
+          if (players <= 1) {
+            if ('lane' in a) badHard++;
+          } else if (!Number.isInteger(a.lane) || a.lane < 0 || a.lane >= players) { badHard++; continue; }
+          if (!Number.isInteger(a.at) || a.at < 0 || a.at > lim - RULES.THIEF_END_GUARD_MS) badHard++;
+          if (a.at < lastAt) badHard++;
+          lastAt = a.at;
+          perLane[players <= 1 ? 0 : a.lane].push(a.at);
+        }
+        if (perLane[0].length && (perLane[0][0] < lo - 1 || perLane[0][0] > hi + 1)) badHard++;
+        for (let l = 0; l < players; l++) {
+          const arr = perLane[l];
+          if (!arr.length) badHard++;
+          if (arr.length && arr[arr.length - 1] < lim - RULES.THIEF_END_GUARD_MS - RULES.THIEF_HARD_GAP_MAX_MS - 1) badHard++;
+          for (let k = 1; k < arr.length; k++) {
+            const gap = arr[k] - arr[k - 1];
+            if (gap < RULES.THIEF_HARD_GAP_MIN_MS - 1 || gap > RULES.THIEF_HARD_GAP_MAX_MS + 1) badHard++;
+          }
+        }
+        if (players > 1) {
+          const firsts = [];
+          for (let l = 0; l < players; l++) if (perLane[l].length) firsts.push(perLane[l][0]);
+          for (let k = 1; k < firsts.length; k++) {
+            const d = firsts[k] - firsts[k - 1];
+            if (d < RULES.THIEF_HARD_LANE_STAGGER_MIN_MS - 1 || d > RULES.THIEF_HARD_LANE_STAGGER_MAX_MS + 1) badHard++;
+          }
+        }
+      }
+      assert(
+        badHard === 0 && hardCounts[0] === 62 && hardCounts[1] === 238,
+        'v1.11 (hard, borboleta): 300 sorteios (1..4 jogadores, T de 30–120 s) não têm teto de botes (count = attempts.length; em T≥60 s todos passam de 3 — 223/225; em T=30 s o máximo físico antes da guarda com gaps de 5–8,5 s é 3–4 — 62 com 3 e 13 com 4, nunca por teto), itens { at }/{ at, lane }, 1ª em [max(2,5 s,3%)..12% de T], intervalos 5–8,5 s na mesma lane, última de cada lane perto da guarda, stagger 0,4–0,9 s e nada depois de T−8 s (erros: ' + badHard + '; acima de 3: ' + hardCounts[1] + '/300)'
+      );
+      // Normal/ausente continua idêntico ao legado (com difficulty normal ou
+      // qualquer outro valor).
+      assert(
+        JSON.stringify(RULES.buildThiefSchedule(90000, hSeq([0.4, 0.4, 0.5, 0.5, 0.5, 0.5]), 1, 'normal')) ===
+          JSON.stringify(RULES.buildThiefSchedule(90000, hSeq([0.4, 0.4, 0.5, 0.5, 0.5, 0.5]), 1)) &&
+          JSON.stringify(RULES.buildThiefSchedule(90000, hSeq([0.4, 0.4, 0.5, 0.5, 0.5, 0.5]), 1, 'x')) ===
+          JSON.stringify(RULES.buildThiefSchedule(90000, hSeq([0.4, 0.4, 0.5, 0.5, 0.5, 0.5]), 1)) &&
+          RULES.buildThiefSchedule(90000, hSeq([0.4, 0.4, 0.5, 0.5]), 1, 'normal').attempts[0].at ===
+            RULES.buildThiefSchedule(90000, hSeq([0.4, 0.4, 0.5, 0.5]), 1).attempts[0].at,
+        'v1.11: buildThiefSchedule com difficulty "normal"/desconhecida/ausente continua idêntico ao legado (mesmos números e mesmas chamadas de rng)'
+      );
+    }
+
+    // Visitas casuais: cronograma determinístico, faixas e distribuição.
+    const v0 = RULES.buildThiefVisitSchedule(90000, mk([0.05, 0.5]));
+    const v1 = RULES.buildThiefVisitSchedule(90000, mk([0.3, 0.5, 0.5]));
+    const v2 = RULES.buildThiefVisitSchedule(90000, mk([0.7, 0.0, 0.0, 0.0]));
+    const v3 = RULES.buildThiefVisitSchedule(90000, mk([0.95, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]));
+    assert(
+      v0.count === 0 && v0.visits.length === 0 &&
+        v1.count === 1 && v1.visits.length === 1 && v1.visits[0].at === 13500 && v1.visits[0].ms === 11500 &&
+        v2.count === 2 && v2.visits.length === 2 && v2.visits[0].at === 5400 && v2.visits[1].at === 17400 &&
+        v2.visits[1].at - v2.visits[0].at >= RULES.THIEF_VISIT_GAP_MIN_MS && v2.visits[1].at - v2.visits[0].at <= RULES.THIEF_VISIT_GAP_MAX_MS &&
+        v2.visits[0].ms === 9000 && v2.visits[1].ms === 12500 &&
+        v3.count === 3 && v3.visits.length === 3 && v3.visits.every((v) => v.at <= 90000 - RULES.THIEF_VISIT_END_GUARD_MS),
+      'buildThiefVisitSchedule: 0–3 visitas (12%/50%/30%/8%), 1ª em [max(5 s,6%)..24% de T], intervalo 12–20 s, duração 9–14 s, nada começando depois de T−7 s'
+    );
+    let badVisit = 0;
+    for (let i = 0; i < 300; i++) {
+      const lim = [30000, 60000, 90000, 120000][i % 4];
+      const s = RULES.buildThiefVisitSchedule(lim, () => ((i * 0.173 + 0.11) % 1));
+      const lo = Math.max(RULES.THIEF_VISIT_FIRST_MIN_MS, Math.round(lim * RULES.THIEF_VISIT_FIRST_MIN_FRAC));
+      const hi = Math.max(lo + 1000, Math.round(lim * RULES.THIEF_VISIT_FIRST_MAX_FRAC));
+      if (s.visits.length > RULES.THIEF_VISIT_MAX) badVisit++;
+      for (let k = 0; k < s.visits.length; k++) {
+        const v = s.visits[k];
+        if (v.at > lim - RULES.THIEF_VISIT_END_GUARD_MS) badVisit++;
+        if (v.ms < RULES.THIEF_VISIT_MIN_MS || v.ms > RULES.THIEF_VISIT_MAX_MS) badVisit++;
+        if (k === 0 && (v.at < lo || v.at > hi + 0.5)) badVisit++;
+        if (k > 0) {
+          const gap = v.at - s.visits[k - 1].at;
+          if (gap < RULES.THIEF_VISIT_GAP_MIN_MS || gap > RULES.THIEF_VISIT_GAP_MAX_MS + 0.5) badVisit++;
+        }
+      }
+    }
+    const seenCounts = new Set();
+    for (let i = 0; i < 200; i++) seenCounts.add(RULES.buildThiefVisitSchedule(90000, RULES.mulberry32(RULES.hashSeed('sala-' + i))).visits.length);
+    assert(
+      badVisit === 0 && typeof RULES.hashSeed('abc') === 'number' && RULES.hashSeed('abc') >= 0 && RULES.hashSeed('abc') <= 0xffffffff &&
+        seenCounts.has(0) && seenCounts.has(1) && seenCounts.has(2) && seenCounts.has(3),
+      'buildThiefVisitSchedule: 300 sorteios respeitam teto, 1ª janela, intervalo, duração e guarda; entre 200 sementes aparecem 0, 1, 2 e 3 visitas'
+    );
+    const seedA = RULES.hashSeed('sala-abc@123');
+    const seedB = RULES.hashSeed('sala-abc@124');
+    const va1 = RULES.buildThiefVisitSchedule(90000, RULES.mulberry32(seedA));
+    const va2 = RULES.buildThiefVisitSchedule(90000, RULES.mulberry32(seedA));
+    const vb = RULES.buildThiefVisitSchedule(90000, RULES.mulberry32(seedB));
+    assert(
+      JSON.stringify(va1) === JSON.stringify(va2) && JSON.stringify(va1.visits) !== JSON.stringify(vb.visits),
+      'visitas com mulberry32(hashSeed(...)): mesma semente → mesmo cronograma; sementes diferentes → cronogramas diferentes'
+    );
+
+    const ev = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, { kind: 'borboleta-ladra', name: 'Borboleta Ladra' }, () => 0.3);
+    const expVisits0 = RULES.buildThiefVisitSchedule(90000, RULES.mulberry32(RULES.hashSeed(NOW0 + ':90000'))).visits;
+    const evSeedB = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, { kind: 'borboleta-ladra', name: 'Borboleta Ladra' }, () => 0.3);
+    const evOther = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0 + 7777, { kind: 'borboleta-ladra', name: 'Borboleta Ladra' }, () => 0.3);
+    assert(
+      ev.kind === 'borboleta-ladra' && ev.thief && ev.thief.idx === 1 && ev.gust === null && ev.hasGust === false &&
+        Array.isArray(ev.thiefPlan) && ev.thiefPlan.length >= 1 && ev.specs.length === 1 && ev.kinds.join(',') === 'borboleta-ladra' &&
+        Array.isArray(ev.thieves) && ev.thieves.length === 1 && ev.thief === ev.thieves[0] && ev.thiefLanes === 1 &&
+        ev.thief.lane === 0 && ev.thiefPlan.every((p) => !('lane' in p)) &&
+        Array.isArray(ev.thiefVisits) && ev.thiefVisitIdx === 0 &&
+        JSON.stringify(ev.thiefVisits) === JSON.stringify(expVisits0) &&
+        JSON.stringify(ev.thiefVisits) === JSON.stringify(evSeedB.thiefVisits) &&
+        JSON.stringify(evOther.thiefVisits) !== JSON.stringify(ev.thiefVisits) &&
+        evOther.thiefPlan.length === ev.thiefPlan.length,
+      'createRoundEvents(borboleta-ladra sozinho, sem playerCount): 1 slot/1 lane legado (thieves.length=1, ev.thief === ev.thieves[0], plano sem lane) + visitas casuais semeadas por startedAt:limitMs (mesmo início → mesmo cronograma para todos; início diferente → visitas diferentes sem alterar o plano de roubo)'
+    );
+    const ev4RngSeq = [0.5, 0.99, 0.5, 0.5, 0.5, 0.5, 0.5];
+    let ev4RngI = 0;
+    const ev4 = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, { kind: 'borboleta-ladra', name: 'Borboleta Ladra' }, () => ev4RngSeq[ev4RngI++ % ev4RngSeq.length], null, 4);
+    assert(
+      ev4.thieves.length === 4 && ev4.thief === ev4.thieves[0] && ev4.thiefLanes === 4 &&
+        ev4.thieves.map((t) => t.lane).join(',') === '0,1,2,3' &&
+        new Set(ev4.thieves.map((t) => t.idx)).size === 4 &&
+        ev4.thieves.every((t) => t.phase === 'idle' && t.idx >= 0 && t.idx < RULES.THIEF_BUTTERFLIES) &&
+        ev4.thiefPlan.length === 3 && ev4.thiefPlan.length > ev.thiefPlan.length && ev4.thiefPlan.length <= RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+        ev4.thiefPlan.map((p) => p.lane).sort((a, b) => a - b).join(',') === '0,1,2' &&
+        ev4.thiefPlan.every((p) => Number.isInteger(p.at) && p.at <= 90000 - RULES.THIEF_END_GUARD_MS),
+      'createRoundEvents(..., playerCount=4): 4 slots/lanes com índices temporários distintos, ev.thief === ev.thieves[0] e 3 tentativas (lanes 0,1,2; teto 3 sem bônus por jogador extra; mais que 1 jogador com base 1)'
+    );
+    const evBoth = (() => {
+      let gustCalls = 0;
+      let thiefCalls = 0;
+      const thiefSeq = [0.4, 0.2, 0.5, 0.5];
+      // As 3N + 1 primeiras chamadas (0,5) constroem as N rajadas da Rajada
+      // em 1:30 (duração, velocidade e intervalo por rajada + a duração que
+      // encerra); as seguintes são consumidas pela Borboleta (índice,
+      // quantidade, horários) — ordem documentada em createRoundEvents. As
+      // visitas usam RNG semeado próprio e NÃO consomem esse rng.
+      const gustNeed = RULES.buildGustSchedule(90000, () => 0.5).gusts.length * 3 + 1;
+      const rng = () => (gustCalls++ < gustNeed ? 0.5 : thiefSeq[thiefCalls++ % thiefSeq.length]);
+      return S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, MAPS.eventsFor('campos-gramados'), rng);
+    })();
+    assert(
+      evBoth.kind === 'meadow-gust' && evBoth.kinds.join(',') === 'meadow-gust,borboleta-ladra' &&
+        evBoth.hasGust === true && evBoth.gust === null && Array.isArray(evBoth.plan) && evBoth.plan.length >= 3 &&
+        Array.isArray(evBoth.thiefPlan) && evBoth.thiefPlan.length === 1 && evBoth.thief &&
+        evBoth.thief.idx === 2 && evBoth.thief.phase === 'idle' && evBoth.thief.lane === 0 &&
+        Array.isArray(evBoth.thieves) && evBoth.thieves.length === 1 && evBoth.thieves[0] === evBoth.thief &&
+        evBoth.thiefLanes === 1 && evBoth.thiefPlan.every((p) => !('lane' in p)) &&
+        evBoth.specs.map((e) => e.kind).join(',') === 'meadow-gust,borboleta-ladra' &&
+        Array.isArray(evBoth.thiefVisits) && evBoth.thiefVisits.length === expVisits0.length &&
+        JSON.stringify(evBoth.thiefVisits) === JSON.stringify(expVisits0),
+      'createRoundEvents(Rajada + Borboleta): cada evento mantém plano e estado próprios (plan da Rajada + thiefPlan/thief da Borboleta) e o rng injetado é consumido na ordem dos eventos (Rajada, depois Borboleta), sem as visitas consumirem esse rng'
+    );
+  }
+
+  // B2) Variedade de borboletas: saco embaralhado (sem repetir a anterior;
+  // as 5 em até 5 rodadas) e saque por sala no startRound.
+  {
+    const permOk = [];
+    for (let k = 0; k < 40; k++) {
+      const bag = RULES.thiefButterflyBag(RULES.mulberry32(RULES.hashSeed('perm-' + k)), k % 5);
+      const sorted = bag.slice().sort((a, b) => a - b).join(',');
+      if (sorted === '0,1,2,3,4' && bag[0] !== (k % 5)) permOk.push(k);
+    }
+    assert(permOk.length === 40, 'thiefButterflyBag: sempre uma permutação de 0..4 e o 1º saque nunca repete o último índice anterior');
+    let last = -1;
+    let bag = [];
+    const draws = [];
+    for (let r = 0; r < 50; r++) {
+      if (!bag.length) bag = RULES.thiefButterflyBag(RULES.mulberry32(RULES.hashSeed('sala-x:' + r)), last);
+      const idx = bag.shift();
+      draws.push(idx);
+      last = idx;
+    }
+    let repeatAdj = 0;
+    for (let i = 1; i < draws.length; i++) if (draws[i] === draws[i - 1]) repeatAdj++;
+    let blockOk = true;
+    for (let b = 0; b < draws.length; b += 5) {
+      const blk = draws.slice(b, b + 5).slice().sort((a, c) => a - c).join(',');
+      if (blk !== '0,1,2,3,4') blockOk = false;
+    }
+    const sameBag = JSON.stringify(RULES.thiefButterflyBag(RULES.mulberry32(12345), 3)) === JSON.stringify(RULES.thiefButterflyBag(RULES.mulberry32(12345), 3));
+    assert(repeatAdj === 0 && blockOk && sameBag, 'saco da ladra: nunca repete a borboleta anterior e cada bloco de 5 rodadas traz as 5 (âmbar, azul, lilás, pêssego); mesma semente → mesmo saco');
+
+    const mkBagRoom = (code, humans) => {
+      const room = S.createRoom(code, { visibility: 'private', allowSpectators: false, mapId: 'campos-gramados', timeLimitSec: 90 });
+      for (let k = 1; k <= humans; k++) S.addHuman(room, 'h' + k, 'h' + k, null, 'robo');
+      return room;
+    };
+    // Legado de 1 jogador: 1 slot por rodada, saco reveza as 5 sem repetir a
+    // anterior (blocos de 5), determinístico por sala + horários.
+    const rA = mkBagRoom('BTBAG1', 1);
+    const seqA = [];
+    let legacySnapOk = true;
+    for (let r = 0; r < 10; r++) {
+      S.startMatch(rA, NOW0 + r * 1000);
+      const e = S.snapshot(rA, NOW0 + r * 1000).event;
+      seqA.push(e.thief.idx);
+      if (e.thieves.length !== 1 || e.thieves[0].idx !== e.thief.idx || e.thieves[0].lane !== 0 ||
+          JSON.stringify(e.thief) !== JSON.stringify(e.thieves[0])) legacySnapOk = false;
+    }
+    S.rooms.delete('BTBAG1');
+    const rB = mkBagRoom('BTBAG1', 1);
+    const seqB = [];
+    for (let r = 0; r < 10; r++) {
+      S.startMatch(rB, NOW0 + r * 1000);
+      seqB.push(S.snapshot(rB, NOW0 + r * 1000).event.thief.idx);
+    }
+    S.rooms.delete('BTBAG1');
+    let adjA = 0;
+    for (let i = 1; i < seqA.length; i++) if (seqA[i] === seqA[i - 1]) adjA++;
+    const first5 = seqA.slice(0, 5).slice().sort((a, b) => a - b).join(',');
+    const second5 = seqA.slice(5, 10).slice().sort((a, b) => a - b).join(',');
+    assert(
+      adjA === 0 && first5 === '0,1,2,3,4' && second5 === '0,1,2,3,4' && legacySnapOk &&
+        JSON.stringify(seqA) === JSON.stringify(seqB) && seqA.every((v) => Number.isInteger(v) && v >= 0 && v < 5),
+      'startRound em Campos Gramados (1 jogador, legado): o índice da ladra vem do saco da sala (10 rodadas: as 5 em cada bloco de 5, sem repetir a anterior, mesma sala/horários → mesma sequência; snapshot thieves.length=1) — ' + JSON.stringify(seqA)
+    );
+    // 2 jogadores: cada rodada saca 2 índices DISTINTOS do mesmo saco; ao
+    // longo de 10 rodadas (20 saques = 4 sacos completos) cada borboleta sai
+    // 4 vezes; mesma sala/horários → mesma sequência de pares.
+    const roundsM = (code) => {
+      const room = mkBagRoom(code, 2);
+      const pairs = [];
+      const counts = [0, 0, 0, 0, 0];
+      let distinctOk = true, lanesOk = true, snapOk = true;
+      for (let r = 0; r < 10; r++) {
+        S.startMatch(room, NOW0 + r * 1000);
+        const e = S.snapshot(room, NOW0 + r * 1000).event;
+        const a = e.thief.idx, b = e.thieves[1].idx;
+        pairs.push([a, b]);
+        counts[a]++; counts[b]++;
+        if (e.thieves.length !== 2 || e.thieves[0].idx !== a || e.thieves[0].idx === b ||
+            e.thieves.map((t) => t.lane).join(',') !== '0,1' || e.thief.lane !== 0) lanesOk = false;
+        if (!(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a < 5 && b >= 0 && b < 5 && a !== b)) distinctOk = false;
+        if (!e.thief || e.thief.idx !== e.thieves[0].idx || JSON.stringify(e.thief) !== JSON.stringify(e.thieves[0])) snapOk = false;
+      }
+      S.rooms.delete(code);
+      return { pairs, counts, distinctOk, lanesOk, snapOk };
+    };
+    const mA = roundsM('BTBAG2');
+    const mB = roundsM('BTBAG2');
+    assert(
+      mA.distinctOk && mA.lanesOk && mA.snapOk &&
+        mA.counts.every((c) => c === 4) && new Set(mA.pairs.flat()).size === 5 &&
+        JSON.stringify(mA.pairs) === JSON.stringify(mB.pairs),
+      'startRound em Campos Gramados (2 jogadores): cada rodada saca 2 índices distintos do mesmo saco (slots 0/1, lanes 0/1), em 10 rodadas (20 saques = 4 sacos) as 5 borboletas saem 4 vezes cada e a sequência de pares é determinística por sala/horários — ' + JSON.stringify(mA.pairs)
+    );
+    // 4 jogadores: cada rodada saca 4 índices distintos (de 5); em 5 rodadas
+    // (20 saques) cada borboleta sai 4 vezes e as lanes são 0..3.
+    const r4bag = mkBagRoom('BTBAG4', 4);
+    let ok4 = true;
+    const counts4 = [0, 0, 0, 0, 0];
+    const rounds4 = [];
+    for (let r = 0; r < 5; r++) {
+      S.startMatch(r4bag, NOW0 + r * 1000);
+      const e = S.snapshot(r4bag, NOW0 + r * 1000).event;
+      const idxs = e.thieves.map((t) => t.idx);
+      rounds4.push(idxs);
+      if (e.thieves.length !== 4 || new Set(idxs).size !== 4 || e.thieves.map((t) => t.lane).join(',') !== '0,1,2,3') ok4 = false;
+      for (const v of idxs) {
+        if (!(Number.isInteger(v) && v >= 0 && v < 5)) ok4 = false;
+        else counts4[v]++;
+      }
+      if (JSON.stringify(e.thief) !== JSON.stringify(e.thieves[0])) ok4 = false;
+    }
+    S.rooms.delete('BTBAG4');
+    assert(
+      ok4 && counts4.every((c) => c === 4),
+      'startRound em Campos Gramados (4 jogadores): 4 ladras por rodada com índices distintos do saco (lanes 0..3, event.thief = slot 0) e em 5 rodadas as 5 borboletas se revezam 4 vezes cada — ' + JSON.stringify(counts4)
+    );
+  }
+
+  // B3) startMatch/playerCount/snapshot: nº de slots e tentativas escala com
+  // jogadores (4 jogadores → 4 ladras/lanes, total mínimo 3; 1 jogador →
+  // legado de 1 slot). Mesmo Math.random determinístico para comparar.
+  {
+    const mkPlayersRoom = (code, n) => {
+      const room = S.createRoom(code, { visibility: 'private', allowSpectators: false, mapId: 'campos-gramados', timeLimitSec: 90 });
+      for (let k = 1; k <= n; k++) S.addHuman(room, 'p' + k, 'p' + k, null, 'robo');
+      return room;
+    };
+    const origR = Math.random;
+    let r4, r1;
+    Math.random = () => 0.99;
+    try {
+      r4 = mkPlayersRoom('TBMULTI4', 4);
+      S.startMatch(r4, NOW0);
+      r1 = mkPlayersRoom('TBMULTI1', 1);
+      S.startMatch(r1, NOW0);
+    } finally {
+      Math.random = origR;
+    }
+    const ev4 = r4.events, ev1 = r1.events;
+    const sn4 = S.snapshot(r4, NOW0).event;
+    const sn1 = S.snapshot(r1, NOW0).event;
+    const idx4 = ev4.thieves.map((t) => t.idx);
+    const total4 = sn4.thieves.reduce((s, t) => s + t.total, 0);
+    const total1 = sn1.thieves.reduce((s, t) => s + t.total, 0);
+    assert(
+      ev4.thieves.length === 4 && ev4.thief === ev4.thieves[0] && ev4.thiefLanes === 4 &&
+        ev4.thieves.map((t) => t.lane).join(',') === '0,1,2,3' &&
+        new Set(idx4).size === 4 && idx4.every((i) => Number.isInteger(i) && i >= 0 && i < RULES.THIEF_BUTTERFLIES) &&
+        sn4.thieves.length === 4 && sn4.thief && sn4.thief.idx === idx4[0] && sn4.thief.lane === 0 &&
+        JSON.stringify(sn4.thief) === JSON.stringify(sn4.thieves[0]) &&
+        sn4.thieves.every((t, i) => t.lane === i && t.idx === idx4[i] && t.phase === 'idle' && t.active === false &&
+          t.visit && t.visit.active === false &&
+          (i === 0 ? t.visit.total === ev4.thiefVisits.length : (t.visit.total === 0 && t.visit.nextIn === null))) &&
+        ev4.thiefPlan.length === total4 && total4 === 3 && total4 <= RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+        ev4.thiefPlan.map((p) => p.lane).sort((a, b) => a - b).join(',') === '0,1,2' &&
+        ev4.thiefPlan.every((p) => Number.isInteger(p.lane) && p.lane >= 0 && p.lane < 4) &&
+        sn4.thieves.reduce((s, t) => s + t.total, 0) === ev4.thiefPlan.length &&
+        total4 > total1 &&
+        ev1.thieves.length === 1 && ev1.thief === ev1.thieves[0] && ev1.thiefLanes === 1 &&
+        sn1.thieves.length === 1 && sn1.thieves[0].lane === 0 && JSON.stringify(sn1.thief) === JSON.stringify(sn1.thieves[0]) &&
+        sn1.thieves[0].total === ev1.thiefPlan.length && el1Ok(ev1, sn1, total1),
+      'startMatch/snapshot multi: 4 jogadores em Campos Gramados geram 4 slots/lanes com índices distintos do saco, event.thieves com 4 snapshots (lane 0..3) e event.thief = slot 0; tentativas totais = soma de total por slot (' + total4 + ', teto 3, lanes 0..2, sem bônus por jogador extra) > 1 jogador (' + total1 + ', mesmo Math.random: a 3ª tentativa do legado cai depois da guarda); 1 jogador mantém 1 slot legado e plano sem lane'
+    );
+    S.rooms.delete('TBMULTI4');
+    S.rooms.delete('TBMULTI1');
+    function el1Ok(ev, sn, total) {
+      return ev.thiefPlan.every((p) => !('lane' in p)) && total <= RULES.THIEF_MAX_ATTEMPTS &&
+        total === ev.thiefPlan.length && sn.thief.idx === ev.thief.idx;
+    }
+  }
+
+  // C) Simulação in-process com timestamps sintéticos.
+  let seq = 0;
+  const work = [];
+  const openMap = () => Array.from({ length: S.ROWS }, (_, y) =>
+    Array.from({ length: S.COLS }, (_, x) => (x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY)));
+  const place = (p, x, y) => {
+    p.cx = x; p.cy = y; p.nx = x; p.ny = y; p.prog = 0;
+    p.x = (x + 0.5) * T; p.y = (y + 0.5) * T; p.dir = 0; p.inputDir = 0;
+  };
+  const mkRoom = (opts = {}) => {
+    const room = S.createRoom('TB' + (++seq), {
+      visibility: 'private', allowSpectators: false, mapId: 'campos-gramados', timeLimitSec: opts.timeLimitSec || 90,
+      difficulty: opts.difficulty || 'normal',
+    });
+    work.push(room.code);
+    S.addHuman(room, 'h1', 'h1', null, 'robo');
+    S.addHuman(room, 'h2', 'h2', null, 'robo');
+    S.startMatch(room, NOW0);
+    room.map = openMap();
+    room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+    const h1 = room.players.get('h1');
+    const h2 = room.players.get('h2');
+    place(h1, 7, 6); place(h2, 3, 6);
+    // Anéis desligados: o miolo aberto 13×11 fica fixo nestes cenários.
+    room.events.shrinkDone = true; room.events.nextShrinkAt = null;
+    // Rajada fora destes cenários (só a Borboleta é exercitada; C8 liga a Rajada).
+    room.events.plan = []; room.events.idx = 0; room.events.gust = null;
+    room.events.thiefPlan = opts.plan !== undefined ? opts.plan : [{ at: 1000 }];
+    room.events.thiefIdx = 0;
+    room.events.thief.idx = opts.idx != null ? opts.idx : 2;
+    // Visitas casuais: vazio por padrão; cenários de visita definem as suas.
+    room.events.thiefVisits = opts.visits ? opts.visits.map((v) => ({ at: v.at, ms: v.ms })) : [];
+    room.events.thiefVisitIdx = 0;
+    return { room, h1, h2 };
+  };
+  const rngQ = [];
+  const origRandom = Math.random;
+  Math.random = () => (rngQ.length ? rngQ.shift() : 0.5);
+  try {
+    // C1) Fluxo completo: hunt (saída do poleiro) → strike → carry → voo até
+    // a casa-alvo → drop físico; pavio pausado/retomado.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const s0 = S.snapshot(room, NOW0);
+      assert(
+        s0.event && s0.event.thief && s0.event.thief.phase === 'idle' && s0.event.thief.active === false &&
+          s0.event.thief.idx === 2 && s0.event.thief.inv.max === 1 && s0.event.strikes.total === 0 &&
+          s0.event.thief.visit && s0.event.thief.visit.active === false && s0.event.thief.visit.total === 0 &&
+          s0.event.kind === 'meadow-gust' && s0.event.kinds.join(',') === 'meadow-gust,borboleta-ladra' &&
+          s0.event.gust && s0.event.gust.active === false && s0.event.gust.dir === -1 &&
+          s0.event.gust.count === 0 && s0.event.gust.total === ev.plan.length,
+        'snapshot inicial: event.thief idle no índice 2, inventário máx. 1, visit inativa, strikes zerado — Rajada (event.gust inativo) e Borboleta (event.thief) coexistem no mesmo snapshot'
+      );
+      const roost = RULES.thiefRoost(2);
+      let bomb = null, plantedAt = 0, fxStart = null, fxDive = null, fxSteal = null, fxDrop = null;
+      let diveAt = 0, stealAt = 0, dropAt = 0, fuseLeftAtSteal = 0, dropCell = null;
+      let bombMissing = false, slotFreed = false, carrySnapOk = false, stealBeforeBang = false;
+      let dropClean = false, blastOutAtEnd = false, diedAfterDrop = false, sawFleeAfterDrop = false;
+      let dropPhysical = false, dropJump = Infinity, dropPrevDist = Infinity, dropSnapCarry = false;
+      const carryPath = [];
+      const phases = new Set();
+      for (let t = 0; t <= 60000; t += 50) {
+        const now = NOW0 + t;
+        const th = ev.thief;
+        if (t === 1000) rngQ.push(0); // alvo = h1 (vaga 0)
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200; // pavio determinístico (independente de ARENA_FUSE_MS)
+          plantedAt = t;
+        }
+        const preX = th.x, preY = th.y, preCarry = !!th.bomb;
+        if (th.phase === 'carry' && th.bomb) carryPath.push([Math.round(th.x * 10) / 10, Math.round(th.y * 10) / 10]);
+        const preDropFree = !fxDrop && !!bomb && th.bomb && now >= th.bomb.dropAt &&
+          room.powerups.every((u) => !(u.x === bomb.x && u.y === bomb.y)) && room.bombs.length === 0;
+        S.updateArenaEvents(room, now);
+        phases.add(th.phase);
+        for (const f of room.fx) {
+          if (f.k === 'thiefStart' && !fxStart) fxStart = f;
+          if (f.k === 'thiefDive' && !fxDive) { fxDive = f; diveAt = t; }
+          if (f.k === 'thiefSteal' && !fxSteal) {
+            fxSteal = f; stealAt = t; fuseLeftAtSteal = f.fuseLeft;
+            stealBeforeBang = now < bomb.explodeAt;
+          }
+          if (f.k === 'thiefDrop' && !fxDrop) {
+            fxDrop = f; dropAt = t; dropCell = { x: f.x, y: f.y };
+            const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
+            const dropDist = Math.hypot(th.x - dc.x, th.y - dc.y);
+            const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+            dropJump = Math.hypot(th.x - preX, th.y - preY);
+            dropPrevDist = Math.hypot(preX - dc.x, preY - dc.y);
+            const postSnap = S.snapshot(room, now).event.thief;
+            dropSnapCarry = preCarry && th.bomb === null && th.phase !== 'carry' && th.drops === 1 &&
+              postSnap.carrying === false && postSnap.bomb === null && postSnap.phase !== 'carry';
+            dropPhysical = curCell === f.x + ',' + f.y && dropDist <= RULES.THIEF_DROP_R + 1e-6 &&
+              f.ex === dc.x && f.ey === dc.y &&
+              dropJump <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 &&
+              dropPrevDist <= RULES.THIEF_DROP_R + RULES.THIEF_FLEE_SPEED * 50 + 0.6;
+          }
+          if (f.k === 'thiefDie' && fxDrop) diedAfterDrop = true;
+        }
+        if (fxDrop && !dropClean) {
+          dropClean = preDropFree && room.map[dropCell.y][dropCell.x] === S.T_EMPTY &&
+            dropCell.x >= 1 && dropCell.x <= 13 && dropCell.y >= 1 && dropCell.y <= 11;
+        }
+        if (th.phase === 'carry') {
+          if (!room.bombs.includes(bomb) && room.bombs.length === 0) bombMissing = true;
+          if (h1.activeBombs === 0 && h1.activeDefault === 0) slotFreed = true;
+          const ts = S.snapshot(room, now).event.thief;
+          if (ts.carrying && ts.bomb && ts.bomb.id === bomb.id && ts.bomb.kind === 'default' &&
+              ts.bomb.char === 'robo' && ts.bomb.owner === 'h1' && ts.inv.used === 1 && ts.carryLeft > 0) carrySnapOk = true;
+        }
+        if (th.phase === 'flee' && fxDrop) sawFleeAfterDrop = true;
+        if (fxDrop && t >= dropAt + 700) {
+          const cx = Math.floor(th.x / T), cy = Math.floor(th.y / T);
+          const blast = new Set([dropCell.x + ',' + dropCell.y]);
+          for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            for (let i = 1; i <= 1; i++) {
+              const x = dropCell.x + d[0] * i, y = dropCell.y + d[1] * i;
+              if (x < 0 || y < 0 || x >= S.COLS || y >= S.ROWS) break;
+              const tile = room.map[y][x];
+              if (tile === S.T_WALL) break;
+              blast.add(x + ',' + y);
+              if (tile === S.T_BRICK) break;
+            }
+          }
+          blastOutAtEnd = !blast.has(cx + ',' + cy) && now < bomb.explodeAt;
+          break;
+        }
+        room.fx = [];
+      }
+      assert(
+        fxStart && fxStart.idx === 2 && Math.abs(fxStart.x - roost.x) <= 0.11 && Math.abs(fxStart.y - roost.y) <= 0.11 &&
+          fxDive && fxDive.x === 7 && fxDive.y === 6 && fxDive.ownerId === 'h1' && fxDive.idx === 2 &&
+          phases.has('hunt') && phases.has('strike') && phases.has('carry') && plantedAt > 1000 && diveAt >= plantedAt,
+        'persegue o alvo saindo do poleiro do cenário (thiefStart no roost do índice 2, fora do tabuleiro), dá o bote único (strike, fx thiefDive) e pega a bomba do alvo'
+      );
+      assert(
+        fxSteal && fxSteal.bombId === bomb.id && fxSteal.carryMs >= RULES.THIEF_CARRY_MIN_MS && fxSteal.carryMs <= RULES.THIEF_CARRY_MAX_MS &&
+          bombMissing && slotFreed && carrySnapOk && stealBeforeBang && stealAt - diveAt >= 100 && fuseLeftAtSteal >= RULES.THIEF_SAFETY_MS,
+        'roubo: bote visível (voo de ' + (stealAt - diveAt) + ' ms) antes de explodir, bomba some do tabuleiro e vai ao inventário (snapshot carrying/bomb/inv.used=1), slot do dono liberado, fx thiefSteal com carryMs 4–9 s e folga ≥ margem de segurança'
+      );
+      assert(
+        fxDrop && dropClean && room.map[dropCell.y][dropCell.x] === S.T_EMPTY &&
+          room.bombs.length === 1 && room.bombs[0] === bomb && bomb.x === dropCell.x && bomb.y === dropCell.y &&
+          bomb.ex === (dropCell.x + 0.5) * T && bomb.ey === (dropCell.y + 0.5) * T &&
+          bomb.thiefDetached === true && ev.thief.steals === 1 && ev.thief.drops === 1 &&
+          Math.abs((bomb.explodeAt - (NOW0 + dropAt)) - fuseLeftAtSteal) <= 60 && Math.abs((dropAt - stealAt) - 6500) <= 100,
+        'largada: casa T_EMPTY livre dentro dos limites atuais, fora de bomba/power-up/jogador; bomba volta ao tabuleiro com o dono original (slot não desconta de novo) e pavio pausado/retomado (4–9 s de carregamento; rng 0,5 → ~6,5 s)'
+      );
+      assert(
+        dropPhysical && dropSnapCarry && carryPath.length >= 20,
+        'largada física (sem teleporte): a borboleta voa carregando a bomba (' + carryPath.length + ' amostras de voo) até a casa-alvo e só solta quando está na casa (≤ ' + RULES.THIEF_DROP_R + ' px do centro); no quadro da soltura andou ' + dropJump.toFixed(1) + ' px (estava a ' + dropPrevDist.toFixed(1) + ' px do centro no tick anterior); fx thiefDrop em (ex,ey) do centro real, snapshot carrying=false/bomb=null no mesmo tick'
+      );
+      assert(
+        blastOutAtEnd && !diedAfterDrop,
+        'depois de largar, sai da área de explosão da própria bomba (em passo de fuga, se preciso: ' + sawFleeAfterDrop + ') antes de o pavio retomado acabar — sem morrer'
+      );
+      room.lastTick = NOW0 + dropAt - 50;
+      S.tickRoom(room, bomb.explodeAt + 10);
+      assert(
+        room.bombs.length === 0 && room.flames.some((f) => f.x === dropCell.x && f.y === dropCell.y) &&
+          h1.activeBombs === 0 && h1.activeDefault === 0,
+        'bomba largada explode normalmente no pavio retomado sem descontar o dono duas vezes'
+      );
+    }
+
+    // C2) Morte carregando (excepcional: chama surge na casa dela): a bomba volta e explode onde morreu.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null;
+      let dead = false;
+      for (let t = 0; t <= 60000 && !dead; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        if (th.phase === 'carry') {
+          th.x = 7.5 * T; th.y = 4.5 * T;
+          room.flames.push({ x: 7, y: 4, until: now + 480, created: now, char: 'robo', owner: 'h2', boom: 999, kind: 'default' });
+          S.updateArenaEvents(room, now);
+          const fx = room.fx.find((f) => f.k === 'thiefDie');
+          const fxs = S.snapshot(room, now).event.thief;
+          const okDie = !!fx && fx.hadBomb === true && fx.x === 7 && fx.y === 4 &&
+            room.bombs.length === 1 && room.bombs[0].id === bomb.id && bomb.explodeAt === now && bomb.x === 7 && bomb.y === 4 &&
+            th.phase === 'idle' && th.bomb === null && fxs.active === false;
+          room.lastTick = now - 50;
+          S.tickRoom(room, now + 10);
+          const exploded = room.bombs.length === 0 && room.flames.some((f) => f.x === 7 && f.y === 4 && f.boom === bomb.id);
+          assert(okDie && exploded, 'morte nas chamas carregando (excepcional, chama surgiu nela): fx thiefDie, bomba volta na casa da morte com explodeAt=now e explode no tick seguinte; borboleta volta a idle');
+          dead = true;
+        } else {
+          S.updateArenaEvents(room, now);
+        }
+        room.fx = [];
+      }
+      assert(dead, 'cenário de morte carregando ocorreu');
+    }
+
+    // C3) NUKE do alvo: foge e desiste; nunca pega NUKE.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let nuke = null;
+      let sawNukeFlee = false, sawLeave = false, sawIdle = false, sawDive = false;
+      for (let t = 0; t <= 8000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (t === 1600) {
+          S.spawnBomb(room, h1, now, 'nuke', 7, 4, null, 7.5 * T, 4.5 * T);
+          nuke = room.bombs[0];
+          nuke.explodeAt = now + 100000;
+        }
+        S.updateArenaEvents(room, now);
+        const snap = S.snapshot(room, now).event.thief;
+        if (snap.flee === 'nuke') sawNukeFlee = true;
+        if (snap.phase === 'leave') sawLeave = true;
+        if (sawLeave && snap.phase === 'idle' && snap.active === false) sawIdle = true;
+        if (nuke && snap.strikeId === nuke.id) sawDive = true;
+        room.fx = [];
+      }
+      assert(
+        sawNukeFlee && sawLeave && sawIdle && !sawDive && th.steals === 0 && th.bomb === null && room.bombs.includes(nuke),
+        'NUKE do próprio alvo: foge (flee=nuke), sai (leave) e desiste (idle) sem bote nem roubo; NUKE permanece no tabuleiro'
+      );
+    }
+
+    // C4) Bomba congelada não é alvo de bote; depois de descongelar, é roubada.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null;
+      let stoleFrozen = false, doveFrozen = false, nearWhileFrozen = false, thawAt = null, stoleAfter = false;
+      for (let t = 0; t <= 60000 && !(stoleAfter && th.phase === 'carry'); t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (t === 1600) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 20000 + 2200;
+          bomb.frozenUntil = now + 20000;
+          bomb.frozenBy = 'h2';
+        }
+        // Assim que ela já está rondando perto da bomba (ainda congelada), descongela.
+        if (bomb && bomb.frozenUntil > 0 && nearWhileFrozen && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 140) {
+          bomb.frozenUntil = 0; bomb.frozenBy = null; bomb.explodeAt = now + 2200;
+          thawAt = t;
+        }
+        S.updateArenaEvents(room, now);
+        if (bomb && bomb.frozenUntil > now) {
+          if (th.bomb || th.steals > 0) stoleFrozen = true;
+          if (th.phase === 'strike' && th.strikeId === bomb.id) doveFrozen = true;
+          if (th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 140) nearWhileFrozen = true;
+        }
+        if (th.steals > 0 && thawAt != null && t > thawAt) stoleAfter = true;
+        room.fx = [];
+      }
+      assert(
+        !stoleFrozen && !doveFrozen && nearWhileFrozen && thawAt != null && stoleAfter && th.steals === 1 && th.phase === 'carry',
+        'bomba congelada não é alvo de bote nem roubada (mesmo com a borboleta rondando perto); ao descongelar, é roubada com o bote seguro'
+      );
+    }
+
+    // C5) Alvo morre durante a perseguição: desiste sem roubar.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let sawLeave = false, sawIdle = false, fxEnd = null;
+      for (let t = 0; t <= 5000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (t === 1500) h1.alive = false;
+        S.updateArenaEvents(room, now);
+        if (th.phase === 'leave') sawLeave = true;
+        if (sawLeave && th.phase === 'idle') sawIdle = true;
+        for (const f of room.fx) if (f.k === 'thiefEnd') fxEnd = f;
+        room.fx = [];
+      }
+      assert(sawLeave && sawIdle && fxEnd && fxEnd.reason === 'targetDead' && th.steals === 0, 'alvo morto: desiste (fx thiefEnd targetDead → leave → idle) sem roubo');
+    }
+
+    // C6) Foge de bomba de outro jogador sem desistir, sem atravessar a área de perigo, e volta a perseguir.
+    {
+      const { room, h1, h2 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      place(h1, 7, 8);
+      const blast = new Set(['7,4', '8,4', '6,4', '7,5', '7,3']);
+      const dangerEndAt = NOW0 + 1500 + 1500 + 480 + RULES.THIEF_FLAME_GRACE_MS;
+      let sawFlee = false, fleeReason = null, fledAt = 0, backHuntAt = null, targetKept = false, sawLeave = false;
+      let leftBlast = false, reenteredBlast = false;
+      for (let t = 0; t <= 7000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (t === 1500) {
+          th.x = 7.5 * T; th.y = 5.5 * T; // célula (7,5), na área da bomba de h2 em (7,4)
+          S.spawnBomb(room, h2, now, 'default', 7, 4, null);
+          room.bombs[0].explodeAt = now + 1500;
+        }
+        S.updateArenaEvents(room, now);
+        if (th.phase === 'leave') sawLeave = true;
+        if (th.phase === 'flee' && !sawFlee) { sawFlee = true; fleeReason = th.fleeReason; fledAt = t; }
+        if (sawFlee && th.phase === 'hunt' && backHuntAt == null && t > 1500) {
+          backHuntAt = t; targetKept = th.targetId === 'h1';
+        }
+        if (t > 1500 && now < dangerEndAt) {
+          const ck = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+          if (!blast.has(ck)) leftBlast = true;
+          else if (leftBlast) reenteredBlast = true;
+        }
+        room.fx = [];
+      }
+      assert(
+        sawFlee && (fleeReason === 'threat' || fleeReason === 'late') && backHuntAt != null && backHuntAt > fledAt &&
+          targetKept && !sawLeave && th.steals === 0 && th.targetId === 'h1' && leftBlast && !reenteredBlast,
+        'foge da bomba de outro jogador (flee=threat), sai da área de explosão sem nunca voltar enquanto há chamas (nem atravessa), espera o perigo passar e volta a perseguir o mesmo alvo sem desistir'
+      );
+    }
+
+    // C6b) Fuga sem vaivém: ao fugir de uma explosão, voa em um sentido só até
+    // a casa segura mais próxima e pousa/paira parada (vx=vy=0) enquanto o
+    // perigo local (casa atual ou vizinhas) durar; só retoma hunt (mesmo alvo)
+    // quando o perigo local passa de verdade.
+    {
+      const { room, h1, h2 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      const blast = new Set(['7,4', '8,4', '6,4', '7,5', '7,3']);
+      const dangerEndAt = NOW0 + 1500 + 1500 + 480 + RULES.THIEF_FLAME_GRACE_MS;
+      let sawFlee = false, fleeReason = null, fledAt = 0, backHuntAt = null, targetKept = false, sawLeave = false;
+      let leftBlast = false, reenteredBlast = false, enteredBlastWhileFleeing = false;
+      let reversals = 0, fleeSteps = 0, lastDx = 0, lastDy = 0, hasDir = false;
+      let parkTicks = 0, parkStartAt = null, parkFixX = null, parkFixY = null, parkBroke = false, movedWhileParked = false;
+      let maxFleeStep = 0;
+      for (let t = 0; t <= 7000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (t === 1500) {
+          th.x = 7.5 * T; th.y = 5.5 * T; // célula (7,5), na área da bomba de h2 em (7,4)
+          S.spawnBomb(room, h2, now, 'default', 7, 4, null);
+          room.bombs[0].explodeAt = now + 1500;
+        }
+        const preX = th.x, preY = th.y, prePhase = th.phase;
+        S.updateArenaEvents(room, now);
+        if (th.phase === 'leave') sawLeave = true;
+        if (th.phase === 'flee' && !sawFlee) { sawFlee = true; fleeReason = th.fleeReason; fledAt = t; }
+        if (prePhase === 'flee' && th.phase === 'flee') {
+          const dx = th.x - preX, dy = th.y - preY;
+          const moved = Math.hypot(dx, dy);
+          if (moved > 0.01) {
+            fleeSteps++;
+            if (moved > maxFleeStep) maxFleeStep = moved;
+            if (hasDir && dx * lastDx + dy * lastDy < -0.5) reversals++;
+            lastDx = dx; lastDy = dy; hasDir = true;
+          }
+          if (now < dangerEndAt) {
+            if (th.vx === 0 && th.vy === 0) {
+              if (parkStartAt == null) { parkStartAt = t; parkFixX = th.x; parkFixY = th.y; }
+              parkTicks++;
+              if (th.x !== parkFixX || th.y !== parkFixY) movedWhileParked = true;
+              if (moved > 1e-9) parkBroke = true;
+            } else if (parkTicks > 0) {
+              parkBroke = true;
+            }
+          }
+        }
+        if (t > 1500 && now < dangerEndAt) {
+          const cx = Math.floor(th.x / T), cy = Math.floor(th.y / T);
+          const ck = cx + ',' + cy;
+          if (!blast.has(ck)) leftBlast = true;
+          else if (leftBlast) reenteredBlast = true;
+          if (th.phase === 'flee' && leftBlast && blast.has(ck)) enteredBlastWhileFleeing = true;
+        }
+        if (sawFlee && th.phase === 'hunt' && backHuntAt == null && t > 1500) {
+          backHuntAt = t; targetKept = th.targetId === 'h1';
+        }
+        room.fx = [];
+      }
+      const dangerEndMs = dangerEndAt - NOW0;
+      assert(
+        sawFlee && (fleeReason === 'threat' || fleeReason === 'late') && fledAt >= 1500 &&
+          reversals === 0 && fleeSteps >= 3 && maxFleeStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6,
+        'fuga de explosão sem vaivém: voa em um sentido só até a casa segura (passos de fuga ' + fleeSteps + ' sem inversão de direção; máx. ' + maxFleeStep.toFixed(1) + ' px/tick)'
+      );
+      assert(
+        parkTicks >= 20 && parkStartAt != null && parkStartAt < dangerEndMs - 500 && !parkBroke && !movedWhileParked &&
+          parkFixX != null && parkFixY != null && !blast.has(Math.floor(parkFixX / T) + ',' + Math.floor(parkFixY / T)),
+        'ao chegar na casa segura com perigo local, pousa/paira parada (vx=vy=0, posição constante em ' +
+          (parkFixX != null ? parkFixX.toFixed(1) + ',' + parkFixY.toFixed(1) : '?') + ') por ' + parkTicks +
+          ' ticks (a partir de ' + parkStartAt + ' ms) até o perigo passar'
+      );
+      assert(
+        leftBlast && !reenteredBlast && !enteredBlastWhileFleeing && !sawLeave,
+        'durante a fuga nunca entra (nem reentra) em casa da área de explosão enquanto o perigo está ativo'
+      );
+      assert(
+        backHuntAt != null && backHuntAt >= dangerEndMs && targetKept && th.steals === 0 && th.targetId === 'h1',
+        'só retoma hunt (mesmo alvo h1, sem desistir nem roubar) depois que o perigo local passa de verdade (hunt em ' +
+          backHuntAt + ' ms ≥ ' + Math.round(dangerEndMs) + ' ms)'
+      );
+    }
+
+    // C7) Perto do fim da rodada: antecipa a largada para T − margem (voo
+    // físico até a casa-alvo, soltura só quando está nela); inventário vazio.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, fxDrop = null, fxSteal = null, dropT = null, stealT = null, fuseLeftAtSteal = 0, limitSet = false;
+      let dropPhysical = false, dropJump = Infinity;
+      for (let t = 0; t <= 60000 && !fxDrop; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        // Assim que o bote começa, marca o fim da rodada para ~4 s depois:
+        // a largada prevista (T − 1,5 s) cai antes do fim do carregamento.
+        if (!limitSet && th.phase === 'strike') {
+          ev.limitAt = now + 4000;
+          limitSet = true;
+        }
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        const preX = th.x, preY = th.y, preCarry = !!th.bomb;
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefSteal' && !fxSteal) { fxSteal = f; stealT = t; fuseLeftAtSteal = f.fuseLeft; }
+          if (f.k === 'thiefDrop' && !fxDrop) {
+            fxDrop = f; dropT = t;
+            const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
+            const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+            dropJump = Math.hypot(th.x - preX, th.y - preY);
+            dropPhysical = preCarry && th.bomb === null && curCell === f.x + ',' + f.y &&
+              Math.hypot(th.x - dc.x, th.y - dc.y) <= RULES.THIEF_DROP_R + 1e-6 &&
+              f.ex === dc.x && f.ey === dc.y && dropJump <= RULES.THIEF_FLEE_SPEED * 50 + 0.6;
+          }
+        }
+        room.fx = [];
+      }
+      const margin = ev.limitAt - (NOW0 + dropT);
+      assert(
+        limitSet && !!fxSteal && !!fxDrop &&
+          Math.abs(margin - RULES.THIEF_ROUND_END_MARGIN_MS) <= 60 &&
+          dropT - stealT >= RULES.THIEF_MIN_CARRY_MS - 1 && dropT - stealT < RULES.THIEF_CARRY_MAX_MS &&
+          ev.thief.drops === 1 && ev.thief.bomb === null &&
+          bomb.explodeAt > NOW0 + dropT + 100 && bomb.explodeAt - (NOW0 + dropT) <= fuseLeftAtSteal + 60,
+        'fim de rodada: antecipa a largada para T − margem (1,5 s), respeitando o carregamento mínimo (250 ms), zera o inventário e retoma o pavio restante'
+      );
+      assert(
+        dropPhysical,
+        'fim de rodada: a largada antecipada também é física — a borboleta está na casa-alvo (≤ ' + RULES.THIEF_DROP_R + ' px do centro) e solta com passo de voo de ' + dropJump.toFixed(1) + ' px, sem teleporte'
+      );
+    }
+
+    // C8) Coexistência: Rajada de Vento e Borboleta Ladra ativas ao mesmo tempo.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      // Rajada forçada de 11 s a 26 s (empurrão suave para a esquerda); a
+      // Borboleta tenta em 1 s e a bomba é plantada quando ela já orbita o alvo.
+      ev.plan = [{ startAt: 11000, endAt: 26000, durationMs: 15000, speed: 0.02, power: 0.05 }];
+      ev.idx = 0; ev.gust = null;
+      const fxSeen = new Set();
+      let bothActive = false, snapshotBoth = null, pushed = false, bombsWhenBoth = -1, plantAt = null;
+      for (let t = 0; t <= 27000; t += 50) {
+        const now = NOW0 + t;
+        const th = ev.thief;
+        if (t === 1000) rngQ.push(0); // alvo = h1
+        if (ev.gust && now >= ev.gust.startAt && now < ev.gust.endAt && th.phase === 'hunt' &&
+            Math.hypot(th.x - h1.x, th.y - h1.y) <= 140) {
+          S.placeBomb(room, h1, now, 1);
+          room.bombs[room.bombs.length - 1].explodeAt = now + 2200;
+          plantAt = t;
+        }
+        S.updateArenaEvents(room, now);
+        const sn = S.snapshot(room, now).event;
+        for (const f of room.fx) fxSeen.add(f.k);
+        if (sn.gust && sn.gust.active && h1.x < 360 - 0.5) pushed = true;
+        if (sn.gust && sn.gust.active && sn.thief && sn.thief.carrying) {
+          if (!bothActive) bombsWhenBoth = room.bombs.length;
+          bothActive = true;
+          if (!snapshotBoth) snapshotBoth = { gust: { active: sn.gust.active, speed: sn.gust.speed, left: sn.gust.left }, thief: { phase: sn.thief.phase, carrying: sn.thief.carrying, bomb: sn.thief.bomb && sn.thief.bomb.char } };
+        }
+        room.fx = [];
+      }
+      assert(
+        bothActive && pushed && plantAt != null && bombsWhenBoth === 0 && snapshotBoth &&
+          snapshotBoth.thief.carrying && snapshotBoth.thief.phase === 'carry' && snapshotBoth.thief.bomb === 'robo' &&
+          fxSeen.has('gustStart') && fxSeen.has('gustEnd') &&
+          fxSeen.has('thiefStart') && fxSeen.has('thiefDive') && fxSeen.has('thiefSteal') &&
+          ev.gust === null && room.bombs.length === 1,
+        'coexistência: com a Rajada ativa (event.gust.active empurrando h1) a borboleta persegue, dá o bote e carrega a bomba (event.thief.carrying, tabuleiro sem bombas) no mesmo snapshot; fx gustStart/gustEnd e thiefStart/thiefDive/thiefSteal convivem sem interferir nos planos um do outro — ' +
+          JSON.stringify({ bothActive, pushed, plantAt, snapshotBoth, fx: [...fxSeen] })
+      );
+    }
+
+    // C8b) Múltiplas borboletas: dois slots ativos AO MESMO TEMPO. Os itens
+    // { at:1000, lane:0 } e { at:1000, lane:1 } desbloqueiam no mesmo tick;
+    // cada slot escolhe seu alvo e sai do idle junto, aparecendo ativo no
+    // snapshot event.thieves com índices/lanes distintos. Também cobre: slot
+    // extra nunca inicia visita casual (visitas só no primário) e slot extra
+    // com planTotal=0 permanece idle (compatibilidade C1..C8).
+    {
+      const { room } = mkRoom();
+      const ev = room.events;
+      const extraIdx = ev.thief.idx === 4 ? 3 : 4;
+      ev.thieves[1].idx = extraIdx;
+      ev.thiefPlan = [{ at: 1000, lane: 0 }, { at: 1000, lane: 1 }];
+      ev.thiefIdx = 0;
+      ev.thiefVisits = [];
+      ev.thiefVisitIdx = 0;
+      let bothActiveAt = null, bothHunt = false, snapBoth = null, maxActive = 0, visitStartFx = 0;
+      let idleBefore = false;
+      for (let t = 0; t <= 1300; t += 50) {
+        const now = NOW0 + t;
+        if (t === 0) {
+          const sn0 = S.snapshot(room, now).event;
+          idleBefore = ev.thieves.every((th) => th.phase === 'idle') &&
+            sn0.thieves.length === 2 && sn0.thieves.every((s) => !s.active && s.phase === 'idle' && s.total === 1 && s.unlocked === 0);
+        }
+        if (t === 1000) rngQ.push(0, 0.5, 0.5, 0.5, 0.99, 0.5, 0.5, 0.5);
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) if (f.k === 'thiefVisitStart') visitStartFx++;
+        const activeSlots = ev.thieves.filter((th) => th.phase !== 'idle');
+        maxActive = Math.max(maxActive, activeSlots.length);
+        const sn = S.snapshot(room, now).event;
+        const actSnaps = sn.thieves.filter((s) => s.active);
+        if (activeSlots.length >= 2 && actSnaps.length >= 2 && actSnaps[0].idx !== actSnaps[1].idx &&
+            actSnaps[0].lane === 0 && actSnaps[1].lane === 1 &&
+            actSnaps.every((s) => s.phase === 'hunt' && s.total === 1 && s.unlocked === 1 && s.visit && s.visit.active === false)) {
+          if (!snapBoth) {
+            bothActiveAt = t;
+            bothHunt = true;
+            snapBoth = actSnaps.map((s) => ({
+              idx: s.idx, lane: s.lane, phase: s.phase, total: s.total, unlocked: s.unlocked,
+              visitActive: !!(s.visit && s.visit.active),
+            }));
+          }
+        }
+        room.fx = [];
+      }
+      assert(
+        ev.thieves.length === 2 && ev.thief === ev.thieves[0] && ev.thieves[1].lane === 1 && ev.thieves[1].idx === extraIdx &&
+          ev.thieves[1].idx !== ev.thief.idx && idleBefore &&
+          bothActiveAt === 1000 && bothHunt && maxActive >= 2 && snapBoth && snapBoth.length === 2 &&
+          snapBoth[0].idx !== snapBoth[1].idx && snapBoth[0].idx === ev.thief.idx && snapBoth[1].idx === extraIdx &&
+          snapBoth[0].lane === 0 && snapBoth[1].lane === 1 &&
+          snapBoth.every((s) => s.phase === 'hunt' && s.total === 1 && s.unlocked === 1 && s.visitActive === false) &&
+          ev.thieves[0].sessions === 1 && ev.thieves[1].sessions === 1 &&
+          ev.thieves[0].targetId === 'h1' && ev.thieves[1].targetId === 'h2' &&
+          ev.thieves[1].visits === 0 && visitStartFx === 0,
+        'concorrência multi-borboleta: com itens de lane 0 e lane 1 no mesmo horário (1000 ms), os 2 slots saem do idle juntos (fase hunt, sessões 1, alvos h1/h2) e o snapshot event.thieves traz os 2 ativos com idx distintos (' +
+          (snapBoth ? snapBoth.map((s) => s.idx).join(' e ') : '?') + '), lanes 0/1, total/unlocked 1 por lane; slot extra sem visita casual — ' +
+          JSON.stringify({ bothActiveAt, maxActive, snapBoth })
+      );
+    }
+    {
+      // Slot extra nunca inicia visita casual: só o primário passeia.
+      const { room } = mkRoom({ plan: [], visits: [{ at: 500, ms: 11000 }], idx: 2 });
+      const ev = room.events;
+      ev.thieves[1].idx = 4;
+      let extraMoved = false, extraSnapBad = false, extraVisitFx = false, primaryVisited = false;
+      for (let t = 0; t <= 12000; t += 50) {
+        const now = NOW0 + t;
+        S.updateArenaEvents(room, now);
+        const ex = ev.thieves[1];
+        if (ex.phase !== 'idle' || ex.visits > 0 || ex.sessions > 0 || ex.botes > 0) extraMoved = true;
+        const sn = S.snapshot(room, now).event;
+        if (sn.thief.visit && sn.thief.visit.active) primaryVisited = true;
+        const sx = sn.thieves[1];
+        if (!sx || sx.active || sx.phase !== 'idle' || sx.total !== 0 || sx.unlocked !== 0 ||
+            !sx.visit || sx.visit.active !== false || sx.visit.phase !== null || sx.visit.total !== 0 ||
+            sx.visit.nextIn !== null || sx.visit.count !== 0) extraSnapBad = true;
+        for (const f of room.fx) {
+          if ((f.k === 'thiefVisitStart' || f.k === 'thiefVisitEnd') && f.idx !== ev.thief.idx) extraVisitFx = true;
+        }
+        room.fx = [];
+      }
+      assert(
+        !extraMoved && !extraSnapBad && !extraVisitFx && primaryVisited &&
+          ev.thieves[1].visits === 0 && ev.thieves[1].phase === 'idle' && ev.thieves[1].idx === 4 &&
+          ev.thief.visits === 1,
+        'visita casual continua SÓ no slot primário: com a visita agendada, o primário (idx 2) passeia e o slot extra (idx 4) fica idle o tempo todo, com snapshot.visit inativo (active=false, phase=null, total=0, nextIn=null) e sem fx thiefVisitStart/thiefVisitEnd do índice extra'
+      );
+    }
+    {
+      // Slot extra com planTotal=0 fica idle (compatibilidade dos cenários
+      // C1..C8: plano só com itens sem lane / lane 0).
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const extraIdx = ev.thief.idx === 4 ? 3 : 4;
+      ev.thieves[1].idx = extraIdx;
+      let extraAlwaysIdle = true, primaryActive = false;
+      for (let t = 0; t <= 4000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        S.updateArenaEvents(room, now);
+        const ex = ev.thieves[1];
+        if (ex.phase !== 'idle' || ex.sessions > 0 || ex.botes > 0 || ex.targetId !== null || ex.bomb !== null) extraAlwaysIdle = false;
+        const sx = S.snapshot(room, now).event.thieves[1];
+        if (sx.active || sx.phase !== 'idle' || sx.total !== 0 || sx.unlocked !== 0 || sx.inv.sessions !== 0 || sx.inv.maxSteals !== 0) {
+          extraAlwaysIdle = false;
+        }
+        if (ev.thief.phase !== 'idle') primaryActive = true;
+        room.fx = [];
+      }
+      assert(
+        extraAlwaysIdle && primaryActive && h1 && ev.thieves[1].idx === extraIdx && ev.thieves[1].idx !== ev.thief.idx &&
+          ev.thiefPlan.every((p) => !('lane' in p)),
+        'slot extra com planTotal=0 (plano legado sem lane, como em C1..C8) permanece idle durante toda a rodada — sem sessões/botes/roubo e com total/unlocked/maxSteals 0 no snapshot — enquanto o slot primário persegue normalmente'
+      );
+    }
+
+    // C9) Largada física e segura: a borboleta escolhe uma casa T_EMPTY livre,
+    // fora de perigo e com tempo de fuga suficiente, VOA até ela e só solta em
+    // cima da casa (sem teleporte). Sem casa segura (ou pavio curto demais),
+    // continua carregando com o pavio pausado e tenta de novo.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, reachedCarry = false;
+      for (let t = 0; t <= 60000 && !reachedCarry; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        S.updateArenaEvents(room, now);
+        room.fx = [];
+        if (th.phase === 'carry') reachedCarry = true;
+      }
+      assert(reachedCarry && th.bomb && th.phase === 'carry', 'cenário de largada segura: borboleta chegou a carregar a bomba');
+      const item = th.bomb;
+      item.dropAt = NOW0 + 0; // quer largar já em todos os ticks seguintes
+      item.dropCell = null; item.dropPickAt = 0;
+      th.wanderX = null; th.wanderY = null; th.wanderAt = 0;
+      let now = NOW0;
+      // (1) Nenhuma casa T_EMPTY no miolo: recusa largar e continua carregando.
+      for (let y = 1; y <= S.ROWS - 2; y++) for (let x = 1; x <= S.COLS - 2; x++) room.map[y][x] = S.T_WALL;
+      for (let k = 0; k < 8; k++) { now += 50; S.updateArenaEvents(room, now); room.fx = []; }
+      const refusedNoCell = th.phase === 'carry' && th.bomb === item && th.drops === 0 && room.bombs.length === 0;
+      // (2) Só uma casa T_EMPTY (12,10), mas o pavio restante (500 ms) não dá
+      // para sair da área da própria bomba com folga: ainda recusa.
+      room.map[10][12] = S.T_EMPTY;
+      item.fuseLeft = 500;
+      for (let k = 0; k < 8; k++) { now += 50; S.updateArenaEvents(room, now); room.fx = []; }
+      const refusedShortFuse = th.phase === 'carry' && th.bomb === item && th.drops === 0 && room.bombs.length === 0;
+      // (3) Pavio suficiente: voa fisicamente de (2,2) até a única casa livre e
+      // segura (12,10) e só solta quando está em cima dela (passo a passo).
+      item.fuseLeft = 1600;
+      th.x = 2.5 * T; th.y = 2.5 * T; th.vx = 0; th.vy = 0;
+      item.dropCell = null; item.dropPickAt = 0;
+      th.wanderX = null; th.wanderY = null; th.wanderAt = 0;
+      room.fx = [];
+      const startT = now;
+      const startX = th.x, startY = th.y;
+      const targetC = { x: 12.5 * T, y: 10.5 * T };
+      let fxDrop = null, dropNow = 0, dropStep = 0, maxStep = 0, steps = 0, carryUntilDrop = true, sawCarryInFlight = 0;
+      let preDist = Infinity;
+      for (let k = 0; k < 200 && !fxDrop; k++) {
+        now += 50;
+        const px = th.x, py = th.y;
+        const wasCarrying = !!th.bomb && th.carrying !== false;
+        S.updateArenaEvents(room, now);
+        const step = Math.hypot(th.x - px, th.y - py);
+        maxStep = Math.max(maxStep, step);
+        if (step > 0.01) sawCarryInFlight++;
+        for (const f of room.fx) {
+          if (f.k === 'thiefDrop' && !fxDrop) {
+            fxDrop = f; dropNow = now; dropStep = step;
+            preDist = Math.hypot(px - targetC.x, py - targetC.y);
+            const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+            const snapAfter = S.snapshot(room, now).event.thief;
+            carryUntilDrop = wasCarrying && curCell === '12,10' &&
+              Math.hypot(th.x - targetC.x, th.y - targetC.y) <= RULES.THIEF_DROP_R + 1e-6 &&
+              Math.hypot(px - targetC.x, py - targetC.y) <= 140 &&
+              f.x === 12 && f.y === 10 && f.ex === targetC.x && f.ey === targetC.y &&
+              snapAfter.carrying === false && snapAfter.bomb === null;
+          }
+        }
+        if (!fxDrop && room.bombs.length !== 0) carryUntilDrop = false;
+        room.fx = [];
+      }
+      const dropped = room.bombs[0];
+      const flightMs = dropNow - startT;
+      // A soltura acontece a ≤ THIEF_DROP_R px do centro (não precisa encostar nele).
+      const minFlight = Math.max(0, Math.hypot(targetC.x - startX, targetC.y - startY) - RULES.THIEF_DROP_R) / RULES.THIEF_FLEE_SPEED;
+      assert(
+        refusedNoCell && refusedShortFuse,
+        'largada física segura: sem casa T_EMPTY livre/segura ou com pavio curto demais (500 ms < fuga + folga) recusa soltar e continua carregando com o pavio pausado'
+      );
+      assert(
+        !!fxDrop && carryUntilDrop && room.bombs.length === 1 && dropped === bomb &&
+          dropped.x === 12 && dropped.y === 10 && dropped.ex === targetC.x && dropped.ey === targetC.y &&
+          th.bomb === null && th.drops === 1 && ev.thief.phase === 'leave' &&
+          Math.abs((dropped.explodeAt - dropNow) - 1600) <= 1 &&
+          flightMs >= minFlight - 1 && steps >= 0 && sawCarryInFlight >= 20 &&
+          maxStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 && dropStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 && preDist > RULES.THIEF_DROP_R,
+        'largada física (sem teleporte): de (2,2) a borboleta voa ' + flightMs + ' ms (mín. ' + Math.round(minFlight) + ' ms a ' + RULES.THIEF_FLEE_SPEED + ' px/ms; ' + sawCarryInFlight + ' ticks em voo, passo máx. ' + maxStep.toFixed(2) + ' px) carregando a bomba até a casa (12,10), fica a ' + preDist.toFixed(1) + ' px no tick anterior e solta a ' + dropStep.toFixed(2) + ' px do centro; bomba aparece em (12,10) com o pavio de 1600 ms retomado, fx thiefDrop no centro real e snapshot carrying=false'
+      );
+    }
+
+    // C9b) Revalidação em voo: se o jogador pisa na casa-alvo (e depois surge
+    // uma chama nela), a borboleta redireciona para outra casa livre/segura e
+    // solta lá — nunca na casa invalidada.
+    {
+      const { room, h1, h2 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, reachedCarry = false;
+      for (let t = 0; t <= 60000 && !reachedCarry; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        S.updateArenaEvents(room, now);
+        room.fx = [];
+        if (th.phase === 'carry') reachedCarry = true;
+      }
+      const item = th.bomb;
+      // H2 longe do voo para não interferir; h1 fica livre para "pisar" no alvo.
+      place(h2, 1, 1);
+      place(h1, 13, 11);
+      th.x = 2.5 * T; th.y = 2.5 * T; th.vx = 0; th.vy = 0;
+      // dropAt alguns segundos à frente: a borboleta escolhe um alvo longe de
+      // (2,2), dá tempo de o teste invalidá-lo em pleno voo e redirecionar.
+      item.dropAt = NOW0 + 4000; item.fuseLeft = 2400; item.dropCell = null; item.dropPickAt = 0;
+      th.wanderX = null; th.wanderY = null; th.wanderAt = 0;
+      room.fx = [];
+      let now = NOW0;
+      let target1 = null, target2 = null, target3 = null, fxDrop = null, redirectedPlayer = false, redirectedFlame = false;
+      let droppedSafe = false, neverOnBlocked = true;
+      const blockedPlayer = new Set(), blockedFlame = new Set();
+      for (let k = 0; k < 260 && !fxDrop; k++) {
+        now += 50;
+        S.updateArenaEvents(room, now);
+        const cell = th.bomb && th.bomb.dropCell;
+        if (!target1 && cell) {
+          target1 = { x: cell.x, y: cell.y };
+          // Jogador pisa na casa-alvo enquanto ela ainda está longe (a ≤ 12 px
+          // do centro só solta em cima; aqui ela acabou de sair de (2,2)).
+          place(h1, target1.x, target1.y);
+          blockedPlayer.add(target1.x + ',' + target1.y);
+        } else if (target1 && !target2 && th.bomb && th.bomb.dropCell &&
+                   (th.bomb.dropCell.x !== target1.x || th.bomb.dropCell.y !== target1.y)) {
+          target2 = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
+          redirectedPlayer = true;
+          // Chama surge na casa-alvo nova antes de ela chegar.
+          room.flames.push({ x: target2.x, y: target2.y, until: now + 3000, created: now, char: 'robo', owner: 'h2', boom: 998, kind: 'default' });
+          blockedFlame.add(target2.x + ',' + target2.y);
+        } else if (target2 && !target3 && th.bomb && th.bomb.dropCell &&
+                   (th.bomb.dropCell.x !== target2.x || th.bomb.dropCell.y !== target2.y)) {
+          target3 = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
+          redirectedFlame = true;
+        }
+        for (const f of room.fx) {
+          if (f.k === 'thiefDrop' && !fxDrop) {
+            fxDrop = f;
+            const cc = f.x + ',' + f.y;
+            droppedSafe = !blockedPlayer.has(cc) && !blockedFlame.has(cc) && room.map[f.y][f.x] === S.T_EMPTY &&
+              Math.hypot(th.x - (f.x + 0.5) * T, th.y - (f.y + 0.5) * T) <= RULES.THIEF_DROP_R + 1e-6 &&
+              !(h1.cx === f.x && h1.cy === f.y) && th.bomb === null;
+            if (blockedPlayer.has(cc) || blockedFlame.has(cc)) neverOnBlocked = false;
+          }
+        }
+        room.fx = [];
+      }
+      assert(
+        reachedCarry && !!target1 && !!target2 && !!target3 && redirectedPlayer && redirectedFlame &&
+          !!fxDrop && droppedSafe && neverOnBlocked && ev.thief.drops === 1 && ev.thief.bomb === null &&
+          (target2.x !== target1.x || target2.y !== target1.y) && (target3.x !== target2.x || target3.y !== target2.y),
+        'revalidação em voo: alvo invalidado por jogador pisando na casa → escolhe outra casa e redireciona; alvo invalidado por chama nova → escolhe uma terceira; solta só na casa livre/segura final (nunca nas bloqueadas): ' +
+          JSON.stringify({ target1, target2, target3, drop: fxDrop && { x: fxDrop.x, y: fxDrop.y } })
+      );
+    }
+
+    // C9c) Impossível soltar fisicamente antes do fim da rodada (só há uma
+    // casa livre, longe demais para chegar em 500 ms): não teleporta; a
+    // borboleta sai com a bomba carregada (bomba não volta ao tabuleiro).
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, reachedCarry = false;
+      for (let t = 0; t <= 60000 && !reachedCarry; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        S.updateArenaEvents(room, now);
+        room.fx = [];
+        if (th.phase === 'carry') reachedCarry = true;
+      }
+      const item = th.bomb;
+      for (let y = 1; y <= S.ROWS - 2; y++) for (let x = 1; x <= S.COLS - 2; x++) room.map[y][x] = S.T_WALL;
+      room.map[10][12] = S.T_EMPTY;
+      th.x = 2.5 * T; th.y = 2.5 * T; th.vx = 0; th.vy = 0;
+      item.fuseLeft = 1600; item.dropAt = NOW0; item.dropCell = null; item.dropPickAt = 0;
+      th.wanderX = null; th.wanderY = null; th.wanderAt = 0;
+      room.fx = [];
+      let now = NOW0;
+      ev.limitAt = now + 500; // rede de segurança: termina antes de conseguir chegar
+      let sawDrop = false, maxStep = 0, idledAt = null;
+      for (let k = 0; k < 60; k++) {
+        now += 50;
+        const px = th.x, py = th.y;
+        S.updateArenaEvents(room, now);
+        maxStep = Math.max(maxStep, Math.hypot(th.x - px, th.y - py));
+        for (const f of room.fx) if (f.k === 'thiefDrop') sawDrop = true;
+        room.fx = [];
+        if (th.phase === 'idle' && idledAt == null) idledAt = now;
+      }
+      assert(
+        reachedCarry && !sawDrop && room.bombs.length === 0 && th.bomb === null && th.drops === 0 &&
+          th.phase === 'idle' && idledAt != null && idledAt >= NOW0 + 500 && idledAt <= NOW0 + 550 &&
+          maxStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6,
+        'fim de rodada impossível de soltar fisicamente: não teleporta a bomba (nenhum thiefDrop, tabuleiro sem bombas); sai com a bomba carregada quando a rodada termina (idle em +' + (idledAt - NOW0) + ' ms; passo máx. ' + maxStep.toFixed(2) + ' px)'
+      );
+    }
+
+    // C10) Bote recusado quando o voo não cabe no pavio: longe demais ou pavio curto demais.
+    {
+      const { room, h1 } = mkRoom();
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, doveFar = false, started = false;
+      for (let t = 0; t <= 6000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (t === 1200) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        if (bomb && t === 3400) {
+          room.bombs = room.bombs.filter((b) => b !== bomb); // "explodiu" longe dela
+          bomb = null;
+        }
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefStart') started = true;
+          if (f.k === 'thiefDive') doveFar = true;
+        }
+        room.fx = [];
+      }
+      const farRefused = started && !doveFar && th.botes === 0 && th.steals === 0 && th.bomb === null;
+
+      const r2 = mkRoom();
+      const ev2 = r2.room.events;
+      const th2 = ev2.thief;
+      let bomb2 = null, plantedShort = false, doveShort = false, clearedShort = false;
+      for (let t = 0; t <= 30000 && !clearedShort; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!plantedShort && th2.phase === 'hunt' && Math.hypot(th2.x - r2.h1.x, th2.y - r2.h1.y) <= 150) {
+          S.placeBomb(r2.room, r2.h1, now, 1);
+          bomb2 = r2.room.bombs[0];
+          bomb2.explodeAt = now + 700; // < THIEF_SAFETY_MS: não dá tempo
+          plantedShort = true;
+        }
+        S.updateArenaEvents(r2.room, now);
+        for (const f of r2.room.fx) if (f.k === 'thiefDive') doveShort = true;
+        r2.room.fx = [];
+        if (plantedShort && bomb2 && now >= bomb2.explodeAt) {
+          r2.room.bombs = r2.room.bombs.filter((b) => b !== bomb2);
+          clearedShort = true;
+        }
+      }
+      assert(
+        farRefused && plantedShort && !doveShort && th2.botes === 0 && th2.steals === 0 && th2.bomb === null && clearedShort,
+        'bote recusado quando o voo até a bomba não cabe no pavio: bomba longe (logo após sair do poleiro) ou pavio restante de 700 ms (< margem de 850 ms) — continua rondando sem gastar o bote'
+      );
+    }
+
+    // D1) Visita casual: sai do poleiro, desce, passeia devagar, volta ao
+    // cenário e o índice volta ao bando; sem interagir com bomba/power-up.
+    {
+      const { room, h1, h2 } = mkRoom({ plan: [], visits: [{ at: 500, ms: 11000 }], idx: 2 });
+      const ev = room.events;
+      const th = ev.thief;
+      const roost = RULES.thiefRoost(2);
+      S.placeBomb(room, h2, NOW0, 1);
+      const parked = room.bombs[0];
+      parked.explodeAt = NOW0 + 100000; // longe de explodir: área dela é evitada, mas não é roubada
+      room.powerups.push({ x: 10, y: 9, k: 'bomb', created: NOW0 });
+      let fxStart = null, fxEnd = null, sawActive = false, snapOk = false, insideArena = false, noInteract = true;
+      let leftPos = null, endT = null, minLeft = Infinity, maxLeft = -Infinity, pathOk = false;
+      const vPhases = new Set();
+      for (let t = 0; t <= 30000; t += 50) {
+        const now = NOW0 + t;
+        S.updateArenaEvents(room, now);
+        const sn = S.snapshot(room, now).event.thief;
+        for (const f of room.fx) {
+          if (f.k === 'thiefVisitStart') fxStart = f;
+          if (f.k === 'thiefVisitEnd') { fxEnd = f; endT = t; }
+          if (f.k === 'thiefStart' || f.k === 'thiefDive' || f.k === 'thiefSteal' || f.k === 'thiefDrop' || f.k === 'thiefDie' || f.k === 'thiefEnd') noInteract = false;
+        }
+        if (sn.visit) {
+          if (sn.visit.active) {
+            sawActive = true;
+            vPhases.add(sn.visit.phase);
+            minLeft = Math.min(minLeft, sn.visit.left);
+            maxLeft = Math.max(maxLeft, sn.visit.left);
+            if (sn.visit.idx === 2 && sn.idx === 2 && sn.visit.x === sn.x && sn.visit.y === sn.y &&
+                typeof sn.visit.rot === 'number' && Array.isArray(sn.visit.path) && sn.visit.path.length >= 1 &&
+                sn.visit.path.length <= RULES.THIEF_PATH_MAX &&
+                sn.visit.left > 0 && sn.visit.count === 1 && sn.visit.total === 1 && sn.visit.nextIn === null &&
+                sn.targetId === null && sn.strikeId === null && sn.carrying === false && sn.bomb === null) {
+              snapOk = true;
+              pathOk = true;
+            }
+            if (typeof sn.visit.x === 'number' && sn.visit.x > 0 && sn.visit.x < 720 && sn.visit.y > 0 && sn.visit.y < 624) insideArena = true;
+          } else if (sawActive && !leftPos) {
+            leftPos = { phase: sn.phase, active: sn.active, x: sn.x, y: sn.y, left: sn.visit.left, count: sn.visit.count, nextIn: sn.visit.nextIn, total: sn.visit.total };
+          }
+        }
+        if (fxEnd && sn.phase === 'idle' && sn.active === false) break;
+        room.fx = [];
+      }
+      assert(
+        fxStart && fxStart.idx === 2 && fxStart.ms === 11000 && Math.abs(fxStart.x - roost.x) <= 0.11 && Math.abs(fxStart.y - roost.y) <= 0.11 &&
+          sawActive && snapOk && pathOk && insideArena && vPhases.has('in') && vPhases.has('wander') && vPhases.has('out') &&
+          fxEnd && fxEnd.idx === 2 && fxEnd.reason === 'done' && fxEnd.visited === 1 &&
+          Math.abs(fxEnd.x - roost.x) <= 0.11 && Math.abs(fxEnd.y - roost.y) <= 0.11 &&
+          leftPos && leftPos.phase === 'idle' && leftPos.active === false && leftPos.left === 0 && leftPos.count === 1 && leftPos.total === 1 && leftPos.nextIn === null &&
+          minLeft >= 0 && maxLeft <= 11050 && endT != null && endT >= 6000,
+        'visita casual: sai do poleiro do índice 2 (fora do tabuleiro), desce para dentro da arena (in), passeia (wander) e volta (out) — snapshot.visit com active/phase/idx/x/y/rot/path/left/count/total/nextIn, fx thiefVisitStart/thiefVisitEnd e retorno a idle no poleiro'
+      );
+      assert(
+        noInteract && th.steals === 0 && th.botes === 0 && th.drops === 0 && th.visits === 1 && th.phase === 'idle' &&
+          th.bomb === null && room.bombs.length === 1 && room.bombs[0] === parked &&
+          parked.x === 3 && parked.y === 6 && h2.activeBombs === 1 && room.powerups.length === 1 && room.powerups[0].x === 10 && room.powerups[0].y === 9,
+        'visita casual não interage com bombas, jogadores nem power-ups: nenhum fx de roubo/bote/morte, bomba e power-up intactos, inventário vazio, sem alvo'
+      );
+    }
+
+    // D2) Visita casual desvia de chamas no caminho (não atravessa, não morre) e conclui.
+    {
+      const { room } = mkRoom({ plan: [], visits: [{ at: 500, ms: 12000 }], idx: 2 });
+      const ev = room.events;
+      const th = ev.thief;
+      let plantedAt = null, flameCell = null, flameUntil = 0, crossed = false, died = false;
+      let visitStartFx = false, visitEndFx = false, movedAround = false, lastPos = null;
+      for (let t = 0; t <= 30000; t += 50) {
+        const now = NOW0 + t;
+        if (!flameCell && th.phase === 'visit' && Math.hypot(th.vx, th.vy) > 0.5) {
+          const cx = Math.floor(th.x / T), cy = Math.floor(th.y / T);
+          const sx = Math.abs(th.vx) >= Math.abs(th.vy) ? Math.sign(th.vx) : 0;
+          const sy = sx === 0 ? Math.sign(th.vy) : 0;
+          const fx = cx + sx, fy = cy + sy;
+          const b = ev.bounds;
+          if (fx >= b.l && fx <= b.r && fy >= b.t && fy <= b.b) {
+            flameCell = { x: fx, y: fy };
+            flameUntil = now + 2500;
+            plantedAt = t;
+            lastPos = { x: th.x, y: th.y };
+            room.flames.push({ x: fx, y: fy, until: flameUntil, created: now, char: 'robo', owner: 'h2', boom: 999, kind: 'default' });
+          }
+        }
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefVisitStart') visitStartFx = true;
+          if (f.k === 'thiefVisitEnd') visitEndFx = true;
+          if (f.k === 'thiefDie') died = true;
+        }
+        if (flameCell) {
+          const c = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+          if (now <= flameUntil && c === flameCell.x + ',' + flameCell.y) crossed = true;
+          if (now > flameUntil && lastPos && Math.hypot(th.x - lastPos.x, th.y - lastPos.y) > 20) movedAround = true;
+        }
+        room.fx = [];
+      }
+      assert(
+        plantedAt != null && !crossed && !died && visitStartFx && visitEndFx && movedAround &&
+          ev.thief.visits === 1 && ev.thief.phase === 'idle' && ev.thief.steals === 0,
+        'visita casual desvia de chamas no caminho: não entra na casa em chamas enquanto ela dura, não morre e conclui a visita voltando a idle'
+      );
+    }
+
+    // D3) Visita casual durante uma perseguição: volta ao poleiro, desce,
+    // passeia, retorna e retoma a MESMA perseguição (alvo/elegibilidade).
+    {
+      const { room } = mkRoom({ plan: [{ at: 1000 }], visits: [{ at: 2600, ms: 9000 }], idx: 2 });
+      const ev = room.events;
+      const th = ev.thief;
+      const seq = [];
+      let sawHome = false, sawStart = null, sawEnd = null, resumed = false, dive = false, stealFx = false;
+      for (let t = 0; t <= 40000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        S.updateArenaEvents(room, now);
+        const sn = S.snapshot(room, now).event.thief;
+        if (!seq.length || seq[seq.length - 1] !== th.phase) seq.push(th.phase);
+        if (sn.visit && sn.visit.active && sn.visit.phase === 'home') {
+          if (sn.visit.idx === 2) sawHome = true;
+        }
+        for (const f of room.fx) {
+          if (f.k === 'thiefVisitStart') sawStart = f;
+          if (f.k === 'thiefVisitEnd') sawEnd = f;
+          if (f.k === 'thiefDive') dive = true;
+          if (f.k === 'thiefSteal') stealFx = true;
+        }
+        room.fx = [];
+        if (sawEnd && th.phase === 'hunt') { resumed = true; break; }
+      }
+      const iHunt = seq.indexOf('hunt'), iHome = seq.indexOf('visitHome'), iIn = seq.indexOf('visitIn');
+      const iWander = seq.indexOf('visit'), iOut = seq.indexOf('visitOut'), iBack = seq.lastIndexOf('hunt');
+      assert(
+        sawHome && sawStart && sawEnd && sawEnd.reason === 'done' && sawEnd.idx === 2 && resumed &&
+          iHunt >= 0 && iHome > iHunt && iIn > iHome && iWander > iIn && iOut > iWander && iBack > iOut &&
+          th.phase === 'hunt' && th.targetId === 'h1' && th.sessions === 1 && th.botes === 0 &&
+          th.visits === 1 && th.steals === 0 && !dive && !stealFx,
+        'visita casual vence durante a perseguição (independente do roubo): sobe ao poleiro (visitHome, snapshot.visit.phase=home), desce (in), passeia (wander), volta (out) e retoma a mesma perseguição (hunt, alvo h1, bote ainda disponível) — sequência ' + JSON.stringify(seq)
+      );
+    }
+
+    // D4) Abandono não gasta a tentativa: o alvo morre antes do bote, ela
+    // volta ao poleiro (thiefEnd targetDead → leave → idle) e tenta de novo
+    // com outro jogador elegível; o plano de 1 tentativa continua valendo e
+    // o bote/roubo acontece (sessions 2 > botes 1 = steals 1).
+    {
+      const { room, h1, h2 } = mkRoom({ plan: [{ at: 1000 }] });
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, dives = 0, stealsFx = 0, sawIdleAfterLeave = false;
+      const starts = [], ends = [];
+      for (let t = 0; t <= 30000 && !(stealsFx > 0 && th.phase === 'carry'); t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0); // alvo = h1
+        if (t === 1500) h1.alive = false; // alvo morre antes de qualquer bote
+        if (!bomb && th.phase === 'hunt' && th.targetId === 'h2' &&
+            Math.hypot(th.x - 3.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h2, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefStart') starts.push({ t, targetId: f.targetId });
+          if (f.k === 'thiefEnd') ends.push({ t, reason: f.reason });
+          if (f.k === 'thiefDive') dives++;
+          if (f.k === 'thiefSteal') stealsFx++;
+        }
+        if (ends.length && ends[ends.length - 1].reason === 'targetDead' && th.phase === 'idle') sawIdleAfterLeave = true;
+        room.fx = [];
+      }
+      assert(
+        starts.length === 2 && starts[0].targetId === 'h1' && starts[0].t === 1000 && starts[1].targetId === 'h2' &&
+          ends.length === 1 && ends[0].reason === 'targetDead' && sawIdleAfterLeave &&
+          dives === 1 && stealsFx === 1 && th.botes === 1 && th.steals === 1 && th.sessions === 2 &&
+          th.phase === 'carry' && th.targetId === 'h2',
+        'abandono não gasta a tentativa: alvo morre antes do bote → thiefEnd targetDead → leave/idle → tenta de novo com outro jogador (h2) e ainda dá o bote/roubo do plano (sessions 2 > botes 1 = steals 1) — ' +
+          JSON.stringify({ starts, ends, dives, stealsFx, botes: th.botes, sessions: th.sessions, phase: th.phase, targetId: th.targetId })
+      );
+    }
+
+    // D5) Alvo com NUKE não gasta a tentativa nem é sorteado de novo: foge
+    // (flee nuke), sai (thiefEnd nuke), volta a idle e tenta de novo com o
+    // outro jogador vivo sem NUKE; o NUKE continua no tabuleiro.
+    {
+      const { room, h1 } = mkRoom({ plan: [{ at: 1000 }] });
+      const ev = room.events;
+      const th = ev.thief;
+      let nuke = null, nukeFlee = false, dives = 0;
+      const starts = [], ends = [];
+      for (let t = 0; t <= 14000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0); // alvo = h1
+        if (t === 1400) {
+          S.spawnBomb(room, h1, now, 'nuke', 7, 4, null, 7.5 * T, 4.5 * T);
+          nuke = room.bombs[0];
+          nuke.explodeAt = now + 100000;
+        }
+        S.updateArenaEvents(room, now);
+        if (th.phase === 'flee' && th.fleeReason === 'nuke') nukeFlee = true;
+        for (const f of room.fx) {
+          if (f.k === 'thiefStart') starts.push({ t, targetId: f.targetId });
+          if (f.k === 'thiefEnd') ends.push({ t, reason: f.reason });
+          if (f.k === 'thiefDive') dives++;
+        }
+        room.fx = [];
+      }
+      assert(
+        nukeFlee && starts.length === 2 && starts[0].targetId === 'h1' && starts[1].targetId === 'h2' &&
+          ends.length === 1 && ends[0].reason === 'nuke' && dives === 0 && th.steals === 0 && th.bomb === null &&
+          nuke && room.bombs.includes(nuke) && th.sessions === 2 && th.botes === 0 &&
+          th.phase === 'hunt' && th.targetId === 'h2',
+        'NUKE do alvo não gasta a tentativa: foge/sai daquele alvo, volta a idle e tenta de novo com o outro jogador vivo sem NUKE (o do NUKE fica de fora do sorteio), sem bote/roubo — ' +
+          JSON.stringify({ starts, ends, dives, steals: th.steals, botes: th.botes, sessions: th.sessions, phase: th.phase, targetId: th.targetId })
+      );
+    }
+
+    // D6) Modo difícil: settings/host + createRoundEvents/snapshot + Borboleta
+    // Ladra escolhe casa de armadilha que cobre o alvo e solta fisicamente
+    // assim que chega (sem esperar o dropAt); no normal nada disso muda.
+    {
+      const mkDiffRoom = (code, difficulty) => {
+        const room = S.createRoom(code, { visibility: 'private', allowSpectators: false, mapId: 'campos-gramados', timeLimitSec: 90, difficulty });
+        work.push(code);
+        return room;
+      };
+      const rHard = mkDiffRoom('TBDIFFH', 'hard');
+      const rBad = mkDiffRoom('TBDIFFX', 'turbo');
+      const rDef = mkDiffRoom('TBDIFFD', undefined);
+      const wsMsgs = [];
+      const wsHost = { roomCode: rHard.code, pid: 'diffhost1', role: 'player', readyState: 1, send(s) { wsMsgs.push(JSON.parse(s)); } };
+      S.addHuman(rHard, 'diffhost1', 'Host', wsHost, 'robo');
+      assert(
+        rHard.settings.difficulty === 'hard' && rBad.settings.difficulty === 'normal' && rDef.settings.difficulty === 'normal',
+        'settings: createRoom guarda difficulty hard e normaliza ausente/desconhecida (turbo) para normal'
+      );
+      S.handleMessage(wsHost, { t: 'settings', settings: { difficulty: 'turbo' } }, NOW0);
+      const afterBad = rHard.settings.difficulty;
+      S.handleMessage(wsHost, { t: 'settings', settings: { difficulty: 'hard' } }, NOW0 + 10);
+      const afterHard = rHard.settings.difficulty;
+      const roomMsgHard = wsMsgs.filter((m) => m.t === 'room').pop();
+      S.startMatch(rHard, NOW0 + 20);
+      const evHardRound = rHard.events;
+      const snapHard = S.snapshot(rHard, NOW0 + 30);
+      S.handleMessage(wsHost, { t: 'settings', settings: { difficulty: 'normal' } }, NOW0 + 40);
+      const afterPlaying = rHard.settings.difficulty;
+      assert(
+        afterBad === 'normal' && afterHard === 'hard' && roomMsgHard && roomMsgHard.settings.difficulty === 'hard' &&
+          afterPlaying === 'hard' && evHardRound.hard === true && evHardRound.difficulty === 'hard' &&
+          snapHard.event && snapHard.event.difficulty === 'hard' && snapHard.event.thief != null,
+        'settings (handler): difficulty inválida cai para normal, hard é aceita no lobby (sala transmitida com settings.difficulty hard) e trava durante a partida; startRound cria ev.hard/ev.difficulty hard e o snapshot expõe event.difficulty hard'
+      );
+      const evHard = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, MAPS.eventsFor('campos-gramados'), () => 0.4, 'diff-seed', 1, 'hard');
+      const evNorm = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, MAPS.eventsFor('campos-gramados'), () => 0.4, 'diff-seed', 1, 'normal');
+      const evUndef = S.createRoundEvents(RULES.buildRoundSchedule(90000), NOW0, MAPS.eventsFor('campos-gramados'), () => 0.4, 'diff-seed', 1);
+      const expHardPlan = RULES.buildThiefSchedule(90000, () => 0.4, 1, 'hard').attempts;
+      const expNormPlan = RULES.buildThiefSchedule(90000, () => 0.4, 1).attempts;
+      assert(
+        evHard.hard === true && evHard.difficulty === 'hard' && evHard.thief && evHard.thiefPlan.length > 0 &&
+          evNorm.hard === false && evNorm.difficulty === 'normal' && evUndef.hard === false && evUndef.difficulty === 'normal' &&
+          JSON.stringify(evNorm.thiefPlan) === JSON.stringify(evUndef.thiefPlan) &&
+          JSON.stringify(evNorm.thiefPlan) === JSON.stringify(expNormPlan) &&
+          JSON.stringify(evHard.thiefPlan) === JSON.stringify(expHardPlan) &&
+          JSON.stringify(evHard.thiefPlan) !== JSON.stringify(evNorm.thiefPlan) &&
+          evNorm.thiefPlan.length === 1 && evHard.thiefPlan.length > RULES.THIEF_MAX_ATTEMPTS &&
+          evHard.thiefPlan.every((p) => p.at <= 90000 - RULES.THIEF_END_GUARD_MS),
+        'createRoundEvents(..., difficulty): hard marca ev.hard/ev.difficulty="hard" antes dos planos e usa o plano de botes hard sem teto (mais de 3 tentativas, mais cedo, diferente do normal); normal/ausente fica false/"normal" com o mesmo plano legado (1 tentativa, cronograma normal intacto)'
+      );
+
+      const blastOf = (room, x, y, range) => {
+        const set = new Set([x + ',' + y]);
+        for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          for (let i = 1; i <= Math.max(1, range || 1); i++) {
+            const bx = x + d[0] * i, by = y + d[1] * i;
+            if (bx < 0 || by < 0 || bx >= S.COLS || by >= S.ROWS) break;
+            const tile = room.map[by][bx];
+            if (tile === S.T_WALL) break;
+            set.add(bx + ',' + by);
+            if (tile === S.T_BRICK) break;
+          }
+        }
+        return set;
+      };
+      const runFlow = (difficulty) => {
+        rngQ.length = 0;
+        const { room, h1, h2 } = mkRoom({ difficulty, plan: [{ at: 1000 }], idx: 2 });
+        place(h2, 1, 1);
+        const ev = room.events;
+        const th = ev.thief;
+        const res = {
+          hardFlag: ev.hard, diff: ev.difficulty, sawTrap: false, trapCell: null, dropCell: null, dropAtSteal: null,
+          dropNow: null, dropPhys: false, dropCoverH1: false, dropStep: null, thiefSafeAfter: false, dropFx: null,
+        };
+        let bomb = null;
+        for (let t = 0; t <= 60000; t += 50) {
+          const now = NOW0 + t;
+          if (t === 1000) rngQ.push(0); // alvo = h1 (vaga 0)
+          if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+            S.placeBomb(room, h1, now, 1);
+            bomb = room.bombs[0];
+            bomb.explodeAt = now + 2200;
+          }
+          const preX = th.x, preY = th.y;
+          if (th.phase === 'carry' && th.bomb) {
+            if (res.dropAtSteal == null) res.dropAtSteal = th.bomb.dropAt;
+            if (th.bomb.trap && th.bomb.dropCell) {
+              res.sawTrap = true;
+              if (!res.trapCell) res.trapCell = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
+            }
+          }
+          S.updateArenaEvents(room, now);
+          const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+          for (const f of room.fx) {
+            if (f.k === 'thiefDrop' && !res.dropFx) {
+              res.dropFx = f;
+              res.dropCell = { x: f.x, y: f.y };
+              res.dropNow = now;
+              const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
+              const step = Math.hypot(th.x - preX, th.y - preY);
+              res.dropStep = step;
+              res.dropPhys = curCell === f.x + ',' + f.y && Math.hypot(th.x - dc.x, th.y - dc.y) <= RULES.THIEF_DROP_R + 1e-6 &&
+                step <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 && f.ex === dc.x && f.ey === dc.y;
+              const blast = blastOf(room, f.x, f.y, bomb ? bomb.range : 1);
+              res.dropCoverH1 = blast.has(h1.cx + ',' + h1.cy) && blast.has('7,6');
+            }
+          }
+          if (res.dropFx && bomb && now >= res.dropNow + 700) {
+            const blast = blastOf(room, res.dropCell.x, res.dropCell.y, bomb.range);
+            res.thiefSafeAfter = !blast.has(Math.floor(th.x / T) + ',' + Math.floor(th.y / T)) && now < bomb.explodeAt;
+            break;
+          }
+          room.fx = [];
+        }
+        return { res, room };
+      };
+      const hardRun = runFlow('hard');
+      const normRun = runFlow('normal');
+      const hardRes = hardRun.res, normRes = normRun.res;
+      const hardEarly = hardRes.dropNow != null && hardRes.dropAtSteal != null && hardRes.dropNow < hardRes.dropAtSteal;
+      const normNotEarly = normRes.dropNow != null && normRes.dropAtSteal != null && normRes.dropNow >= normRes.dropAtSteal - 1;
+      assert(
+        hardRes.hardFlag === true && hardRes.diff === 'hard' && hardRes.sawTrap && hardRes.trapCell && hardRes.dropFx &&
+          hardRes.dropCell.x === hardRes.trapCell.x && hardRes.dropCell.y === hardRes.trapCell.y &&
+          hardRes.dropCoverH1 && hardEarly && hardRes.dropPhys && hardRes.dropStep <= RULES.THIEF_SPEED * 50 + 0.6 &&
+          hardRes.thiefSafeAfter,
+        'borboleta modo difícil: escolhe casa de armadilha (item.trap) cuja explosão cobre o alvo h1 em (7,6), voa em cruzeiro (THIEF_SPEED) e solta fisicamente (≤ THIEF_DROP_R, sem teleporte) antes do dropAt sorteado; depois escapa da própria bomba — ' +
+          JSON.stringify({ dropCell: hardRes.dropCell, trapCell: hardRes.trapCell, dropEm: hardRes.dropAtSteal - hardRes.dropNow, step: hardRes.dropStep, cover: hardRes.dropCoverH1, phys: hardRes.dropPhys, safe: hardRes.thiefSafeAfter })
+      );
+      assert(
+        normRes.hardFlag === false && normRes.diff === 'normal' && !normRes.sawTrap && normRes.dropFx && normNotEarly &&
+          normRes.dropPhys && normRes.dropStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6,
+        'borboleta modo normal (mesmo cenário/RNG): não marca armadilha, espera o dropAt sorteado para soltar e mantém a largada física — ' +
+          JSON.stringify({ dropCell: normRes.dropCell, dropEm: normRes.dropAtSteal - normRes.dropNow, step: normRes.dropStep, cover: normRes.dropCoverH1 })
+      );
+    }
+
+    // D7) Modo difícil: revalidação em voo — se o jogador sai da área da
+    // armadilha, a casa-alvo perde a validade (pontuação 0) e ela reescolhe
+    // outra casa de armadilha que cubra a nova posição do jogador.
+    {
+      rngQ.length = 0;
+      const { room, h1, h2 } = mkRoom({ difficulty: 'hard', plan: [{ at: 1000 }], idx: 2 });
+      place(h2, 1, 1);
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, firstTrap = null, dropFx = null, dropCell = null, dropNow = null, dropAtSteal = null;
+      const seenCells = new Set();
+      let moved = false;
+      for (let t = 0; t <= 60000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        if (th.phase === 'carry' && th.bomb) {
+          if (dropAtSteal == null) dropAtSteal = th.bomb.dropAt;
+          if (th.bomb.dropCell) seenCells.add(th.bomb.dropCell.x + ',' + th.bomb.dropCell.y);
+          if (!firstTrap && th.bomb.trap && th.bomb.dropCell) {
+            firstTrap = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
+            place(h1, 12, 10); // jogador sai da área da armadilha
+            moved = true;
+          }
+        }
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefDrop' && !dropFx) { dropFx = f; dropCell = { x: f.x, y: f.y }; dropNow = now; }
+        }
+        if (dropFx) break;
+        room.fx = [];
+      }
+      const blast = dropCell ? (() => {
+        const set = new Set([dropCell.x + ',' + dropCell.y]);
+        for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          for (let i = 1; i <= Math.max(1, bomb ? bomb.range : 1); i++) {
+            const bx = dropCell.x + d[0] * i, by = dropCell.y + d[1] * i;
+            if (bx < 0 || by < 0 || bx >= S.COLS || by >= S.ROWS) break;
+            const tile = room.map[by][bx];
+            if (tile === S.T_WALL) break;
+            set.add(bx + ',' + by);
+            if (tile === S.T_BRICK) break;
+          }
+        }
+        return set;
+      })() : new Set();
+      const coversNew = blast.has('12,10');
+      assert(
+        moved && firstTrap && dropFx && dropCell && dropNow != null && dropAtSteal != null &&
+          seenCells.size >= 2 && !(dropCell.x === firstTrap.x && dropCell.y === firstTrap.y) &&
+          coversNew && dropNow < dropAtSteal,
+        'borboleta modo difícil (revalidação em voo): quando o jogador sai da área da armadilha, thiefDropTargetValid invalida a casa (pontuação 0) e ela reescolhe outra casa de armadilha que cobre a nova posição do jogador, soltando antes do dropAt — ' +
+          JSON.stringify({ firstTrap, dropCell, seen: [...seenCells], coversNew })
+      );
+    }
+
+    // D8) Modo difícil: depois de cada travessura (largada) a borboleta sai de
+    // vez para o poleiro e só volta para uma nova sessão — com novo sorteio de
+    // alvo — depois de uma pausa aleatória (THIEF_HARD_GAP_MIN_MS..MAX_MS),
+    // mesmo que o plano já tenha outros itens liberados.
+    {
+      rngQ.length = 0;
+      const { room, h1, h2 } = mkRoom({
+        difficulty: 'hard', idx: 2,
+        plan: [{ at: 1000 }, { at: 2000 }, { at: 3000 }, { at: 4000 }],
+      });
+      place(h2, 1, 1);
+      const ev = room.events;
+      const th = ev.thief;
+      const roost = RULES.thiefRoost(2);
+      let bomb = null, dropAt = null, dropPhase = null, dropTarget = null, dropBotes = 0;
+      let idleAfterDrop = false, nextSessionAt = null, nextTarget = null;
+      let endDone = false, backHuntEarly = false, sessionsAtDrop = 0, coolAtDrop = 0;
+      for (let t = 0; t <= 60000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0); // 1º alvo = h1 (vaga 0)
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        const preSession = th.sessions;
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefDrop' && dropAt == null) {
+            dropAt = t; dropPhase = th.phase; dropTarget = th.targetId;
+            dropBotes = th.botes; sessionsAtDrop = th.sessions; coolAtDrop = th.coolUntil;
+          }
+          if (f.k === 'thiefEnd' && f.reason === 'done' && dropAt != null) endDone = true;
+        }
+        if (dropAt != null) {
+          if (t > dropAt && th.phase === 'idle' && th.targetId === null &&
+              Math.hypot(th.x - roost.x, th.y - roost.y) < 14) idleAfterDrop = true;
+          if (t > dropAt && t < dropAt + RULES.THIEF_HARD_GAP_MIN_MS && th.phase === 'hunt') backHuntEarly = true;
+          if (nextSessionAt == null && th.sessions > preSession) {
+            nextSessionAt = t; nextTarget = th.targetId;
+          }
+        }
+        if (nextSessionAt != null) break;
+        room.fx = [];
+      }
+      const gapMs = nextSessionAt != null && dropAt != null ? nextSessionAt - dropAt : -1;
+      assert(
+        dropAt != null && dropPhase === 'leave' && dropTarget === 'h1' && dropBotes === 1 && sessionsAtDrop === 1 &&
+          coolAtDrop >= NOW0 + dropAt + RULES.THIEF_HARD_GAP_MIN_MS &&
+          coolAtDrop <= NOW0 + dropAt + RULES.THIEF_HARD_GAP_MAX_MS &&
+          endDone && idleAfterDrop && !backHuntEarly &&
+          nextSessionAt != null && gapMs >= RULES.THIEF_HARD_GAP_MIN_MS &&
+          th.sessions === 2 && nextTarget === 'h2',
+        'borboleta modo difícil (pós-largada): ao soltar a bomba vai para leave (não volta a rondar o mesmo alvo), chega ao poleiro em idle com targetId null, fica fora pelo menos THIEF_HARD_GAP_MIN_MS (pausa aleatória 5–8,5 s; ' + gapMs + ' ms) mesmo com 3 itens do plano já liberados, e só então inicia a 2ª sessão com novo sorteio de alvo (h2 com rng 0,5) — ' +
+          JSON.stringify({ dropAt, dropPhase, dropTarget, gapMs, cool: coolAtDrop - (NOW0 + dropAt), sessions: th.sessions, nextTarget })
+      );
+    }
+
+    // D9) Modo normal (inalterado): com outro bote ainda no plano, ao largar a
+    // bomba ela volta a perseguir o MESMO alvo na hora, sem pausa nem sorteio
+    // extra (não usa o coolUntil).
+    {
+      rngQ.length = 0;
+      const { room, h1, h2 } = mkRoom({
+        difficulty: 'normal', idx: 2,
+        plan: [{ at: 1000 }, { at: 2000 }],
+      });
+      place(h2, 1, 1);
+      const ev = room.events;
+      const th = ev.thief;
+      let bomb = null, dropAt = null, dropPhase = null, dropTarget = null, dropBotes = 0;
+      let endFxAtDrop = false;
+      for (let t = 0; t <= 60000; t += 50) {
+        const now = NOW0 + t;
+        if (t === 1000) rngQ.push(0);
+        if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+          S.placeBomb(room, h1, now, 1);
+          bomb = room.bombs[0];
+          bomb.explodeAt = now + 2200;
+        }
+        S.updateArenaEvents(room, now);
+        for (const f of room.fx) {
+          if (f.k === 'thiefDrop' && dropAt == null) {
+            dropAt = t; dropPhase = th.phase; dropTarget = th.targetId; dropBotes = th.botes;
+          }
+          if (f.k === 'thiefEnd' && f.reason === 'done' && dropAt != null) endFxAtDrop = true;
+        }
+        if (dropAt != null) break;
+        room.fx = [];
+      }
+      assert(
+        dropAt != null && dropPhase === 'hunt' && dropTarget === 'h1' &&
+          dropBotes === 1 && th.drops === 1 && th.sessions === 1 && !endFxAtDrop && th.coolUntil === 0,
+        'borboleta modo normal (inalterado): com 2 botes no plano, ao largar a bomba volta a perseguir o mesmo alvo na hora (hunt, sem pausa/coolUntil e sem thiefEnd done) — ' +
+          JSON.stringify({ dropAt, dropPhase, dropTarget, dropBotes, drops: th.drops, sessions: th.sessions })
+      );
+    }
+  } finally {
+    Math.random = origRandom;
+    for (const code of work) S.rooms.delete(code);
   }
 }
 

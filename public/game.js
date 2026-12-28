@@ -33,6 +33,10 @@
     const n = Number(v);
     return TIME_LIMIT_OPTIONS_SEC.indexOf(n) !== -1 ? n : DEFAULT_TIME_LIMIT_SEC;
   }
+  function cleanDifficulty(v) {
+    if (RULES && typeof RULES.cleanDifficulty === 'function') return RULES.cleanDifficulty(v);
+    return v === 'hard' ? 'hard' : 'normal';
+  }
   function cleanMapId(v) {
     if (MAPS) return MAPS.cleanMapId(v);
     return typeof v === 'string' && v ? v : DEFAULT_MAP_ID;
@@ -221,6 +225,7 @@
   const DEFAULT_SETTINGS = {
     visibility: 'public', allowSpectators: true, allowJoin: true,
     mapId: DEFAULT_MAP_ID, timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+    difficulty: 'normal',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -304,10 +309,10 @@
     blinkGhosts: [], // vultos da Maga que ficam para trás no Salto Arcano
     shake: 0,
     themeMapId: '',
-    // Mapas bloqueados no servidor atual (ex.: Campos Gramados no Render real).
-    // O /healthz informa `lockedMapIds`; no host onrender.com o bloqueio já vale
-    // antes mesmo da resposta da rede.
-    lockedMaps: { 'campos-gramados': /(^|\.)onrender\.com$/i.test(window.location.hostname) },
+    // Mapas bloqueados: na v1.8.0 nenhum mapa fica bloqueado (Campos Gramados
+    // foi liberado para todos). O /healthz ainda informa `lockedMapIds`; o
+    // cliente continua respeitando a lista caso algum mapa volte a ser bloqueado.
+    lockedMaps: {},
   };
   function isMapLocked(id) {
     return !!(S.lockedMaps && S.lockedMaps[id]);
@@ -403,7 +408,7 @@
   function themeFor(map) {
     return MAPS
       ? MAPS.mergeTheme(map)
-      : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {}, event: map.event || null, fx: map.fx || { ambient: 'none' } };
+      : { arena: map.arena || {}, lobby: map.lobby || {}, match: map.match || {}, event: map.event || null, events: map.events || [], fx: map.fx || { ambient: 'none' } };
   }
   // Paleta do menu principal = identidade clássica (v1.5.3): azul, roxo e
   // laranja no body + orbes animados. O tema/arte do mapa só é aplicado
@@ -543,6 +548,10 @@
   function gustScenePeak() {
     return RULES && Number.isFinite(RULES.GUST_SCENE_PEAK) && RULES.GUST_SCENE_PEAK > 1 ? RULES.GUST_SCENE_PEAK : 2;
   }
+  // Pico de giro do rotor do moinho na Rajada de Vento: o cenário acelera até
+  // GUST_SCENE_PEAK (2×), mas o moinho precisa de um pico bem maior para o
+  // giro ser percebido (5×: 0,8 → 4,0 rad/s ≈ 0,64 volta/s ≈ 1,57 s por volta).
+  const GUST_ROTOR_PEAK = 5;
 
   // =========================================================================
   // Camada de FX do mapa (canvas #mapFx, atrás do conteúdo e acima do
@@ -594,8 +603,16 @@
     const FX_FRONT_LOW_BUDGET = 0.6e6;
     const FX_MEADOW_PACE = 28;
     const FX_LOW_PACE = 42;
+    // Janela quente da gema principal (Arena Voltaica): últimos 800 ms antes
+    // do impacto (`rem <= FX_GEM_HOT_MS`) mais a descarga; aí desenha todo quadro.
+    const FX_GEM_HOT_MS = 800;
     let fxLoadTier = 0, frameEma = 16.7, slowAcc = 0, calmAcc = 0, fxPerfKey = '';
     let lastFxCall = 0, lastPaint = 0;
+    // Camada de decoração (destroços + gemas secundárias) em canvas offscreen
+    // próprio, com relógio e ritmo independentes da gema principal.
+    let decoCv = null;
+    let decoC = null;
+    let decoDirty = true, lastDecoAt = 0, lastDecoNow = 0;
     let fx = null;
     let charge = 0;
     let strikeAt = -1e9;
@@ -621,12 +638,14 @@
     // Aceleração do cenário na rajada (Campos Gramados): `gustFoot` guarda a
     // última rajada ativa (início/fim projetados no relógio local) para a
     // rampa de retorno continuar por 2 s depois que o snapshot a desativa;
-    // `sceneRate` (1..GUST_SCENE_PEAK) multiplica o relógio do cenário e o
-    // rotor do moinho, sem tocar na simulação dos jogadores.
+    // `sceneRate` (1..GUST_SCENE_PEAK) multiplica o relógio do cenário;
+    // `gustRotorRate` (1..GUST_ROTOR_PEAK) multiplica o rotor do moinho, que
+    // tem pico próprio bem maior na rajada, sem tocar na simulação dos jogadores.
     let gustFoot = null;
     let gustFootRound = '';
     let gustSceneBoost = 0;
     let sceneRate = 1;
+    let gustRotorRate = 1;
     // Gemas secundárias (fx.gems) e destroços flutuantes (fx.debris): 100%
     // visuais no cliente, sem relação com o evento do servidor nem com casas.
     let gems = [];
@@ -640,6 +659,29 @@
       { rx: 1.86, flat: 0.42, tilt: 0.46, speed: -0.00142, width: 0.080, base: [52, 62, 150], hot: [128, 118, 250], white: [234, 230, 255], violet: true, beads: 1, beadStart: 2.2, beadR: 0.185 },
       { rx: 2.52, flat: 0.25, tilt: 0.11, speed: 0.00082, width: 0.046, base: [118, 92, 136], hot: [255, 220, 150], white: [255, 247, 220], violet: false, beads: 1, beadStart: 4.3, beadR: 0.125 },
     ];
+    // Órbitas em lotes (v1.9.x): tabela de seno/cosseno pré-computada (sem
+    // trig/alocação por segmento), 4 faixas de brilho por passe e buffers
+    // reutilizados; 40 segmentos por anel no tier normal e 28 no tier leve.
+    const ORBIT_SEGS = 40;
+    const ORBIT_SEGS_LOW = 28;
+    const ORBIT_BANDS = 4;
+    function buildOrbitTable(n) {
+      const cos = new Float32Array(n + 1);
+      const sin = new Float32Array(n + 1);
+      for (let i = 0; i <= n; i++) {
+        const ang = (i / n) * Math.PI * 2;
+        cos[i] = Math.cos(ang);
+        sin[i] = Math.sin(ang);
+      }
+      return { cos, sin, segs: n };
+    }
+    const ORBIT_TABLE = buildOrbitTable(ORBIT_SEGS);
+    const ORBIT_TABLE_LOW = buildOrbitTable(ORBIT_SEGS_LOW);
+    const ORBIT_X = new Float32Array(ORBIT_SEGS + 1);
+    const ORBIT_Y = new Float32Array(ORBIT_SEGS + 1);
+    const ORBIT_B = new Float32Array(ORBIT_SEGS + 1);
+    const RING_COS = RINGS.map((r) => Math.cos(r.tilt));
+    const RING_SIN = RINGS.map((r) => Math.sin(r.tilt));
     const mq = typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
       : null;
@@ -662,6 +704,7 @@
       gustFootRound = '';
       gustSceneBoost = 0;
       sceneRate = 1;
+      gustRotorRate = 1;
       sunKey = '';
       sunDrawnNo = -1;
       cleared = false;
@@ -678,6 +721,9 @@
       }
       lastFxCall = 0;
       lastPaint = 0;
+      lastDecoAt = 0;
+      lastDecoNow = 0;
+      decoDirty = true;
       paintAge = 0;
       frontDirty = true;
       layoutDirty = true;
@@ -709,6 +755,22 @@
         g.mode = 'idle'; g.charge = 0; g.disAt = -1e9; g.nextAt = 0;
       }
       lastRoundKey = '';
+    }
+    // Estado da gema principal por quadro (roda antes de qualquer trava): a
+    // janela quente é a descarga (`sinceStrike < GEM_DISCHARGE_MS`) ou uma
+    // marcação pendente com `rem <= FX_GEM_HOT_MS` — nunca a mera existência de
+    // `strikes.pending` (no fim da rodada, impactos de 2 em 2 s, `pending` fica
+    // contínuo). `rem` é limitado a 0 quando o snapshot já venceu.
+    function gemPaceInfo(now, ev, snapAt, strikeMs) {
+      const sinceStrike = now - strikeMs;
+      const discharging = sinceStrike >= 0 && sinceStrike < GEM_DISCHARGE_MS;
+      if (ev && ev.kind === 'voltaic-gem' && ev.strikes && Array.isArray(ev.strikes.pending) && ev.strikes.pending.length) {
+        const p = ev.strikes.pending[0];
+        const elapsed = Math.max(0, now - snapAt);
+        const rem = Math.max(0, (p.in != null ? p.in : 0) - elapsed);
+        return { pending: p, rem, sinceStrike, discharging, hot: discharging || rem <= FX_GEM_HOT_MS };
+      }
+      return { pending: null, rem: Infinity, sinceStrike, discharging, hot: discharging };
     }
     // Avanço da rodada (0..1): cada snapshot renova S.snapAt e traz quanto falta
     // no relógio do evento (ev.limitIn), então o tempo decorrido é limitMs − left.
@@ -966,6 +1028,34 @@
         }
       }
     }
+    // Camada de decoração (destroços + gemas secundárias) em canvas offscreen
+    // próprio, composta no #mapFx com um drawImage por quadro pintado. Tem
+    // relógio/dt próprios (≤ 50 ms) e redesenha a ~30 fps (tier leve ~20–24 fps),
+    // inclusive durante a janela quente da gema principal.
+    function drawDecoLayer(now, dt, ev) {
+      if (!decoC || !decoCv) return false;
+      const decoPace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
+      if (decoDirty || lastDecoAt <= 0 || now - lastDecoAt >= decoPace) {
+        decoDirty = false;
+        lastDecoAt = now;
+        let ddt = lastDecoNow > 0 ? now - lastDecoNow : (dt > 0 ? dt : 16.7);
+        if (!(ddt > 0)) ddt = 16.7;
+        if (ddt > 50) ddt = 50;
+        lastDecoNow = now;
+        dt = ddt;
+        const prev = c;
+        c = decoC;
+        try {
+          c.setTransform(scale, 0, 0, scale, 0, 0);
+          c.clearRect(0, 0, vw, vh);
+          drawDebris(now);
+          drawSecondaryGems(now, dt, ev, !!ev);
+        } finally {
+          c = prev;
+        }
+      }
+      return true;
+    }
     function ensure() {
       if (!cv) cv = $('mapFx');
       if (!cv) return false;
@@ -987,6 +1077,18 @@
         layoutDirty = true;
       }
       c.setTransform(scale, 0, 0, scale, 0, 0);
+      // Camada de decoração offscreen: mesmo tamanho/orçamento do #mapFx.
+      if (!decoCv) {
+        decoCv = document.createElement('canvas');
+        decoC = decoCv.getContext('2d');
+      }
+      if (decoCv && (decoCv.width !== cv.width || decoCv.height !== cv.height)) {
+        decoCv.width = cv.width;
+        decoCv.height = cv.height;
+        decoDirty = true;
+        lastDecoNow = 0;
+      }
+      if (decoC) decoC.setTransform(scale, 0, 0, scale, 0, 0);
       // Canvas da frente (#arenaFront): mesmo tamanho do .arena-shell em CSS px
       // × dpr; o desenho usa coordenadas de tela deslocadas pela origem dele.
       if (!frontCv) frontCv = $('arenaFront');
@@ -1030,20 +1132,36 @@
       frontC.clearRect(0, 0, frontCv.width, frontCv.height);
       frontC.restore();
     }
+    function clearDeco() {
+      if (decoC && decoCv) {
+        decoC.save();
+        decoC.setTransform(1, 0, 0, 1, 0, 0);
+        decoC.clearRect(0, 0, decoCv.width, decoCv.height);
+        decoC.restore();
+      }
+      decoDirty = true;
+      lastDecoAt = 0;
+      lastDecoNow = 0;
+    }
     function clear() {
       if (!cleared && c) {
         c.clearRect(0, 0, vw, vh);
         clearFront();
+        clearDeco();
         cleared = true;
       }
       charge = 0;
       lastNow = 0;
+      lastDecoNow = 0;
+      lastDecoAt = 0;
+      decoDirty = true;
       sceneT = 0;
       gustK = 0;
       gustFoot = null;
       gustFootRound = '';
       gustSceneBoost = 0;
       sceneRate = 1;
+      gustRotorRate = 1;
       sunKey = '';
       lastFxCall = 0;
       lastPaint = 0;
@@ -1167,64 +1285,83 @@
     }
     // Desenha metade (traseira ou dianteira) dos 3 anéis orbitais: halo
     // aditivo + corpo nítido com cometa + runas/diamantes + estrela na cabeça.
+    // Em lotes: tabela de seno/cosseno pré-computada, 4 faixas de brilho e um
+    // único caminho/stroke por faixa e passe (sem objetos/alocações por segmento).
     function drawOrbit(g, a, front, phases, boost, coreRgb, glowRgb) {
-      const segs = 64;
+      const tbl = fxLoadTier ? ORBIT_TABLE_LOW : ORBIT_TABLE;
+      const segs = tbl.segs, tc = tbl.cos, ts = tbl.sin;
+      const stepAng = (Math.PI * 2) / segs;
+      g.save();
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
       for (let ri = 0; ri < RINGS.length; ri++) {
         const ring = RINGS[ri];
         const phase = phases[ri];
         const base = ring.violet ? mixRgb(ring.base, glowRgb, 0.30) : ring.base;
         const hot = ring.violet ? mixRgb(ring.hot, glowRgb, 0.35) : mixRgb(ring.hot, coreRgb, 0.30);
         const w = Math.max(1.15, a.r * ring.width);
-        const pts = [];
+        const rx = a.r * ring.rx, ry = rx * ring.flat;
+        const ct = RING_COS[ri], st = RING_SIN[ri];
+        // Pontos do anel inteiro na tabela (barato: só multiplicações).
         for (let i = 0; i <= segs; i++) {
-          const ang = (i / segs) * Math.PI * 2;
-          const p = ringPoint(a, ring, ang);
-          pts.push({ x: p[0], y: p[1], z: p[2], b: ringBright(ang, phase, boost) });
+          const ex = tc[i] * rx, ey = ts[i] * ry;
+          ORBIT_X[i] = a.x + ex * ct - ey * st;
+          ORBIT_Y[i] = a.y + ex * st + ey * ct;
+          ORBIT_B[i] = ringBright(i * stepAng, phase, boost);
         }
-        g.save();
-        g.lineCap = 'round';
-        g.lineJoin = 'round';
-        // halo aditivo (largo e suave)
-        g.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < segs; i++) {
-          const p0 = pts[i], p1 = pts[i + 1];
-          if (((p0.z + p1.z) * 0.5 >= 0) !== front) continue;
-          const b = Math.min(1.2, (p0.b + p1.b) * 0.5);
-          g.strokeStyle = rgba(hot, (front ? 0.16 : 0.08) * b);
-          g.lineWidth = w * (4.2 + 1.8 * b);
-          g.beginPath();
-          g.moveTo(p0.x, p0.y);
-          g.lineTo(p1.x, p1.y);
-          g.stroke();
+        // Passe 0: halo aditivo (largo e suave); passe 1: corpo nítido do anel
+        // (mais claro/espesso perto da cabeça do cometa). Cada faixa de brilho
+        // vira um único caminho com todos os segmentos visíveis da metade pedida.
+        for (let pass = 0; pass < 2; pass++) {
+          const halo = pass === 0;
+          g.globalCompositeOperation = halo ? 'lighter' : 'source-over';
+          for (let band = 0; band < ORBIT_BANDS; band++) {
+            let count = 0, sumB = 0;
+            g.beginPath();
+            for (let i = 0; i < segs; i++) {
+              if (((ts[i] + ts[i + 1]) * 0.5 >= 0) !== front) continue;
+              const b = (ORBIT_B[i] + ORBIT_B[i + 1]) * 0.5;
+              let k = (b - 0.30) * ORBIT_BANDS;
+              if (k < 0) k = 0;
+              else if (k >= ORBIT_BANDS) k = ORBIT_BANDS - 0.001;
+              if ((k | 0) !== band) continue;
+              g.moveTo(ORBIT_X[i], ORBIT_Y[i]);
+              g.lineTo(ORBIT_X[i + 1], ORBIT_Y[i + 1]);
+              sumB += b;
+              count++;
+            }
+            if (!count) continue;
+            const bb = sumB / count;
+            if (halo) {
+              const hb = Math.min(1.2, bb);
+              g.strokeStyle = rgba(hot, (front ? 0.16 : 0.08) * hb);
+              g.lineWidth = w * (4.2 + 1.8 * hb);
+            } else {
+              const cb = Math.min(1.25, bb);
+              const col = cb > 0.8
+                ? mixRgb(hot, ring.white, Math.min(1, (cb - 0.8) * 1.25))
+                : mixRgb(base, hot, Math.max(0, (cb - 0.3) * 1.6));
+              g.strokeStyle = rgba(col, (0.42 + 0.52 * Math.min(1, cb)) * (front ? 1 : 0.78));
+              g.lineWidth = w * (0.72 + 0.62 * Math.min(1, cb));
+            }
+            g.stroke();
+          }
         }
-        // corpo nítido do anel (mais claro/espesso perto da cabeça do cometa)
-        g.globalCompositeOperation = 'source-over';
-        for (let i = 0; i < segs; i++) {
-          const p0 = pts[i], p1 = pts[i + 1];
-          if (((p0.z + p1.z) * 0.5 >= 0) !== front) continue;
-          const b = Math.min(1.25, (p0.b + p1.b) * 0.5);
-          const col = b > 0.8
-            ? mixRgb(hot, ring.white, Math.min(1, (b - 0.8) * 1.25))
-            : mixRgb(base, hot, Math.max(0, (b - 0.3) * 1.6));
-          g.strokeStyle = rgba(col, (0.42 + 0.52 * Math.min(1, b)) * (front ? 1 : 0.78));
-          g.lineWidth = w * (0.72 + 0.62 * Math.min(1, b));
-          g.beginPath();
-          g.moveTo(p0.x, p0.y);
-          g.lineTo(p1.x, p1.y);
-          g.stroke();
-        }
-        g.restore();
         // estrela de 4 pontas na cabeça do cometa
-        const head = ringPoint(a, ring, phase);
-        if ((head[2] >= 0) === front) drawStar4(g, head[0], head[1], Math.max(2.2, a.r * (0.16 + 0.07 * boost)), hot, front ? 0.95 : 0.55);
+        const hc = Math.cos(phase), hs = Math.sin(phase);
+        const hex = hc * rx, hey = hs * ry;
+        const hx = a.x + hex * ct - hey * st, hy = a.y + hex * st + hey * ct;
+        if ((hs >= 0) === front) drawStar4(g, hx, hy, Math.max(2.2, a.r * (0.16 + 0.07 * boost)), hot, front ? 0.95 : 0.55);
         // runas/diamantes orbitando
         for (let k = 0; k < ring.beads; k++) {
           const ang = phase + ring.beadStart + k * (Math.PI * 2 / ring.beads) + ri * 0.8;
-          const bp = ringPoint(a, ring, ang);
-          if ((bp[2] >= 0) !== front) continue;
-          drawBead(g, bp[0], bp[1], a.r * ring.beadR * (front ? 1 : 0.78), hot, front ? 0.96 : 0.55, glowRgb);
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          if ((sa >= 0) !== front) continue;
+          const bex = ca * rx, bey = sa * ry;
+          drawBead(g, a.x + bex * ct - bey * st, a.y + bex * st + bey * ct, a.r * ring.beadR * (front ? 1 : 0.78), hot, front ? 0.96 : 0.55, glowRgb);
         }
       }
+      g.restore();
     }
     // v1.8: trajeto do raio que sai da gema e atinge a casa alvo. Devolve
     // pontos em coordenadas de tela (CSS px); a mesma polilinha é desenhada
@@ -1269,7 +1406,7 @@
         const fade = age < 180 ? 0.55 + 0.45 * (age / 180) : Math.max(0, 1 - (age - 180) / 440);
         out.push({
           x: f.x, y: f.y, salt: 11 + i,
-          width: (f.weak ? 2.8 : 3.8) + (age < 180 ? 1.8 * (age / 180) : 0.6 * fade),
+          width: 3.8 + (age < 180 ? 1.8 * (age / 180) : 0.6 * fade),
           alpha: Math.max(0, fade) * 0.98, branches: 3,
         });
       }
@@ -1311,10 +1448,11 @@
       if (frozen) {
         rotorPhase = p0;
       } else {
-        // O rotor acompanha a aceleração suave do cenário na Rajada de Vento
-        // (sceneRate: 1× fora dela, até GUST_SCENE_PEAK durante a rajada).
+        // O rotor acelera suave na Rajada de Vento com pico próprio, maior que
+        // o do cenário (gustRotorRate: 1× fora dela, até GUST_ROTOR_PEAK
+        // durante a rajada, contra GUST_SCENE_PEAK do resto do cenário).
         const speed = Number.isFinite(wm.speed) ? wm.speed : 0.8;
-        rotorPhase = (rotorPhase + dt * 0.001 * speed * sceneRate) % (Math.PI * 2);
+        rotorPhase = (rotorPhase + dt * 0.001 * speed * gustRotorRate) % (Math.PI * 2);
       }
       c.save();
       c.translate(hubX, hubY);
@@ -1562,9 +1700,12 @@
       }
     }
     // Borboletas voando no cenário (substituem as que eram pintadas na arte):
-    // cada uma nasce, voa em curva fechada derivando para a esquerda (vento
-    // oeste) e some; sprite sheet de 6 quadros + matiz CSS por borboleta
-    // (âmbar, azul morpho, lilás, pêssego). Sem sprite, asa procedural.
+    // cada uma voa PARA SEMPRE em uma curva fechada e contínua (período
+    // próprio, alpha 1 — nunca somem nem renascem), com balanço amplo na
+    // direção do vento oeste; sprite sheet de 6 quadros + matiz CSS por
+    // borboleta (âmbar, azul morpho, lilás, pêssego). Sem sprite, asa
+    // procedural. A posição sai de ambientButterflyAt (mesma matemática da
+    // borboleta ativa da Borboleta Ladra).
     function drawButterflies(t) {
       const md = fx && fx.meadow;
       if (!md) return;
@@ -1572,44 +1713,30 @@
       const list = portrait ? (md.butterfliesPortrait || md.butterflies) : md.butterflies;
       if (!Array.isArray(list) || !list.length) return;
       const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
-      const dir = meadowDir();
       const sheet = spr('butterfly');
       const frames = 6;
+      // Borboleta Ladra de Bombas (multi-borboleta): quando o evento está
+      // ativo (roubo ou visita casual), CADA borboleta do índice sorteado
+      // pelo servidor sai do bando ambiente e é desenhada por
+      // drawThiefButterfly — mesma borboleta, mesmo tamanho/matiz/batida de
+      // asa, continuando o voo dela. Cada índice continua fora do bando
+      // enquanto ativo e durante a saída suave de volta ao cenário (o mesmo
+      // frame `thiefFrame` é compartilhado pelos dois desenhos).
+      const hidden = thiefFrame(t, frontRect()).hidden;
       for (let i = 0; i < list.length; i++) {
+        if (hidden.indexOf(i) >= 0) continue;
         const b = list[i];
         if (!b) continue;
-        // O ciclo segue `t` (sceneT), que acelera junto com o cenário na rajada.
-        const period = Number.isFinite(b.period) ? b.period : 22;
-        const ph = t / period + (Number.isFinite(b.phase) ? b.phase : i * 0.23);
-        const cyc = Math.floor(ph);
-        const k = ph - cyc;
-        const fade = Math.pow(Math.sin(Math.PI * k), 0.55);
-        if (fade < 0.03) continue;
-        const seed = i * 2.399 + cyc * 1.731;
-        const bx = Number.isFinite(b.x) ? b.x : 0.5;
-        const by = Number.isFinite(b.y) ? b.y : 0.7;
-        const rx = Number.isFinite(b.rx) ? b.rx : 0.03;
-        const ry = Number.isFinite(b.ry) ? b.ry : 0.04;
-        const drift = Number.isFinite(b.drift) ? b.drift : 0.06;
-        const pos = (tt) => {
-          const a = tt * Math.PI * 2;
-          return {
-            x: bx + dir * (tt - 0.5) * drift + rx * Math.cos(a * 2 + seed) + rx * 0.45 * Math.cos(a + seed * 1.7),
-            y: by + ry * Math.sin(a * 3 + seed) + ry * 0.5 * Math.sin(a * 2 + seed * 0.7),
-          };
-        };
-        const p = pos(k);
-        const q = pos(k - 0.012);
-        const px = rc.x + p.x * rc.w, py = rc.y + p.y * rc.h;
-        const sz = (Number.isFinite(b.size) ? b.size : 0.05) * rc.h;
-        if (px < -sz || px > vw + sz || py < -sz || py > vh + sz) continue;
-        const vx = q.x - p.x, vy = q.y - p.y;
-        const tilt = Math.max(-0.5, Math.min(0.5, Math.atan2(vy * (rc.h / rc.w), Math.abs(vx) + 1e-5)));
+        const a = ambientButterflyAt(i, t, list, rc);
+        if (!a) continue;
+        const px = a.px, py = a.py, sz = a.sz;
+        // Sempre desenhada (5 por quadro, alpha 1); o canvas recorta o que
+        // estiver fora da tela, mas ela nunca é pulada nem some do cenário.
         c.save();
-        c.globalAlpha = fade;
+        c.globalAlpha = 1;
         c.translate(px, py);
-        c.rotate(tilt + Math.sin(t * 0.9 + seed) * 0.12);
-        if (vx < 0) c.scale(-1, 1); // arte da borboleta olha para a direita
+        c.rotate(a.tilt + Math.sin(t * 0.9 + a.seed) * 0.12);
+        if (a.flip) c.scale(-1, 1); // arte da borboleta olha para a direita
         if (sheet) {
           const fw = sheet.width / frames;
           const fi = ((Math.floor(t * (13 + (i % 3) * 2) + i * 2) % frames) + frames) % frames;
@@ -1630,6 +1757,519 @@
           c.fillRect(-0.8, -s * 0.5, 1.6, s);
         }
         c.restore();
+      }
+    }
+    // -----------------------------------------------------------------------
+    // Borboleta Ladra de Bombas (evento próprio `borboleta-ladra`, Campos
+    // Gramados) — versão multi-borboleta: com mais jogadores o servidor pode
+    // manter 1..4 borboletas ladras ativas ao mesmo tempo, cada uma em um
+    // índice 0..4 distinto do cenário. O servidor manda tudo em
+    // `S.snap.event.thief` (slot primário, mesmo formato de sempre) e em
+    // `S.snap.event.thieves` (um snapshot por borboleta/slot, cada item no
+    // formato do `thief`: índice da borboleta do cenário, fase — roubo ou
+    // visita casual —, posição/rotação/trajeto em px do tabuleiro
+    // (0..720 × 0..624), bomba carregada, inventário e estado da visita).
+    // O cliente só desenha:
+    //  - cada borboleta ativa é a MESMA borboleta ambiente do seu índice:
+    //    mesmo sprite, mesmo matiz (`b.filter`), mesmo tamanho
+    //    (`b.size × altura do cenário`) e mesma batida de asa
+    //    (13 + idx%3×2 fps) da lista do viewport atual (larga ou retrato),
+    //    então a proporção em relação à arena/personagem é idêntica nos 3
+    //    viewports;
+    //  - CADA índice ativo sai do bando ambiente (drawButterflies) enquanto
+    //    estiver ativo e, ao terminar, o desenho volta ao bando só depois de
+    //    pousar de volta na posição ambiente atual (saída suave, sem pop-in);
+    //    cada slot/índice tem a própria transição de entrada/saída (mapa
+    //    `thiefVis.slots[idx]`), então várias borboletas podem entrar, sair
+    //    e voltar ao bando ao mesmo tempo sem interferir umas nas outras;
+    //  - ao ficar ativo, cada slot parte da posição ambiente atual (ou da
+    //    última posição desenhada, se estava em saída pelo mesmo índice) e
+    //    converge em THIEF_JOIN_MS para o trajeto do servidor (extrapolado
+    //    até 90 ms);
+    //  - `S.snap.fx` (thiefSteal/thiefDrop/thiefDie) vira um pulso curto de
+    //    brilho no ponto do roubo/largada/morte (os pulsos vivem só neste
+    //    closure);
+    //  - o tamanho puramente posicional (36 px do mapa dentro da arena,
+    //    ambiente no prado, lerp de 40 px na borda) e o ícone da bomba
+    //    (THIEF_CHAR_RGB, um por borboleta que estiver carregando) continuam
+    //    iguais e são calculados por borboleta.
+    // Desenhada no caminho aéreo do prado (withAirCtx: #mapFx fora da arena +
+    // #arenaFront sobre o tabuleiro), então atravessa a borda sem duplicar.
+    // -----------------------------------------------------------------------
+    const THIEF_MAP_W = 720;
+    const THIEF_MAP_H = 624;
+    const THIEF_TILE = 48;
+    // Tamanho da borboleta DENTRO da arena (em fração de 1 casa = 48 px do
+    // mapa): ~36 px do tabuleiro (48 × 0,75), um pouco maior que o personagem
+    // (Robô: corpo 28×32 px, ~34 px com os pés, ~41 px com a antena) — o
+    // porte ambiente continua valendo no prado e nunca é ultrapassado.
+    const THIEF_ARENA_SCALE = 0.75;
+    // Largura (px do mapa) da transição suave de tamanho ao cruzar a borda da
+    // arena: 0 no prado/borda, 1 quando está ≥ 40 px dentro do tabuleiro.
+    const THIEF_SIZE_BLEND_PX = 40;
+    const THIEF_JOIN_MS = RULES && Number.isFinite(RULES.THIEF_JOIN_MS) ? RULES.THIEF_JOIN_MS : 2600;
+    const THIEF_EXIT_MS = Math.round(THIEF_JOIN_MS * 0.8);
+    const THIEF_SPEED_CRUISE = RULES && Number.isFinite(RULES.THIEF_SPEED) ? RULES.THIEF_SPEED : 0.085;
+    const THIEF_SPEED_STRIKE = RULES && Number.isFinite(RULES.THIEF_STRIKE_SPEED) ? RULES.THIEF_STRIKE_SPEED : 0.18;
+    const THIEF_SPEED_FLEE = RULES && Number.isFinite(RULES.THIEF_FLEE_SPEED) ? RULES.THIEF_FLEE_SPEED : 0.145;
+    const THIEF_CHAR_RGB = { robo: '124, 200, 255', neve: '223, 244, 255', maga: '201, 160, 255' };
+    let thiefFxSnap = null;
+    const thiefPulses = [];
+    // Estado do desenho das borboletas ativas/saindo (transições suaves).
+    // `frame` é o cache do quadro compartilhado por drawButterflies e
+    // drawThiefButterfly; `slots` guarda uma entrada por índice do cenário
+    // (0..4) com a transição própria de cada borboleta (entrada, saída e
+    // última posição desenhada para direção/inclinação).
+    const thiefVis = {
+      frameT: -1,
+      frameReady: false,
+      frame: null,
+      roundKey: '',
+      clockT: -1,
+      clockMs: 0,
+      slots: Object.create(null),
+    };
+    // Snapshot de cada borboleta ativa no instante atual: usa `event.thieves`
+    // (multi-borboleta) com fallback para o formato antigo (`event.thief`
+    // único). Só vale com a partida em andamento (snap.phase === 'playing').
+    // Cada slot ativo precisa de `active === true` e de um `idx` distinto.
+    function thiefStates() {
+      const snap = S.snap;
+      const ev = snap && snap.phase === 'playing' ? snap.event : null;
+      if (!ev) return [];
+      const raw = Array.isArray(ev.thieves) && ev.thieves.length ? ev.thieves : (ev.thief ? [ev.thief] : []);
+      const out = [];
+      const seen = {};
+      for (let i = 0; i < raw.length; i++) {
+        const th = raw[i];
+        if (!th || th.active !== true) continue;
+        const idx = th.idx | 0;
+        if (idx < 0 || seen[idx]) continue;
+        seen[idx] = true;
+        out.push(th);
+      }
+      return out;
+    }
+    // Posição/tamanho/matiz da borboleta ambiente `i` no instante `t` do
+    // cenário: mesma matemática de drawButterflies (fração da arte coberta
+    // pelo fundo; `size` em fração da altura da arte). Voo contínuo em curva
+    // fechada (todos os termos são harmônicos do período): alpha sempre 1,
+    // sem nascer/sumir. `drift` é o balanço amplo na direção do vento (seno
+    // do mesmo período), preservando a personalidade de cada borboleta.
+    function ambientButterflyAt(i, t, list, rc) {
+      const b = list && list[i];
+      if (!b) return null;
+      const dir = meadowDir();
+      const period = Number.isFinite(b.period) ? b.period : 22;
+      const phase = Number.isFinite(b.phase) ? b.phase : i * 0.23;
+      const seed = i * 2.399;
+      const bx = Number.isFinite(b.x) ? b.x : 0.5;
+      const by = Number.isFinite(b.y) ? b.y : 0.7;
+      const rx = Number.isFinite(b.rx) ? b.rx : 0.03;
+      const ry = Number.isFinite(b.ry) ? b.ry : 0.04;
+      const drift = Number.isFinite(b.drift) ? b.drift : 0.06;
+      const u = t / period + phase;
+      const pos = (uu) => {
+        const a = uu * Math.PI * 2;
+        return {
+          x: bx + dir * drift * 0.5 * Math.sin(a + seed * 0.5) + rx * Math.cos(a * 2 + seed) + rx * 0.45 * Math.cos(a + seed * 1.7),
+          y: by + ry * Math.sin(a * 3 + seed) + ry * 0.5 * Math.sin(a * 2 + seed * 0.7),
+        };
+      };
+      const p = pos(u), q = pos(u - 0.012);
+      const tilt = Math.max(-0.5, Math.min(0.5, Math.atan2((q.y - p.y) * (rc.h / rc.w), Math.abs(q.x - p.x) + 1e-5)));
+      return {
+        def: b,
+        px: rc.x + p.x * rc.w,
+        py: rc.y + p.y * rc.h,
+        sz: (Number.isFinite(b.size) ? b.size : 0.05) * rc.h,
+        fade: 1,
+        tilt,
+        flip: q.x < p.x,
+        seed,
+      };
+    }
+    // Presença das borboletas do evento no cenário/arena (multi-borboleta):
+    // decide, uma vez por quadro (cache por `t`, compartilhado por
+    // drawButterflies e drawThiefButterfly), quais índices saem do bando
+    // ambiente e onde/qual tamanho, inclinação e alpha de cada borboleta
+    // desenhada por drawThiefButterfly. Devolve `{ states, hidden }`:
+    //  - `states`: um estado de desenho por idx ativo ou em saída suave
+    //    (`mode: 'active' | 'exit'`, `thief` = snapshot do slot para o ícone
+    //    da bomba);
+    //  - `hidden`: índices do bando ambiente que devem ser pulados enquanto a
+    //    borboleta está ativa OU em saída (o bando só volta a desenhá-la
+    //    quando a saída termina).
+    // Alpha é sempre 1: a borboleta ambiente nunca some (voo contínuo) e cada
+    // ativa sai/volta do bando deslizando da/para a posição ambiente atual.
+    // Cada slot/índice do cenário tem a própria transição em `thiefVis.slots`,
+    // então 1..4 borboletas podem estar ativas/saindo ao mesmo tempo.
+    function thiefFrame(t, rect) {
+      if (thiefVis.frameT === t && thiefVis.frameReady && thiefVis.frame) {
+        return thiefVis.frame;
+      }
+      thiefVis.frameT = t;
+      thiefVis.frameReady = true;
+      const md = fx && fx.meadow;
+      const portrait = vh > vw;
+      const list = md ? (portrait ? (md.butterfliesPortrait || md.butterflies) : md.butterflies) : null;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const snap = S.snap;
+      // Relógio das transições: anda com sceneT (pausa junto com o cenário;
+      // as duas passadas do quadro compartilham o mesmo t e não avançam duas vezes).
+      const dtS = thiefVis.clockT >= 0 && t >= thiefVis.clockT ? Math.min(0.12, t - thiefVis.clockT) : 0;
+      thiefVis.clockT = t;
+      thiefVis.clockMs += dtS * 1000;
+      const ms = thiefVis.clockMs;
+      const slots = thiefVis.slots;
+      // Nova rodada (ou saiu da partida): cada slot ativo/saindo volta
+      // suavemente à posição ambiente atual (nunca some de repente).
+      const rk = snap && snap.phase === 'playing' ? String(snap.round) : '';
+      if (thiefVis.roundKey !== rk) {
+        thiefVis.roundKey = rk;
+        for (const key in slots) {
+          const sl = slots[key];
+          const prevR = sl.state;
+          if (sl.active) sl.active = false;
+          if (sl.idx >= 0 && prevR && prevR.idx === sl.idx && Number.isFinite(prevR.x) && Number.isFinite(prevR.y)) {
+            sl.exiting = true;
+            sl.exitStart = ms;
+            sl.exitFrom = { x: prevR.x, y: prevR.y };
+            sl.thief = null;
+          } else if (!sl.exiting) {
+            delete slots[key];
+            continue;
+          }
+          sl.lastT = -1;
+        }
+      }
+      const nowMs = lastNow > 0 ? lastNow : (typeof performance !== 'undefined' ? performance.now() : 0);
+      const validRect = !!(rect && rect.width > 0 && rect.height > 0);
+      const active = validRect && list ? thiefStates() : [];
+      const act = {};
+      for (let i = 0; i < active.length; i++) act[active[i].idx | 0] = active[i];
+      // Slots que saíram do snapshot: começa a saída suave do último ponto
+      // desenhado até a posição ambiente atual do mesmo índice.
+      for (const key in slots) {
+        const sl = slots[key];
+        const idx = sl.idx;
+        if (act[idx]) continue;
+        if (sl.active) {
+          const prev = sl.state;
+          sl.active = false;
+          sl.exiting = idx >= 0;
+          sl.exitStart = ms;
+          sl.thief = null;
+          if (prev && prev.idx === idx && Number.isFinite(prev.x) && Number.isFinite(prev.y)) {
+            sl.exitFrom = { x: prev.x, y: prev.y };
+          } else {
+            const a0 = ambientButterflyAt(idx, t, list, rc);
+            sl.exitFrom = a0 ? { x: a0.px, y: a0.py } : null;
+          }
+        }
+        if (!sl.exiting) delete slots[key];
+      }
+      // Slots ativos no snapshot atual: cria o slot na primeira vez e, ao
+      // (re)ativar, parte da última posição desenhada se estava em saída pelo
+      // mesmo idx; senão, da posição ambiente atual do índice.
+      for (const key in act) {
+        const idx = key | 0;
+        const th = act[key];
+        let sl = slots[idx];
+        if (!sl) {
+          sl = slots[idx] = {
+            idx,
+            active: false,
+            exiting: false,
+            thief: null,
+            joinStart: 0,
+            joinFrom: null,
+            joinFade: 1,
+            exitStart: 0,
+            exitFrom: null,
+            exitFade: 1,
+            state: null,
+            lastX: 0,
+            lastY: 0,
+            lastT: -1,
+          };
+        }
+        if (!sl.active) {
+          let from = null;
+          const prevR = sl.state;
+          if (sl.exiting && prevR && prevR.idx === idx && Number.isFinite(prevR.x) && Number.isFinite(prevR.y)) {
+            from = { x: prevR.x, y: prevR.y };
+          } else {
+            const a0 = ambientButterflyAt(idx, t, list, rc);
+            if (a0) from = { x: a0.px, y: a0.py };
+          }
+          sl.active = true;
+          sl.exiting = false;
+          sl.joinStart = ms;
+          sl.joinFrom = from;
+        }
+        sl.thief = th;
+      }
+      const states = [];
+      const hidden = [];
+      for (const key in slots) {
+        const sl = slots[key];
+        const idx = sl.idx;
+        if (idx < 0) { delete slots[key]; continue; }
+        let st = null;
+        if (sl.active) {
+          const th = sl.thief;
+          if (th) {
+            const lag = Math.max(0, Math.min(90, nowMs - (Number(S.snapAt) || nowMs)));
+            const spd = th.phase === 'strike' ? THIEF_SPEED_STRIKE : th.phase === 'flee' ? THIEF_SPEED_FLEE : THIEF_SPEED_CRUISE;
+            const gx = (Number(th.x) || 0) + (Number(th.vx) || 0) * spd * lag;
+            const gy = (Number(th.y) || 0) + (Number(th.vy) || 0) * spd * lag;
+            const tx = rect.left + (gx / THIEF_MAP_W) * rect.width;
+            const ty = rect.top + (gy / THIEF_MAP_H) * rect.height;
+            const jk = Math.max(0, Math.min(1, (ms - sl.joinStart) / Math.max(1, THIEF_JOIN_MS)));
+            const je = jk * jk * (3 - 2 * jk);
+            const from = sl.joinFrom || { x: tx, y: ty };
+            st = {
+              mode: 'active', idx,
+              x: from.x + (tx - from.x) * je,
+              y: from.y + (ty - from.y) * je,
+              alpha: 1,
+              joining: jk < 1,
+              hover: Math.abs(Number(th.vx) || 0) + Math.abs(Number(th.vy) || 0) < 0.05,
+              thief: th,
+            };
+          }
+        } else if (sl.exiting) {
+          const a = ambientButterflyAt(idx, t, list, rc);
+          const ek = Math.max(0, Math.min(1, (ms - sl.exitStart) / Math.max(1, THIEF_EXIT_MS)));
+          const ee = ek * ek * (3 - 2 * ek);
+          const from = sl.exitFrom || (a ? { x: a.px, y: a.py } : { x: 0, y: 0 });
+          if (ek >= 1) {
+            // Saída concluída: o índice volta para o bando ambiente.
+            sl.exiting = false;
+            sl.state = null;
+            delete slots[key];
+            continue;
+          }
+          st = {
+            mode: 'exit', idx,
+            x: from.x + ((a ? a.px : from.x) - from.x) * ee,
+            y: from.y + ((a ? a.py : from.y) - from.y) * ee,
+            alpha: 1,
+            joining: false,
+            hover: false,
+            thief: null,
+          };
+        }
+        if (!st) {
+          sl.state = null;
+          if (!sl.active && !sl.exiting) delete slots[key];
+          continue;
+        }
+        const a = ambientButterflyAt(st.idx, t, list, rc);
+        st.def = a ? a.def : null;
+        const ambSz = a ? a.sz : 0.05 * rc.h;
+        // Tamanho: no prado é o porte ambiente; dentro do tabuleiro cai para
+        // ~0,75 casa (≈36 px do mapa — um pouco maior que o personagem) e
+        // nunca ultrapassa o porte ambiente. A mistura usa a distância até a
+        // borda do tabuleiro em px do mapa (lerp suave em THIEF_SIZE_BLEND_PX).
+        const arenaSz = Math.min(ambSz, (rect.width / THIEF_MAP_W) * THIEF_TILE * THIEF_ARENA_SCALE);
+        let mk = 0;
+        if (rect && rect.width > 0 && rect.height > 0) {
+          const mx = ((st.x - rect.left) / rect.width) * THIEF_MAP_W;
+          const my = ((st.y - rect.top) / rect.height) * THIEF_MAP_H;
+          const inside = Math.min(mx, my, THIEF_MAP_W - mx, THIEF_MAP_H - my);
+          mk = Math.max(0, Math.min(1, inside / THIEF_SIZE_BLEND_PX));
+        }
+        const me = mk * mk * (3 - 2 * mk);
+        st.sz = ambSz + (arenaSz - ambSz) * me;
+        // Direção/inclinação suave a partir do deslocamento real no quadro
+        // (mesma pose das ambientes: espelha quando vai para a esquerda e
+        // inclina proporcionalmente ao movimento vertical; pairando, só um
+        // leve balanço). Cada slot guarda a própria última posição desenhada.
+        let dx = 0, dy = 0;
+        const hadPrev = sl.lastT >= 0 && sl.lastT !== t;
+        if (hadPrev) { dx = st.x - sl.lastX; dy = st.y - sl.lastY; }
+        const moving = hadPrev && (Math.abs(dx) + Math.abs(dy) > 0.05);
+        if (moving) {
+          st.tilt = Math.max(-0.5, Math.min(0.5, Math.atan2(dy, Math.abs(dx) + 0.6)));
+          st.flip = dx < 0;
+        } else {
+          st.tilt = a ? a.tilt : 0;
+          st.flip = a ? a.flip : false;
+        }
+        st.seed = a ? a.seed : st.idx * 2.399;
+        // balanço/bob suave (pairando ou voando), em px de tela
+        st.bob = Math.sin(t * 2.6 + st.idx * 1.7) * st.sz * (st.hover ? 0.07 : 0.035);
+        st.sway = Math.sin(t * 1.9 + st.idx * 0.9) * st.sz * 0.025;
+        if (sl.lastT !== t) {
+          sl.lastX = st.x;
+          sl.lastY = st.y;
+          sl.lastT = t;
+        }
+        sl.state = st;
+        states.push(st);
+        hidden.push(idx);
+      }
+      thiefVis.frame = { states, hidden };
+      return thiefVis.frame;
+    }
+    function drawThiefButterfly(t, rect) {
+      if (!rect || !(rect.width > 0) || !(rect.height > 0)) return;
+      const nowMs = lastNow > 0 ? lastNow : (typeof performance !== 'undefined' ? performance.now() : 0);
+      const snap = S.snap;
+      const toScr = (px, py) => [rect.left + (px / THIEF_MAP_W) * rect.width, rect.top + (py / THIEF_MAP_H) * rect.height];
+      // Novos fx da borboleta (o array `fx` do snapshot é trocado a cada estado).
+      if (thiefFxSnap !== snap) {
+        thiefFxSnap = snap;
+        const list = snap && Array.isArray(snap.fx) ? snap.fx : [];
+        for (let i = 0; i < list.length; i++) {
+          const f = list[i];
+          if (!f || (f.k !== 'thiefSteal' && f.k !== 'thiefDrop' && f.k !== 'thiefDie')) continue;
+          let px = Number(f.bx);
+          let py = Number(f.by);
+          if (f.k !== 'thiefDie') {
+            px = Number.isFinite(f.ex) ? f.ex : (Number(f.x) + 0.5) * THIEF_TILE;
+            py = Number.isFinite(f.ey) ? f.ey : (Number(f.y) + 0.5) * THIEF_TILE;
+          }
+          if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+          thiefPulses.push({
+            k: f.k, px, py, at: nowMs,
+            dur: f.k === 'thiefDie' ? 680 : f.k === 'thiefDrop' ? 560 : 440,
+            salt: (thiefPulses.length * 1.37) % 6.28,
+          });
+          if (thiefPulses.length > 24) thiefPulses.shift();
+        }
+      }
+      const u = Math.max(0.55, Math.min(1.5, rect.width / 680));
+      // Pulsos de roubo/largada/morte (independem do estado ativo: a morte
+      // acontece quando a borboleta já voltou a idle).
+      for (let i = thiefPulses.length - 1; i >= 0; i--) {
+        const p = thiefPulses[i];
+        const age = nowMs - p.at;
+        if (age < 0 || age >= p.dur) {
+          if (age >= p.dur) thiefPulses.splice(i, 1);
+          continue;
+        }
+        const k = age / p.dur;
+        const e = 1 - (1 - k) * (1 - k);
+        const [x, y] = toScr(p.px, p.py);
+        c.save();
+        if (p.k === 'thiefDie') {
+          c.globalAlpha = 0.7 * (1 - k);
+          c.fillStyle = 'rgba(236, 236, 228, 0.9)';
+          for (let j = 0; j < 5; j++) {
+            const a = p.salt + j * 1.257;
+            const d = (10 + 26 * e) * u;
+            c.beginPath();
+            c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d - 6 * k * u, (5 + 4 * (j % 2)) * u * (1 - 0.4 * k), 0, Math.PI * 2);
+            c.fill();
+          }
+        } else {
+          const gold = p.k === 'thiefDrop' ? '255, 244, 200' : '255, 214, 102';
+          c.globalAlpha = 0.85 * (1 - k);
+          c.strokeStyle = 'rgba(' + gold + ', 1)';
+          c.lineWidth = (2.4 - 1.2 * k) * u;
+          c.beginPath();
+          c.arc(x, y, (8 + 30 * e) * u, 0, Math.PI * 2);
+          c.stroke();
+          for (let j = 0; j < 4; j++) {
+            const a = p.salt + j * 1.571 + k * 1.8;
+            const d = (6 + 22 * e) * u;
+            c.fillStyle = 'rgba(' + gold + ', 0.9)';
+            c.beginPath();
+            c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, (2.6 - 1.4 * k) * u, 0, Math.PI * 2);
+            c.fill();
+          }
+        }
+        c.restore();
+      }
+      // Todas as borboletas do evento neste quadro (1..4 ativas + as que
+      // ainda estão em saída suave): cada uma desenha a si mesma e o próprio
+      // ícone da bomba, se estiver carregando.
+      const states = thiefFrame(t, rect).states || [];
+      if (!states.length) return;
+      const sheet = spr('butterfly');
+      const frames = 6;
+      for (let n = 0; n < states.length; n++) {
+        const st = states[n];
+        if (!st || !(st.idx >= 0) || !Number.isFinite(st.x) || !Number.isFinite(st.y)) continue;
+        const sz = st.sz;
+        const idx = st.idx;
+        const alpha = Math.max(0, Math.min(1, st.alpha));
+        if (alpha > 0.01) {
+          const px = st.x + st.sway;
+          const py = st.y + st.bob;
+          if (px > -sz && px < vw + sz && py > -sz && py < vh + sz) {
+            // Mesma pose das borboletas ambientes: inclina pelo voo, espelha
+            // quando vai para a esquerda e bate as asas no mesmo ritmo.
+            const tilt = st.tilt + Math.sin(t * 0.9 + st.seed) * 0.1;
+            c.save();
+            c.globalAlpha = alpha;
+            c.translate(px, py);
+            c.rotate(tilt);
+            if (st.flip) c.scale(-1, 1);
+            if (sheet) {
+              const art = tintedSheet(sheet, st.def && st.def.filter);
+              const fw = sheet.width / frames;
+              const fps = 13 + (idx % 3) * 2;
+              const fi = ((Math.floor(t * fps + idx * 2) % frames) + frames) % frames;
+              c.drawImage(art, fi * fw, 0, fw, sheet.height, -sz / 2, -sz / 2, sz, sz);
+            } else {
+              const flap = Math.abs(Math.sin(t * (9 + (idx % 3) * 1.5) + idx));
+              const s = sz * 0.18;
+              c.fillStyle = idx % 3 === 0 ? 'rgba(255, 209, 102, 0.9)' : idx % 3 === 1 ? 'rgba(140, 214, 255, 0.9)' : 'rgba(214, 178, 255, 0.9)';
+              c.beginPath();
+              c.ellipse(-s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, -0.5, 0, Math.PI * 2);
+              c.fill();
+              c.beginPath();
+              c.ellipse(s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, 0.5, 0, Math.PI * 2);
+              c.fill();
+              c.fillStyle = 'rgba(40, 34, 28, 0.75)';
+              c.fillRect(-0.8, -s * 0.5, 1.6, s);
+            }
+            c.restore();
+          }
+        }
+        // Ícone da bomba roubada (só enquanto ativa e carregando): pendurado
+        // abaixo do corpo, proporcional ao tamanho da borboleta em qualquer
+        // viewport, com a cor do personagem dono e o pavio pausado aceso.
+        // É o snapshot do próprio slot (`st.thief`), então cada borboleta
+        // carregando tem o seu ícone (duas carregando = dois ícones).
+        const th = st.thief;
+        if (st.mode === 'active' && th && th.carrying && th.bomb) {
+          const ch = typeof th.bomb.char === 'string' ? th.bomb.char : 'robo';
+          const rgb = THIEF_CHAR_RGB[ch] || THIEF_CHAR_RGB.robo;
+          const r = Math.max(3.2, sz * 0.36);
+          const bx = st.x + st.sway + Math.sin(t * 7 + idx) * sz * 0.06;
+          const by = st.y + st.bob + sz * 0.52 + Math.cos(t * 9 + idx) * sz * 0.05;
+          c.save();
+          c.globalAlpha = 0.95;
+          c.fillStyle = 'rgba(22, 26, 40, 0.96)';
+          c.beginPath();
+          c.arc(bx, by, r, 0, Math.PI * 2);
+          c.fill();
+          c.strokeStyle = 'rgba(' + rgb + ', 0.95)';
+          c.lineWidth = Math.max(1.2, r * 0.22);
+          c.stroke();
+          c.fillStyle = 'rgba(255, 255, 255, 0.55)';
+          c.beginPath();
+          c.ellipse(bx - r * 0.32, by - r * 0.36, r * 0.28, r * 0.17, -0.6, 0, Math.PI * 2);
+          c.fill();
+          c.strokeStyle = 'rgba(' + rgb + ', 0.95)';
+          c.lineWidth = Math.max(1.2, r * 0.24);
+          c.lineCap = 'round';
+          c.beginPath();
+          c.moveTo(bx + r * 0.22, by - r * 0.9);
+          c.quadraticCurveTo(bx + r * 0.6, by - r * 1.45, bx + r * 0.95, by - r * 1.05);
+          c.stroke();
+          const spark = 0.6 + 0.4 * Math.sin(t * 14 + idx);
+          c.fillStyle = 'rgba(255, 224, 130, ' + (0.65 + 0.35 * spark).toFixed(3) + ')';
+          c.beginPath();
+          c.arc(bx + r * 0.95, by - r * 1.05, r * (0.2 + 0.12 * spark), 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        }
       }
     }
     // Raios de sol animados (fx.sun): o JPG guarda só o disco/halo do sol
@@ -1800,7 +2440,9 @@
     function meadowGustSceneTarget(now) {
       const snap = S.snap;
       const ev = snap && snap.phase === 'playing' ? snap.event : null;
-      const g = ev && ev.kind === 'meadow-gust' ? ev.gust : null;
+      // Independe de `ev.kind`: em Campos Gramados o evento é uma lista e
+      // `ev.gust` coexiste com `ev.thief` (presente = Rajada declarada).
+      const g = ev && ev.gust ? ev.gust : null;
       const roundKey = g ? String(snap.round) : '';
       if (roundKey !== gustFootRound) {
         gustFootRound = roundKey;
@@ -1884,6 +2526,7 @@
         drawPetals(sceneT);
         drawPollen(sceneT);
         drawButterflies(sceneT);
+        drawThiefButterfly(sceneT, rect);
       };
       withAirCtx(false, rect, particles);
       withAirCtx(true, rect, particles);
@@ -1920,16 +2563,23 @@
         gustFootRound = '';
         gustSceneBoost = 0;
         sceneRate = 1;
+        gustRotorRate = 1;
         c.clearRect(0, 0, vw, vh);
         if (hasWindmill) drawWindmill(0, true);
         if (hasMeadow) drawMeadow(0, true);
         return;
       }
-      // Medição leve de carga (só no prado de Campos Gramados): EMA do
-      // intervalo entre rAFs. Se não sustentar ~48 fps por ~1,2 s, cai para o
-      // tier leve (menos pixels e ~20 fps no cenário); volta após ~6 s
-      // estáveis. A Arena Voltaica e o moinho com gema ficam fora do tier.
-      if (hasMeadow && !hasGem) {
+      const snap = S.snap;
+      const ev = snap && snap.phase === 'playing' ? snap.event : null;
+      // Ritmo da gema principal (Arena Voltaica): estado medido a cada frame,
+      // antes de qualquer trava (descarga e janela quente por `rem`).
+      const gemPace = hasGem ? gemPaceInfo(now, ev, S.snapAt, strikeAt) : null;
+      // Medição leve de carga (prado de Campos Gramados e Arena Voltaica): EMA
+      // do intervalo entre rAFs. Se não sustentar ~48 fps por ~1,2 s, cai para o
+      // tier leve (menos pixels e ritmo ~20–24 fps na ociosidade/morna da gema);
+      // volta após ~6 s estáveis. A janela quente/descarga da gema nunca é
+      // travada e o moinho sem gema fica fora do tier.
+      if (hasMeadow || hasGem) {
         if (lastFxCall > 0) {
           const gap = now - lastFxCall;
           if (gap > 4 && gap < 350) {
@@ -1948,12 +2598,16 @@
               calmAcc = 0;
               layoutDirty = true;
               lastPaint = 0;
+              lastDecoAt = 0;
+              decoDirty = true;
             } else if (fxLoadTier === 1 && calmAcc > 6000) {
               fxLoadTier = 0;
               slowAcc = 0;
               calmAcc = 0;
               layoutDirty = true;
               lastPaint = 0;
+              lastDecoAt = 0;
+              decoDirty = true;
             }
           }
         }
@@ -1963,10 +2617,14 @@
         slowAcc = 0;
         calmAcc = 0;
       }
-      // Campos Gramados (prado): cenário lento redesenhado a ~30 fps (60 Hz)
-      // ou ~20 fps no tier leve; o tabuleiro, a gema (Arena Voltaica) e o HUD
+      // Ritmo: Campos Gramados (prado) a ~30 fps (tier leve 42 ms); Arena
+      // Voltaica a ~30 fps na ociosidade/carga morna (tier leve 42 ms) e sem
+      // trava na janela quente/descarga (gemPace.hot). O tabuleiro e o HUD
       // continuam a cada quadro.
       if (hasMeadow && !hasGem) {
+        const pace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
+        if (lastPaint > 0 && now - lastPaint < pace) return;
+      } else if (hasGem && !gemPace.hot) {
         const pace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
         if (lastPaint > 0 && now - lastPaint < pace) return;
       }
@@ -1977,6 +2635,8 @@
       if (hasMeadow) clearFront();
 
       // dt limitado: retomar depois de pausa/aba oculta não dá salto nos anéis.
+      // A camada de decoração tem relógio próprio e também zera após pausa.
+      if (lastNow <= 0) lastDecoNow = 0;
       let dt = lastNow > 0 ? now - lastNow : 16.7;
       if (!(dt > 0)) dt = 16.7;
       if (dt > 50) dt = 50;
@@ -1985,13 +2645,15 @@
       // Rajada de Vento (Campos Gramados): `gustK` é a pose/brilho suavizado
       // por dt; `sceneRate` é a aceleração do cenário (rampa de 2 s antes,
       // pico durante a rajada e retorno em 2 s depois), aplicada ao relógio do
-      // cenário e ao rotor do moinho — a arena e os jogadores não mudam.
+      // cenário; `gustRotorRate` segue a mesma rampa com pico próprio bem maior
+      // no rotor do moinho (GUST_ROTOR_PEAK) — a arena e os jogadores não mudam.
       const meadowFx = hasMeadow || hasWindmill;
       const gTarget = meadowFx ? meadowGustTarget(now) : 0;
       gustK += (gTarget - gustK) * (1 - Math.exp(-dt / 120));
       if (gustK < 0.002) gustK = 0;
       gustSceneBoost = meadowFx ? meadowGustSceneTarget(now) : 0;
       sceneRate = 1 + (gustScenePeak() - 1) * gustSceneBoost;
+      gustRotorRate = 1 + (GUST_ROTOR_PEAK - 1) * gustSceneBoost;
 
       if (hasMeadow) drawMeadow(dt, false);
       if (hasWindmill) drawWindmill(dt, false);
@@ -1999,8 +2661,6 @@
 
       const gem = fx.gem;
       const a = gemAnchor(gem);
-      const snap = S.snap;
-      const ev = snap && snap.phase === 'playing' ? snap.event : null;
       // Rodada nova (muda o número da rodada ou entra/sai de 'playing'): reinicia
       // o agendamento das gemas secundárias; snapshots da mesma rodada (20 Hz,
       // S.snapAt renova a cada um, e o mapa muda a cada tijolo explodido) não
@@ -2015,25 +2675,23 @@
           g.nextAt = now + ((Number(evd[0]) || 4) + i * 1.1) * 1000;
         }
       }
-      // 0) Destroços flutuantes + gemas secundárias (só visuais: não disparam
-      // evento do servidor nem miram casas; pausam junto com o resto do MapFx).
-      drawDebris(now);
-      drawSecondaryGems(now, dt, ev, !!ev);
+      // 0) Destroços flutuantes + gemas secundárias em camada própria (só
+      // visuais: não disparam evento do servidor nem miram casas; pausam junto
+      // com o resto do MapFx). A camada redesenha a ~30 fps mesmo na janela
+      // quente; o #mapFx a compõe com um drawImage por quadro pintado.
+      if (drawDecoLayer(now, dt, ev)) c.drawImage(decoCv, 0, 0, vw, vh);
       // v1.8: a gema carrega enquanto há marcação pendente do raio (fila
       // `strikes.pending`); a mais antiga manda no carregamento.
       let target = 0;
-      if (ev && ev.kind === 'voltaic-gem' && ev.strikes && Array.isArray(ev.strikes.pending) && ev.strikes.pending.length) {
-        const p = ev.strikes.pending[0];
-        const elapsed = Math.max(0, now - S.snapAt);
-        const rem = Math.max(0, (p.in != null ? p.in : 0) - elapsed);
+      if (gemPace.pending) {
         const warnMs = ev.strikes.warnMs || (RULES ? RULES.BOLT_WARN_MS : 2000);
-        target = Math.max(0, Math.min(1, 1 - rem / Math.max(1, warnMs)));
+        target = Math.max(0, Math.min(1, 1 - gemPace.rem / Math.max(1, warnMs)));
       }
       charge += (target - charge) * (1 - Math.exp(-dt / 120));
       if (charge < 0.002) charge = 0;
 
       const pulse = 0.5 + 0.5 * Math.sin(now * 0.0022);
-      const sinceStrike = now - strikeAt;
+      const sinceStrike = gemPace.sinceStrike;
       const flash = sinceStrike >= 0 && sinceStrike < GEM_FLASH_MS ? 1 - sinceStrike / GEM_FLASH_MS : 0;
       // Descarga: energia que acelera os anéis (pico no impacto, decai até 900 ms)
       // e clarão branco (bem mais curto) que clareia gema/halo.
@@ -2268,10 +2926,19 @@
     shieldEnd: 'assets/audio/escudo_expirar.ogg',
     swapAlert: 'assets/audio/alerta_troca.ogg',
     music: 'assets/audio/bombarena_partida.ogg',
+    // Trilha própria de Campos Gramados ("Brisa entre Flores", 108 BPM, Dó
+    // maior, 48 compassos em loop perfeito); os demais mapas seguem com a
+    // música clássica da partida (Ré menor, 144 BPM). A escolha é por mapa
+    // em Sound.musicTrack().
+    musicMeadow: 'assets/audio/bombarena_campos_gramados.ogg',
     // v1.8: impacto do Raio da Arena Voltaica — estalo do raio + trovão
     // (gerados por scripts/gen-sons-raio.py).
     boltStrike: 'assets/audio/raio_atingir.ogg',
     thunder: 'assets/audio/trovao.ogg',
+    // v1.9: leito de ventania da Rajada de Vento (Campos Gramados) — loop
+    // perfeito de 5,0 s gerado por sons/fontes/gerar_rajada_vento.py e tocado
+    // em loop por Sound.setGust() enquanto `event.gust.active` (ver gustAudioTarget).
+    gust: 'assets/audio/rajada_vento.ogg',
   };
   // Ganhos relativos sugeridos em sons/LEIA-ME.md
   const SOUND_GAIN = {
@@ -2290,9 +2957,18 @@
     // v1.5.1: alerta suave de pedido de troca de lugar (pico -7 dBFS já é discreto)
     swapAlert: 0.5,
     music: 0.25,
+    // A trilha de Campos Gramados foi masterizada no mesmo nível percebido
+    // da música clássica (≈ −14,5 LUFS-I contra −14,1 LUFS-I), então usa o
+    // mesmo ganho para não abafar nem sumir atrás dos efeitos.
+    musicMeadow: 0.25,
     // v1.8: estalo seco do raio (pico −1,1 dBFS) e trovão encorpado de 3,4 s;
     // o trovão fica um pouco abaixo para não abafar a gema nem os outros SFX.
     boltStrike: 0.95, thunder: 0.8,
+    // v1.9: ventania da Rajada de Vento (pico −1,4 dBFS, ~−16 LUFS-I). Ganho
+    // base do loop; o volume efetivo é SOUND_GAIN.gust × nível 0..1 da rajada
+    // (potência × envelope suave) em Sound.setGust(), pelo barramento de SFX.
+    // Fica ~9 dB acima da música (0,25) e abaixo dos impactos (0,8–1,0).
+    gust: 0.6,
   };
   const MASTER_GAIN = 0.85;
   // v1.8: atraso do trovão em relação ao estalo do raio (s).
@@ -2370,10 +3046,17 @@
     previewTickNodes: [],
     active: new Set(),
     musicNode: null,
+    musicKey: null,
     victoryNode: null,
     defeatNode: null,
     musicWanted: false,
     victoryPlayed: false,
+    // v1.9: leito de ventania da Rajada de Vento (loop único, no barramento de
+    // SFX). `gustLevel` é o último nível 0..1 pedido pelo cliente e
+    // `gustWanted` indica se a rajada quer o loop audível agora.
+    gustNode: null,
+    gustLevel: 0,
+    gustWanted: false,
 
     track(handle) {
       if (!handle || !handle.src || !handle.gain) return handle;
@@ -2486,8 +3169,19 @@
       return p;
     },
 
+    // Chave da trilha conforme o mapa ativo da sala: Campos Gramados tem
+    // música própria; Arena Voltaica e qualquer outro mapa usam a clássica.
+    musicTrack() {
+      return cleanMapId(activeMapId()) === 'campos-gramados' ? 'musicMeadow' : 'music';
+    },
+
     onBufferReady(name) {
-      if (name === 'music' && this.musicWanted && !this.musicNode) this.startMusic();
+      // O buffer que terminou de decodificar só inicia a trilha se for o da
+      // faixa do mapa ativo; o outro fica pronto para uma eventual troca.
+      if (name === this.musicTrack() && this.musicWanted && !this.musicNode) this.startMusic();
+      // v1.9: ventania — se o OGG chegou com a rajada já em andamento (ou o
+      // áudio só foi desbloqueado depois), o loop entra no nível pedido.
+      if (name === 'gust' && this.gustWanted && !this.gustNode) this.setGust(this.gustLevel);
     },
 
     play(name, opts) {
@@ -2578,15 +3272,132 @@
       return null;
     },
 
-    // Música da partida: toca do início da partida até alguém vencer.
+    // Música da partida: toca do início da partida até alguém vencer. A faixa
+    // segue o mapa ativo da sala — entre rodadas da mesma partida ela continua
+    // de onde está (não reinicia); se o mapa mudar (revanche com outro mapa ou
+    // troca durante a partida), a faixa antiga é cortada na hora antes de a
+    // nova começar, para nunca haver duas músicas tocando juntas.
     startMusic() {
       this.musicWanted = true;
-      if (!this.ctx || this.musicNode) return;
-      this.musicNode = this.makeLoop('music', 0.25);
+      const key = this.musicTrack();
+      if (!this.ctx || !this.master) return;
+      if (this.musicNode && this.musicKey === key) return;
+      if (this.musicNode) {
+        const old = this.musicNode;
+        this.musicNode = null;
+        this.stopNode(old, 0);
+      }
+      this.musicKey = key;
+      this.musicNode = this.makeLoop(key, 0.25);
     },
     stopMusic(fade) {
       this.musicWanted = false;
+      this.musicKey = null;
       this.musicNode = this.stopNode(this.musicNode, fade == null ? 0.3 : fade);
+    },
+
+    // v1.9: Rajada de Vento (Campos Gramados). `setGust(level)` recebe todo
+    // quadro o nível 0..1 calculado por gustAudioTarget(now) (potência da
+    // rajada × envelope suave; 0 fora da partida, com a rajada inativa, depois
+    // de `left`, com a aba oculta ou sem SFX audíveis). O nó em loop fica no
+    // barramento de efeitos, então já respeita master/mudo geral/SFX; aqui só
+    // se aplica o nível com rampa curta. Existe no máximo UM nó: ele é criado
+    // sob demanda e, quando o nível zera, desvanece e para; se a rajada voltar
+    // durante o fade, o mesmo nó é reaproveitado (nunca há duas cópias).
+    gustGain(level) {
+      const base = SOUND_GAIN.gust != null ? SOUND_GAIN.gust : 0.6;
+      return Math.max(0.0001, base * Math.max(0, Math.min(1, level)));
+    },
+    setGust(level) {
+      const lvl = Math.max(0, Math.min(1, Number(level) || 0));
+      this.gustLevel = lvl;
+      if (!(lvl > 0.0005) || !AudioState.sfxAudible()) {
+        this.gustWanted = false;
+        this.stopGust(0.4);
+        return;
+      }
+      this.gustWanted = true;
+      if (!this.ctx || !this.master) return;
+      const buf = this.buffers.get('gust');
+      if (!buf) {
+        this.load('gust');
+        return;
+      }
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      let h = this.gustNode;
+      if (h && h.stopping) {
+        // Ainda desvanecendo: cancela o stop agendado e reusa o mesmo nó.
+        try {
+          h.src.stop(t + 86400);
+          h.stopping = false;
+        } catch (_) {
+          this.gustNode = null;
+          h = null;
+        }
+      }
+      if (!h) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          src.connect(g);
+          g.connect(this.sfxBus || this.master);
+          const handle = { src, gain: g, loop: true, stopping: false };
+          src.onended = () => {
+            if (this.gustNode === handle) this.gustNode = null;
+          };
+          this.gustNode = handle;
+          src.start(0);
+          h = handle;
+        } catch (_) {
+          this.gustNode = null;
+          return;
+        }
+      }
+      try {
+        const g = h.gain.gain;
+        if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(t);
+        else {
+          const v = Math.max(0.0001, g.value);
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(v, t);
+        }
+        g.setTargetAtTime(this.gustGain(lvl), t, 0.07);
+      } catch (_) {
+        /* mantém o ganho atual */
+      }
+    },
+    // Desvanece e para o loop da ventania (fade 0 = imediato). O nó só é
+    // esquecido no `ended`, então um novo setGust durante o fade o reaproveita.
+    stopGust(fade) {
+      this.gustWanted = false;
+      const h = this.gustNode;
+      if (!h || !this.ctx || h.stopping) return;
+      h.stopping = true;
+      const f = fade == null ? 0.4 : Math.max(0, fade);
+      try {
+        const ctx = this.ctx;
+        const t = ctx.currentTime;
+        const g = h.gain.gain;
+        if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(t);
+        else {
+          const v = Math.max(0.0001, g.value);
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(v, t);
+        }
+        if (f <= 0) {
+          g.setValueAtTime(0.0001, t);
+          try { h.src.stop(t); } catch (_) { h.src.stop(t + 0.005); }
+        } else {
+          g.setTargetAtTime(0.0001, t, f / 3);
+          h.src.stop(t + f + 0.1);
+        }
+      } catch (_) {
+        h.stopping = false;
+      }
     },
 
     // Jingle de campeão (jogo_vitoria): toca UMA vez quando o jogo termina e
@@ -2641,6 +3452,7 @@
       this.stopMusic(fade);
       this.stopVictory(fade);
       this.stopDefeat(fade);
+      this.stopGust(fade);
     },
 
     // Para TODOS os sons em reprodução no instante (música, jingles, efeitos
@@ -2709,6 +3521,13 @@
           // raio_atingir.ogg / trovao.ogg ainda não estão decodificados.
           bolt: [[72, 34, 0.55, 'sawtooth', 0.24], [1500, 160, 0.2, 'square', 0.11], [430, 68, 0.34, 'triangle', 0.16]],
           thunder: [[92, 40, 2.2, 'sawtooth', 0.16], [62, 36, 2.8, 'triangle', 0.24], [150, 50, 0.9, 'triangle', 0.12]],
+          // Eventos de Campos Gramados (sem arquivos novos; síntese curta):
+          // rajada de vento (ruído grave que sobe e some) e a borboleta ladra
+          // (roubo/largada/morte), disparados pelo fx do snapshot.
+          gust: [[170, 430, 0.55, 'sawtooth', 0.035], [260, 150, 0.5, 'triangle', 0.05]],
+          thiefSteal: [[740, 1240, 0.1, 'triangle', 0.11], [1240, 620, 0.13, 'sine', 0.07]],
+          thiefDrop: [[360, 200, 0.12, 'sine', 0.11], [180, 120, 0.1, 'triangle', 0.06]],
+          thiefDie: [[660, 150, 0.22, 'triangle', 0.12], [220, 90, 0.2, 'sine', 0.08]],
         };
         const list = specs[kind] || specs.cast;
         for (let i = 0; i < list.length; i++) {
@@ -3273,9 +4092,160 @@
 
   function openHelp() {
     $('helpModal').classList.remove('hidden');
+    renderUpdateLogHistory();
   }
   function closeHelp() {
     $('helpModal').classList.add('hidden');
+  }
+
+  // =========================================================================
+  // Update log (ajuda): histórico completo, com todas as versões.
+  // Os dados vêm de public/update-log.js, gerado de docs/update-log.md por
+  // scripts/build-update-log.js (`npm run update-log`).
+  // =========================================================================
+  function appendUpdateInline(parent, text) {
+    const raw = String(text || '');
+    const re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(raw))) {
+      if (m.index > last) parent.appendChild(document.createTextNode(raw.slice(last, m.index)));
+      if (m[1] != null) {
+        const b = document.createElement('b');
+        b.textContent = m[1];
+        parent.appendChild(b);
+      } else {
+        const code = document.createElement('code');
+        code.textContent = m[2];
+        parent.appendChild(code);
+      }
+      last = re.lastIndex;
+    }
+    if (last < raw.length) parent.appendChild(document.createTextNode(raw.slice(last)));
+  }
+
+  function fillUpdateItems(ul, items) {
+    (items || []).forEach((item) => {
+      const li = document.createElement('li');
+      appendUpdateInline(li, item.text);
+      if (Array.isArray(item.sub) && item.sub.length) {
+        const sub = document.createElement('ul');
+        sub.className = 'update-log-sublist';
+        item.sub.forEach((subText) => {
+          const subLi = document.createElement('li');
+          appendUpdateInline(subLi, subText);
+          sub.appendChild(subLi);
+        });
+        li.appendChild(sub);
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  let updateLogBuilt = false;
+  let updateLogTotal = 0;
+
+  function updateLogAllLabel(open) {
+    const txt = $('updateLogAllText');
+    if (!txt) return;
+    txt.textContent = open
+      ? 'Recolher histórico'
+      : updateLogTotal
+        ? `Ver todas as atualizações (${updateLogTotal})`
+        : 'Ver todas as atualizações';
+  }
+
+  function syncUpdateLogExpandAll() {
+    const box = $('updateLogVersions');
+    const btn = $('btnUpdateLogToggleAll');
+    if (!box || !btn) return;
+    const items = Array.from(box.querySelectorAll('details.update-log-version'));
+    const allOpen = items.length > 0 && items.every((d) => d.open);
+    btn.textContent = allOpen ? 'Recolher todas' : 'Expandir todas';
+    btn.setAttribute('aria-pressed', allOpen ? 'true' : 'false');
+    btn.disabled = items.length === 0;
+  }
+
+  function renderUpdateLogHistory() {
+    if (updateLogBuilt) return;
+    const box = $('updateLogVersions');
+    if (!box) return;
+    updateLogBuilt = true;
+    const data = window.BOMBARENA_UPDATE_LOG;
+    const versions = data && Array.isArray(data.versions) ? data.versions.slice().reverse() : [];
+    updateLogTotal = versions.length;
+    box.textContent = '';
+    const count = $('updateLogHistoryCount');
+    if (!versions.length) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = 'Não foi possível carregar o histórico de atualizações.';
+      box.appendChild(p);
+      updateLogAllLabel(false);
+      syncUpdateLogExpandAll();
+      return;
+    }
+    versions.forEach((entry, idx) => {
+      const details = document.createElement('details');
+      details.className = 'update-log-version';
+      details.setAttribute('role', 'listitem');
+      if (idx === 0) details.open = true;
+
+      const summary = document.createElement('summary');
+      summary.className = 'update-log-version-head';
+      const main = document.createElement('span');
+      main.className = 'update-log-version-main';
+      const tag = document.createElement('span');
+      tag.className = 'update-log-version-tag';
+      tag.textContent = entry.version || '';
+      main.appendChild(tag);
+      if (entry.date) {
+        const date = document.createElement('span');
+        date.className = 'update-log-version-date';
+        date.textContent = entry.date;
+        main.appendChild(date);
+      }
+      if (entry.note) {
+        const note = document.createElement('span');
+        note.className = 'update-log-version-note';
+        note.textContent = entry.note;
+        main.appendChild(note);
+      }
+      if (idx === 0) {
+        const cur = document.createElement('span');
+        cur.className = 'update-log-version-current';
+        cur.textContent = 'Atual';
+        main.appendChild(cur);
+      }
+      summary.appendChild(main);
+      summary.insertAdjacentHTML('beforeend', uiIcon('chevron', 'update-log-chevron'));
+      details.appendChild(summary);
+
+      const body = document.createElement('div');
+      body.className = 'update-log-version-body';
+      const ul = document.createElement('ul');
+      ul.className = 'update-log-list';
+      fillUpdateItems(ul, entry.items);
+      body.appendChild(ul);
+      details.appendChild(body);
+      box.appendChild(details);
+    });
+    if (count) {
+      count.textContent = `${versions.length} versões · da ${versions[0].version} à ${versions[versions.length - 1].version}`;
+    }
+    updateLogAllLabel(false);
+    syncUpdateLogExpandAll();
+  }
+
+  function toggleUpdateLogHistory(force) {
+    const hist = $('updateLogHistory');
+    const btn = $('btnUpdateLogAll');
+    if (!hist || !btn) return;
+    const willOpen = typeof force === 'boolean' ? force : hist.classList.contains('hidden');
+    if (willOpen) renderUpdateLogHistory();
+    hist.classList.toggle('hidden', !willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    updateLogAllLabel(willOpen);
   }
 
   // =========================================================================
@@ -4007,6 +4977,7 @@
       allowJoin: true,
       mapId: lastUsedMap(),
       timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+      difficulty: 'normal',
     };
     showRoomCfgModal();
   }
@@ -4067,15 +5038,17 @@
     $('roomCfgEyebrow').textContent = createMode ? 'CRIAR SALA' : 'CONFIGURAÇÕES DA SALA';
     $('roomCfgTitle').textContent = createMode ? 'Que tipo de sala você quer?' : 'Configurações da sala';
     $('roomCfgSub').textContent = createMode
-      ? 'Escolha quem pode entrar na sua sala. O mapa e o tempo padrão (1:30) já vão aplicados — no lobby dá para mudar tudo.'
-      : 'Altere quem pode entrar e assistir, o mapa e o tempo limite. As mudanças valem para todos.';
+      ? 'Escolha quem pode entrar na sua sala. O mapa, a dificuldade Normal e o tempo padrão (1:30) já vão aplicados — no lobby dá para mudar tudo.'
+      : 'Altere quem pode entrar e assistir, o mapa, a dificuldade e o tempo limite. As mudanças valem para todos.';
     $('btnRoomCfgConfirm').textContent = createMode ? 'Criar sala' : 'Salvar alterações';
     const mapSec = $('roomCfgMapSection');
     const timeSec = $('roomCfgTimeSection');
     const permSec = $('roomCfgPermSection');
-    // Mapa, tempo e permissões só aparecem no modo editar (lobby); ao criar a
-    // sala, só a visibilidade importa.
+    const diffSec = $('roomCfgDiffSection');
+    // Mapa, dificuldade, tempo e permissões só aparecem no modo editar
+    // (lobby); ao criar a sala, só a visibilidade importa.
     if (mapSec) mapSec.classList.toggle('hidden', createMode);
+    if (diffSec) diffSec.classList.toggle('hidden', createMode);
     if (timeSec) timeSec.classList.toggle('hidden', createMode);
     if (permSec) permSec.classList.toggle('hidden', createMode);
     const box = $('roomCfgTimeSlider');
@@ -4086,6 +5059,22 @@
       const active = btn.getAttribute('data-cfg-vis') === cfg.visibility;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    // Dificuldade: botão ativo + texto de ajuda conforme o mapa escolhido.
+    const diff = cleanDifficulty(cfg.difficulty);
+    for (const btn of document.querySelectorAll('#roomCfgDiff [data-cfg-diff]')) {
+      const active = btn.getAttribute('data-cfg-diff') === diff;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    const diffHint = $('roomCfgDiffHint');
+    if (diffHint) {
+      const hintMap = cleanMapId(cfg.mapId);
+      diffHint.textContent = hintMap === 'campos-gramados'
+        ? 'No modo difícil, a borboleta ladra passa a armar armadilhas com as bombas roubadas: ela larga a bomba perto de você, em cantos e corredores, para bloquear suas saídas.'
+        : hintMap === 'arena-voltaica'
+          ? 'No modo difícil, o raio da Arena Voltaica cai com mais frequência e deixa os jogadores atordoados e mais lentos por mais tempo.'
+          : 'No modo difícil, os eventos do mapa ficam mais perigosos.';
     }
     // Mapa (cards com miniatura): no modo editar o mapa atual da sala fica
     // ativo (no modo criar a seção fica oculta e o mapa entra com o último usado).
@@ -4140,6 +5129,7 @@
         visibility: cfg.visibility,
         mapId: cfg.mapId && MAPS && MAPS.isMapId(cfg.mapId) ? cfg.mapId : lastUsedMap(),
         timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+        difficulty: 'normal',
       });
       closeRoomCfgModal();
       startCreate(settings);
@@ -4156,6 +5146,7 @@
       allowJoin: !!cfg.allowJoin,
       mapId: cleanMapId(cfg.mapId),
       timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
+      difficulty: cleanDifficulty(cfg.difficulty),
     };
     rememberMap(settings.mapId);
     sendMsg({ t: 'settings', settings });
@@ -4428,6 +5419,7 @@
       allowJoin: s.allowJoin !== false,
       mapId: allowedMapId(s.mapId),
       timeLimitSec: cleanTimeLimitSec(s.timeLimitSec),
+      difficulty: cleanDifficulty(s.difficulty),
     };
   }
 
@@ -4736,7 +5728,7 @@
     const map = mapInfo(s.mapId);
     const title = s.visibility === 'public' ? 'Sala pública' : s.visibility === 'code' ? 'Sala por código' : 'Sala privada';
     const sub = isHost
-      ? 'Tudo da sala fica reunido em um único lugar: visibilidade, espectadores, entrada de novos jogadores, mapa e tempo limite.'
+      ? 'Tudo da sala fica reunido em um único lugar: visibilidade, espectadores, entrada de novos jogadores, mapa, dificuldade e tempo limite.'
       : 'Estas são as configurações escolhidas pelo anfitrião.';
     const thumb = mapAssetUrl(map, 'thumb');
     return `<div class="settings-summary">
@@ -4762,6 +5754,7 @@
         </div>
         <div class="badge-row">
           <span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>
+          <span class="state-badge ${s.difficulty === 'hard' ? 'diff-hard' : 'diff-normal'}">${s.difficulty === 'hard' ? '🔥 Modo difícil' : '🌿 Modo normal'}</span>
           <span class="state-badge ${s.allowSpectators ? 'on' : 'off'}">${s.allowSpectators ? '👁 Espectadores permitidos' : '🚫 Sem espectadores'}</span>
           <span class="state-badge ${s.allowJoin ? 'on' : 'off'}">${s.allowJoin ? '🚪 Entrada aberta' : '🔒 Entrada bloqueada'}</span>
         </div>
@@ -5218,6 +6211,7 @@
     $('eventText').textContent = text;
     badge.title = 'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
       'Quem for pego por um anel é esmagado. ' +
+      'Em Campos Gramados a Rajada de Vento e a Borboleta Ladra acontecem juntas e não mudam os anéis. ' +
       'Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
     // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
     // duas linhas no celular, o HUD cresce e a arena precisa se reajustar.
@@ -6334,6 +7328,28 @@
     const dur = g.durationMs || 3000;
     return { g, left, dur, age: Math.max(0, dur - left) };
   }
+  // v1.9: nível (0..1) da ventania (rajada_vento.ogg) no instante `now`, lido
+  // do snapshot atual (`event.gust.active/left/durationMs/power`): mesma rampa
+  // suave do empurrão (gustEnv) e escala pela potência da rajada. É 0 fora de
+  // 'playing' (fim de rodada/partida, lobby, menu), com a rajada inativa,
+  // depois de `left` ou com a aba oculta. Não depende de prefers-reduced-
+  // motion: o modo reduzido só congela o cenário, e o som (aviso de perigo da
+  // rajada, como o trovão do Raio) continua tocando igual. Chamado todo quadro
+  // pelo loop principal → Sound.setGust().
+  function gustAudioTarget(now) {
+    if (typeof document !== 'undefined' && document.hidden) return 0;
+    const snap = S.snap;
+    if (S.screen !== 'game' || !snap || snap.phase !== 'playing') return 0;
+    const g = snap.event && snap.event.gust;
+    if (!g || !g.active) return 0;
+    const elapsed = Math.max(0, now - S.snapAt);
+    const rem = (g.left || 0) - elapsed;
+    if (rem <= 0) return 0;
+    const dur = g.durationMs || 3000;
+    const age = Math.max(0, dur - rem);
+    const power = Math.max(0, Math.min(1, Number(g.power) || 0));
+    return gustEnv(age, dur) * (0.55 + 0.45 * power);
+  }
   function applyLocalGust(snap, dtMs, now) {
     const L = S.local;
     const lg = localGust(snap, now);
@@ -6713,29 +7729,30 @@
         S.shake = Math.max(S.shake, 4.5);
       } else if (f.k === 'boltStrike') {
         // v1.8: Raio da Arena Voltaica — impacto 100% branco/prateado: o
-        // desenho (chegada em 3 quadros + explosão de raios na cruz ou na casa
-        // única) roda em drawBoltFx, acima do tabuleiro; aqui ficam som,
-        // tremor e faíscas. Nada é destruído; a casa alvo é letal para
-        // não-Robôs e para o Robô durante o CD para receber raio.
+        // desenho (chegada em 3 quadros + explosão de raios na cruz) roda em
+        // drawBoltFx, acima do tabuleiro; aqui ficam som, tremor e faíscas.
+        // Nada é destruído; a casa alvo é letal para não-Robôs e para o Robô
+        // durante o CD para receber raio. O raio é sempre em cruz (não há mais
+        // raio fraco; `f.weak` é ignorado).
         // Som: estalo seco do raio na hora, trovão ~100 ms depois e a gema
         // (arquivos em public/assets/audio; ver Sound.boltStrike).
         Sound.boltStrike();
-        S.shake = Math.max(S.shake, f.weak ? 4.5 : 7.5);
+        S.shake = Math.max(S.shake, 7.5);
         if (typeof MapFx !== 'undefined' && MapFx.strike) MapFx.strike(now);
         const cells = Array.isArray(f.cells) && f.cells.length ? f.cells : [{ x: f.x, y: f.y }];
         S.boltFx.push({
           x: f.x, y: f.y, cells,
-          robotHit: !!f.robotHit, weak: !!f.weak,
+          robotHit: !!f.robotHit, weak: false,
           potency: Number.isFinite(f.potency) ? f.potency : 0,
           at: now,
         });
         const tx = cx;
         const ty = cy;
         // Clarão/anel branco no alvo (a cruz inteira ganha faíscas no impacto).
-        S.rings.push({ x: tx, y: ty, r: 6, maxR: TILE * (f.weak ? 0.95 : 1.55), life: 0, maxLife: 0.42, color: '255, 255, 255', width: f.weak ? 3.5 : 5 });
-        S.rings.push({ x: tx, y: ty, r: 4, maxR: TILE * (f.weak ? 0.6 : 1.05), life: 0, maxLife: 0.3, color: '214, 220, 230', width: 2.2 });
-        addParticles(f.weak ? 12 : 22, tx, ty, ['#ffffff', '#f2f4f8', '#d6dbe4', '#b9c1cd'], {
-          shape: 'spark', speedMin: 60, speedMax: f.weak ? 230 : 320, up: 40, gravity: 190, lifeMin: 0.24, lifeMax: 0.6, sizeMin: 2, sizeMax: 4.6, jitter: 10,
+        S.rings.push({ x: tx, y: ty, r: 6, maxR: TILE * 1.55, life: 0, maxLife: 0.42, color: '255, 255, 255', width: 5 });
+        S.rings.push({ x: tx, y: ty, r: 4, maxR: TILE * 1.05, life: 0, maxLife: 0.3, color: '214, 220, 230', width: 2.2 });
+        addParticles(22, tx, ty, ['#ffffff', '#f2f4f8', '#d6dbe4', '#b9c1cd'], {
+          shape: 'spark', speedMin: 60, speedMax: 320, up: 40, gravity: 190, lifeMin: 0.24, lifeMax: 0.6, sizeMin: 2, sizeMax: 4.6, jitter: 10,
         });
         for (let i = 0; i < cells.length; i++) {
           const c = cells[i];
@@ -6747,6 +7764,18 @@
             shape: 'spark', speedMin: 40, speedMax: 170, up: 30, gravity: 180, lifeMin: 0.2, lifeMax: 0.46, sizeMin: 1.8, sizeMax: 4, jitter: 12,
           });
         }
+      } else if (f.k === 'gustStart') {
+        // Rajada de Vento (Campos Gramados): assoprão sintetizado no início de
+        // cada rajada; o empurrão/visual do cenário já roda no MapFx e no
+        // localGust — aqui a rajada e a borboleta ladra convivem sem depender
+        // de `event.kind` (cada fx é tratado pelo seu `k`).
+        Sound.synth('gust');
+      } else if (f.k === 'thiefSteal') {
+        Sound.synth('thiefSteal');
+      } else if (f.k === 'thiefDrop') {
+        Sound.synth('thiefDrop');
+      } else if (f.k === 'thiefDie') {
+        Sound.synth('thiefDie');
       } else if (f.k === 'shrink') {
         Sound.seal();
         S.shake = Math.max(S.shake, 3);
@@ -7209,9 +8238,10 @@
   // -------------------------------------------------------------------------
   // v1.8: VFX do impacto do Raio (fx `boltStrike`) — 100% branco/prateado.
   // Chegada do raio em 3 quadros (`boltArrive`) e explosão de raios animada
-  // (`boltBurst` na cruz de 5 casas quando forte; `boltBurstSingle` na casa
-  // única quando fraco). Desenhado por cima de tijolos/paredes/personagens,
-  // com fallback procedural branco se o sprite ainda não carregou.
+  // (`boltBurst`, sempre na cruz de 5 casas: o raio não tem mais versão
+  // fraca; `boltBurstSingle` ficou sem uso). Desenhado por cima de
+  // tijolos/paredes/personagens, com fallback procedural branco se o sprite
+  // ainda não carregou.
   // -------------------------------------------------------------------------
   const BOLT_ARRIVE_MS = 180;
   const BOLT_ARRIVE_FRAMES = 3;
@@ -7284,14 +8314,13 @@
   function drawBoltBurst(f, frame, t) {
     const cx = (f.x + 0.5) * TILE;
     const cy = (f.y + 0.5) * TILE;
-    const weak = !!f.weak;
-    const sprKey = weak ? 'boltBurstSingle' : 'boltBurst';
+    const sprKey = 'boltBurst';
     const spr = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get(sprKey) : null;
     const fade = Math.max(0, 1 - t);
     // clarão branco central que some rápido
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const gr = TILE * (weak ? 0.95 : 1.55) * (0.75 + 0.35 * Math.min(1, t * 3));
+    const gr = TILE * 1.55 * (0.75 + 0.35 * Math.min(1, t * 3));
     const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, gr);
     g.addColorStop(0, `rgba(255, 255, 255, ${(0.62 * fade + 0.12).toFixed(3)})`);
     g.addColorStop(0.45, `rgba(230, 235, 244, ${(0.34 * fade).toFixed(3)})`);
@@ -7303,16 +8332,15 @@
     ctx.restore();
     // O sprite da cruz tem 192 px (4×4 casas): o centro do alvo fica em
     // (96, 96) e os vizinhos a ±48 px; desenhado em TILE*4 ocupa exatamente a
-    // cruz de 5 casas. O de casa única tem 64 px e é desenhado em TILE*1.4.
-    const drawn = weak
-      ? drawBoltStrikeSpr(spr, BOLT_BURST_FRAMES, frame, cx - TILE * 0.7, cy - TILE * 0.7, TILE * 1.4, TILE * 1.4)
-      : drawBoltStrikeSpr(spr, BOLT_BURST_FRAMES, frame, cx - TILE * 2, cy - TILE * 2, TILE * 4, TILE * 4);
+    // cruz de 5 casas. (O sprite de casa única, boltBurstSingle, ficou sem uso
+    // quando o raio deixou de ter versão fraca.)
+    const drawn = drawBoltStrikeSpr(spr, BOLT_BURST_FRAMES, frame, cx - TILE * 2, cy - TILE * 2, TILE * 4, TILE * 4);
     if (drawn) return;
     // Fallback procedural: arcos de raio brancos do alvo para cada casa da área.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const seed = 3.1 + frame * 1.77;
-    const cells = weak ? [{ x: f.x, y: f.y }] : (f.cells || []);
+    const cells = Array.isArray(f.cells) && f.cells.length ? f.cells : [{ x: f.x, y: f.y }];
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       if (c.x === f.x && c.y === f.y) continue;
@@ -7322,7 +8350,7 @@
     }
     for (let i = 0; i < 6; i++) {
       const a = seed * 1.3 + (i * Math.PI * 2) / 6;
-      const len = TILE * (weak ? 0.55 : 0.95) * (0.55 + 0.45 * fade);
+      const len = TILE * 0.95 * (0.55 + 0.45 * fade);
       drawBoltZig(cx, cy, cx + Math.cos(a) * len, cy + Math.sin(a) * len, seed + i * 1.9, 2.2, 0.7 * fade + 0.2);
     }
     ctx.restore();
@@ -9435,16 +10463,9 @@
   // Loop de animação
   // =========================================================================
   let lastFrame = performance.now();
-  let lastRaf = 0;
-  // Limite de ~75 fps: em monitores de 120/144 Hz o loop não precisa desenhar
-  // duas vezes por quadro (metade do custo sem perda perceptível).
-  const MIN_FRAME_MS = 1000 / 75;
+  // Desenha a cada quadro do monitor (60/75/120/144 Hz...): sem o limite
+  // artificial de ~75 fps, que prendia telas de 120 Hz a 60 fps.
   function frame(now) {
-    if (now - lastRaf < MIN_FRAME_MS) {
-      window.requestAnimationFrame(frame);
-      return;
-    }
-    lastRaf = now;
     const dtMs = Math.min(60, Math.max(1, now - lastFrame));
     lastFrame = now;
     updateOverlayCountdown();
@@ -9458,6 +10479,9 @@
       }
       updateEventBadge(now);
       updateRoundClock(now);
+      // v1.9: ventania da Rajada de Vento — o ganho do loop segue o nível lido
+      // do snapshot (0 quando inativa/fora da partida/aba oculta) e para no fade.
+      Sound.setGust(gustAudioTarget(now));
       if (arenaOnScreen) {
         updateFx(dtMs / 1000);
         draw(now, dtMs);
@@ -10011,6 +11035,23 @@
     $('helpModal').addEventListener('click', (e) => {
       if (e.target === $('helpModal')) closeHelp();
     });
+    const btnUpdateLogAll = $('btnUpdateLogAll');
+    if (btnUpdateLogAll) btnUpdateLogAll.addEventListener('click', () => toggleUpdateLogHistory());
+    const updateLogVersions = $('updateLogVersions');
+    if (updateLogVersions) updateLogVersions.addEventListener('toggle', syncUpdateLogExpandAll, true);
+    const btnUpdateLogToggleAll = $('btnUpdateLogToggleAll');
+    if (btnUpdateLogToggleAll) {
+      btnUpdateLogToggleAll.addEventListener('click', () => {
+        renderUpdateLogHistory();
+        if (!updateLogVersions) return;
+        const items = Array.from(updateLogVersions.querySelectorAll('details.update-log-version'));
+        const allOpen = items.length > 0 && items.every((d) => d.open);
+        items.forEach((d) => {
+          d.open = !allOpen;
+        });
+        syncUpdateLogExpandAll();
+      });
+    }
 
     // modal da sala: criar (só visibilidade) no menu e configurações no lobby
     $('roomCfgVis').addEventListener('click', (e) => {
@@ -10034,6 +11075,12 @@
         return;
       }
       S.roomCfg.mapId = allowedMapId(mapId);
+      renderRoomCfgModal();
+    });
+    $('roomCfgDiff').addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-cfg-diff]');
+      if (!btn || !S.roomCfg || !S.roomCfg.open) return;
+      S.roomCfg.difficulty = cleanDifficulty(btn.getAttribute('data-cfg-diff'));
       renderRoomCfgModal();
     });
     const timeSliderEl = $('roomCfgTime');
@@ -10299,7 +11346,12 @@
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', releaseAllInputs);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) releaseAllInputs();
+      if (document.hidden) {
+        releaseAllInputs();
+        // Aba oculta também silencia a ventania (o rAF pausa; ao voltar, o
+        // loop principal reaplica o nível se a rajada ainda estiver ativa).
+        Sound.setGust(0);
+      }
     });
     window.addEventListener('online', () => {
       if (S.session && !Net.joined && Net.wantOpen) {
@@ -10384,7 +11436,6 @@
         if (Array.isArray(h.lockedMapIds)) {
           const next = {};
           for (const id of h.lockedMapIds) next[cleanMapId(id)] = true;
-          if (/(^|\.)onrender\.com$/i.test(window.location.hostname)) next['campos-gramados'] = true;
           S.lockedMaps = next;
           if (S.roomCfg && S.roomCfg.open) {
             if (isMapLocked(S.roomCfg.mapId)) S.roomCfg.mapId = DEFAULT_MAP_ID;

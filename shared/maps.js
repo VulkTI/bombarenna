@@ -3,13 +3,18 @@
  *
  * Cada mapa é um TEMA VISUAL: o tabuleiro 15×13 e as regras de colisão não
  * mudam. O registro guarda id, textos, assets, as paletas de arena, lobby e
- * HUD da partida, o evento especial (`event`) e os efeitos de ambiente (`fx`).
- * Novos mapas entram aqui + em public/assets/maps/<id>/.
+ * HUD da partida, os eventos especiais (`events`, lista ordenada; `event` é o
+ * primeiro/primário, mantido por compatibilidade) e os efeitos de ambiente
+ * (`fx`). Novos mapas entram aqui + em public/assets/maps/<id>/.
  *
- * `event.kind` é o contrato do evento especial do mapa (ver
- * src/server/arena-events.js). Mapas sem evento especial (ex.: Campos
- * Gramados, que só tem o fechamento em anéis) deixam `event` ausente/null:
- *  - 'voltaic-gem' → Raio da Arena Voltaica (Arena Voltaica).
+ * Cada evento tem `kind` (contrato consumido por src/server/arena-events.js).
+ * Um mapa pode declarar mais de um evento e todos rodam juntos na mesma
+ * partida, de forma independente; mapas sem evento especial deixam `event`
+ * null e `events` vazio:
+ *  - 'voltaic-gem' → Raio da Arena Voltaica (Arena Voltaica);
+ *  - 'meadow-gust' → Rajada de Vento (Campos Gramados, primário/legado);
+ *  - 'borboleta-ladra' → Borboleta Ladra de Bombas (Campos Gramados),
+ *    evento próprio que coexiste com a Rajada de Vento.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -63,10 +68,11 @@
   // -------------------------------------------------------------------------
   // Evento especial: contrato de dados (o comportamento fica no servidor)
   // -------------------------------------------------------------------------
-  const EVENT_KINDS = Object.freeze(['voltaic-gem', 'meadow-gust']);
+  const EVENT_KINDS = Object.freeze(['voltaic-gem', 'meadow-gust', 'borboleta-ladra']);
   const EVENT_DEFAULT_NAMES = Object.freeze({
     'voltaic-gem': 'Raio da Arena Voltaica',
     'meadow-gust': 'Rajada de Vento',
+    'borboleta-ladra': 'Borboleta Ladra',
   });
   const EVENT_TEXT_FIELDS = ['name'];
 
@@ -78,6 +84,34 @@
     for (const f of EVENT_TEXT_FIELDS) if (typeof r[f] === 'string' && r[f].trim()) base[f] = r[f];
     return base;
   }
+
+  /**
+   * Normaliza uma lista de eventos especiais (aceita também um evento solto
+   * ou nada), preservando a ordem e descartando kinds inválidos/repetidos.
+   * @returns {Array<{kind:string, name:string}>}
+   */
+  function normalizeEvents(raw) {
+    const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? [raw] : []);
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      const ev = normalizeEvent(item);
+      if (!ev || seen.has(ev.kind)) continue;
+      seen.add(ev.kind);
+      out.push(ev);
+    }
+    return out;
+  }
+
+  // Eventos especiais por mapa (lista ordenada; o 1º também fica em `event` /
+  // `eventFor` por compatibilidade). Campos Gramados declara os DOIS eventos:
+  // Rajada de Vento (`meadow-gust`) e Borboleta Ladra (`borboleta-ladra`),
+  // que rodam juntos e de forma independente na mesma partida.
+  const VOLTAIC_EVENTS = normalizeEvents([{ kind: 'voltaic-gem', name: 'Raio da Arena Voltaica' }]);
+  const MEADOW_EVENTS = normalizeEvents([
+    { kind: 'meadow-gust', name: 'Rajada de Vento' },
+    { kind: 'borboleta-ladra', name: 'Borboleta Ladra' },
+  ]);
 
   const MAPS = {
     'arena-voltaica': {
@@ -94,10 +128,8 @@
       arena: DEFAULT_ARENA,
       lobby: DEFAULT_LOBBY,
       match: DEFAULT_MATCH,
-      event: normalizeEvent({
-        kind: 'voltaic-gem',
-        name: 'Raio da Arena Voltaica',
-      }),
+      event: VOLTAIC_EVENTS[0],
+      events: VOLTAIC_EVENTS,
       fx: {
         ambient: 'storm',
         // Gema acima da arena: centro do santuário de asas em % da arte de partida
@@ -181,13 +213,16 @@
       arena: MEADOW_ARENA,
       lobby: MEADOW_LOBBY,
       match: MEADOW_MATCH,
-      // Evento especial exclusivo de Campos Gramados: rajadas aleatórias de
-      // vento oeste (direção -1) que empurram os jogadores para a esquerda e
-      // agitam o moinho, as plantas e o cenário (comportamento no servidor).
-      event: normalizeEvent({
-        kind: 'meadow-gust',
-        name: 'Rajada de Vento',
-      }),
+      // Eventos especiais de Campos Gramados (os dois rodam juntos na mesma
+      // partida, de forma independente; comportamento no servidor,
+      // src/server/arena-events.js):
+      //  - Rajada de Vento (`meadow-gust`, primário/legado): rajadas
+      //    aleatórias de vento oeste (direção -1) que empurram os jogadores
+      //    para a esquerda e agitam o moinho, as plantas e o cenário;
+      //  - Borboleta Ladra de Bombas (`borboleta-ladra`): persegue um alvo
+      //    sorteado, rouba uma bomba dele e a larga em outra casa.
+      event: MEADOW_EVENTS[0],
+      events: MEADOW_EVENTS,
       fx: {
         ambient: 'meadow',
         sprites: {
@@ -272,7 +307,7 @@
           windDir: -1,
           sway: {
             wide: [
-              { key: 'swayWideL', rect: [0, 429, 680, 435], phase: 0.0 },
+              { key: 'swayWideL', rect: [0, 465, 680, 399], phase: 0.0 },
               { key: 'swayWideR', rect: [1357, 430, 691, 434], phase: 1.37 },
             ],
             portrait: [
@@ -313,10 +348,22 @@
   function listMaps() {
     return Object.keys(MAPS).map((id) => MAPS[id]);
   }
-  /** Evento especial normalizado de um mapa (id ou objeto); null quando o mapa não tem evento. */
-  function eventFor(map) {
+  /**
+   * Lista normalizada de eventos especiais de um mapa (id ou objeto); vazia
+   * quando o mapa não tem evento. Aceita objetos só com `event` (legado).
+   */
+  function eventsFor(map) {
     const m = typeof map === 'string' ? (isMapId(map) ? MAPS[map] : null) : (map && typeof map === 'object' ? map : null);
-    return normalizeEvent(m && m.event);
+    if (!m) return [];
+    return normalizeEvents(m.events !== undefined ? m.events : m.event);
+  }
+  /**
+   * Evento especial primário de um mapa (id ou objeto): o 1º de `eventsFor`
+   * (compatibilidade com o contrato de evento único); null quando não tem.
+   */
+  function eventFor(map) {
+    const list = eventsFor(map);
+    return list.length ? list[0] : null;
   }
   /** URL pública de um asset do mapa (relativa à raiz do site). */
   function assetUrl(map, key) {
@@ -331,6 +378,7 @@
   }
   function mergeTheme(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
+    const events = normalizeEvents(r.events !== undefined ? r.events : r.event);
     return {
       arena: {
         ...DEFAULT_ARENA, ...(r.arena || {}),
@@ -339,14 +387,15 @@
       },
       lobby: { ...DEFAULT_LOBBY, ...(r.lobby || {}) },
       match: { ...DEFAULT_MATCH, ...(r.match || {}) },
-      event: normalizeEvent(r.event),
+      event: events.length ? events[0] : null,
+      events,
       fx: r.fx && typeof r.fx === 'object' ? r.fx : { ambient: 'none' },
     };
   }
 
   return {
     MAPS, DEFAULT_MAP_ID, MAP_ASSET_BASE,
-    EVENT_KINDS, normalizeEvent,
-    cleanMapId, isMapId, getMap, listMaps, eventFor, assetUrl, fxAssetUrl, mergeTheme,
+    EVENT_KINDS, normalizeEvent, normalizeEvents,
+    cleanMapId, isMapId, getMap, listMaps, eventFor, eventsFor, assetUrl, fxAssetUrl, mergeTheme,
   };
 });

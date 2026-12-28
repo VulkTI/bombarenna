@@ -2,14 +2,17 @@
 
 Efeitos sonoros sintetizados do zero (sem samples) com a skill `procedural-audio`, no mesmo
 espírito da trilha `bombarena_partida.ogg` (144 BPM, Ré menor): power-ups e jingles puxam
-para Ré maior/Re menor para combinar com a música.
+para Ré maior/Re menor para combinar com a música. Em **Campos Gramados**, a trilha própria
+`bombarena_campos_gramados.ogg` ("Brisa entre Flores", pastoral-arcade, 108 BPM, Dó maior) toca
+num clima de prado ensolarado, em contraste com o synthwave da trilha clássica usada em Arena
+Voltaica e nos demais mapas.
 
 ## Estrutura
 
 ```
 bomberman/sons/
   ../public/assets/audio/<nome>.ogg   OGG Vorbis 44,1 kHz — usados pelo jogo, servidos em /assets/audio/*.ogg (/sons/*.ogg é alias legado)
-  fontes/             scores .song dos jingles + gerar_sons.py (regera tudo)
+  fontes/             scores .song dos jingles e das duas músicas + gerar_sons.py (regera tudo)
   LEIA-ME.md
 ```
 
@@ -41,12 +44,14 @@ fica na raiz do jogo (`bomberman/`), junto de `public/`, `server.js` e `README.m
 | `som_ligar` | `Sound.ui('soundOn')` | botão 🔊 da topbar ao **ligar** o som e ao abrir a engrenagem ⚙ (os botões de mudo das faixas não tocam) | arpejo D5‑F#5‑A5‑D6 + sino | 0,60 s | estéreo |
 | `selecao_personagem` | `Sound.charSelect()` | clique em um personagem no seletor do lobby (também ao ver outro jogador mudar de vaga e, na v1.5.1, ao concluir uma troca de lugar com vaga ocupada — bot ou outro jogador) | duas notas suaves E5→B5 com halo E6 (triangle + sine, reverb curto); pico −9 dBFS | 0,52 s | estéreo |
 | `alerta_troca` | `Sound.swapAlert()` | `msg.t === 'swapRequest'` (outro jogador pede para trocar de lugar com você no lobby — substitui o bipe duplo antigo de `tick`) | duas notinhas suaves e ascendentes D5→A5 com halo D6 quase imperceptível (triangle abafado + sine, reverb curto); pico −7 dBFS | 0,50 s | estéreo |
-| `bombarena_partida` | `Sound.startMusic()` (loop) | música da partida: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema em Ré menor, 144 BPM | ~120 s (loop) | estéreo |
+| `bombarena_partida` | `Sound.startMusic()` (loop) — chave `music` | música da partida nos demais mapas (Arena Voltaica e mapa padrão): toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | tema synthwave em Ré menor, 144 BPM | 120,00 s (loop) | estéreo |
+| `bombarena_campos_gramados` | `Sound.startMusic()` (loop) — chave `musicMeadow` | música da partida quando o mapa ativo é **Campos Gramados**: toca em loop em `playing`/`roundEnd` e para em `matchEnd`, no lobby ou ao sair | pastoral-arcade em Dó maior, 108 BPM, 4/4, 48 compassos: flauta, ocarina, harpa, marimba, pad, cordas, baixo acústico, sub, bumbo/madeira/chocalho/palmas/pratos, sinos, gorjeios e vento (score `fontes/campos_gramados.song` + `layer_loop`) | 106,67 s (loop) | estéreo |
+| `rajada_vento` | `Sound.setGust(level)` (loop, chave `gust`) | **Rajada de Vento** de Campos Gramados: leito de ventania em loop enquanto `event.gust.active` em `playing` na tela de jogo (volume = ganho 0,6 × envelope × 0,55–1,0 conforme a potência; para ao terminar a rajada, sair da partida/rodada, ocultar a aba ou silenciar os efeitos; fonte `fontes/gerar_rajada_vento.py`) | dois sopros desiguais em loop circular de 5,0 s: corpo grave 55–230 Hz, médios 150–700 Hz, brilho 450–1500 Hz, sopro 900–4200 Hz, assobio grave C5 (~523 Hz) e agudo C6 (~1046 Hz) nos picos, véu de ar 3,2–7,0 kHz; pico −1,4 dBFS, ~−16 LUFS-I | 5,00 s (loop) | mono |
 
 Cobertura: todos os métodos do objeto `Sound` (`drop`, `boom`, `brick`, `pickup`, `burn`,
 `die`, `roundWin`, `roundLose`, `startVictory`/`stopVictory`, `loseGame`, `tick`,
-`seal` (também usado para as paredes azuis que sobem, `fx.k === 'wallRise'`, v1.6; `unwall` não existe mais), `ui`, `charSelect`, `shieldBreak`, `shieldEnd`, `swapAlert`) + a música da partida
-(`startMusic`/`stopMusic`). `pickup` tem três sons distintos (um por power-up).
+`seal` (também usado para as paredes azuis que sobem, `fx.k === 'wallRise'`, v1.6; `unwall` não existe mais), `ui`, `charSelect`, `shieldBreak`, `shieldEnd`, `swapAlert`, `setGust`/`stopGust`) + a música da partida
+(`startMusic`/`stopMusic`, com `musicTrack()` escolhendo `musicMeadow` ou `music` pelo mapa ativo). `pickup` tem três sons distintos (um por power-up).
 
 ### Fim de rodada x fim de jogo
 
@@ -95,6 +100,45 @@ arquivo continua adequado a quem quiser repeti-lo:
 - Numa única reprodução (sem loop), o som continua sendo a mesma fanfarra de 6,0 s; só não
   termina em silêncio, pois o último acorde já está emendado no começo do ciclo.
 
+## Loop perfeito da trilha de Campos Gramados (`bombarena_campos_gramados.ogg`)
+
+"Brisa entre Flores" é uma composição original, pastoral-arcade, em **Dó maior, 108 BPM, 4/4,
+48 compassos** (192 beats). A 44,1 kHz cada beat tem exatamente 24 500 amostras, então uma volta
+do loop tem **4 704 000 amostras = 106,6667 s exatas** — o loop é um múltiplo exato de compassos,
+sem corte no meio de frase.
+
+- **Forma (48 compassos):** `intro` (4: C | C | F | G), `temaA` (8: C | Am | F | G | C | Em | F | G),
+  `temaB` (8: Am | F | C | G | Am | F | Dm | G), `refrao` (8: F | G | C | Am | F | G | C | G),
+  `ponte` (4: Dm | Am | F | G), `refrao2` (8, refrão com ocarina e sinos), `volta` (8: temaA com
+  ocarina uma oitava abaixo, sinos e gorjeios). O score `fontes/campos_gramados.song` repete a
+  forma **duas vezes** (96 compassos = 213,33 s = 9 408 000 amostras) porque `layer_loop` exige
+  loop + uma volta inteira de sobra; a dobra de `x[L:]` sobre `x[:L]` soma a cauda de reverb,
+  delay e sustain da primeira volta no começo da segunda e no início do loop final.
+- **Instrumentação (16 trilhas):** flauta (lead), ocarina (contracanto), harpa/pizzicato, marimba,
+  pad e cordas (colchão harmônico), baixo acústico + sub (com ducking no bumbo), percussão macia
+  (bumbo, madeira, chocalho, palmas, pratos), sinos FM, gorjeios de passarinho e uma camada
+  discreta de vento. Nenhum instrumento usa notas fora de Dó maior (teclas brancas).
+- **Medições no OGG final** (`bombarena_campos_gramados.ogg`, 2,01 MB): OGG Vorbis 44,1 kHz
+  estéreo, 4 704 000 amostras, pico **−1,39 dBFS** (true peak −1,4 dBTP), RMS **−17,0 dBFS**,
+  crista 15,7 dB, **LUFS-I −14,5**, sem amostra em full scale e sem fade embutido. Por seção
+  (LUFS-I / RMS): intro −17,5 / −20,1 · temaA −16,4 / −18,6 · temaB −15,5 / −17,8 · refrão
+  −13,7 / −16,4 · ponte −15,6 / −18,1 · refrão2 −13,1 / −15,8 · volta −13,3 / −15,7 dBFS (a
+  dinâmica sobe da introdução ao refrão e recua na ponte, como pede o arranjo).
+- **Emenda do loop (OGG):** degrau entre a última e a primeira amostra = **0,03412** (canal R;
+  L 0,00018), abaixo do degrau mediano do próprio sinal (0,0198 → percentil 71,9%) e muito abaixo
+  do p99,9 (0,243) — não é clique. Em janelas de 10 ms de −150 ms a +150 ms em volta da costura o
+  RMS fica entre −24,5 e −15,4 dBFS (últimos 50 ms −16,4 dBFS, primeiros 50 ms −17,5 dBFS), sem
+  buraco nem silêncio; a maior sequência de janelas de 50 ms abaixo de −50 dBFS é **0** (0,00 s).
+- **Comparação com a trilha clássica** (`bombarena_partida.ogg`: 120,0 s, pico −2,18 dBFS, RMS
+  −16,62 dBFS, LUFS-I −14,1, bandas sub 11,8% / bass 36,1% / lowmid 9,8% / mid 34,2% / highmid
+  6,0% / air 2,0%): a nova faixa fica no mesmo nível percebido (≈ 0,4 LU mais baixa), com menos
+  grave (sub 10,1% / bass 24,8%) e mais médio (47,5% mid, 12,7% lowmid) — o som é mais acústico e
+  arejado, sem competir com o kick/baixo do synthwave. L/R correlação 0,78 (mais larga que 0,86
+  da clássica).
+- **Como tocar:** `AudioBufferSourceNode` com `source.loop = true` (emenda exata por amostra).
+  No cliente o loop é feito em `Sound.makeLoop()` com ganho 0,25 (`SOUND_GAIN.musicMeadow`) e
+  fade de entrada de 0,25 s; para parar, `stopMusic()`/`stopAll()` aplicam fade curto.
+
 ## Níveis
 
 Todos estão normalizados com pico em −1 dBFS, exceto quatro casos propositais: `tick` fica em
@@ -115,11 +159,12 @@ o balanço do WebAudio antigo:
 | `powerup_*` | 0,55 | `powerup_queimar` | 0,5 |
 | `selecao_personagem` | 0,38 | `escudo_quebrar` | 0,8 |
 | `escudo_expirar` | 0,62 | `bombarena_partida` (música) | **0,25** |
-| `alerta_troca` | 0,5 (pico −7 dBFS) | | |
+| `alerta_troca` | 0,5 (pico −7 dBFS) | `bombarena_campos_gramados` (música) | **0,25** |
 
-A música da partida usa ganho **0,25** em `SOUND_GAIN` (bem abaixo dos efeitos), porque é
-contínua e com pico cheio: assim explosões, bombas, power-ups e avisos ficam audíveis por cima
-dela. Os demais ganhos da tabela são relativos entre si. Na prática, `selecao_personagem`
+As duas músicas da partida usam ganho **0,25** em `SOUND_GAIN` (`music` e `musicMeadow`), bem
+abaixo dos efeitos, porque são contínuas e com pico cheio: assim explosões, bombas, power-ups e
+avisos ficam audíveis por cima delas. A trilha de Campos Gramados foi masterizada com ≈ −14,5
+LUFS-I contra −14,1 LUFS-I da clássica, então o mesmo ganho 0,25 mantém o mesmo volume percebido. Os demais ganhos da tabela são relativos entre si. Na prática, `selecao_personagem`
 (pico −9 dBFS + ganho 0,38) é de longe o som mais discreto do jogo, e `escudo_expirar`
 (pico −4 dBFS + ganho 0,62) soa mais suave e abafado que `escudo_quebrar` (pico ~−1 dBFS +
 ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
@@ -147,6 +192,13 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
   (`low=135, bright=0.38`) como baque do golpe que estilhaçou o escudo.
 - `jogo_vitoria`: score `fontes/jogo_vitoria.song` (loop + cauda, sem fades) + `layer_loop`
   no `gerar_sons.py` (dobra a cauda e corta em 264 600 amostras).
+- `bombarena_campos_gramados`: score `fontes/campos_gramados.song` (108 BPM, Dó maior, 48
+  compassos repetidos 2× para dar a volta de sobra) renderizado por `gerar_musica_campos_gramados()`
+  no fim do `gerar_sons.py`; `layer_loop(name, loop_seconds=192*60/108, peak_db=-1.0)` dobra a
+  segunda volta sobre a primeira e corta em 4 704 000 amostras; o WAV final é convertido para
+  OGG Vorbis (`--quality 0.5`) em `public/assets/audio/bombarena_campos_gramados.ogg` (e MP3 em
+  `sons/mp3/`, não versionado). A função roda depois dos 20 sons procedurais e não altera os
+  demais OGGs.
 - Para regerar o áudio (`gerar_sons.py` ainda exporta outros formatos, mas só os OGG ficam no
   projeto):
 
@@ -159,13 +211,20 @@ ganho 0,8), como esperado para um escudo que se apaga em vez de estilhaçar.
   outro caminho com a variável de ambiente `MC_SOUND`). O script grava direto em
   `public/assets/audio/` (e em `sons/mp3/` e `tmp_sfx/`, que não são versionados — só os `.ogg` de
   `public/assets/audio/` ficam no projeto).
+- A ventania da Rajada de Vento (v1.7.5) tem gerador próprio e independente:
+  `py sons/fontes/gerar_rajada_vento.py` (requer `numpy` e `soundfile`; `--wav` grava também um
+  WAV de conferência em `tmp_sfx/`). A síntese é determinística (seed fixa) e circular no período
+  de 5,0 s (220 500 amostras a 44,1 kHz), gravando `public/assets/audio/rajada_vento.ogg` em
+  OGG Vorbis mono com emenda de loop sem clique.
 
 ## Integração (feita)
 
-Os arquivos usados pelo jogo ficam em `bomberman/public/assets/audio/` (os 20 efeitos/jingles/UI +
-`bombarena_partida.ogg` = 21 OGGs; o `som_desligar.ogg` foi removido na v1.5.2.4; o score da
-música fica em `sons/fontes/bombarena_partida.song`, e há também os scores
-`selecao_personagem.song`, `alerta_troca.song`, `escudo_expirar.song` e `tick.song`).
+Os arquivos usados pelo jogo ficam em `bomberman/public/assets/audio/` (os 23 efeitos/jingles/UI +
+`bombarena_partida.ogg` + `bombarena_campos_gramados.ogg` = 25 OGGs; o `som_desligar.ogg` foi
+removido na v1.5.2.4; os scores das músicas ficam em `sons/fontes/bombarena_partida.song` e
+`sons/fontes/campos_gramados.song`, e há também os scores `selecao_personagem.song`,
+`alerta_troca.song`, `escudo_expirar.song`, `jogo_vitoria.song`, `jogo_derrota.song` e `tick.song`;
+a ventania usa `sons/fontes/gerar_rajada_vento.py`).
 O `server.js` serve essa pasta em `/assets/audio/*.ogg` (e mantém `/sons/*.ogg` como alias legado), com
 `Content-Type: audio/ogg` e cache de 1 dia. No cliente (`public/game.js`), o objeto `Sound`:
 
@@ -180,6 +239,18 @@ O `server.js` serve essa pasta em `/assets/audio/*.ogg` (e mantém `/sons/*.ogg`
   mas os botões de mudo das faixas do modal não o disparam. As barras de volume chamam
   `Sound.previewTick(ch)`, que toca `tick` uma vez por mudança real de valor no volume-alvo da
   faixa (geral/música/efeitos);
-- usa `loop = true` só para `bombarena_partida`, com fade curto ao parar; a música é
-  sincronizada com a fase da sala em `syncMatchAudio()` e para em `matchEnd`. O
-  `jogo_vitoria` é tocado uma única vez como jingle (sem `loop`), com fade curto no fim.
+- usa `loop = true` para as duas músicas da partida (`music` = `bombarena_partida.ogg` e
+  `musicMeadow` = `bombarena_campos_gramados.ogg`, ambas com ganho 0,25), com fade curto ao
+  parar; `Sound.musicTrack()` escolhe a faixa pelo mapa ativo da sala (`campos-gramados` →
+  `musicMeadow`; Arena Voltaica e demais → `music`); `startMusic()` mantém a mesma faixa tocando
+  entre rodadas (não reinicia) e, se o mapa mudar, corta a faixa antiga com fade 0 antes de
+  iniciar a nova (nunca há duas músicas ao mesmo tempo); `onBufferReady()` só inicia a faixa se
+  o buffer decodificado for o do mapa ativo; a música é sincronizada com a fase da sala em
+  `syncMatchAudio()` e para em `matchEnd`, no lobby ou ao sair (`stopMusic()`/`stopAll()`).
+  O `jogo_vitoria` é tocado uma única vez como jingle (sem `loop`), com fade curto no fim.
+- toca a ventania da Rajada de Vento (`gust` = `rajada_vento.ogg`, ganho 0,6) em loop no barramento
+  de efeitos (`sfxBus`), mediado por `Sound.setGust(level)`/`stopGust(fade)`: existe no máximo um
+  nó em loop (reaproveitado se a rajada voltar durante o fade), o nível vem de `gustAudioTarget()`
+  lido de `event.gust.active/left/durationMs/power`, e o som para quando a rajada termina, a rodada
+  ou a partida acaba, a tela sai do jogo, a aba fica oculta, os efeitos são silenciados ou
+  `stopAllLoops` é chamado.

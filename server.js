@@ -13,15 +13,11 @@ const APP_VERSION = require('./package.json').version;
 const { rules: RULES, maps: MAP_REGISTRY } = require('./shared');
 const createArenaEvents = require('./src/server/arena-events.js');
 
-// Servidor real do Render: envs automáticas da plataforma. Nele o mapa Campos
-// Gramados fica bloqueado (cadeado/em breve) para o lançamento da V1.7.
-const REAL_RENDER_SERVER =
-  process.env.RENDER === 'true' ||
-  process.env.RENDER === '1' ||
-  !!process.env.RENDER_SERVICE_ID ||
-  !!process.env.RENDER_GIT_COMMIT ||
-  !!process.env.RENDER_EXTERNAL_HOSTNAME;
-const LOCKED_MAP_IDS = REAL_RENDER_SERVER ? ['campos-gramados'] : [];
+// A partir da V1.8.0 nenhum mapa fica bloqueado: Campos Gramados foi liberado
+// para todos os jogadores (o bloqueio por ambiente do Render, da V1.7, foi
+// removido). `lockedMapIds` continua no /healthz e no /api/maps (vazio) para
+// compatibilidade, e o servidor ainda respeita a lista caso volte a ter algum.
+const LOCKED_MAP_IDS = [];
 function isMapLocked(id) {
   return LOCKED_MAP_IDS.includes(id);
 }
@@ -161,6 +157,35 @@ const POWERUP_KINDS = String(process.env.ARENA_POWERUP_KINDS || '')
   .map((s) => s.trim())
   .filter((k) => k === 'b' || k === 'f' || k === 's' || k === 'n');
 let powerupKindSeq = 0;
+
+// Borboleta Ladra de Bombas: ARENA_THIEF_AT_MS=3000,9000 força o cronograma
+// (ms desde o início da rodada) e ARENA_THIEF_BUTTERFLY=0..4 escolhe a
+// borboleta do cenário — só para testes determinísticos; sem as envs cada
+// sala usa um saco embaralhado (RULES.thiefButterflyBag) que reveza as 5
+// borboletas sem repetir a anterior (todas em até 5 rodadas).
+const THIEF_TEST_AT_MS = String(process.env.ARENA_THIEF_AT_MS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter((s) => s !== '')
+  .map((s) => Number(s))
+  .filter((v) => Number.isFinite(v) && v >= 0)
+  .sort((a, b) => a - b);
+const THIEF_TEST_BUTTERFLY = (() => {
+  const n = Number(process.env.ARENA_THIEF_BUTTERFLY);
+  return Number.isInteger(n) && n >= 0 && n < RULES.THIEF_BUTTERFLIES ? n : null;
+})();
+// ARENA_THIEF_VISIT_AT_MS=4000,16000 força as visitas casuais (ms desde o
+// início da rodada) e ARENA_THIEF_VISIT_MS=11000 define a duração delas —
+// também só para testes determinísticos; sem as envs vale o cronograma
+// semeado de buildThiefVisitSchedule.
+const THIEF_TEST_VISIT_AT_MS = String(process.env.ARENA_THIEF_VISIT_AT_MS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter((s) => s !== '')
+  .map((s) => Number(s))
+  .filter((v) => Number.isFinite(v) && v >= 0)
+  .sort((a, b) => a - b);
+const THIEF_TEST_VISIT_MS = Math.max(2000, Math.min(60000, envNumber('ARENA_THIEF_VISIT_MS', 11000)));
 
 // Habilidades ativas e tempos de cada personagem (v1.4.0).
 // Os padrões são os do jogo; ARENA_* permite encurtar cooldowns em testes.
@@ -382,6 +407,7 @@ function makeSettings(raw) {
     allowJoin: s.allowJoin !== false,
     mapId: allowedMapId(s.mapId),
     timeLimitSec: RULES.cleanTimeLimitSec(s.timeLimitSec),
+    difficulty: RULES.cleanDifficulty(s.difficulty),
   };
 }
 
@@ -507,6 +533,9 @@ const server = http.createServer((req, res) => {
       // Tempo limite da rodada e eventos da arena (fonte: shared/rules.js)
       timeLimitOptionsSec: RULES.TIME_LIMIT_OPTIONS_SEC,
       defaultTimeLimitSec: RULES.DEFAULT_TIME_LIMIT_SEC,
+      // Dificuldade da sala: 'normal' (padrão) | 'hard'
+      difficulties: RULES.DIFFICULTY_OPTIONS,
+      defaultDifficulty: 'normal',
       mapIds: MAP_REGISTRY.listMaps().map((m) => m.id),
       defaultMapId: MAP_REGISTRY.DEFAULT_MAP_ID,
       // v1.7: mapa bloqueado no servidor real do Render (cadeado/em breve).
@@ -524,7 +553,10 @@ const server = http.createServer((req, res) => {
       boltStunMs: RULES.BOLT_STUN_MS,
       boltShockMs: RULES.BOLT_SHOCK_MS,
       boltShockSlow: RULES.BOLT_SHOCK_SLOW,
-      boltWeakBelow: RULES.BOLT_WEAK_BELOW,
+      boltHardStunMs: RULES.BOLT_HARD_STUN_MS,
+      boltHardShockMs: RULES.BOLT_HARD_SHOCK_MS,
+      boltHardIntervalDecay: RULES.BOLT_HARD_INTERVAL_DECAY,
+      boltHardFirstFrac: RULES.BOLT_HARD_FIRST_FRAC,
       nukeDazeMs: RULES.NUKE_DAZE_MS,
       nukeDazeMin: RULES.NUKE_DAZE_MIN,
       nukeDazeMax: RULES.NUKE_DAZE_MAX,
@@ -543,6 +575,44 @@ const server = http.createServer((req, res) => {
       gustSceneLeadMs: RULES.GUST_SCENE_LEAD_MS,
       gustSceneReleaseMs: RULES.GUST_SCENE_RELEASE_MS,
       gustScenePeak: RULES.GUST_SCENE_PEAK,
+      // Borboleta Ladra de Bombas (fonte: shared/rules.js)
+      thiefSpeed: RULES.THIEF_SPEED,
+      thiefStrikeSpeed: RULES.THIEF_STRIKE_SPEED,
+      thiefFleeSpeed: RULES.THIEF_FLEE_SPEED,
+      thiefJoinMs: RULES.THIEF_JOIN_MS,
+      thiefDropSafetyMs: RULES.THIEF_DROP_SAFETY_MS,
+      thiefOrbitR: RULES.THIEF_ORBIT_R,
+      thiefOrbitW: RULES.THIEF_ORBIT_W,
+      thiefHoverMs: RULES.THIEF_HOVER_MS,
+      thiefSafetyMs: RULES.THIEF_SAFETY_MS,
+      thiefCarryMinMs: RULES.THIEF_CARRY_MIN_MS,
+      thiefCarryMaxMs: RULES.THIEF_CARRY_MAX_MS,
+      thiefRoundEndMarginMs: RULES.THIEF_ROUND_END_MARGIN_MS,
+      thiefMinCarryMs: RULES.THIEF_MIN_CARRY_MS,
+      thiefFirstMinMs: RULES.THIEF_FIRST_MIN_MS,
+      thiefFirstMinFrac: RULES.THIEF_FIRST_MIN_FRAC,
+      thiefFirstMaxFrac: RULES.THIEF_FIRST_MAX_FRAC,
+      thiefGapMinMs: RULES.THIEF_GAP_MIN_MS,
+      thiefGapMaxMs: RULES.THIEF_GAP_MAX_MS,
+      thiefEndGuardMs: RULES.THIEF_END_GUARD_MS,
+      thiefNoneFrac: RULES.THIEF_NONE_FRAC,
+      thiefOneFrac: RULES.THIEF_ONE_FRAC,
+      thiefTwoFrac: RULES.THIEF_TWO_FRAC,
+      thiefMaxAttempts: RULES.THIEF_MAX_ATTEMPTS,
+      thiefInvMax: RULES.THIEF_INV_MAX,
+      thiefButterflies: RULES.THIEF_BUTTERFLIES,
+      thiefVisitMinMs: RULES.THIEF_VISIT_MIN_MS,
+      thiefVisitMaxMs: RULES.THIEF_VISIT_MAX_MS,
+      thiefVisitGapMinMs: RULES.THIEF_VISIT_GAP_MIN_MS,
+      thiefVisitGapMaxMs: RULES.THIEF_VISIT_GAP_MAX_MS,
+      thiefVisitMax: RULES.THIEF_VISIT_MAX,
+      thiefHardCoverScore: RULES.THIEF_HARD_COVER_SCORE,
+      thiefHardTargetBonus: RULES.THIEF_HARD_TARGET_BONUS,
+      thiefHardExitScore: RULES.THIEF_HARD_EXIT_SCORE,
+      thiefTestAtMs: THIEF_TEST_AT_MS,
+      thiefTestButterfly: THIEF_TEST_BUTTERFLY,
+      thiefTestVisitAtMs: THIEF_TEST_VISIT_AT_MS,
+      thiefTestVisitMs: THIEF_TEST_VISIT_MS,
       fuseMs: FUSE_MS,
       // v1.5: tetos de acúmulo (3x; +bomba inalterado) e regras do NUKE
       maxSpeedStacks: MAX_SPEED,
@@ -639,6 +709,11 @@ function createRoom(code, rawSettings) {
     nextRoundAt: null,
     lastTick: 0,
     events: null,
+    // Saco embaralhado das borboletas da Borboleta Ladra (0..4): sobrevive
+    // entre rodadas da sala para revezar quem é a ladra sem repetir a
+    // anterior; recriado quando esvazia.
+    thiefBag: [],
+    thiefLastIdx: -1,
     createdAt: Date.now(),
   };
   rooms.set(code, room);
@@ -677,6 +752,7 @@ function roomsApiPayload() {
       target: MATCH_TARGET,
       mapId: room.settings.mapId,
       timeLimitSec: room.settings.timeLimitSec,
+      difficulty: room.settings.difficulty,
       createdAt: room.createdAt,
     };
     if (room.settings.visibility === 'public') {
@@ -951,6 +1027,53 @@ function startMatch(room, now) {
   startRound(room, typeof now === 'number' && Number.isFinite(now) ? now : Date.now());
 }
 
+// Saca a próxima borboleta (índice 0..4) do saco embaralhado da sala:
+// enquanto o saco tem índices, nenhum se repete na sala (as 5 se revezam em
+// até 5 rodadas) e um saco novo nunca começa pelo último sorteado. O RNG é
+// semeado por sala + início da rodada (determinístico para a mesma sala e
+// horário; não consome Math.random das tentativas de roubo). Assinatura
+// legada preservada por compatibilidade: function drawRoomThiefButterfly(room, now)
+// — sem `exclude` o saque é exatamente o de antes; com `exclude` (Set de
+// índices já usados na rodada) escolhe um índice distinto para os slots extras.
+function drawRoomThiefButterfly(room, now, exclude) {
+  const n = RULES.THIEF_BUTTERFLIES;
+  const used = exclude && typeof exclude.has === 'function' ? exclude : null;
+  if (!Array.isArray(room.thiefBag)) room.thiefBag = [];
+  if (!room.thiefBag.length) {
+    const seedRng = typeof RULES.mulberry32 === 'function'
+      ? RULES.mulberry32(RULES.hashSeed(String(room.code || '') + ':' + Math.round(Number(now) || 0)))
+      : Math.random;
+    room.thiefBag = typeof RULES.thiefButterflyBag === 'function'
+      ? RULES.thiefButterflyBag(seedRng, Number.isInteger(room.thiefLastIdx) ? room.thiefLastIdx : -1)
+      : Array.from({ length: n }, (_, i) => i);
+  }
+  if (!used) {
+    const idx = room.thiefBag.shift();
+    if (!Number.isInteger(idx) || idx < 0 || idx >= n) return 0;
+    room.thiefLastIdx = idx;
+    return idx;
+  }
+  // Slots extras da rodada: saca o próximo índice do saco que ainda não foi
+  // usado nesta rodada; os excluídos encontrados voltam para o fim do saco
+  // (rotação determinística, sem laço infinito). Se o saco só tiver índices
+  // já usados, cai no menor índice livre (fallback determinístico).
+  const skipped = [];
+  let picked = null;
+  while (room.thiefBag.length) {
+    const idx = room.thiefBag.shift();
+    if (!Number.isInteger(idx) || idx < 0 || idx >= n) continue;
+    if (!used.has(idx)) { picked = idx; break; }
+    skipped.push(idx);
+  }
+  for (let i = 0; i < skipped.length; i++) room.thiefBag.push(skipped[i]);
+  if (picked == null) {
+    for (let i = 0; i < n; i++) if (!used.has(i)) { picked = i; break; }
+  }
+  if (picked == null) picked = 0;
+  room.thiefLastIdx = picked;
+  return picked;
+}
+
 function startRound(room, now) {
   room.round += 1;
   room.phase = 'playing';
@@ -965,10 +1088,38 @@ function startRound(room, now) {
   room.lastTick = now;
   room._lastEndBroadcast = 0;
   const sched = RULES.buildRoundSchedule(room.settings.timeLimitSec * 1000);
-  // Anéis (fechamento) + evento especial declarado pelo mapa (kind em
-  // shared/maps.js: 'voltaic-gem' na Arena Voltaica, 'meadow-gust' em Campos
-  // Gramados); mapas sem evento (eventFor → null) jogam só com os anéis.
-  room.events = arenaEvents.createRoundEvents(sched, now, MAP_REGISTRY.eventFor(room.settings.mapId));
+  // Anéis (fechamento) + eventos especiais declarados pelo mapa (lista de
+  // shared/maps.js: 'voltaic-gem' na Arena Voltaica; 'meadow-gust' +
+  // 'borboleta-ladra' juntos em Campos Gramados); mapas sem evento
+  // (eventsFor → []) jogam só com os anéis. O número de jogadores da sala
+  // escala as tentativas/lanes da Borboleta Ladra (espectadores não contam).
+  const playerCount = room.players.size;
+  // (legado: createRoundEvents(sched, now, MAP_REGISTRY.eventsFor(room.settings.mapId)))
+  room.events = arenaEvents.createRoundEvents(sched, now, MAP_REGISTRY.eventsFor(room.settings.mapId), undefined, undefined, playerCount, room.settings.difficulty);
+  // Overrides de teste da Borboleta Ladra (envs ARENA_THIEF_*; ver topo).
+  if (room.events && room.events.thief) {
+    // Sem override, o índice sorteado por buildThiefSchedule é substituído
+    // pelo saque do saco embaralhado da sala (variedade visível: âmbar, azul,
+    // lilás e pêssego se revezam como ladra).
+    room.events.thief.idx = THIEF_TEST_BUTTERFLY != null
+      ? THIEF_TEST_BUTTERFLY
+      : drawRoomThiefButterfly(room, now);
+    // Slots extras (rodadas com 2+ jogadores): cada borboleta recebe um
+    // índice distinto dos já usados nesta rodada.
+    const usedThiefIdx = new Set([room.events.thief.idx]);
+    const thiefSlots = Array.isArray(room.events.thieves) ? room.events.thieves : [room.events.thief];
+    for (let i = 1; i < thiefSlots.length; i++) {
+      const slot = thiefSlots[i];
+      if (!slot || slot === room.events.thief) continue;
+      slot.idx = drawRoomThiefButterfly(room, now, usedThiefIdx);
+      usedThiefIdx.add(slot.idx);
+    }
+    if (THIEF_TEST_AT_MS.length) room.events.thiefPlan = THIEF_TEST_AT_MS.map((at) => ({ at }));
+    if (THIEF_TEST_VISIT_AT_MS.length) {
+      room.events.thiefVisits = THIEF_TEST_VISIT_AT_MS.map((at) => ({ at, ms: THIEF_TEST_VISIT_MS }));
+      room.events.thiefVisitIdx = 0;
+    }
+  }
 
   for (const p of room.players.values()) {
     const sp = SPAWNS[p.slot];
@@ -1811,17 +1962,21 @@ function superBoomGraceSet(p, boomId, now) {
   p.superCutBooms.set(boomId, now + FLAME_MS + 150);
 }
 
-// Shock (não-Robôs): stun de 1 s × p sem ações + lentidão de 3 s × p com
-// multiplicador 1 − 0,5p; ambos contados a partir do impacto e renovados por
-// um novo raio (não acumulam).
+// Shock (não-Robôs): stun sem ações + lentidão (× p) com multiplicador
+// 1 − 0,5p; ambos contados a partir do impacto e renovados por um novo raio
+// (não acumulam). Normal: stun 1 s × p e lentidão 3 s × p. Modo difícil
+// (`room.settings.difficulty === 'hard'`): stun 2 s × p e lentidão 5 s × p.
 function applyShock(room, p, potency, now) {
   if (!p || !p.inRound || !p.alive) return;
   // Robôs são imunes ao Shock, exceto durante o CD para receber raio: nesse
   // período o Robô é tratado como qualquer outro personagem (inclusive Shock).
   if ((p.char || 'robo') === 'robo' && !isRobotBoltLocked(p, now)) return;
+  const hard = !!(room && room.settings && room.settings.difficulty === 'hard');
+  const stunMs = hard ? RULES.BOLT_HARD_STUN_MS : RULES.BOLT_STUN_MS;
+  const shockMs = hard ? RULES.BOLT_HARD_SHOCK_MS : RULES.BOLT_SHOCK_MS;
   const pot = Math.max(0, Math.min(1, Number(potency) || 0));
-  p.stunUntil = now + RULES.BOLT_STUN_MS * pot;
-  p.shockUntil = now + RULES.BOLT_SHOCK_MS * pot;
+  p.stunUntil = now + stunMs * pot;
+  p.shockUntil = now + shockMs * pot;
   p.shockSlow = RULES.BOLT_SHOCK_SLOW * pot;
   p.inputDir = 0;
   p.tapDir = 0;
@@ -1913,6 +2068,8 @@ const arenaEvents = createArenaEvents({
   applyShock, applySupercharged, cutSupercharged,
   isRobotBoltLocked, killByBolt,
   sweepContinuous, commitContinuous,
+  // Borboleta Ladra de Bombas (evento próprio de Campos Gramados).
+  T_BRICK, nukeBlastCellsAt, nukeRadius: NUKE_RADIUS, flameMs: FLAME_MS,
 });
 const { peekNextShrink, updateArenaEvents, arenaEventInfo, gustSpeedAt } = arenaEvents;
 
@@ -1925,7 +2082,9 @@ function processExplosions(room, now) {
     if (bi === -1) continue;
     bomb.exploding = true;
     room.bombs.splice(bi, 1);
-    if (bomb.owner) {
+    // Bomba roubada pela borboleta já liberou o slot do dono ao ser pega
+    // (thiefDetached); não desconta duas vezes quando explode depois.
+    if (bomb.owner && !bomb.thiefDetached) {
       bomb.owner.activeBombs = Math.max(0, bomb.owner.activeBombs - 1);
       if (isDefaultSlot(bomb.kind)) bomb.owner.activeDefault = Math.max(0, (bomb.owner.activeDefault || 0) - 1);
     }
@@ -2716,6 +2875,8 @@ function makeBotAi(level) {
     // Neve
     pushGoal: null,      // { bomb, dir, bx, by, sx, sy }
     nevePlan: null,      // plano de abate forçado validado antes de congelar (B)
+    neveEscape: null,    // empurrão de fuga: bomba congelada que bloqueia a rota
+    neveEscapeCheckedAt: -1,
     // NUKE
     nukeHold: null,      // { startedAt, ex, ey, dir }
     nukeGo: null,        // { ex, ey, cx, cy, at }
@@ -2766,8 +2927,7 @@ function refillBotTokens(p, now) {
 // especial (viram parede em events.pending.at). Sem cronograma (compatibilidade), usa nextShrinkAt na
 // borda atual de bounds.
 // Limites do miolo projetados para o instante t (aplica os anéis agendados
-// até t a partir do estado atual). Usado para decidir a força do raio no
-// impacto (forte em ≥ 7×7; fraco em 7×5/5×5).
+// até t a partir do estado atual).
 function projectedBoundsAt(room, t) {
   const ev = room.events;
   if (!ev || !ev.bounds) return null;
@@ -2785,20 +2945,16 @@ function projectedBoundsAt(room, t) {
   return b;
 }
 
-// Casas afetadas por um raio pendente (cruz de alcance 1 se forte no impacto;
-// só o alvo se fraco), recortadas nos limites do mapa.
+// Casas afetadas por um raio pendente: sempre a cruz de alcance 1 (alvo + 4
+// vizinhos ortogonais, na ordem alvo/+x/−x/+y/−y), recortada nos limites do
+// mapa — inclusive em arena pequena (7×5/5×5). Não existe mais raio fraco.
 function boltAreaForStrike(room, s) {
-  const b = projectedBoundsAt(room, s.at) || room.events.bounds;
-  const strong = (b.r - b.l + 1) >= RULES.BOLT_WEAK_BELOW && (b.b - b.t + 1) >= RULES.BOLT_WEAK_BELOW;
-  const cells = [[s.x, s.y]];
-  if (strong) {
-    cells.push([s.x + 1, s.y], [s.x - 1, s.y], [s.x, s.y + 1], [s.x, s.y - 1]);
-  }
+  const cells = [[s.x, s.y], [s.x + 1, s.y], [s.x - 1, s.y], [s.x, s.y + 1], [s.x, s.y - 1]];
   return cells.filter(([x, y]) => x >= 0 && y >= 0 && x < COLS && y < ROWS);
 }
 
 // Marca a área dos raios pendentes como perigo no instante do impacto. Bots
-// não-Robôs tratam a cruz/alvo como zona de perigo nos 2 s até o impacto;
+// não-Robôs tratam a cruz como zona de perigo nos 2 s até o impacto;
 // bots Robô fora do CD não precisam fugir (não levam Shock). Durante o CD
 // para receber raio, o Robô trata a área como qualquer outro personagem.
 function addBoltDanger(room, d, p, now) {
@@ -3521,6 +3677,7 @@ function botStartNukeHold(room, p, now, ex, ey) {
   ai.path.length = 0;
   ai.nukeGo = null;
   ai.pushGoal = null;
+  ai.neveEscape = null;
   ai.fleeing = false;
   ai.waitUntil = 0;
   p.inputDir = 0;
@@ -3623,6 +3780,7 @@ function botPlanFlee(room, p, now, danger, immediate) {
   ai.waitUntil = 0;
   ai.pushGoal = null;
   ai.nevePlan = null;
+  ai.neveEscape = null;
   ai.nukeGo = null;
   return res;
 }
@@ -3750,6 +3908,15 @@ function botBlinkBest(room, p, now, danger, goal) {
 //      blink da Maga e escudo do Robô exigindo 2 explosões) e o bot tem fuga
 //      depois do último empurrão. Nunca congela bomba inimiga que já mataria o
 //      dono no pavio atual; para de empurrar quando a bomba chega em F.
+//      B2) ATAQUE EMPURRADO (pressão, só bomba própria): quando a morte não é
+//      garantida mas a explosão em F cobre a casa atual do inimigo e a maior
+//      parte das casas que ele alcança até T (poucas casas de fuga), congela e
+//      empurra com as MESMAS garantias de segurança do B.
+//   EMPURRÃO DE FUGA: uma bomba já congelada (de qualquer Neve) que bloqueia a
+//      única rota de fuga é empurrada para o lado/longe até abrir caminho; o
+//      plano valida apoio, cadência, espera segura e fuga depois do último
+//      empurrão. O salva-vidas A também considera congelar + empurrar a bomba
+//      que bloqueia (A2), desde que o empurrão realmente abra uma fuga segura.
 //   C) BLOQUEIO TÁTICO (raro): bomba prestes a explodir que é o único caminho
 //      de um inimigo até um power-up (ou até o miolo 5×5 no fechamento), com o
 //      bot fora de perigo e sem chance de o dono já estar condenado.
@@ -4180,6 +4347,96 @@ function botNeveKillPlans(room, p, now, safetyMs, lv) {
   return plans;
 }
 
+// B2) ATAQUE EMPURRADO (pressão): a própria bomba do bot, congelada, é
+// empurrada até uma casa F que aperta o cerco a um inimigo. Diferente do plano
+// B (morte garantida), aceita quando a explosão em F cobre a casa atual do
+// inimigo e a maior parte das casas que ele alcança até T — as garantias de
+// SEGURANÇA do bot (apoio, cadência, fuga depois do último empurrão) são as
+// mesmas do plano B.
+const NEVE_PRESS_MIN_COVER = 0.55; // fração mínima das casas alcançáveis pelo inimigo cobertas em F
+const NEVE_PRESS_MAX_OPEN = 3;     // máximo de casas de fuga do inimigo fora da explosão
+function botNevePressPlans(room, p, now, safetyMs, lv) {
+  const plans = [];
+  const stepMs = stepMsForPlayer(p, now);
+  const T = now + CHARS.neve.freezeMs;
+  const deadline = botDeadline(now);
+  const pushMs = CHARS.neve.pushMs;
+  const enemies = [...room.players.values()].filter((q) => q !== p && q.inRound && q.alive);
+  if (!enemies.length) return plans;
+  for (const b of room.bombs) {
+    if (b.ownerId !== p.id) continue;
+    if (!botBombEligibleToFreeze(b, now)) continue;
+    if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const sx = b.x - dx, sy = b.y - dy;
+      if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) continue;
+      if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) continue;
+      let corridor = 0;
+      for (let k = 1; k <= NEVE_MAX_PUSHES; k++) {
+        const fx = b.x + dx * k, fy = b.y + dy * k;
+        if (fx < 0 || fy < 0 || fx >= COLS || fy >= ROWS) break;
+        if (room.map[fy][fx] !== T_EMPTY || bombAt(room, fx, fy)) break;
+        corridor = k;
+      }
+      if (!corridor) continue;
+      const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now, p);
+      const walk = botTimedPath(room, p, simOthers.danger, now, sx, sy, safetyMs);
+      if (!walk) continue;
+      const t0 = now + botNevePushEta(p, sx, sy, walk, stepMs);
+      if (simOthers.danger[sy][sx] <= t0 + 120) continue;
+      for (let k = 1; k <= corridor; k++) {
+        const tLast = t0 + (k - 1) * pushMs;
+        if (tLast + Math.max(0, safetyMs) > T) break;
+        const Fx = b.x + dx * k, Fy = b.y + dy * k;
+        const sim = botSimBombs(room, new Map([[b.id, {
+          x: Fx, y: Fy, ex: (Fx + 0.5) * TILE, ey: (Fy + 0.5) * TILE, explodeAt: T,
+        }]]), now, p);
+        let waitSafe = true;
+        for (let i = 0; i <= k - 2; i++) {
+          const wx = b.x + dx * i, wy = b.y + dy * i;
+          const leaveAt = t0 + (i + 1) * pushMs;
+          if (simOthers.danger[wy][wx] <= leaveAt + 120 + Math.min(safetyMs, 150)) { waitSafe = false; break; }
+        }
+        if (!waitSafe) continue;
+        const ex = Fx - 2 * dx, ey = Fy - 2 * dy;
+        const esc = botTimedEscape(room, ex, ey, tLast, sim, stepMs, now, safetyMs, deadline);
+        if (!esc.ok) continue;
+        const cov = botLethalCoverageAt(sim, T);
+        let pressScore = 0, pressFoes = [], bestFracHere = 0, minOpenHere = Infinity;
+        for (const q of enemies) {
+          const need = botEnemyShieldReady(q, T) ? 2 : 1;
+          const curSet = cov.get(key(q.cx, q.cy));
+          const curHit = !!(curSet && curSet.size >= need);
+          const reach = botEnemyReachable(room, q, now, T, sim);
+          let covered = 0;
+          for (const cell of reach) {
+            const set = cov.get(cell);
+            if (set && set.size >= need) covered++;
+          }
+          const open = reach.size - covered;
+          const frac = reach.size ? covered / reach.size : 0;
+          if (!curHit) continue;
+          if (frac >= NEVE_PRESS_MIN_COVER && open <= NEVE_PRESS_MAX_OPEN) {
+            pressFoes.push(q.id);
+            pressScore += frac * 10 - open * 1.2 + (botEnemyShieldReady(q, T) ? -3 : 0);
+            if (frac > bestFracHere) bestFracHere = frac;
+            if (open < minOpenHere) minOpenHere = open;
+          }
+        }
+        if (!pressFoes.length) continue;
+        plans.push({
+          bombId: b.id, dir, dx, dy, k, F: { x: Fx, y: Fy }, startB: { x: b.x, y: b.y },
+          enemyIds: pressFoes, t0, tLast, margin: T - tLast, safetyMs, own: true,
+          pressScore, cover: bestFracHere, open: minOpenHere,
+        });
+      }
+    }
+  }
+  plans.sort((a, c) => (c.pressScore - a.pressScore) || (a.k - c.k) || (c.margin - a.margin));
+  return plans;
+}
+
 // A) SALVA-VIDAS: só devolve uma bomba se o bot NÃO consegue fugir sem congelar
 // e congelá-la (novo prazo = now + freezeMs, com cadeias) cria uma fuga viável
 // com a margem pedida. A bomba escolhida é a de pavio mais apertado que resolve.
@@ -4205,6 +4462,26 @@ function botNeveFindSave(room, p, now, safetyMs) {
     if (!esc.ok) continue;
     const score = -b.explodeAt - esc.steps * 15;
     if (!best || score > best.score) best = { bomb: b, score, steps: esc.steps };
+  }
+  if (!best) {
+    // A2) salva-vidas com EMPURRÃO: congelar a bomba que bloqueia não cria uma
+    // fuga a pé com ela parada, mas congelá-la e empurrá-la para o lado/longe
+    // abre a rota antes do novo prazo. O planejador valida apoio, cadência,
+    // espera segura e fuga depois do último empurrão.
+    for (const b of room.bombs) {
+      if (!botBombEligibleToFreeze(b, now)) continue;
+      if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
+      if (b.explodeAt >= T) continue;
+      if (b.ownerId !== p.id) {
+        const owner = room.players.get(b.ownerId);
+        if (owner && owner.inRound && owner.alive && botEnemyDoomedAtFuse(room, owner, now, b)) continue;
+      }
+      const plans = botNevePushEscapePlans(room, p, now, safetyMs, { freezeId: b.id, freezeExplodeAt: T });
+      if (!plans.length) continue;
+      const plan = plans[0];
+      const score = -b.explodeAt - plan.k * 90 - plan.steps * 15;
+      if (!best || score > best.score) best = { bomb: b, score, steps: plan.k + plan.steps, push: true };
+    }
   }
   return best;
 }
@@ -4428,6 +4705,30 @@ function botNeveFreeze(room, p, now, danger, lv, inDanger) {
       startB: plan.startB, F: plan.F, k: plan.k, enemyIds: plan.enemyIds,
       safetyMs: plan.safetyMs, frozenAt: now,
     };
+    p.ai.neveEscape = null;
+    return true;
+  };
+  // B2) ataque empurrado: usa a própria bomba congelada para pressionar o
+  // inimigo (mesmas garantias de segurança do plano B). Só vale quando o bot
+  // está no plano ótimo (precision perto de 1 ou erro de margem); com erros
+  // de alvo/empurrão a escada de baixa precisão continua mandando.
+  const tryPressPlan = () => {
+    if (err && err.tier !== 'margin') return false;
+    const plans = botNevePressPlans(room, p, now, safetyMs, lv);
+    if (!plans.length) return false;
+    const plan = plans[0];
+    const b = room.bombs.find((x) => x.id === plan.bombId);
+    if (!b) return false;
+    const ok = tryFreeze(b, 'abater', {
+      planK: plan.k, planFx: plan.F.x, planFy: plan.F.y, planEnemies: plan.enemyIds.length, planPress: 1,
+    });
+    if (!ok) return false;
+    p.ai.nevePlan = {
+      bombId: plan.bombId, dir: plan.dir, dx: plan.dx, dy: plan.dy,
+      startB: plan.startB, F: plan.F, k: plan.k, enemyIds: plan.enemyIds,
+      safetyMs: plan.safetyMs, frozenAt: now,
+    };
+    p.ai.neveEscape = null;
     return true;
   };
 
@@ -4446,6 +4747,7 @@ function botNeveFreeze(room, p, now, danger, lv, inDanger) {
     if (err && err.tier === 'skip') return false;
     if (err && err.tier === 'naive') return freezeNaive();
     if (tryKillPlan()) return true;
+    if (tryPressPlan()) return true;
     if (err && (err.tier === 'target' || err.tier === 'overpush')) {
       return tryFreeze(randomAdjacent(null), 'congelar-erro');
     }
@@ -4456,6 +4758,7 @@ function botNeveFreeze(room, p, now, danger, lv, inDanger) {
   if (err && err.tier === 'naive') return freezeNaive();
   if (err && err.tier === 'skip') return false;
   if (tryKillPlan()) return true;
+  if (tryPressPlan()) return true;
   if (err && (err.tier === 'target' || err.tier === 'overpush')) {
     // Não havia plano ótimo: com baixa precisão, congela uma bomba qualquer ao alcance.
     return tryFreeze(randomAdjacent(null), 'congelar-erro');
@@ -4533,6 +4836,140 @@ function botNeveRunPlan(room, p, now, danger, lv) {
   ai.waitUntil = 0;
   if (walk.length === 0) {
     // Já na casa de apoio: espera a cadência do empurrão ou anda contra a bomba.
+    const waitPush = b.nextPushAt && now < b.nextPushAt ? b.nextPushAt - now : 0;
+    if (waitPush > 0) {
+      ai.path.length = 0;
+      ai.waitUntil = now + waitPush + 10;
+      ai.thinkAt = now + waitPush + 20;
+      return true;
+    }
+    ai.path = [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }];
+  } else {
+    ai.path = walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+  }
+  ai.thinkAt = now + 110;
+  return true;
+}
+
+// EMPURRÃO DE FUGA: uma bomba CONGELADA (de qualquer Neve, inclusive a
+// própria) que bloqueia a única rota de fuga pode ser empurrada para o lado ou
+// para longe até abrir caminho. Avalia cada bomba congelada e cada direção:
+// o bot precisa alcançar a casa de apoio a tempo, empurrar k casas respeitando
+// a cadência (pushMs), sobreviver às outras bombas enquanto espera e ter fuga
+// segura da posição final considerando a bomba congelada na casa nova (F)
+// explodindo no pavio original (com cadeias). Só devolve planos quando SEM
+// empurrar não há fuga segura a pé. `opts.freezeId`/`freezeExplodeAt` permitem
+// avaliar um alvo que acabou de ser congelado (plano A com empurrão).
+function botNevePushEscapePlans(room, p, now, safetyMs, opts) {
+  const stepMs = stepMsForPlayer(p, now);
+  const deadline = botDeadline(now);
+  const pushMs = CHARS.neve.pushMs;
+  const freezeId = opts && opts.freezeId != null ? opts.freezeId : null;
+  const freezeExplodeAt = opts && opts.freezeExplodeAt != null ? opts.freezeExplodeAt : null;
+  const simAll = botSimBombs(room, freezeId != null ? new Map([[freezeId, { explodeAt: freezeExplodeAt }]]) : null, now, p);
+  if (botTimedEscape(room, p.cx, p.cy, now, simAll, stepMs, now, safetyMs, deadline).ok) return [];
+  const plans = [];
+  for (const b of room.bombs) {
+    if (b.exploding || b.kind === 'nuke') continue; // NUKE nunca é congelada nem empurrada
+    const isFreezeTarget = freezeId != null && b.id === freezeId;
+    if (!(b.frozenUntil > now) && !isFreezeTarget) continue;
+    const E = isFreezeTarget && freezeExplodeAt != null ? freezeExplodeAt : b.explodeAt;
+    if (!(E > now + 150)) continue;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const sx = b.x - dx, sy = b.y - dy;
+      if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) continue;
+      if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) continue;
+      let corridor = 0;
+      for (let k = 1; k <= NEVE_MAX_PUSHES; k++) {
+        const fx = b.x + dx * k, fy = b.y + dy * k;
+        if (fx < 0 || fy < 0 || fx >= COLS || fy >= ROWS) break;
+        if (room.map[fy][fx] !== T_EMPTY || bombAt(room, fx, fy)) break;
+        corridor = k;
+      }
+      if (!corridor) continue;
+      const walk = botTimedPath(room, p, simAll.danger, now, sx, sy, safetyMs);
+      if (!walk) continue;
+      const arrive = now + botNevePushEta(p, sx, sy, walk, stepMs);
+      const t0 = Math.max(arrive, b.nextPushAt || 0);
+      for (let k = 1; k <= corridor; k++) {
+        const tLast = t0 + (k - 1) * pushMs;
+        if (tLast + Math.max(0, safetyMs) > E) break;
+        const Fx = b.x + dx * k, Fy = b.y + dy * k;
+        let waitSafe = simAll.danger[sy][sx] > t0 + 120;
+        for (let i = 1; i < k && waitSafe; i++) {
+          // Depois do i-ésimo empurrão a bomba está em B(i) e o bot ocupa
+          // B(i-2), caminhando até o apoio B(i-1) do empurrão seguinte.
+          const simStage = botSimBombs(room, new Map([[b.id, {
+            x: b.x + dx * i, y: b.y + dy * i,
+            ex: (b.x + dx * i + 0.5) * TILE, ey: (b.y + dy * i + 0.5) * TILE, explodeAt: E,
+          }]]), now, p);
+          const leaveAt = t0 + i * pushMs;
+          const c1x = b.x + dx * (i - 2), c1y = b.y + dy * (i - 2);
+          const c2x = b.x + dx * (i - 1), c2y = b.y + dy * (i - 1);
+          if (simStage.danger[c1y][c1x] <= leaveAt + 120 || simStage.danger[c2y][c2x] <= leaveAt + 120) waitSafe = false;
+        }
+        if (!waitSafe) continue;
+        const simFinal = botSimBombs(room, new Map([[b.id, {
+          x: Fx, y: Fy, ex: (Fx + 0.5) * TILE, ey: (Fy + 0.5) * TILE, explodeAt: E,
+        }]]), now, p);
+        const ex = Fx - 2 * dx, ey = Fy - 2 * dy;
+        const esc = botTimedEscape(room, ex, ey, tLast, simFinal, stepMs, now, safetyMs, deadline);
+        if (!esc.ok) continue;
+        plans.push({
+          bombId: b.id, dir, dx, dy, k, F: { x: Fx, y: Fy }, startB: { x: b.x, y: b.y },
+          t0, tLast, margin: E - tLast, explodeAt: E, safetyMs, steps: esc.steps, walk,
+        });
+      }
+    }
+  }
+  plans.sort((a, c) => (a.k - c.k) || (c.margin - a.margin) || (a.steps - c.steps));
+  return plans;
+}
+
+// Executor do empurrão de fuga: chamado no ramo de perigo do botThink. Devolve
+// true quando assumiu o movimento (ir à casa de apoio e empurrar); false quando
+// não há plano (ex.: já existe fuga a pé) e o botThink deve seguir o fluxo
+// normal. Reavalia a cada decisão: assim que o empurrão abre caminho, para de
+// empurrar e deixa a fuga normal agir.
+function botNeveEscapePush(room, p, now, lv) {
+  const ai = p.ai;
+  if (cleanChar(p.char) !== 'neve') return false;
+  if (ai.neveEscapeCheckedAt === now) return false;
+  ai.neveEscapeCheckedAt = now;
+  if (p.stunUntil && now < p.stunUntil) return false;
+  const P = botPrecisionOf(lv);
+  const drop = () => {
+    ai.neveEscape = null;
+    ai.pushGoal = null;
+    if (ai.mode === 'push') { ai.mode = 'idle'; ai.path.length = 0; }
+    return false;
+  };
+  const err = P >= 1 ? null : botNevePickError(lv);
+  const cut = err && err.tier === 'margin' ? err.cut : 0;
+  const safetyMs = Math.max(0, NEVE_SAFETY_MS - cut);
+  const plans = botNevePushEscapePlans(room, p, now, safetyMs);
+  if (!plans.length) return drop();
+  if (err && (err.tier === 'skip' || err.tier === 'target' || err.tier === 'naive')) return drop();
+  let plan = null;
+  if (ai.neveEscape) {
+    plan = plans.find((pl) => pl.bombId === ai.neveEscape.bombId && pl.dir === ai.neveEscape.dir) || null;
+  }
+  if (!plan) plan = plans[0];
+  if (err && err.tier === 'overpush') {
+    const same = plans.filter((pl) => pl.bombId === plan.bombId && pl.dir === plan.dir);
+    if (same.length) plan = same[same.length - 1];
+  }
+  const b = room.bombs.find((x) => x.id === plan.bombId);
+  if (!b) return drop();
+  const sx = b.x - plan.dx, sy = b.y - plan.dy;
+  const walk = plan.walk || [];
+  ai.neveEscape = { bombId: b.id, dir: plan.dir, dx: plan.dx, dy: plan.dy };
+  ai.pushGoal = { bomb: b.id, dir: plan.dir, bx: b.x, by: b.y, sx, sy };
+  ai.mode = 'push';
+  ai.fleeing = false;
+  ai.waitUntil = 0;
+  if (walk.length === 0) {
     const waitPush = b.nextPushAt && now < b.nextPushAt ? b.nextPushAt - now : 0;
     if (waitPush > 0) {
       ai.path.length = 0;
@@ -4700,6 +5137,7 @@ function botArenaBreakout(room, p, now, arenaDanger) {
     ai.waitUntil = 0;
     ai.pushGoal = null;
     ai.nevePlan = null;
+    ai.neveEscape = null;
     ai.nukeGo = null;
     ai.thinkAt = now + Math.max(60, botLv(p).fleeReplanMs || 110);
     return 1; // a caminho do ponto de plantio
@@ -4852,6 +5290,12 @@ function botThink(room, p, now) {
     if (botNeveRunPlan(room, p, now, danger, lv)) return;
     inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
   }
+  // Boneco de Neve empurrando uma bomba congelada para abrir a fuga: o
+  // executor reavalia a cada decisão e para sozinho quando já há fuga a pé.
+  if (char === 'neve' && ai.neveEscape) {
+    if (botNeveEscapePush(room, p, now, lv)) return;
+    inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
+  }
 
   if (inDanger || arenaThreat) {
     // ---- Fuga ----
@@ -4862,11 +5306,14 @@ function botThink(room, p, now) {
       // (que já inclui a fuga depois do último empurrão): executa o plano.
       if (botNeveFreeze(room, p, now, danger, lv, true)) {
         if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return;
+        if (botNeveEscapePush(room, p, now, lv)) return;
         botPlanFlee(room, p, now, dangerMap(room, null, now, p), false);
         ai.thinkAt = now + 90;
         return;
       }
     }
+    // Armadilha: bomba congelada bloqueando a única rota de fuga → empurra.
+    if (char === 'neve' && botNeveEscapePush(room, p, now, lv)) return;
     const flee = botFleePath(room, p, now, danger);
     // Sem rota segura a pé e com o anel como única ameaça (ex.: bolsão atrás de
     // tijolos no canto do spawn, comum em rodadas de 1:00): abre caminho com
@@ -5679,6 +6126,7 @@ function handleMessage(ws, msg, now) {
         // No Render real o mapa bloqueado nunca entra (nem por pedido manual).
         if (raw.mapId !== undefined) next.mapId = allowedMapId(raw.mapId);
         if (raw.timeLimitSec !== undefined) next.timeLimitSec = RULES.cleanTimeLimitSec(raw.timeLimitSec);
+        if (raw.difficulty !== undefined) next.difficulty = RULES.cleanDifficulty(raw.difficulty);
       }
       const turnedOff = room.settings.allowSpectators && !next.allowSpectators;
       room.settings = next;
@@ -5946,6 +6394,9 @@ module.exports = {
   botNeveFreeze,
   botNeveRunPlan,
   botNeveKillPlans,
+  botNevePressPlans,
+  botNevePushEscapePlans,
+  botNeveEscapePush,
   botNeveFindSave,
   botSimBombs,
   botTraits,

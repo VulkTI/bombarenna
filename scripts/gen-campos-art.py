@@ -4354,11 +4354,14 @@ def build_wide():
         _fl_add(lst, fn, u, v, W, H, s, tall, **kw)
 
     sway_l, sway_r, static_items = [], [], []
-    # esquerda: canteiro do canto inferior (camada que balanca)
-    A(sway_l, SU, 0.145, 0.905, 0.055, 2.2)
-    A(sway_l, SU, 0.238, 0.878, 0.042, 2.0)
-    A(sway_l, SU, 0.058, 0.900, 0.052, 2.1)
-    A(sway_l, SU, 0.010, 0.932, 0.040, 2.0)
+    # esquerda: canteiro do canto inferior (camada que balanca). O canteiro
+    # wide e visto com corte lateral (background-size: cover) em 16:9 e no
+    # celular deitado (~2,16:1): os girassois ficam dentro da faixa segura
+    # (u 0,13-0,87), com margem para o cisalhamento do balanco/rajada
+    # (o topo vai para a esquerda ate ~85 px de tela em 16:9).
+    A(sway_l, SU, 0.208, 0.905, 0.055, 2.2)
+    A(sway_l, SU, 0.273, 0.878, 0.042, 2.0)
+    # (sem girassol em u≈0,01/0,99: a flor ficava cortada pela borda da arte)
     A(sway_l, R, 0.196, 0.955, 0.040, 1.5, kind='pink')
     A(sway_l, R, 0.118, 0.985, 0.032, 1.4, kind='cream')
     A(sway_l, R, 0.262, 0.992, 0.030, 1.4, kind='peach')
@@ -4386,11 +4389,13 @@ def build_wide():
     A(sway_l, CL, 0.130, 1.008, 0.013, 1.3)
     A(sway_l, CL, 0.055, 0.866, 0.012, 1.3)
     A(sway_l, CL, 0.300, 1.010, 0.012, 1.3)
-    # direita: canteiro do canto inferior (camada que balanca)
-    A(sway_r, SU, 0.850, 0.900, 0.055, 2.2)
+    # direita: canteiro do canto inferior (camada que balanca), espelhado e
+    # tambem dentro da faixa segura do corte lateral (o girassol maior fica
+    # em 0,833 para nao encostar na borda direita em 16:9 quando o balanco
+    # joga o topo para a direita).
+    A(sway_r, SU, 0.833, 0.900, 0.055, 2.2)
     A(sway_r, SU, 0.760, 0.878, 0.042, 2.0)
-    A(sway_r, SU, 0.958, 0.900, 0.052, 2.1)
-    A(sway_r, SU, 0.998, 0.935, 0.040, 2.0)
+    # (sem girassol em u≈0,99: a flor ficava cortada pela borda da arte)
     A(sway_r, R, 0.800, 0.955, 0.040, 1.5, kind='peach')
     A(sway_r, R, 0.878, 0.985, 0.032, 1.4, kind='cream')
     A(sway_r, R, 0.724, 0.990, 0.030, 1.4, kind='pink')

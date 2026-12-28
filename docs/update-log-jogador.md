@@ -1,0 +1,207 @@
+# Update log do jogador — Bombarena (V1.1.0 → V1.8.0)
+
+Versão para os jogadores do histórico de atualizações. Só entram recursos que dá para usar no jogo, com linguagem simples e sem detalhes internos. O registro técnico para desenvolvedores continua em `docs/update-log.md`.
+
+## V1.1.0 — 22/12/2026
+
+- **🧨 Eventos da arena:** a partida ganha ritmo — a partir de 30 s as paredes internas começam a sumir e, a partir de 60 s, a arena fecha pelas bordas até sobrar o quadrado central 5×5. Quem for pego na área fechada é esmagado, e o painel mostra a contagem até cada evento.
+- **🔗 Convite por link:** o link da sala já abre a tela com o código e só pede o apelido, com atalhos para voltar ao início ou criar sua própria sala.
+- **🚪 Sair da partida:** botão Sair na barra superior.
+- **📱 Ajuste às telas:** painel maior no celular, arena ocupando a altura disponível e controles nas laterais com o celular deitado.
+- **🏷️ Versão visível** no topo. No lobby, sair ou desconectar libera a vaga na hora.
+
+## V1.2.0 — 22/12/2026
+
+- **🕹️ Movimento livre:** ande para onde quiser e pare onde soltar, inclusive entre duas casas.
+- **🪪 Seu apelido:** na primeira visita uma janela pede o nome (fica salvo no navegador); depois é só clicar no nome no topo para trocar.
+- **🏠 Menu principal renovado:** botões **Criar Sala** e **Entrar em sala**, com campo de código, lista de salas (públicas, por código, privadas e em jogo) e a seção **Ao vivo** para assistir partidas em andamento.
+- **⚙️ Configurações da sala:** visibilidade **Pública**, **Código** ou **Privada** (com pedido para aceitar ou recusar), permitir espectadores e permitir entrada de novos jogadores.
+- **👀 Espectadores:** qualquer pessoa pode assistir partidas em andamento, sem ocupar vaga e sem controles de jogo.
+- **💣 Botão de bomba no computador:** o mesmo botão circular do celular, com contador de bombas prontas e anel que se desfaz até a próxima bomba.
+- **🖥️ Painel lateral no computador** e painel compacto no celular.
+
+## V1.2.1 — 22/12/2026
+
+- **⛶ Tela cheia:** botão na barra superior; no celular, o jogo entra em tela cheia automaticamente ao criar, entrar ou assistir (uma vez a cada vez que o jogo é aberto).
+- **📲 Adicionar à Tela de Início:** o jogo pode ser aberto como aplicativo na tela inicial; no iPhone e no iPad, aberto pelo ícone, roda em tela cheia sem a barra do Safari.
+
+## V1.2.2 — 22/12/2026
+
+- **🕹️ Joystick no lugar das setas:** a bolinha acompanha o dedo, com zona morta no centro; o movimento ainda sai em direções fixas.
+- **📛 Nomes sempre inteiros no painel**, sem corte.
+
+## V1.2.3 — 23/12/2026
+
+- **↗️ Movimento na diagonal** com o teclado, com a mesma velocidade total.
+- **🚧 Aviso do fechamento da arena:** a próxima parede a sumir chacoalha antes; a faixa que vai fechar fica marcada de vermelho e aumenta até fechar.
+- **🕹️ Joystick com 8 direções** (cardeais e diagonais).
+- **🎵 Novos sons e música própria**, com sons de ligar e desligar.
+- **⚙️ Configurações da sala em janela própria**, aberta na criação e no lobby pelo botão **Configurações da sala**.
+
+## V1.2.4 — 23/12/2026
+
+- **🎨 Correção visual:** destaque das opções **Pública**, **Código** e **Privada** na janela de configurações da sala.
+
+## V1.2.5 — 23/12/2026
+
+- **🌀 Fechamento em anéis:** a arena passa a fechar 1 bloco de cada lado a cada 10 s até o quadrado central 5×5; a próxima faixa aparece marcada de vermelho nos 10 s anteriores ao fechamento.
+- **🎯 Movimento mais preciso:** o personagem não é mais puxado para o centro da casa — fica exatamente onde parou.
+- **🔉 Volume da música reduzido.**
+
+## V1.3.0 — 23/12/2026
+
+- **🤖 Bots com 3 dificuldades:** **Fácil**, **Médio** e **Difícil**, cada um com visual próprio de robô e comportamento diferente.
+- **💣 Plantar bomba ao soltar:** segurar o botão ou a tecla não solta várias bombas; a tecla E deixa de plantar bomba.
+- **🚪 Aviso ao sair:** botão Sair, gesto de voltar do celular e botão de voltar do navegador pedem confirmação com **Ficar** e **Sair**.
+- **🚨 Arena piscando** nos últimos 3 s antes de fechar, acelerando o pisca.
+- **🎵 Volume da música em 25%** e janela do nome ajustada para celular.
+- **🔗 Prévia do link** com capa própria ao compartilhar.
+
+## V1.3.1 — 23/12/2026
+
+- **⚡ Correção para internet lenta:** a bomba aparece, toca o som e inicia o recuo do botão na hora em que você solta; se a jogada for recusada, ela é desfeita.
+- **🖼️ Nova arte da capa** de compartilhamento.
+
+## V1.4.0 — 23/12/2026
+
+- **🦸 3 personagens com habilidades ativas e visuais próprios:**
+  - **🤖 Robô — Campo de Força:** fica imune a explosões por 2,5 s (recarga de 9 s); bombas metálicas e explosões elétricas.
+  - **⛄ Boneco de Neve — Toque Congelante:** congela uma bomba ao alcance por 3 s (ela explode ao fim do prazo) e empurra a bomba congelada 1 bloco na direção do olhar a cada 0,25 s; recarga de 5 s; bombas de neve e estouro em cristais de gelo.
+  - **🧙 Maga — Salto Arcano:** teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas, parando na casa livre mais distante da linha; recarga de 4,5 s; visual arcano roxo.
+- **🎭 Escolha de personagem no lobby** (salva no navegador) e habilidade com a tecla **E** ou botão próprio.
+- **🎁 Power-ups:** **+alcance** (+1 casa por 10 s), **+velocidade** (+1 nível por 7 s) e **+bomba** vira estoque de bombas extras (até 5 extras, 6 no total), com a bomba padrão tendo prioridade.
+- **🔄 Troca de vaga no lobby:** clique numa vaga ocupada; com bot é instantâneo, com outro jogador ele aceita ou recusa. O botão “Adicionar bot” foi removido — o seletor abre pelas vagas livres.
+
+## V1.4.1 — 23/12/2026
+
+- **🤖 Robô:** o escudo agora absorve 1 explosão e se estilhaça (com efeito e som) ou expira em 2,5 s; recarga de 9 s.
+- **⛄ Boneco de Neve:** passa a empurrar a bomba congelada sozinho, 1 bloco a cada 0,25 s enquanto estiver ao lado dela; a recarga de 5 s só começa quando a bomba congelada explode; e ganha cartola.
+- **🧙 Maga:** Salto Arcano sincronizado (sem voltar à posição antiga) e com vulto fantasma no caminho.
+- **🤖 Bots:** entram com personagem aleatório e podem trocar de personagem ao fim da partida.
+- **🖐️ Lobby:** o anfitrião pode arrastar cards para vagas livres.
+- **🔊 Novos sons:** seleção de personagem, escudo quebrando e escudo expirando.
+
+## V1.4.2 — 23/12/2026
+
+- **🔄 Troca de vaga por arraste:** sem botão de troca — arraste o card pelo ícone ⠿. Com bot a troca é instantânea (nos dois sentidos); com outro jogador, ele recebe um pedido para aceitar ou recusar. O anfitrião arrasta qualquer card; os demais arrastam o próprio.
+- **⛄ Boneco de Neve:** só empurra a bomba congelada quando você anda contra ela (1 bloco a cada 0,5 s); ficar parado ao lado não empurra.
+- **🕹️ Joystick de verdade:** a direção é contínua e a velocidade acompanha a distância do centro — toque leve anda devagar, fundo anda no máximo.
+- **🧭 Movimento mais fluido:** o personagem desliza pelas paredes e contorna quinas.
+- **📱 Celular sem rolagem:** menu e partida cabem inteiros na tela, em retrato ou paisagem.
+- **⛶ Ícone de sair da tela cheia** visível também no celular.
+
+## V1.4.2.5 — 23/12/2026 (hotfix)
+
+- **🃏 Cards do lobby na posição certa:** cada vaga aparece no mesmo canto do mapa em que o jogador nasce.
+
+## V1.4.2.6 — 23/12/2026
+
+- **⛄ Boneco de Neve:** empurrão ajustado para 1 bloco a cada 0,75 s; se a bomba congelada estiver presa numa quina, o empurrão desvia para o lado livre conforme o lado em que o Boneco encosta.
+- **🎚️ Trocar dificuldade do bot:** clique no ícone do bot no card do lobby para mudar entre Fácil, Médio e Difícil sem removê-lo.
+- **👑 Cards do lobby mais limpos:** sem os textos “Anfitrião”, “Você” ou nome do personagem; o anfitrião usa uma coroa.
+
+## V1.5.0 — 23/12/2026
+
+- **🎴 Painel em cards e controles no celular:** os cards mostram ícone do personagem, nome com coroa, vitórias e estado (vivo, eliminado ou aguardando), sem indicadores de power-ups nem informações da sala durante a partida e sem apelido flutuante do jogador local. Joystick e botões foram reposicionados (barra diagonal no retrato); nome e recarga da habilidade aparecem abaixo do botão.
+- **🔊 Configurações de áudio:** botão de engrenagem com barras de volume para **geral**, **música** e **efeitos**, com mudo por faixa; preferências salvas no navegador.
+- **🎁 Limites de power-ups:** **+alcance** e **+velocidade** acumulam até **3×** (alcance máximo 4 casas; velocidade máxima 3 níveis) e renovam o tempo ao pegar outro; **+bomba** continua até 5 extras.
+- **✨ Efeitos visuais dos power-ups no personagem**, ficando mais fortes a cada acúmulo.
+- **☢️ Novo power-up NUKE:** substitui a bomba padrão e acumula até **3 cargas**. Com carga armada, um toque rápido (soltar antes de 0,7 s) planta o NUKE na casa atual, e segurar o botão por **0,7 s** lança na casa onde você começou a segurar. Explosão em círculo de raio 2 casas (13 casas), com prévia da área no mapa. As cargas zeram a cada rodada e ao voltar ao lobby.
+
+## V1.5.1 — 23/12/2026
+
+- **🧭 Contorno de quinas em qualquer bloco:** o auxílio que desliza e contorna quinas passa a valer em qualquer borda de bloco do mapa, não só perto da borda da arena; a exceção é a bomba congelada, que nunca é contornada automaticamente.
+- **🔔 Pedido de troca mais discreto:** em vez de uma janela, aparece uma notificação no canto superior direito com **Aceitar troca**, **Recusar** e fechar, com um som suave de alerta; o lobby continua livre.
+- **👑 Coroa do anfitrião** ao lado do nome no card.
+- **🎵 Som de troca de personagem** ao concluir uma troca de lugar.
+
+## V1.5.1.1 — 23/12/2026 (hotfix)
+
+- **🏷️ Rótulos corrigidos:** o texto abaixo do botão de habilidade vira **“E habilidade”** e a dica do botão de bomba fica só **“Espaço plantar bomba”**, sem repetir a tecla.
+- **📱 Celular deitado (paisagem):** botões de habilidade e bomba agrupados à direita e fora da arena; a arena encolhe para não ficar embaixo dos controles.
+
+## V1.5.2 — 24/12/2026 (inclui hotfix 1.5.2.1)
+
+- **🤖 Arte própria dos bots Boneco de Neve e Maga**, com visual por dificuldade.
+- **☢️ Novas animações do NUKE:** a bomba nuclear deixa de ficar parada no chão — um círculo vermelho surge do centro e se expande até o tamanho da área, o anel de arcos gira e, na metade final do pavio, a bomba atômica cai do céu em trajetória curva até o impacto.
+- **💣 NUKE com toque rápido:** com carga armada, soltar antes de 0,7 s cancela a carga e planta uma bomba comum sem gastar o NUKE; o NUKE só é lançado segurando o botão.
+- **📱 Celular:** segurar o botão para carregar o NUKE não é mais cancelado pelo toque longo do iPhone e do iPad; com o NUKE armado, o botão mostra “segure 0,7 s p/ lançar”.
+- **🎨 Ajustes visuais** de sombra, entrada e gelo.
+
+## V1.5.2.2 — 24/12/2026
+
+- **🛑 Correção:** o personagem fica parado enquanto carrega o lançamento do NUKE.
+
+## V1.5.2.3 — 24/12/2026
+
+- **🎵 Fim de jogo sem música em loop:** a música da partida para no fim do jogo e a música de vitória toca uma única vez (sumindo suavemente no final), sem repetir na tela de Fim de jogo; quem não venceu continua ouvindo a música de derrota uma vez.
+
+## V1.5.2.4 — 24/12/2026
+
+- **🔊 Tique de relógio** no som de ajuste, usado também ao arrastar as barras de volume.
+- **🤖 Bots na arena** sem o fundo circular dos cards do lobby.
+- **🔇 Silêncio ao desligar ou silenciar:** desligar o som e silenciar faixas não toca mais efeito; o som de desligar foi removido.
+
+## V1.5.3 — 25/12/2026
+
+- **☢️ NUKE ajustado:** preparo de **0,45 s** e raio **2 + 0,5 casa por carga de +alcance** ativa no lançamento (2,5, 3 ou 3,5 casas; 21, 29 ou 37 casas).
+- **🧙 Maga:** recarga do Salto Arcano passa a ser de **8 s**.
+- **👋 Anfitrião pode remover jogadores humanos** no lobby pelo **✕** no card (exceto ele próprio).
+- **🔊 Áudio:** abrir a engrenagem de configurações não toca mais o som de ligar.
+- **📱 Celular:** etiqueta de texto do NUKE removida do botão.
+- **🤖 Bots sem distorção:** os bots não ficam mais esticados na arena.
+
+## V1.6.0 — 25/12/2026
+
+- **🤖 Bots reescritos:** agora andam sem parar casa por casa, na mesma velocidade dos humanos em todos os níveis; a dificuldade define o quanto o bot acerta — **Fácil** erra mais, **Médio** é equilibrado e **Difícil** é mais certeiro — em reação, mira, fuga, uso de habilidades e NUKE.
+- **🦸 Bots usam habilidades ativas e NUKE:** Robô com escudo, Maga com Salto Arcano e Boneco de Neve congelando e empurrando; também carregam e lançam NUKE e fogem da arena, desviando com antecedência dos anéis que vão fechar e das paredes marcadas, e evitando cantos sem saída fora do quadrado central 5×5.
+- **☢️ NUKE v2:** centro da explosão no ponto exato onde você começou a segurar (com prévia ao vivo da mira, círculo tracejado e casas cobertas); raio **2 + 0,25 casa por carga de +alcance** (máximo 2,75), medido do ponto exato até o centro de cada casa. A bomba nuclear é imune ao Toque Congelante: não pode ser congelada nem empurrada.
+- **🗺️ Novo mapa — Arena Voltaica:** ruína tecno-arcana índigo, âmbar e violeta com tema aplicado ao menu, lobby, painel e arena, miniatura no seletor de mapa e fundos próprios para paisagem, telas largas e celular em retrato.
+- **⏱️ Tempo limite de 1:00 a 3:00** (de 30 em 30 s; padrão **1:30**), escolhido numa barra arrastável, e relógio no painel que fica vermelho nos últimos 10 s. Se o tempo zerar com 2 ou mais vivos, a rodada termina em **empate por tempo**: cada sobrevivente ganha **+1 ponto** e quem chegar a 3 pontos vence a partida na hora (campeão é o sobrevivente de maior placar; empate desempata pela menor vaga). Com 1 vivo, ele vence a rodada normalmente.
+- **🌀 Eventos da arena ligados ao tempo limite:** paredes fixas não somem mais; a arena fecha em anéis de 1/3 a 2/3 do tempo até o quadrado 5×5, com o próximo anel marcado de vermelho e piscando nos últimos 3 s; a partir de 3/4 do tempo surgiam **paredes azuis**, avisadas 3 s antes e depois uma a cada 4 s até 3 s do fim — quem fosse pego por um anel ou parede azul era esmagado.
+- **🏠 Menu e lobby:** menu com identidade clássica e janela de tipo de sala ao criar (**Pública**, **Código** ou **Privada**; a sala já nasce com os demais padrões); **Configurações da sala** somente no lobby; último mapa usado lembrado e aplicado automaticamente nas próximas salas; botão principal mais legível ao passar o mouse.
+- **🚪 Sair de partida só com bots volta ao lobby** da mesma sala, mantendo você e os bots (o aviso pergunta “Voltar ao lobby?”); sair de novo já no lobby fecha de verdade.
+- **✨ Visual e desempenho:** tema e arte do mapa só dentro da sala (o menu não carrega mais a arte do mapa), arena centralizada no computador e em telas largas (inclusive na vertical), selo de eventos sem vazar da coluna do painel, painel do celular ampliado.
+- **🛠️ Correção do empurrão de bomba congelada** e **mais fluidez no computador**.
+
+## V1.6.1 — 25/12/2026
+
+- **⏱️ Tempo limite sem 1:00:** as opções agora são **1:30, 2:00, 2:30 e 3:00** (de 30 em 30 s); texto de ajuda embaixo da barra removido.
+- **🗺️ Último mapa lembrado só enquanto a página está aberta:** recarregar a página ou fechar a aba volta ao mapa padrão (Arena Voltaica); o mapa não fica mais guardado permanentemente no navegador.
+- **🔊 Ajustes de áudio e barra de tempo:** no máximo 6 tiques de volume tocam ao mesmo tempo; arrastar a barra (ou clicar num marco) toca o tique só quando o tempo muda de verdade, e o marco ativo não repete animação ao trocar a visibilidade da sala ou o mapa; animação de arraste só na barra.
+
+## V1.7.0 — 26/12/2026
+
+- **💨 Paredes azuis removidas:** as paredes que subiam a partir de 3/4 do tempo saem do jogo; agora os eventos da rodada são o fechamento em anéis (em todos os mapas) e, na Arena Voltaica, o Raio.
+- **⚡ Novo evento — Raio da Arena Voltaica (exclusivo da Arena Voltaica):** o cenário ganha ambiente de tempestade (chuva diagonal, brasas, arcos elétricos e relâmpagos) e uma gema animada como pista visual. O evento começa em 1/4 do tempo — a primeira marcação aparece em 1/4 do tempo e o primeiro impacto 2 s depois; cada impacto é avisado por **2 s** com uma marcação branca pulsante numa casa sorteada do miolo (inclusive parede, tijolo, bomba ou personagem), com intervalos que caem de **5 s até 2 s** e potência que cai de **100% até 40%**; o último impacto acontece até 3 s antes do fim. Enquanto o miolo tem pelo menos 7×7, o raio atinge a casa alvo e os 4 vizinhos em cruz; em 7×5 e 5×5, só a casa alvo. O raio não destrói tijolos, paredes, bombas nem power-ups e, nesta versão, não matava ninguém:
+  - personagens não-Robô na área levam **Shock** (atordoado por até 1 s e depois lento por até 3 s a −50% de velocidade, proporcionais à potência);
+  - um **Robô** na casa alvo fica **Supercharged** (até 6 s: velocidade de até 2,5×, recarga de habilidade e pavio de bombas comuns até 30% menores, e imune a explosões — mas o anel do fechamento continua matando). Cada explosão de bomba corta o Supercharged pela metade, e um Robô Supercharged na cruz de um alvo sem Robô também tem o efeito cortado pela metade; um raio direto no Robô renova o efeito;
+  - um **NUKE** atingindo um Robô Supercharged não causa dano, remove o Supercharged e aplica **Atordoamento** por 3 s, que só reduz a velocidade de movimento e não bloqueia ações;
+  - na Arena Voltaica o selo de eventos fica oculto; bots também reagem — bots Robô podem ir até a casa marcada para ganhar Supercharged (e ficam mais agressivos), enquanto os não-Robô saem da área do impacto.
+- **🔊 Áudio:** ao sair da partida, todos os sons param na hora (música, músicas de vitória e derrota, efeitos e trovão atrasado); se o anfitrião iniciar outra partida, as músicas de vitória e derrota são cortadas. Novos sons de raio e trovão para o evento da Arena Voltaica.
+- **🎨 Interface renovada:** ícones novos no lugar de emojis nos controles principais e ajustes visuais; menus e janelas navegáveis pelo teclado, com o foco do teclado preso na janela aberta, fechamento por Esc e também por clique fora em ajuda, áudio, sala, bot e nome.
+- **🧭 Contorno de quinas refinado:** o personagem só contorna sozinho a quina quando está na quininha do bloco; de frente no bloco, ele para.
+- **📜 Update log na janela de ajuda** e versão visível no topo.
+
+## V1.7.1 — 26/12/2026
+
+- **🕹️ Joystick flutuante no celular:** se o dedo começa fora do meio da base, a base se reposiciona para ficar com o centro exatamente no ponto do toque inicial — o toque já nasce no centro, sem solavanco — e volta ao lugar ao soltar.
+- **🧭 Contorno de quinas ajustado:** no teclado, o desvio automático de quina vale quando você está a até cerca de 0,4 casa de distância da quina; no joystick do celular, só quando está bem colado nela. De frente no bloco, o personagem para; a exceção continua sendo a bomba congelada pelo Toque Congelante.
+- **⏸️ Animações e efeitos pausam fora da tela:** o que está fora da área visível fica com as animações pausadas; quando a arena ou os efeitos do mapa saem da tela, eles ficam congelados — tudo retoma de onde parou ao voltar.
+- **📖 Ajuda atualizada:** a tela de ajuda explica o joystick flutuante e os novos limites de contorno de quinas.
+
+## V1.7.2 — 27/12/2026
+
+- **⚡ Arena Voltaica — Raio letal e descanso do Robô:** a casa alvo do raio agora é letal para não-Robôs e para o Robô durante o intervalo fixo de 12 s para receber outro raio. Fora desse intervalo, o Robô no alvo ganha Supercharged e entra na contagem; durante a contagem ele é tratado como qualquer outro personagem no raio (alvo mata, adjacente dá Shock). O painel e o botão de habilidade mostram a contagem do raio.
+- **🤖 Robô — Campo de Força:** recarga reduzida de 9 s para 5 s. O escudo sozinho não absorve NUKE (o Robô morre); com Supercharged ativo, o escudo absorve a NUKE, se estilhaça e mantém o Supercharged, sem Atordoamento.
+- **✨ Mais fluidez e ajuda:** efeitos visuais mais leves e textos de ajuda atualizados.
+
+## V1.8.0 — 28/12/2026
+
+- **🗺️ Campos Gramados lançado para todos!** O mapa do campo florido agora está aberto para qualquer sala: escolha **Campos Gramados** nas configurações e jogue entre flores, borboletas e um moinho que gira ao som da trilha própria *"Brisa entre Flores"*. Dois eventos especiais animam a partida:
+  - **🌬️ Rajada de Vento:** de tempos em tempos o vento sopra forte e empurra todo mundo para a esquerda — segure para a direita para resistir ou use paredes, tijolos e bombas como abrigo. O cenário acelera junto, o moinho dispara a girar e a ventania toca até o vento passar. As rajadas ficaram mais frequentes: a primeira chega cedo e as próximas vêm em seguida, uma atrás da outra.
+  - **🦋 Borboleta Ladra de Bombas:** borboletas espertas escolhem um jogador e tentam roubar a bomba comum que ele plantar. Se conseguirem, o pavio pausa e a bomba vai parar em outra casa — bombas nucleares e congeladas elas não pegam. Quanto mais gente na sala, mais borboletas podem entrar em ação; no modo Normal são até 3 botes por rodada.
+- **🔥 Modo Difícil:** o anfitrião agora escolhe entre **Normal** e **Difícil** no lobby. No Difícil, o Raio da Arena Voltaica cai mais cedo e com mais frequência, com atordoamento e lentidão mais fortes; em Campos Gramados, a borboleta vira armadilha — solta a bomba onde a explosão alcança você e fecha suas saídas, fica mais ligeira e, depois de cada travessura, vai embora por um tempo antes de voltar para atacar de novo até o fim da rodada. No Normal, nada disso muda.
+- **❄️ Boneco de Neve mais esperto:** o bot com Toque Congelante agora empurra a bomba congelada para atacar e para abrir caminho quando uma bomba bloqueia a fuga — sem nunca congelar nem empurrar a bomba nuclear.
+- **📜 Histórico completo na ajuda:** o bloco de atualizações ganhou o botão **Ver todas as atualizações**, com a lista de versões para abrir e fechar na hora que quiser.
+- **✨ Ajustes e correções:** pequenos ajustes de comportamento, estabilidade e visual para as partidas ficarem mais gostosas de jogar.
