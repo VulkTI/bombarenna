@@ -63,14 +63,18 @@
   // -------------------------------------------------------------------------
   // Evento especial: contrato de dados (o comportamento fica no servidor)
   // -------------------------------------------------------------------------
-  const EVENT_KINDS = Object.freeze(['voltaic-gem']);
+  const EVENT_KINDS = Object.freeze(['voltaic-gem', 'meadow-gust']);
+  const EVENT_DEFAULT_NAMES = Object.freeze({
+    'voltaic-gem': 'Raio da Arena Voltaica',
+    'meadow-gust': 'Rajada de Vento',
+  });
   const EVENT_TEXT_FIELDS = ['name'];
 
   /** Normaliza o evento especial; devolve null quando o mapa não tem evento. */
   function normalizeEvent(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
     if (!EVENT_KINDS.includes(r.kind)) return null;
-    const base = { kind: r.kind, name: 'Raio da Arena Voltaica' };
+    const base = { kind: r.kind, name: EVENT_DEFAULT_NAMES[r.kind] || r.kind };
     for (const f of EVENT_TEXT_FIELDS) if (typeof r[f] === 'string' && r[f].trim()) base[f] = r[f];
     return base;
   }
@@ -177,27 +181,118 @@
       arena: MEADOW_ARENA,
       lobby: MEADOW_LOBBY,
       match: MEADOW_MATCH,
-      event: null,
+      // Evento especial exclusivo de Campos Gramados: rajadas aleatórias de
+      // vento oeste (direção -1) que empurram os jogadores para a esquerda e
+      // agitam o moinho, as plantas e o cenário (comportamento no servidor).
+      event: normalizeEvent({
+        kind: 'meadow-gust',
+        name: 'Rajada de Vento',
+      }),
       fx: {
         ambient: 'meadow',
         sprites: {
           butterfly: 'fx/butterfly-sheet.webp',
           pollen: 'fx/pollen-sprite.webp',
           windmillRotor: 'fx/windmill-rotor.webp',
+          windmillFlag: 'fx/windmill-flag-sheet.webp',
+          swayWideL: 'fx/meadow-sway-wide-l.webp',
+          swayWideR: 'fx/meadow-sway-wide-r.webp',
+          swayPortrait: 'fx/meadow-sway-portrait.webp',
         },
         // Moinho animado na partida: as velas saíram da arte de partida
-        // (match-ultrawide/match-portrait) e giram no #mapFx. Ancoras em
-        // fração da arte (arte 16:9 na largura, 9:16 no retrato): cx = centro
-        // horizontal, baseY/h = base e altura do moinho; hub = altura do eixo
-        // acima da base (em h); rotor = lado do sprite (em h); speed em rad/s.
+        // (match-ultrawide 2048×864 = 21:9 na largura, match-portrait 1080×1920
+        // = 9:16 no retrato) e giram no #mapFx. Ancoras em fração da arte:
+        // cx = centro horizontal, baseY/h = base e altura do moinho; hub =
+        // altura do eixo acima da base (em h); rotor = lado do sprite (em h);
+        // speed em rad/s.
         windmill: {
           spriteKey: 'windmillRotor',
           hub: 0.855,
           rotor: 1.30,
           speed: 0.8,
           phase0: 0.34,
-          wide: { cx: 0.882, baseY: 0.398, h: 0.228 },
+          wide: { cx: 0.805, baseY: 0.430, h: 0.245 },
           portrait: { cx: 0.775, baseY: 0.2435, h: 0.116 },
+          // Bandeirola do moinho (saiu do JPG): sprite sheet de 12 quadros em
+          // âmbar apontando para a esquerda (vento oeste). attachX/Y = amarra
+          // no mastro em fração do quadro; top = altura da amarra acima da
+          // base do moinho (em h); w/h = quadro em múltiplos de h; fps = loop.
+          flag: {
+            spriteKey: 'windmillFlag',
+            frames: 12,
+            fps: 13,
+            attachX: 0.90,
+            attachY: 0.50,
+            top: 1.344,
+            w: 0.18,
+            h: 0.09,
+          },
+        },
+        // Raios de sol animados no #mapFx (o JPG guarda só o disco/halo do
+        // sol): leque aditivo ancorado no sol em fração da arte (x/y; r = raio
+        // do sol como em paint_sky, em altura da arte; len = comprimento dos
+        // feixes em altura da arte; fade = [v0, v1] onde o alfa do leque
+        // desvanece antes das colinas). rays = [ângulo(rad), sigma(rad),
+        // amplitude] por feixe — mesmo sorteio (seed 21) do antigo god_rays
+        // de scripts/gen-campos-art.py; strength = ganho aditivo do leque;
+        // glow = alfa do halo pulsante do sol.
+        sun: {
+          color: [255, 208, 138],
+          strength: 0.25,
+          glow: 0.11,
+          wide: {
+            x: 0.848, y: 0.070, r: 0.68, len: 0.62, fade: [0.25, 0.35],
+            rays: [
+              [2.5451, 0.0399, 0.811], [1.2648, 0.041, 0.988], [1.8833, 0.0177, 0.973],
+              [2.3506, 0.0215, 0.787], [2.9366, 0.022, 0.905], [2.393, 0.0226, 0.47],
+              [2.8652, 0.0279, 0.637], [2.3138, 0.0324, 0.35], [1.5815, 0.0339, 0.845],
+              [2.2218, 0.032, 0.474], [2.5516, 0.021, 0.82], [2.0202, 0.0374, 0.6],
+              [1.4755, 0.0202, 0.767],
+            ],
+          },
+          portrait: {
+            x: 0.255, y: 0.078, r: 0.36, len: 0.26, fade: [0.145, 0.225],
+            rays: [
+              [2.3371, 0.0443, 0.811], [0.3995, 0.0455, 0.988], [1.3355, 0.0196, 0.973],
+              [2.0428, 0.0239, 0.787], [2.9297, 0.0245, 0.905], [2.107, 0.0251, 0.47],
+              [2.8216, 0.031, 0.637], [1.987, 0.036, 0.35], [0.8787, 0.0376, 0.845],
+              [1.8479, 0.0355, 0.474], [2.347, 0.0234, 0.82],
+            ],
+          },
+        },
+        // Cenário de Campos Gramados (100% no #mapFx, atrás do tabuleiro):
+        // nada de ambiente dentro do canvas da arena. windDir = -1 é vento
+        // oeste (tela: direita → esquerda): riscos de vento, pétalas, pólen e
+        // borboletas viajam para a esquerda e as flores inclinam para a esquerda.
+        // sway = camadas RGBA recortadas da arte (rect [x,y,w,h] em px da arte;
+        // o JPG já recebeu o mesmo grade + véu do CSS) que balançam no MapFx.
+        // butterflies = borboletas voando (x/y/raio/drift em fração da arte;
+        // size em fração da altura da arte; filter = matiz CSS opcional).
+        meadow: {
+          windDir: -1,
+          sway: {
+            wide: [
+              { key: 'swayWideL', rect: [0, 429, 680, 435], phase: 0.0 },
+              { key: 'swayWideR', rect: [1357, 430, 691, 434], phase: 1.37 },
+            ],
+            portrait: [
+              { key: 'swayPortrait', rect: [0, 1161, 1080, 759], phase: 0.0 },
+            ],
+          },
+          butterflies: [
+            { x: 0.175, y: 0.60, rx: 0.030, ry: 0.045, drift: 0.070, size: 0.056, period: 19, phase: 0.00, filter: '' },
+            { x: 0.265, y: 0.76, rx: 0.026, ry: 0.035, drift: 0.060, size: 0.048, period: 23, phase: 0.41, filter: 'hue-rotate(168deg) saturate(1.3) brightness(1.04)' },
+            { x: 0.745, y: 0.74, rx: 0.028, ry: 0.040, drift: 0.065, size: 0.050, period: 21, phase: 0.17, filter: 'hue-rotate(262deg) saturate(1.15) brightness(1.05)' },
+            { x: 0.825, y: 0.58, rx: 0.026, ry: 0.045, drift: 0.060, size: 0.054, period: 25, phase: 0.63, filter: '' },
+            { x: 0.800, y: 0.82, rx: 0.022, ry: 0.030, drift: 0.050, size: 0.042, period: 27, phase: 0.85, filter: 'hue-rotate(320deg) saturate(1.1) brightness(1.06)' },
+          ],
+          butterfliesPortrait: [
+            { x: 0.160, y: 0.640, rx: 0.060, ry: 0.050, drift: 0.100, size: 0.034, period: 19, phase: 0.00, filter: '' },
+            { x: 0.840, y: 0.600, rx: 0.060, ry: 0.050, drift: 0.095, size: 0.033, period: 23, phase: 0.37, filter: 'hue-rotate(168deg) saturate(1.3) brightness(1.04)' },
+            { x: 0.300, y: 0.760, rx: 0.055, ry: 0.045, drift: 0.090, size: 0.030, period: 21, phase: 0.61, filter: 'hue-rotate(262deg) saturate(1.15) brightness(1.05)' },
+            { x: 0.700, y: 0.720, rx: 0.055, ry: 0.045, drift: 0.090, size: 0.032, period: 25, phase: 0.14, filter: '' },
+            { x: 0.500, y: 0.560, rx: 0.080, ry: 0.040, drift: 0.080, size: 0.029, period: 27, phase: 0.83, filter: 'hue-rotate(320deg) saturate(1.1) brightness(1.06)' },
+          ],
         },
       },
     },

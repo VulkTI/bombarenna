@@ -5,13 +5,14 @@ Arte propria do mapa Campos Gramados (4 JPGs) -- 100% procedural, deterministica
 Saida em public/assets/maps/campos-gramados/:
     thumb.jpg           640x400   (<= 90 KB)
     lobby-bg.jpg        1920x1080 (<= 450 KB)
-    match-ultrawide.jpg 2560x1440 (<= 650 KB)
+    match-ultrawide.jpg 2048x864  (<= 650 KB, 21:9)
     match-portrait.jpg  1080x1920 (<= 450 KB)
-    fx/windmill-rotor.webp 1024x1024 RGBA (rotor do moinho animado na partida)
+    fx/windmill-rotor.webp      1024x1024 RGBA (rotor do moinho animado na partida)
+    fx/windmill-flag-sheet.webp 12x(144x72) RGBA (bandeirola do moinho, 12 quadros)
 Pre-visualizacoes em %TEMP%\\opencode\\campo-preview\\.
 
 Uso:
-    py scripts/gen-campos-art.py [all|thumb|lobby|wide|portrait|rotor] [--crops]
+    py scripts/gen-campos-art.py [all|thumb|lobby|wide|portrait|rotor|flag] [--crops]
 
 Estilo: ilustracao painterly de hora dourada (conto de fadas): ceu dramatico
 com nuvens volumetricas, colinas em camadas com nevoa, moinho de pedra, carvalho
@@ -241,6 +242,40 @@ class Canvas:
         else:
             sub[:] = sub * (1.0 - f) + np.array(color, np.float32)[None, None, :] * f
         np.clip(sub, 0, 255, out=sub)
+
+
+class RgbaCanvas:
+    """Canvas transparente (RGB + alfa) para camadas de FX recortadas da arte.
+
+    Aceita os mesmos `over(img, x0, y0, opacity)` das Layers (flores, folhas,
+    tufos) usando composicao src-over padrao sobre fundo transparente.
+    """
+
+    def __init__(self, W, H):
+        self.W, self.H = int(W), int(H)
+        self.rgb = np.zeros((self.H, self.W, 3), np.float32)
+        self.a = np.zeros((self.H, self.W), np.float32)  # 0..255
+
+    def over(self, img, x0=0, y0=0, opacity=1.0):
+        arr = np.asarray(img, np.float32)
+        if arr.ndim == 2:
+            arr = np.repeat(arr[:, :, None], 3, axis=2)
+        x0, y0 = int(round(x0)), int(round(y0))
+        h, w = arr.shape[:2]
+        xs0, ys0 = max(0, -x0), max(0, -y0)
+        xs1, ys1 = min(w, self.W - x0), min(h, self.H - y0)
+        if xs1 <= xs0 or ys1 <= ys0:
+            return
+        sub = arr[ys0:ys1, xs0:xs1]
+        src_a = sub[..., 3] / 255.0 * opacity
+        da = self.a[y0 + ys0:y0 + ys1, x0 + xs0:x0 + xs1] / 255.0
+        out_a = src_a + da * (1.0 - src_a)
+        nz = out_a > 1e-5
+        dst = self.rgb[y0 + ys0:y0 + ys1, x0 + xs0:x0 + xs1]
+        num = sub[..., :3] * src_a[..., None] + dst * (da * (1.0 - src_a))[..., None]
+        safe = np.where(nz, out_a, 1.0)
+        dst[:] = np.where(nz[..., None], num / safe[..., None], dst)
+        self.a[y0 + ys0:y0 + ys1, x0 + xs0:x0 + xs1] = np.clip(out_a * 255.0, 0, 255)
 
 
 class Layer:
@@ -1230,11 +1265,13 @@ def draw_windmill_rotor(L, hub, H, rot=0.34, sun_right=True, rng=None):
         lell(L, hub[0] + math.cos(a_) * hr * 0.72 - 0.002 * H, hub[1] + math.sin(a_) * hr * 0.72 - 0.002 * H, 0.0035 * H, 0.0035 * H, (210, 180, 150))
 
 
-def draw_windmill(cv, cx, base_y, H, rot=0.36, sun_right=True, seed=1, shadow=True, blades=True):
+def draw_windmill(cv, cx, base_y, H, rot=0.36, sun_right=True, seed=1, shadow=True, blades=True, flag=True):
     """Moinho de pedra com capuz de colmo, galeria de madeira, janelas acesas e 4 velas em trelica.
 
     `blades=False` deixa a torre solida sem as velas/cubo: usado na arte de
     partida, onde o rotor e animado no cliente (fx/windmill-rotor.webp).
+    `flag=False` deixa o mastro sem a bandeirola: na arte de partida ela e o
+    sprite sheet animado no cliente (fx/windmill-flag-sheet.webp, vento oeste).
     """
     rng = random.Random(seed)
     sgn = 1.0 if sun_right else -1.0
@@ -1412,15 +1449,16 @@ def draw_windmill(cv, cx, base_y, H, rot=0.36, sun_right=True, seed=1, shadow=Tr
     lell(D, cx - sgn * 0.008 * H, cap_apex_y + 0.001 * H, 0.016 * H, 0.016 * H, (255, 214, 112))
     lell(D, cx - sgn * 0.012 * H, cap_apex_y - 0.006 * H, 0.007 * H, 0.007 * H, (255, 246, 208))
     # bandeirola âmbar esvoaçando (para o lado oposto ao sol/vento)
-    wd = -sgn
-    f0 = (cx, cap_apex_y - 0.078 * H)
-    f1 = (cx + wd * 0.115 * H, cap_apex_y - 0.070 * H + 0.006 * H)
-    f2 = (cx + wd * 0.085 * H, cap_apex_y - 0.048 * H)
-    f3 = (cx + wd * 0.115 * H, cap_apex_y - 0.020 * H + 0.004 * H)
-    f4 = (cx, cap_apex_y - 0.040 * H)
-    lpoly(D, [f0, ((f0[0] + f1[0]) * 0.5, f0[1] - 0.012 * H), f1, f2, f3, ((f0[0] + f3[0]) * 0.5, (f0[1] + f3[1]) * 0.5 + 0.006 * H), f4], (232, 132, 64))
-    lpoly(D, [f0, ((f0[0] + f1[0]) * 0.5, f0[1] - 0.012 * H), f1, ((f1[0] + f3[0]) * 0.5, (f1[1] + f3[1]) * 0.5), f4], (255, 190, 96))
-    lline(D, [(f0[0] + wd * 0.02 * H, f0[1] - 0.004 * H), (cx + wd * 0.10 * H, cap_apex_y - 0.046 * H)], (255, 226, 150), 0.006 * H, alpha=180, caps=False)
+    if flag:
+        wd = -sgn
+        f0 = (cx, cap_apex_y - 0.078 * H)
+        f1 = (cx + wd * 0.115 * H, cap_apex_y - 0.070 * H + 0.006 * H)
+        f2 = (cx + wd * 0.085 * H, cap_apex_y - 0.048 * H)
+        f3 = (cx + wd * 0.115 * H, cap_apex_y - 0.020 * H + 0.004 * H)
+        f4 = (cx, cap_apex_y - 0.040 * H)
+        lpoly(D, [f0, ((f0[0] + f1[0]) * 0.5, f0[1] - 0.012 * H), f1, f2, f3, ((f0[0] + f3[0]) * 0.5, (f0[1] + f3[1]) * 0.5 + 0.006 * H), f4], (232, 132, 64))
+        lpoly(D, [f0, ((f0[0] + f1[0]) * 0.5, f0[1] - 0.012 * H), f1, ((f1[0] + f3[0]) * 0.5, (f1[1] + f3[1]) * 0.5), f4], (255, 190, 96))
+        lline(D, [(f0[0] + wd * 0.02 * H, f0[1] - 0.004 * H), (cx + wd * 0.10 * H, cap_apex_y - 0.046 * H)], (255, 226, 150), 0.006 * H, alpha=180, caps=False)
 
     # ---- galeria de madeira ----
     deck_top = gal_y
@@ -1683,6 +1721,88 @@ def build_windmill_rotor(px=ROTOR_PX, span=ROTOR_SPAN, rot=ROTOR_ROT, sun_right=
     return Image.fromarray(out.astype(np.uint8), 'RGBA')
 
 
+# ---------------------------------------------------------------------------
+# Bandeirola do moinho (sprite sheet transparente para animacao no cliente)
+# ---------------------------------------------------------------------------
+FLAG_FRAMES = 12                 # quadros do loop (uma volta completa da onda)
+FLAG_FW, FLAG_FH = 144, 72       # px por quadro (2:1)
+FLAG_SPAN = 0.18                 # largura do quadro em multiplos de H (altura do moinho)
+FLAG_ANCHOR = (0.90, 0.50)       # amarra no mastro (x, y em fracao do quadro)
+FLAG_LEN = 0.132                 # comprimento da bandeirola (em H)
+FLAG_H0, FLAG_H1 = 0.021, 0.015  # meia-altura no mastro e na ponta (em H)
+FLAG_WAVE = 0.012                # amplitude da onda (em H)
+# mesmo grade + veu do CSS da arte de partida na altura do moinho (topo ~0.25)
+FLAG_GRADE = dict(contrast=0.085, sat=1.12, warm=0.03, vignette=0.0, scrim_top=0.25, scrim_bot=0.25)
+
+
+def draw_flag_frame(L, ax, ay, Hm, phase, length=FLAG_LEN, h0=FLAG_H0, h1=FLAG_H1, wave=FLAG_WAVE, sgn=-1.0):
+    """Bandeirola ambar em asa de andorinha, apontando para a esquerda (sgn=-1 = vento oeste).
+
+    `ax, ay` = amarra no mastro (px de L); `Hm` = altura do moinho na mesma
+    unidade (as medidas sao em multiplos de Hm); `phase` em voltas (0..1) faz a
+    onda viajar do mastro para a ponta. Metade superior (lado do sol) mais
+    clara, inferior mais escura, com brilho acompanhando as cristas da onda.
+    """
+    n = 18
+    top, mid, bot, wv_s = [], [], [], []
+    for k in range(n + 1):
+        s = k / float(n)
+        ph = TAU * (s * 1.15 - phase)
+        wv = math.sin(ph) * (s ** 1.1)
+        wv_s.append(math.sin(ph))
+        x = ax + sgn * (s * length * Hm - (1.0 - math.cos(ph)) * 0.004 * Hm * s)
+        cy = ay + (wave * wv - 0.005 * s * s) * Hm
+        hh = (h0 + (h1 - h0) * (s ** 0.8)) * Hm
+        tilt = sgn * 0.005 * Hm * math.cos(ph) * (s ** 0.7)
+        top.append((x + tilt, cy - hh))
+        mid.append((x, cy))
+        bot.append((x - tilt, cy + hh))
+    ni = int(round(n * 0.70))
+    N_ = mid[ni]
+    TU, TL = top[-1], bot[-1]
+
+    def lerp2(p, q, t):
+        return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+
+    for k in range(n):
+        sm = (k + 0.5) / float(n)
+        t = 0.5 + 0.5 * wv_s[k] * (sm ** 0.6)
+        cu = mixc((236, 156, 72), (255, 206, 114), t)
+        cl = mixc((202, 102, 50), (246, 150, 76), t)
+        if k < ni:
+            lpoly(L, [top[k], top[k + 1], mid[k + 1], mid[k]], cu)
+            lpoly(L, [mid[k], mid[k + 1], bot[k + 1], bot[k]], cl)
+        else:
+            f0_, f1_ = (k - ni) / float(n - ni), (k + 1 - ni) / float(n - ni)
+            lpoly(L, [top[k], top[k + 1], lerp2(N_, TU, f1_), lerp2(N_, TU, f0_)], cu)
+            lpoly(L, [lerp2(N_, TL, f0_), lerp2(N_, TL, f1_), bot[k + 1], bot[k]], cl)
+    # vinco central (separa as duas faces) e brilho na crista superior
+    lline(L, mid[:ni + 1], (186, 92, 48), 0.0018 * Hm, alpha=110, caps=False)
+    ridge = [(x, cy - (h0 + (h1 - h0) * ((k / float(n)) ** 0.8)) * Hm * 0.38)
+             for k, (x, cy) in enumerate(mid[:ni + 1]) if k >= 1]
+    lline(L, ridge, (255, 230, 158), 0.0038 * Hm, alpha=165, caps=False)
+
+
+def build_windmill_flag(frames=FLAG_FRAMES, fw=FLAG_FW, fh=FLAG_FH, span=FLAG_SPAN):
+    """Gera o sprite sheet horizontal da bandeirola (frames quadros de fw x fh).
+
+    O quadro tem `span` de largura em multiplos de H do moinho (H = altura do
+    moinho na arte); a amarra no mastro fica em FLAG_ANCHOR do quadro. Cada
+    quadro recebe o grade de finish_overlay_rgba() + veu fixo de 0.25 (altura
+    do moinho na partida), para casar de cor com o JPG quando desenhado no #mapFx.
+    """
+    Hm = fw / span
+    ax, ay = FLAG_ANCHOR[0] * fw, FLAG_ANCHOR[1] * fh
+    sheet = Image.new('RGBA', (fw * frames, fh), (0, 0, 0, 0))
+    for f in range(frames):
+        L = Layer(fw, fh, ss=4, bbox=(0, 0, fw, fh))
+        draw_flag_frame(L, ax, ay, Hm, f / float(frames))
+        ov = RgbaCanvas(fw, fh)
+        ov.over(L.finish())
+        sheet.paste(finish_overlay_rgba(ov, **FLAG_GRADE), (f * fw, 0))
+    return sheet
+
+
 def save_webp_alpha(img, rel, quality=92):
     path = os.path.join(OUT, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1694,6 +1814,79 @@ def save_webp_alpha(img, rel, quality=92):
     prev.thumbnail((900, 900), Image.LANCZOS)
     prev.save(os.path.join(PREVIEW, os.path.basename(rel).replace('.webp', '.jpg')), 'JPEG', quality=88)
     return path
+
+
+# ---------------------------------------------------------------------------
+# Camadas de flores que balancam (#mapFx): RGBA recortado da arte base.
+# A camada recebe o mesmo gradiente de cor do finish_image() da partida e o veu
+# escuro que o CSS joga sobre o fundo (.map-bg::after: rgba(4,6,18) de 0.22 no
+# topo a 0.50 na base), para casar com o JPG quando desenhada acima do veu.
+# ---------------------------------------------------------------------------
+def finish_overlay_rgba(ov, contrast=0.09, sat=1.13, warm=0.03, vignette=0.15, vig_cy=0.50,
+                        shadow_tint=(0.90, 1.02, 1.08), high_tint=(1.05, 1.00, 0.93),
+                        lift=(0.004, 0.009, 0.012), scrim_top=0.22, scrim_bot=0.50, alpha_thr=0.004):
+    arr = np.clip(ov.rgb.astype(np.float32) / 255.0, 0.0, 1.0)
+    H, W = arr.shape[:2]
+    if contrast > 0:
+        s = arr * arr * (3.0 - 2.0 * arr)
+        arr = arr * (1.0 - contrast) + s * contrast
+    lum = np.clip(arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722, 0.0, 1.0)
+    m = smoothstep(0.08, 0.78, lum)[..., None]
+    st = np.array(shadow_tint, np.float32)[None, None, :]
+    ht = np.array(high_tint, np.float32)[None, None, :]
+    arr = arr * (st * (1.0 - m) + ht * m)
+    if sat != 1.0:
+        lum = (arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722)[..., None]
+        arr = lum + (arr - lum) * sat
+    if warm != 0.0:
+        arr[..., 0] *= (1.0 + warm * 0.65)
+        arr[..., 1] *= (1.0 + warm * 0.15)
+        arr[..., 2] *= (1.0 - warm * 0.75)
+    arr = arr + np.array(lift, np.float32)[None, None, :] * (1.0 - np.clip(arr, 0, 1))
+    if vignette > 0:
+        yy = (np.arange(H, dtype=np.float32) + 0.5) / H
+        xx = (np.arange(W, dtype=np.float32) + 0.5) / W
+        dx = (xx[None, :] - 0.5) / 0.5
+        dy = (yy[:, None] - vig_cy) / 0.5
+        d = np.sqrt(dx * dx * 0.82 + dy * dy) / 1.25
+        arr = arr * (1.0 - vignette * smoothstep(0.42, 1.08, d) ** 1.6)[..., None]
+    arr = np.clip(arr, 0.0, 1.0)
+    # veu do CSS na tela de jogo (por linha: topo 0.22 -> base 0.50)
+    yv = (np.arange(H, dtype=np.float32) + 0.5) / H
+    sa = (scrim_top + (scrim_bot - scrim_top) * np.clip(yv, 0.0, 1.0))[:, None, None]
+    sc = np.array((4, 6, 18), np.float32) / 255.0
+    arr = arr * (1.0 - sa) + sc[None, None, :] * sa
+    a = np.clip(ov.a / 255.0, 0.0, 1.0)
+    a = np.where(a < alpha_thr, 0.0, a)
+    out = np.empty((H, W, 4), np.uint8)
+    out[..., :3] = np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    out[..., 3] = np.clip(a * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, 'RGBA')
+
+
+def crop_overlay(img, pad=4):
+    """Recorta um RGBA para a caixa justa do canal alfa; devolve (img, (x, y, w, h) na arte)."""
+    a = np.asarray(img.getchannel('A'))
+    ys, xs = np.where(a > 1)
+    if len(xs) == 0:
+        return None, None
+    H, W = a.shape
+    x0 = max(0, int(xs.min()) - pad)
+    y0 = max(0, int(ys.min()) - pad)
+    x1 = min(W, int(xs.max()) + 1 + pad)
+    y1 = min(H, int(ys.max()) + 1 + pad)
+    return img.crop((x0, y0, x1, y1)), [x0, y0, x1 - x0, y1 - y0]
+
+
+def save_sway_layer(ov, rel, grade, pad=4, quality=92):
+    """Finaliza uma camada RgbaCanvas, recorta e salva WebP; devolve o rect [x,y,w,h] na arte."""
+    full = finish_overlay_rgba(ov, **grade)
+    crop, rect = crop_overlay(full, pad=pad)
+    if crop is None:
+        return None
+    save_webp_alpha(crop, rel, quality=quality)
+    print('  rect %-28s %s' % (os.path.basename(rel), rect))
+    return rect
 
 
 # ===========================================================================
@@ -3482,19 +3675,24 @@ def draw_big_leaves(cv, items, seed=1, ss=2, bbox=None):
     L.put(cv)
 
 
-def draw_flower_bed(cv, items, sun_right=True, seed=1, ss=2, shadows=True, bbox=None):
+def draw_flower_bed(cv, items, sun_right=True, seed=1, ss=2, shadows=True, bbox=None, shadows_only=False, shadow_cv=None):
     """items: [(fn, x, y, s, kwargs)]"""
     if not items:
         return
     rng = random.Random(seed)
     sgn = 1.0 if sun_right else -1.0
     if shadows:
+        # As sombras ficam sempre na arte base (shadow_cv quando as flores vao
+        # para uma camada de FX transparente), para continuarem ancoradas no chao.
+        scv = shadow_cv if shadow_cv is not None else cv
         for (fn, x, y, s, kw) in items:
             k = kw.get('shadow', 1.0)
             if k <= 0:
                 continue
             tall = kw.get('_tall', 1.0)
-            cv.blob(x - sgn * s * 0.9 * tall, y + s * 0.16, s * 1.6, s * 0.55, (0, 0, 0), 0.36 * k, 1.35, 'mul', tint=(0.43, 0.55, 0.64), spread=1.65)
+            scv.blob(x - sgn * s * 0.9 * tall, y + s * 0.16, s * 1.6, s * 0.55, (0, 0, 0), 0.36 * k, 1.35, 'mul', tint=(0.43, 0.55, 0.64), spread=1.65)
+    if shadows_only:
+        return
     if bbox is None:
         xs = [it[1] for it in items]
         ys = [it[2] for it in items]
@@ -4036,237 +4234,288 @@ def build_lobby():
 
 
 # ===========================================================================
-# CENA: MATCH ULTRAWIDE 2560x1440 (centro liso para o tabuleiro)
+# CENA: MATCH ULTRAWIDE 2048x864 (21:9, mesmo padrao da Arena Voltaica)
+# Centro liso para o tabuleiro; herois nas laterais visiveis em 16:9
+# (0,125..0,875 da arte) e cenario extra nas pontas para monitores 21:9.
+# As flores do canto inferior viram camadas RGBA animadas no #mapFx
+# (fx/meadow-sway-wide-l.webp / -r.webp) e as borboletas saem da arte
+# (passam a voar no cenario pelo MapFx).
 # ===========================================================================
+WIDE_GRADE = dict(contrast=0.085, sat=1.12, warm=0.03, vignette=0.15, vig_cy=0.50)
+PORTRAIT_GRADE = dict(contrast=0.085, sat=1.12, warm=0.03, vignette=0.20, vig_cy=0.52)
+
+
 def build_wide():
-    W, H, S = 2560, 1440, 2
+    W, H, S = 2048, 864, 2
     cv = Canvas(W, H, (16, 44, 80))
     rng = random.Random(3901)
-    sun_u, sun_v = 0.880, 0.100
-    sx, sy = paint_sky(cv, 0.40, sun_u, sun_v, sun_r=0.62, seed=1)
+    sun_u, sun_v = 0.848, 0.070
+    sx, sy = paint_sky(cv, 0.385, sun_u, sun_v, sun_r=0.68, seed=1)
 
     # cirros
-    cirrus(cv, sx, sy, 0.245, 0.060, 0.55 * W, 0.095 * H, seed=3, color=(255, 208, 218), color2=(255, 166, 168), op=0.55, stretch=1.3)
-    cirrus(cv, sx, sy, 0.50, 0.042, 0.40 * W, 0.060 * H, seed=4, color=(255, 232, 206), color2=(255, 188, 150), op=0.52, stretch=1.1, warm=0.5)
-    cirrus(cv, sx, sy, 0.72, 0.165, 0.26 * W, 0.055 * H, seed=5, color=(255, 236, 190), color2=(255, 190, 118), op=0.6, stretch=1.0, warm=0.9)
-    cirrus(cv, sx, sy, 0.40, 0.262, 0.42 * W, 0.040 * H, seed=6, color=(255, 224, 190), color2=(255, 170, 128), op=0.46, stretch=1.6, warm=0.4)
+    cirrus(cv, sx, sy, 0.240, 0.070, 0.50 * W, 0.110 * H, seed=3, color=(255, 208, 218), color2=(255, 166, 168), op=0.55, stretch=1.3)
+    cirrus(cv, sx, sy, 0.490, 0.050, 0.36 * W, 0.070 * H, seed=4, color=(255, 232, 206), color2=(255, 188, 150), op=0.52, stretch=1.1, warm=0.5)
+    cirrus(cv, sx, sy, 0.700, 0.185, 0.24 * W, 0.064 * H, seed=5, color=(255, 236, 190), color2=(255, 190, 118), op=0.6, stretch=1.0, warm=0.9)
+    cirrus(cv, sx, sy, 0.400, 0.292, 0.40 * W, 0.046 * H, seed=6, color=(255, 224, 190), color2=(255, 170, 128), op=0.46, stretch=1.6, warm=0.4)
 
     # cumulos
-    cumulus(cv, sx, sy, 0.455, 0.090, 0.135 * W, 0.058 * H, seed=11, tone=0.36, op=0.82, lumps=16, base_fill=7, rim=0.7, haze=0.18)
-    cumulus(cv, sx, sy, 0.660, 0.072, 0.12 * W, 0.050 * H, seed=12, tone=0.58, op=0.86, lumps=15, base_fill=7, rim=0.85, haze=0.14)
-    cumulus(cv, sx, sy, 0.095, 0.185, 0.30 * W, 0.150 * H, seed=13, tone=0.50, op=0.96, lumps=30, base_fill=14, rim=0.85, haze=0.04, warm_glow=0.45)
-    cumulus(cv, sx, sy, 0.012, 0.265, 0.15 * W, 0.085 * H, seed=14, tone=0.60, op=0.94, lumps=18, base_fill=9, rim=0.85, haze=0.05)
-    cumulus(cv, sx, sy, 0.975, 0.215, 0.19 * W, 0.105 * H, seed=15, tone=1.0, op=0.96, lumps=22, base_fill=10, rim=1.0, warm_glow=1.0, haze=0.0)
-    cumulus(cv, sx, sy, 0.315, 0.238, 0.155 * W, 0.058 * H, seed=16, tone=0.80, op=0.88, lumps=18, base_fill=8, rim=0.9, warm_glow=0.7, haze=0.10)
-    cumulus(cv, sx, sy, 0.585, 0.272, 0.135 * W, 0.036 * H, seed=17, tone=0.86, op=0.80, lumps=14, base_fill=7, rim=0.9, warm_glow=0.8, haze=0.12)
-    cirrus(cv, sx, sy, 0.48, 0.300, 0.42 * W, 0.032 * H, seed=7, color=(255, 226, 178), color2=(255, 170, 120), op=0.50, stretch=2.0, warm=0.6)
-    cirrus(cv, sx, sy, 0.79, 0.288, 0.24 * W, 0.030 * H, seed=8, color=(255, 222, 160), color2=(255, 150, 100), op=0.48, stretch=1.9, warm=0.9)
-    god_rays(cv, sx, sy, 0.52 * H, strength=0.25, seed=21, n_rays=13, a0=1.10, a1=2.95, width=0.036, color=(255, 208, 138))
-    draw_birds(cv, [(0.305, 0.090, 7.6, -0.12, 0.95), (0.342, 0.066, 6.0, 0.06, 0.80), (0.272, 0.060, 5.0, -0.2, 0.7),
-                    (0.382, 0.098, 4.6, 0.12, 0.9), (0.246, 0.100, 4.0, -0.05, 0.8), (0.545, 0.128, 4.2, 0.1, 0.85),
-                    (0.572, 0.108, 3.4, -0.1, 0.8), (0.69, 0.045, 4.0, 0.08, 0.85)], color=(48, 40, 62))
+    cumulus(cv, sx, sy, 0.430, 0.092, 0.145 * W, 0.074 * H, seed=11, tone=0.36, op=0.82, lumps=16, base_fill=7, rim=0.7, haze=0.18)
+    cumulus(cv, sx, sy, 0.612, 0.078, 0.125 * W, 0.064 * H, seed=12, tone=0.58, op=0.86, lumps=15, base_fill=7, rim=0.85, haze=0.14)
+    cumulus(cv, sx, sy, 0.075, 0.195, 0.255 * W, 0.185 * H, seed=13, tone=0.50, op=0.96, lumps=30, base_fill=14, rim=0.85, haze=0.04, warm_glow=0.45)
+    cumulus(cv, sx, sy, -0.005, 0.285, 0.130 * W, 0.105 * H, seed=14, tone=0.60, op=0.94, lumps=18, base_fill=9, rim=0.85, haze=0.05)
+    cumulus(cv, sx, sy, 0.982, 0.232, 0.175 * W, 0.130 * H, seed=15, tone=1.0, op=0.96, lumps=22, base_fill=10, rim=1.0, warm_glow=1.0, haze=0.0)
+    cumulus(cv, sx, sy, 0.290, 0.250, 0.140 * W, 0.072 * H, seed=16, tone=0.80, op=0.88, lumps=18, base_fill=8, rim=0.9, warm_glow=0.7, haze=0.10)
+    cumulus(cv, sx, sy, 0.548, 0.292, 0.120 * W, 0.050 * H, seed=17, tone=0.86, op=0.80, lumps=14, base_fill=7, rim=0.9, warm_glow=0.8, haze=0.12)
+    cirrus(cv, sx, sy, 0.470, 0.318, 0.40 * W, 0.038 * H, seed=7, color=(255, 226, 178), color2=(255, 170, 120), op=0.50, stretch=2.0, warm=0.6)
+    cirrus(cv, sx, sy, 0.705, 0.308, 0.22 * W, 0.036 * H, seed=8, color=(255, 222, 160), color2=(255, 150, 100), op=0.48, stretch=1.9, warm=0.9)
+    # raios de sol: animados aditivamente no #mapFx (fx.sun em shared/maps.js);
+    # o JPG guarda so o disco/halo do sol pintado em paint_sky().
+    draw_birds(cv, [(0.300, 0.105, 5.0, -0.12, 0.95), (0.334, 0.082, 4.0, 0.06, 0.80), (0.270, 0.074, 3.3, -0.2, 0.7),
+                    (0.372, 0.112, 3.0, 0.12, 0.9), (0.245, 0.112, 2.7, -0.05, 0.8), (0.520, 0.140, 2.9, 0.1, 0.85),
+                    (0.548, 0.122, 2.3, -0.1, 0.8), (0.668, 0.062, 2.7, 0.08, 0.85)], color=(48, 40, 62))
 
     # ---- colinas distantes (faixa fina no horizonte) ----
-    crest_far = make_crest(W, 0.298, waves=[(0.006, 1.25, 0.4), (0.003, 2.9, 1.1)], bumps=[(0.18, 0.14, 0.022), (0.60, 0.15, 0.028), (0.86, 0.10, 0.032)])
+    crest_far = make_crest(W, 0.326, waves=[(0.006, 1.25, 0.4), (0.003, 2.9, 1.1)],
+                           bumps=[(0.16, 0.13, 0.020), (0.50, 0.16, 0.024), (0.82, 0.09, 0.030)])
     paint_hill(cv, crest_far, [(0.24, (126, 162, 180)), (0.29, (104, 152, 162)), (0.34, (88, 142, 134))], seed=31, sun_u=sun_u,
                tex=dict(amp=0.30, px=0.05, oct=4), tex_stops=[(0.0, (68, 120, 148)), (0.5, (104, 154, 158)), (1.0, (166, 196, 164))],
                rim_color=(255, 232, 184), rim_strength=0.62, rim_w=0.0026, lit=0.40, shade_amt=0.24,
                fields=dict(amp=0.66, cw=0.068, ch=0.024, palette=FIELD_PAL, rows=0.7, hedge=0.42, soft=0.7, t0=0.003, t1=0.014, rim_fade=0.005),
                haze=(0.010, 0.05, (255, 222, 184), 0.26))
     far_trees = []
-    for (u, hh_) in [(0.105, 0.022), (0.125, 0.027), (0.145, 0.021), (0.360, 0.022), (0.385, 0.027), (0.410, 0.021),
-                     (0.635, 0.023), (0.655, 0.027), (0.675, 0.020), (0.925, 0.024), (0.945, 0.028)]:
-        far_trees.append((u * W, crest_at(crest_far, u) * H + 0.004 * H, hh_ * H, 'round' if rng.random() < 0.6 else 'poplar'))
+    for (u, hh_) in [(0.075, 0.022), (0.095, 0.027), (0.115, 0.021), (0.345, 0.022), (0.370, 0.027), (0.395, 0.021),
+                     (0.565, 0.023), (0.585, 0.027), (0.605, 0.020), (0.690, 0.022), (0.712, 0.026),
+                     (0.905, 0.024), (0.928, 0.028), (0.952, 0.022)]:
+        far_trees.append((u * W, crest_at(crest_far, u) * H + 0.005 * H, hh_ * H, 'round' if rng.random() < 0.6 else 'poplar'))
     draw_small_trees(cv, far_trees, seed=41, sun_right=True, ss=2)
 
-    crest_mf = make_crest(W, 0.322, waves=[(0.008, 0.95, 2.1), (0.0035, 2.4, 0.2)], bumps=[(0.32, 0.15, 0.016), (0.62, 0.13, 0.018), (0.92, 0.10, 0.024), (0.06, 0.12, 0.02)])
+    crest_mf = make_crest(W, 0.350, waves=[(0.008, 0.95, 2.1), (0.0035, 2.4, 0.2)],
+                          bumps=[(0.27, 0.14, 0.014), (0.56, 0.12, 0.016), (0.90, 0.09, 0.022), (0.045, 0.11, 0.018)])
     paint_hill(cv, crest_mf, [(0.29, (156, 180, 122)), (0.33, (120, 164, 104)), (0.37, (92, 146, 98))], seed=32, sun_u=sun_u,
                tex=dict(amp=0.20, px=0.08, oct=4), lit=0.36, shade_amt=0.18, rim_color=(255, 236, 170), rim_strength=0.60, rim_w=0.0026,
                fields=dict(amp=0.88, cw=0.105, ch=0.040, palette=FIELD_PAL, rows=1.0, hedge=0.46, soft=0.8, t0=0.003, t1=0.012, fade=0.08, rim_fade=0.006),
                haze=(0.05, 0.07, (255, 226, 184), 0.20))
-    paint_mist(cv, 0.344, 0.006, color=(255, 230, 190), strength=0.34, seed=33, feathers=2, cells=4)
+    paint_mist(cv, 0.373, 0.007, color=(255, 230, 190), strength=0.34, seed=33, feathers=2, cells=4)
 
     # ---- prado principal ----
-    crest_fg = make_crest(W, 0.350, waves=[(0.008, 1.05, 1.3), (0.0035, 2.6, 0.4)],
-                          bumps=[(0.885, 0.11, 0.072), (0.075, 0.10, 0.046), (0.56, 0.24, 0.014)], dents=[(0.43, 0.14, 0.010)])
-    paint_meadow(cv, crest_fg, [(0.34, (118, 168, 86)), (0.44, (96, 156, 80)), (0.58, (76, 144, 76)), (0.74, (58, 128, 70)), (0.90, (44, 112, 64)), (1.0, (36, 98, 60))],
-                 seed=51, tex_amp=0.075, tex_px=0.0047, patch_amp=0.20, patch_px=0.155,
+    crest_fg = make_crest(W, 0.382, waves=[(0.008, 1.05, 1.3), (0.0035, 2.6, 0.4)],
+                          bumps=[(0.815, 0.085, 0.048), (0.140, 0.090, 0.044), (0.50, 0.22, 0.010)], dents=[(0.42, 0.12, 0.008)])
+    paint_meadow(cv, crest_fg, [(0.36, (118, 168, 86)), (0.46, (96, 156, 80)), (0.60, (76, 144, 76)), (0.75, (58, 128, 70)), (0.90, (44, 112, 64)), (1.0, (36, 98, 60))],
+                 seed=51, tex_amp=0.075, tex_px=0.0062, patch_amp=0.20, patch_px=0.200,
                  patch_stops=[(0.0, (40, 108, 82)), (0.42, (68, 138, 78)), (0.72, (100, 158, 80)), (1.0, (160, 176, 88))],
-                 stripes=dict(vx=0.50, vy=0.355, n=34, amp=0.030, phase=0.4),
-                 pools=[(0.42, 0.60, 0.15, 0.09, (72, 64, 16), 0.36), (0.60, 0.78, 0.13, 0.08, (72, 64, 16), 0.34),
-                        (0.34, 0.84, 0.11, 0.07, (48, 56, 14), 0.28), (0.52, 0.46, 0.10, 0.05, (72, 64, 16), 0.22)],
-                 shade_pools=[(0.235, 0.52, 0.075, 0.10, 0.30), (0.775, 0.50, 0.070, 0.09, 0.28), (0.24, 0.90, 0.08, 0.07, 0.22),
-                              (0.76, 0.90, 0.08, 0.07, 0.22), (0.50, 1.02, 0.30, 0.05, 0.24), (0.10, 0.68, 0.07, 0.08, 0.32),
-                              (0.90, 0.66, 0.07, 0.08, 0.30)],
+                 stripes=dict(vx=0.50, vy=0.390, n=34, amp=0.030, phase=0.4),
+                 pools=[(0.42, 0.62, 0.15, 0.09, (72, 64, 16), 0.36), (0.60, 0.79, 0.13, 0.08, (72, 64, 16), 0.34),
+                        (0.34, 0.86, 0.11, 0.07, (48, 56, 14), 0.28), (0.52, 0.48, 0.10, 0.05, (72, 64, 16), 0.22)],
+                 shade_pools=[(0.215, 0.60, 0.075, 0.10, 0.30), (0.790, 0.58, 0.070, 0.09, 0.28), (0.19, 0.93, 0.08, 0.07, 0.22),
+                              (0.81, 0.93, 0.08, 0.07, 0.22), (0.50, 1.03, 0.30, 0.05, 0.24), (0.08, 0.70, 0.07, 0.08, 0.32),
+                              (0.93, 0.68, 0.07, 0.08, 0.30)],
                  bottom_dark=0.15)
 
     # ---- lago e caminho (lado esquerdo) ----
-    paint_pond(cv, 0.185 * W, 0.336 * H, 0.042 * W, 0.0125 * H, seed=35, sun=(sun_u, sun_v), sparkle=1.3, bank=(72, 118, 84))
-    _long_road(cv, W, H, [(0.172, 0.630, 0.005), (0.166, 0.700, 0.011), (0.150, 0.780, 0.022), (0.124, 0.870, 0.038),
-                          (0.094, 0.950, 0.055), (0.070, 1.030, 0.072)], seed=61, base_dirt=(160, 122, 84))
-    draw_reeds(cv, 0.232 * W, 0.348 * H, 0.022 * H, seed=38, n=4)
-    draw_reeds(cv, 0.142 * W, 0.352 * H, 0.022 * H, seed=39, n=4)
+    paint_pond(cv, 0.190 * W, 0.360 * H, 0.040 * W, 0.0155 * H, seed=35, sun=(sun_u, sun_v), sparkle=1.3, bank=(72, 118, 84))
+    _long_road(cv, W, H, [(0.236, 0.675, 0.005), (0.230, 0.735, 0.010), (0.212, 0.795, 0.019), (0.190, 0.860, 0.030),
+                          (0.170, 0.930, 0.046), (0.150, 1.010, 0.064)], seed=61, base_dirt=(160, 122, 84))
+    draw_reeds(cv, 0.243 * W, 0.373 * H, 0.032 * H, seed=38, n=4)
+    draw_reeds(cv, 0.138 * W, 0.378 * H, 0.032 * H, seed=39, n=4)
 
     # tufos ao longo da crista do prado
-    tufts = _tuft_band(crest_fg, rng, W, H, 150, 0.004, 0.030, 0.017, 0.026)
+    tufts = _tuft_band(crest_fg, rng, W, H, 130, 0.004, 0.034, 0.019, 0.030)
     for k in range(150):
         u = rng.uniform(-0.01, 1.01)
-        if 0.23 < u < 0.77:
+        if 0.27 < u < 0.73:
             # centro: apenas tufos pequenos e esparsos
-            v = rng.uniform(0.38, 0.99)
-            tufts.append((u * W, v * H, rng.uniform(0.010, 0.017) * H, 6, rng.uniform(-0.22, 0.22)))
+            v = rng.uniform(0.40, 0.99)
+            tufts.append((u * W, v * H, rng.uniform(0.011, 0.018) * H, 6, rng.uniform(-0.22, 0.22)))
         else:
-            v = rng.uniform(0.31, 0.99)
-            tufts.append((u * W, v * H, rng.uniform(0.015, 0.028) * H * (0.7 + 0.6 * (v - 0.3) / 0.7), 7, rng.uniform(-0.25, 0.25)))
+            v = rng.uniform(0.34, 0.99)
+            tufts.append((u * W, v * H, rng.uniform(0.017, 0.031) * H * (0.7 + 0.6 * (v - 0.33) / 0.67), 7, rng.uniform(-0.25, 0.25)))
     draw_tufts(cv, sorted(tufts, key=lambda t: t[1]), seed=71, ss=S)
 
     # ---- herois ----
-    draw_arch(cv, 0.172 * W, 0.612 * H, 0.185 * H, sun_right=True, seed=7, rune_glow=1.0)
-    draw_oak(cv, 0.070 * W, 0.576 * H, 0.360 * H, sun_right=True, seed=11, spread=0.86, n_clumps=74)
-    draw_windmill(cv, 0.882 * W, 0.398 * H, 0.228 * H, rot=0.34, sun_right=True, seed=5, blades=False)
-    draw_fence(cv, [(0.936 * W, 0.470 * H, 0.032 * H), (0.958 * W, 0.522 * H, 0.040 * H), (0.981 * W, 0.585 * H, 0.050 * H),
-                    (1.004 * W, 0.655 * H, 0.060 * H)], seed=9, sun_right=True)
+    draw_arch(cv, 0.243 * W, 0.648 * H, 0.200 * H, sun_right=True, seed=7, rune_glow=1.0)
+    draw_oak(cv, 0.160 * W, 0.662 * H, 0.400 * H, sun_right=True, seed=11, spread=0.90, n_clumps=76)
+    draw_windmill(cv, 0.805 * W, 0.430 * H, 0.245 * H, rot=0.34, sun_right=True, seed=5, blades=False, flag=False)
+    draw_fence(cv, [(0.855 * W, 0.500 * H, 0.030 * H), (0.885 * W, 0.555 * H, 0.038 * H), (0.915 * W, 0.615 * H, 0.048 * H),
+                    (0.948 * W, 0.685 * H, 0.058 * H)], seed=9, sun_right=True)
 
     base_tufts = []
-    for (u0, v0, sp_, sd, smin, smax) in [(0.070, 0.582, 0.058, 101, 0.020, 0.034), (0.172, 0.618, 0.034, 102, 0.018, 0.030),
-                                          (0.882, 0.404, 0.046, 103, 0.018, 0.032)]:
+    for (u0, v0, sp_, sd, smin, smax) in [(0.160, 0.668, 0.058, 101, 0.022, 0.036), (0.243, 0.654, 0.034, 102, 0.020, 0.032),
+                                          (0.805, 0.437, 0.048, 103, 0.020, 0.034)]:
         r2 = random.Random(sd)
         for k in range(18):
             u = u0 + r2.uniform(-sp_, sp_)
-            base_tufts.append((u * W, (v0 + r2.uniform(-0.004, 0.016)) * H, r2.uniform(smin, smax) * H, 8, r2.uniform(-0.2, 0.2)))
+            base_tufts.append((u * W, (v0 + r2.uniform(-0.004, 0.018)) * H, r2.uniform(smin, smax) * H, 8, r2.uniform(-0.2, 0.2)))
     draw_tufts(cv, base_tufts, seed=72, ss=S)
 
-    # ---- flores: apenas bordas laterais e cantos inferiores ----
-    items = []
+    # ---- flores ----
     D, SU, R, T, LV, BB, P, PU, CL = fl_daisy, fl_sunflower, fl_rose, fl_tulip, fl_lavender, fl_bluebell, fl_poppy, fl_dandelion, fl_clover
-    A = lambda fn, u, v, s, tall=1.0, **kw: _fl_add(items, fn, u, v, W, H, s, tall, **kw)
-    # esquerda: canto inferior
-    A(SU, 0.028, 0.905, 0.052, 2.2)
-    A(SU, 0.110, 0.875, 0.040, 2.0)
-    A(R, 0.075, 0.958, 0.040, 1.5, kind='pink')
-    A(R, 0.012, 0.982, 0.030, 1.4, kind='cream')
-    A(R, 0.138, 0.990, 0.030, 1.4, kind='peach')
-    A(P, 0.046, 0.995, 0.028, 1.5)
-    A(P, 0.160, 0.935, 0.024, 1.4)
-    A(D, 0.022, 0.845, 0.022, 1.5)
-    A(D, 0.060, 0.815, 0.020, 1.5)
-    A(D, 0.100, 0.935, 0.024, 1.5)
-    A(D, 0.172, 0.968, 0.022, 1.5)
-    A(D, 0.130, 0.805, 0.018, 1.5)
-    A(T, 0.118, 0.848, 0.017, 1.6, kind='gold')
-    A(T, 0.030, 0.848, 0.016, 1.6, kind='rose')
-    A(T, 0.088, 0.905, 0.017, 1.6, kind='red')
-    A(LV, 0.010, 0.775, 0.0100, 2.0, h=10.5, lean=0.04)
-    A(LV, 0.146, 0.762, 0.0090, 2.0, h=9.5, lean=-0.04)
-    A(LV, 0.186, 0.842, 0.0085, 2.0, h=9.0, lean=0.03)
-    A(BB, 0.044, 0.782, 0.0095, 1.8, lean=-0.05)
-    A(BB, 0.168, 0.892, 0.0090, 1.8, lean=0.04)
-    A(PU, 0.020, 0.880, 0.020, 1.6)
-    A(PU, 0.168, 1.004, 0.019, 1.5, puff=False)
-    A(CL, 0.130, 1.008, 0.013, 1.3)
-    A(CL, 0.055, 0.840, 0.012, 1.3)
-    # esquerda: junto ao arco / meio da borda
-    A(D, 0.206, 0.760, 0.018, 1.5)
-    A(T, 0.196, 0.726, 0.014, 1.6, kind='rose')
-    A(LV, 0.060, 0.700, 0.0085, 2.0, h=9.0, lean=0.03)
-    # direita: canto inferior
-    A(SU, 0.972, 0.905, 0.052, 2.2)
-    A(SU, 0.890, 0.878, 0.040, 2.0)
-    A(R, 0.925, 0.958, 0.040, 1.5, kind='peach')
-    A(R, 0.990, 0.978, 0.030, 1.4, kind='pink')
-    A(R, 0.860, 0.990, 0.030, 1.4, kind='cream')
-    A(P, 0.906, 0.998, 0.028, 1.5)
-    A(P, 0.980, 0.870, 0.026, 1.4)
-    A(D, 0.992, 0.838, 0.022, 1.5)
-    A(D, 0.946, 0.842, 0.021, 1.5)
-    A(D, 0.872, 0.935, 0.024, 1.5)
-    A(D, 0.828, 0.970, 0.022, 1.5)
-    A(D, 0.852, 0.822, 0.018, 1.5)
-    A(T, 0.848, 0.855, 0.017, 1.6, kind='gold')
-    A(T, 0.948, 0.900, 0.017, 1.6, kind='rose')
-    A(T, 0.892, 0.912, 0.016, 1.6, kind='white')
-    A(LV, 0.988, 0.782, 0.0100, 2.0, h=10.5, lean=-0.04)
-    A(LV, 0.866, 0.776, 0.0090, 2.0, h=9.5, lean=0.04)
-    A(LV, 0.818, 0.850, 0.0085, 2.0, h=9.0, lean=-0.03)
-    A(BB, 0.958, 0.800, 0.0095, 1.8, lean=-0.04)
-    A(BB, 0.842, 0.915, 0.0090, 1.8, lean=0.04)
-    A(PU, 0.980, 0.832, 0.020, 1.6)
-    A(PU, 0.834, 1.004, 0.019, 1.5, puff=False)
-    A(CL, 0.878, 1.008, 0.013, 1.3)
-    A(CL, 0.950, 0.842, 0.012, 1.3)
-    # direita: florzinhas junto ao moinho
-    A(D, 0.842, 0.470, 0.016, 1.5)
-    A(D, 0.932, 0.452, 0.017, 1.5)
-    A(T, 0.902, 0.486, 0.013, 1.6, kind='gold')
-    A(T, 0.966, 0.512, 0.013, 1.6, kind='rose')
-    A(LV, 0.815, 0.500, 0.0080, 2.0, h=9.0, lean=0.03)
-    A(LV, 0.975, 0.585, 0.0085, 2.0, h=9.5, lean=-0.03)
-    A(P, 0.918, 0.542, 0.021, 1.4)
-    A(D, 0.860, 0.562, 0.019, 1.5)
-    A(D, 0.944, 0.626, 0.020, 1.5)
-    A(T, 0.836, 0.640, 0.015, 1.6, kind='white')
-    A(LV, 0.892, 0.660, 0.0085, 2.0, h=9.0, lean=0.02)
-    # base central (fora do tabuleiro)
-    A(D, 0.262, 0.996, 0.020, 1.4)
-    A(D, 0.742, 0.994, 0.020, 1.4)
-    A(T, 0.236, 1.002, 0.015, 1.6, kind='rose')
-    A(T, 0.768, 1.002, 0.015, 1.6, kind='gold')
-    draw_flower_bed(cv, items, sun_right=True, seed=81, ss=S)
+
+    def A(lst, fn, u, v, s, tall=1.0, **kw):
+        _fl_add(lst, fn, u, v, W, H, s, tall, **kw)
+
+    sway_l, sway_r, static_items = [], [], []
+    # esquerda: canteiro do canto inferior (camada que balanca)
+    A(sway_l, SU, 0.145, 0.905, 0.055, 2.2)
+    A(sway_l, SU, 0.238, 0.878, 0.042, 2.0)
+    A(sway_l, SU, 0.058, 0.900, 0.052, 2.1)
+    A(sway_l, SU, 0.010, 0.932, 0.040, 2.0)
+    A(sway_l, R, 0.196, 0.955, 0.040, 1.5, kind='pink')
+    A(sway_l, R, 0.118, 0.985, 0.032, 1.4, kind='cream')
+    A(sway_l, R, 0.262, 0.992, 0.030, 1.4, kind='peach')
+    A(sway_l, R, 0.042, 0.972, 0.034, 1.5, kind='peach')
+    A(sway_l, P, 0.166, 0.995, 0.028, 1.5)
+    A(sway_l, P, 0.286, 0.935, 0.024, 1.4)
+    A(sway_l, P, 0.084, 0.962, 0.026, 1.5)
+    A(sway_l, D, 0.136, 0.848, 0.022, 1.5)
+    A(sway_l, D, 0.173, 0.842, 0.020, 1.5)
+    A(sway_l, D, 0.222, 0.935, 0.024, 1.5)
+    A(sway_l, D, 0.298, 0.968, 0.022, 1.5)
+    A(sway_l, D, 0.100, 0.862, 0.021, 1.5)
+    A(sway_l, D, 0.052, 0.842, 0.019, 1.5)
+    A(sway_l, D, 0.022, 0.868, 0.020, 1.5)
+    A(sway_l, T, 0.240, 0.850, 0.017, 1.6, kind='gold')
+    A(sway_l, T, 0.150, 0.848, 0.016, 1.6, kind='rose')
+    A(sway_l, T, 0.208, 0.902, 0.017, 1.6, kind='red')
+    A(sway_l, T, 0.288, 0.852, 0.015, 1.6, kind='white')
+    A(sway_l, T, 0.092, 0.905, 0.016, 1.6, kind='gold')
+    A(sway_l, BB, 0.160, 0.864, 0.0095, 1.8, lean=-0.05)
+    A(sway_l, BB, 0.272, 0.902, 0.0090, 1.8, lean=0.04)
+    A(sway_l, BB, 0.072, 0.880, 0.0090, 1.8, lean=-0.04)
+    A(sway_l, PU, 0.020, 0.880, 0.020, 1.6)
+    A(sway_l, PU, 0.268, 1.004, 0.019, 1.5, puff=False)
+    A(sway_l, CL, 0.130, 1.008, 0.013, 1.3)
+    A(sway_l, CL, 0.055, 0.866, 0.012, 1.3)
+    A(sway_l, CL, 0.300, 1.010, 0.012, 1.3)
+    # direita: canteiro do canto inferior (camada que balanca)
+    A(sway_r, SU, 0.850, 0.900, 0.055, 2.2)
+    A(sway_r, SU, 0.760, 0.878, 0.042, 2.0)
+    A(sway_r, SU, 0.958, 0.900, 0.052, 2.1)
+    A(sway_r, SU, 0.998, 0.935, 0.040, 2.0)
+    A(sway_r, R, 0.800, 0.955, 0.040, 1.5, kind='peach')
+    A(sway_r, R, 0.878, 0.985, 0.032, 1.4, kind='cream')
+    A(sway_r, R, 0.724, 0.990, 0.030, 1.4, kind='pink')
+    A(sway_r, R, 0.968, 0.980, 0.032, 1.4, kind='pink')
+    A(sway_r, P, 0.834, 0.995, 0.028, 1.5)
+    A(sway_r, P, 0.700, 0.935, 0.024, 1.4)
+    A(sway_r, P, 0.918, 0.968, 0.026, 1.5)
+    A(sway_r, D, 0.862, 0.848, 0.022, 1.5)
+    A(sway_r, D, 0.826, 0.842, 0.020, 1.5)
+    A(sway_r, D, 0.780, 0.935, 0.024, 1.5)
+    A(sway_r, D, 0.702, 0.968, 0.022, 1.5)
+    A(sway_r, D, 0.900, 0.862, 0.021, 1.5)
+    A(sway_r, D, 0.945, 0.842, 0.019, 1.5)
+    A(sway_r, D, 0.976, 0.868, 0.020, 1.5)
+    A(sway_r, T, 0.756, 0.850, 0.017, 1.6, kind='gold')
+    A(sway_r, T, 0.848, 0.848, 0.016, 1.6, kind='rose')
+    A(sway_r, T, 0.792, 0.902, 0.017, 1.6, kind='white')
+    A(sway_r, T, 0.868, 0.905, 0.016, 1.6, kind='gold')
+    A(sway_r, T, 0.692, 0.870, 0.015, 1.6, kind='red')
+    A(sway_r, BB, 0.864, 0.864, 0.0095, 1.8, lean=-0.04)
+    A(sway_r, BB, 0.746, 0.902, 0.0090, 1.8, lean=0.04)
+    A(sway_r, BB, 0.952, 0.885, 0.0090, 1.8, lean=0.04)
+    A(sway_r, PU, 0.978, 0.885, 0.020, 1.6)
+    A(sway_r, PU, 0.732, 1.004, 0.019, 1.5, puff=False)
+    A(sway_r, CL, 0.870, 1.008, 0.013, 1.3)
+    A(sway_r, CL, 0.945, 0.866, 0.012, 1.3)
+    A(sway_r, CL, 0.700, 1.010, 0.012, 1.3)
+    # flores pequenas de meio de lateral: ficam estaticas na arte base
+    A(static_items, D, 0.292, 0.748, 0.018, 1.5)
+    A(static_items, T, 0.280, 0.718, 0.014, 1.6, kind='rose')
+    A(static_items, LV, 0.104, 0.720, 0.0085, 2.0, h=9.0, lean=0.03)
+    A(static_items, D, 0.044, 0.742, 0.017, 1.5)
+    A(static_items, P, 0.066, 0.738, 0.019, 1.4)
+    A(static_items, CL, 0.318, 0.800, 0.010, 1.3)
+    A(static_items, D, 0.742, 0.505, 0.016, 1.5)
+    A(static_items, D, 0.856, 0.478, 0.017, 1.5)
+    A(static_items, T, 0.822, 0.512, 0.013, 1.6, kind='gold')
+    A(static_items, T, 0.892, 0.538, 0.013, 1.6, kind='rose')
+    A(static_items, LV, 0.722, 0.528, 0.0080, 2.0, h=9.0, lean=0.03)
+    A(static_items, LV, 0.906, 0.590, 0.0085, 2.0, h=9.5, lean=-0.03)
+    A(static_items, P, 0.842, 0.568, 0.020, 1.4)
+    A(static_items, D, 0.774, 0.588, 0.019, 1.5)
+    A(static_items, D, 0.866, 0.642, 0.020, 1.5)
+    A(static_items, T, 0.752, 0.660, 0.015, 1.6, kind='white')
+    A(static_items, LV, 0.808, 0.674, 0.0085, 2.0, h=9.0, lean=0.02)
+    A(static_items, D, 0.920, 0.646, 0.018, 1.5)
+    A(static_items, T, 0.944, 0.590, 0.013, 1.6, kind='gold')
+    A(static_items, D, 0.952, 0.706, 0.019, 1.5)
+    A(static_items, LV, 0.778, 0.752, 0.0085, 2.0, h=9.5, lean=0.03)
+    A(static_items, LV, 0.902, 0.754, 0.0085, 2.0, h=9.5, lean=-0.03)
+    # esquerda: florzinhas junto ao arco
+    A(static_items, D, 0.300, 0.742, 0.018, 1.5)
+    A(static_items, T, 0.294, 0.712, 0.014, 1.6, kind='rose')
+    A(static_items, P, 0.318, 0.668, 0.019, 1.4)
+    A(static_items, D, 0.332, 0.632, 0.016, 1.5)
+    draw_flower_bed(cv, static_items, sun_right=True, seed=81, ss=S)
+    # sombras das flores que balancam ficam ancoradas na arte base
+    draw_flower_bed(cv, sway_l + sway_r, sun_right=True, seed=81, ss=S, shadows_only=True, shadow_cv=cv)
 
     det = []
-    for (u, v, s, k) in [(0.186, 0.968, 0.020, 'red'), (0.202, 0.986, 0.013, 'red'), (0.814, 0.988, 0.020, 'brown'), (0.800, 1.000, 0.013, 'red'),
-                         (0.034, 0.978, 0.014, 'pebble'), (0.216, 0.940, 0.011, 'pebble'), (0.784, 0.944, 0.011, 'pebble'), (0.966, 0.958, 0.014, 'pebble'),
-                         (0.078, 0.868, 0.011, 'pebble'), (0.928, 0.870, 0.011, 'pebble'), (0.215, 0.690, 0.010, 'pebble'), (0.800, 0.600, 0.010, 'pebble')]:
+    for (u, v, s, k) in [(0.206, 0.968, 0.020, 'red'), (0.222, 0.986, 0.013, 'red'), (0.786, 0.988, 0.020, 'brown'), (0.770, 1.000, 0.013, 'red'),
+                         (0.034, 0.978, 0.014, 'pebble'), (0.250, 0.940, 0.011, 'pebble'), (0.750, 0.944, 0.011, 'pebble'), (0.966, 0.958, 0.014, 'pebble'),
+                         (0.110, 0.878, 0.011, 'pebble'), (0.906, 0.880, 0.011, 'pebble'), (0.286, 0.705, 0.010, 'pebble'), (0.735, 0.640, 0.010, 'pebble')]:
         det.append((k if k in ('red', 'brown') else 'pebble', u * W, v * H, s * H, k))
     draw_ground_details(cv, det, seed=85, ss=S)
 
-    leaves = []
-    for (u, v, ln, ang, tone, curve) in [(-0.004, 1.03, 0.32, -0.50, 0.55, 0.10), (0.030, 1.035, 0.29, -0.86, 0.35, 0.12), (0.066, 1.035, 0.26, -1.12, 0.65, 0.08),
-                                         (0.000, 0.965, 0.21, -1.30, 0.30, 0.10), (0.102, 1.04, 0.19, -1.24, 0.48, 0.08),
-                                         (1.004, 1.03, 0.32, math.pi + 0.50, 0.58, -0.10), (0.970, 1.035, 0.29, math.pi + 0.86, 0.40, -0.12),
-                                         (0.934, 1.035, 0.26, math.pi + 1.12, 0.68, -0.08), (1.000, 0.965, 0.21, math.pi + 1.30, 0.32, -0.10),
-                                         (0.898, 1.04, 0.19, math.pi + 1.24, 0.50, -0.08),
-                                         (0.244, 1.03, 0.15, -1.10, 0.50, 0.08), (0.760, 1.035, 0.15, math.pi + 1.10, 0.52, -0.08)]:
-        leaves.append((u * W, v * H, ln * H, ang, tone, curve))
-    draw_big_leaves(cv, leaves, seed=87, ss=S)
+    # folhas grandes e tufos da frente: vao para as camadas que balancam
+    leaves_l = [(u * W, v * H, ln * H, ang, tone, curve) for (u, v, ln, ang, tone, curve) in [
+        (-0.004, 1.030, 0.320, -0.50, 0.55, 0.10), (0.028, 1.035, 0.290, -0.86, 0.35, 0.12), (0.062, 1.035, 0.260, -1.12, 0.65, 0.08),
+        (0.000, 0.972, 0.210, -1.30, 0.30, 0.10), (0.096, 1.040, 0.190, -1.24, 0.48, 0.08), (0.140, 1.044, 0.165, -1.16, 0.52, 0.08),
+        (0.270, 1.040, 0.150, -1.10, 0.50, 0.08)]]
+    leaves_r = [(u * W, v * H, ln * H, ang, tone, curve) for (u, v, ln, ang, tone, curve) in [
+        (1.004, 1.030, 0.320, math.pi + 0.50, 0.58, -0.10), (0.972, 1.035, 0.290, math.pi + 0.86, 0.40, -0.12), (0.938, 1.035, 0.260, math.pi + 1.12, 0.68, -0.08),
+        (1.000, 0.972, 0.210, math.pi + 1.30, 0.32, -0.10), (0.904, 1.040, 0.190, math.pi + 1.24, 0.50, -0.08), (0.860, 1.044, 0.165, math.pi + 1.16, 0.54, -0.08),
+        (0.730, 1.040, 0.150, math.pi + 1.10, 0.52, -0.08)]]
 
-    front_t = []
-    for (u0, v0, s0, cnt, lean) in [(0.010, 1.01, 0.080, 10, 0.10), (0.070, 1.02, 0.070, 9, 0.0), (0.195, 1.02, 0.060, 8, -0.05), (0.240, 1.02, 0.050, 6, 0.0),
-                                    (0.990, 1.01, 0.080, 10, -0.10), (0.930, 1.02, 0.070, 9, 0.0), (0.805, 1.02, 0.060, 8, 0.05), (0.762, 1.02, 0.050, 6, 0.0),
-                                    (0.060, 1.02, 0.075, 7, 0.0), (0.940, 1.02, 0.075, 7, 0.0)]:
+    ft_l, ft_r, front_mid = [], [], []
+    for (u0, v0, s0, cnt, lean) in [(0.012, 1.010, 0.080, 9, 0.10), (0.070, 1.016, 0.072, 9, 0.04), (0.135, 1.020, 0.068, 9, 0.02),
+                                    (0.200, 1.020, 0.062, 8, 0.0), (0.262, 1.020, 0.052, 7, -0.03), (0.306, 1.020, 0.044, 6, -0.04),
+                                    (0.040, 1.010, 0.075, 7, 0.08)]:
         for k in range(cnt):
-            u = u0 + rng.uniform(-0.022, 0.022)
-            v = v0 + rng.uniform(-0.014, 0.010)
-            front_t.append((u * W, v * H, s0 * H * rng.uniform(0.7, 1.1), 6, lean + rng.uniform(-0.14, 0.14)))
-    for (u, v, s_) in [(0.106, 0.60, 0.022), (0.214, 0.58, 0.020), (0.90, 0.43, 0.022), (0.82, 0.62, 0.018)]:
+            u = u0 + rng.uniform(-0.020, 0.020)
+            v = v0 + rng.uniform(-0.012, 0.008)
+            ft_l.append((u * W, v * H, s0 * H * rng.uniform(0.7, 1.1), 6, lean + rng.uniform(-0.14, 0.14)))
+    for (u0, v0, s0, cnt, lean) in [(0.988, 1.010, 0.080, 9, -0.10), (0.930, 1.016, 0.072, 9, -0.04), (0.865, 1.020, 0.068, 9, -0.02),
+                                    (0.800, 1.020, 0.062, 8, 0.0), (0.738, 1.020, 0.052, 7, 0.03), (0.694, 1.020, 0.044, 6, 0.04),
+                                    (0.960, 1.010, 0.075, 7, -0.08)]:
+        for k in range(cnt):
+            u = u0 + rng.uniform(-0.020, 0.020)
+            v = v0 + rng.uniform(-0.012, 0.008)
+            ft_r.append((u * W, v * H, s0 * H * rng.uniform(0.7, 1.1), 6, lean + rng.uniform(-0.14, 0.14)))
+    for (u, v, s_) in [(0.070, 0.66, 0.024), (0.100, 0.60, 0.022), (0.205, 0.62, 0.020), (0.300, 0.70, 0.022),
+                       (0.900, 0.47, 0.024), (0.735, 0.66, 0.020), (0.640, 0.56, 0.018), (0.840, 0.69, 0.021)]:
         for k in range(5):
-            front_t.append(((u + rng.uniform(-0.012, 0.012)) * W, (v + rng.uniform(-0.008, 0.008)) * H, s_ * H * rng.uniform(0.7, 1.1), 6, rng.uniform(-0.2, 0.2)))
-    draw_tufts(cv, front_t, seed=89, ss=S)
-
-    # ---- borboletas (bordas) ----
-    draw_butterflies(cv, [(0.135 * W, 0.505 * H, 0.036 * H, 'monarch', -0.34, 0.88),
-                          (0.204 * W, 0.712 * H, 0.026 * H, 'peach', 0.30, 0.86),
-                          (0.862 * W, 0.722 * H, 0.032 * H, 'morpho', 0.32, 0.86),
-                          (0.946 * W, 0.640 * H, 0.028 * H, 'lilac', -0.22, 0.86),
-                          (0.075 * W, 0.700 * H, 0.028 * H, 'lilac', 0.24, 0.86)], seed=91, ss=S)
+            front_mid.append(((u + rng.uniform(-0.012, 0.012)) * W, (v + rng.uniform(-0.008, 0.008)) * H, s_ * H * rng.uniform(0.7, 1.1), 6, rng.uniform(-0.2, 0.2)))
+    draw_tufts(cv, front_mid, seed=89, ss=S)
 
     # ---- atmosfera (bordas) ----
-    for (u, v, r, st) in [(0.03, 0.86, 0.046, 0.14), (0.97, 0.90, 0.050, 0.13), (0.205, 0.94, 0.036, 0.10), (0.80, 0.955, 0.040, 0.11),
-                          (0.06, 0.72, 0.030, 0.10), (0.93, 0.74, 0.034, 0.10)]:
+    for (u, v, r, st) in [(0.03, 0.86, 0.070, 0.14), (0.97, 0.90, 0.072, 0.13), (0.215, 0.945, 0.052, 0.10), (0.785, 0.955, 0.054, 0.11),
+                          (0.07, 0.72, 0.044, 0.10), (0.93, 0.74, 0.046, 0.10)]:
         draw_bokeh(cv, u * W, v * H, r * H, (255, 220, 150), st, ring_w=0.18, solid=0.35)
     pollen_pts = []
     for k in range(70):
         u = rng.uniform(0.005, 0.995)
-        v = rng.uniform(0.34, 0.98)
-        if 0.215 < u < 0.785 and v < 0.955 and rng.random() < 0.88:
+        v = rng.uniform(0.37, 0.98)
+        if 0.22 < u < 0.78 and v < 0.955 and rng.random() < 0.88:
             continue
         pollen_pts.append((u, v, rng.uniform(0.0008, 0.0018) * H, rng.uniform(0.55, 1.0)))
     atmosphere_pollen(cv, pollen_pts, seed=93)
-    float_seeds(cv, [(0.158 * W, 0.790 * H, 0.008 * H), (0.222 * W, 0.640 * H, 0.007 * H), (0.842 * W, 0.700 * H, 0.008 * H)], seed=95)
-    screen_veil(cv, sx, sy, 0.66 * W, 0.52 * H, (255, 208, 140), 0.10, 1.0)
+    float_seeds(cv, [(0.112 * W, 0.790 * H, 0.009 * H), (0.268 * W, 0.670 * H, 0.008 * H), (0.728 * W, 0.690 * H, 0.008 * H)], seed=95)
+    screen_veil(cv, sx, sy, 0.66 * W, 0.60 * H, (255, 208, 140), 0.10, 1.0)
 
-    return finish_image(cv, bloom=0.25, bloom_thr=0.70, bloom_sigma=0.020, contrast=0.085, sat=1.12, warm=0.03,
-                        vignette=0.15, vig_cy=0.50, grain=0.9, seed=46, clarity=0.08)
+    img = finish_image(cv, bloom=0.25, bloom_thr=0.70, bloom_sigma=0.020, contrast=0.085, sat=1.12, warm=0.03,
+                       vignette=0.15, vig_cy=0.50, grain=0.9, seed=46, clarity=0.08)
+
+    # ---- camadas RGBA das flores que balancam (esquerda e direita) ----
+    ovl = RgbaCanvas(W, H)
+    draw_flower_bed(ovl, sway_l, sun_right=True, seed=81, ss=S, shadows=False)
+    draw_big_leaves(ovl, leaves_l, seed=87, ss=S)
+    draw_tufts(ovl, ft_l, seed=89, ss=S)
+    ovr = RgbaCanvas(W, H)
+    draw_flower_bed(ovr, sway_r, sun_right=True, seed=81, ss=S, shadows=False)
+    draw_big_leaves(ovr, leaves_r, seed=87, ss=S)
+    draw_tufts(ovr, ft_r, seed=89, ss=S)
+    return img, ovl, ovr
 
 
 
@@ -4293,7 +4542,8 @@ def build_portrait():
     cumulus(cv, sx, sy, 0.52, 0.186, 0.36 * W, 0.026 * H, seed=16, tone=0.90, op=0.82, lumps=16, base_fill=8, rim=0.9, warm_glow=0.9, haze=0.08)
     cumulus(cv, sx, sy, 0.05, 0.196, 0.18 * W, 0.030 * H, seed=14, tone=0.76, op=0.84, lumps=14, base_fill=7, rim=0.9, warm_glow=0.6, haze=0.08)
     cumulus(cv, sx, sy, 0.93, 0.205, 0.20 * W, 0.026 * H, seed=15, tone=0.96, op=0.84, lumps=14, base_fill=7, rim=1.0, warm_glow=0.9, haze=0.06)
-    god_rays(cv, sx, sy, 0.26 * H, strength=0.24, seed=21, n_rays=11, a0=0.15, a1=2.95, width=0.040, color=(255, 208, 138))
+    # raios de sol: animados aditivamente no #mapFx (fx.sun em shared/maps.js);
+    # o JPG guarda so o disco/halo do sol pintado em paint_sky().
     draw_birds(cv, [(0.47, 0.115, 5.2, -0.12, 0.95), (0.505, 0.098, 4.0, 0.06, 0.80), (0.44, 0.090, 3.4, -0.2, 0.7),
                     (0.548, 0.128, 3.0, 0.12, 0.9), (0.40, 0.130, 2.8, -0.05, 0.8)], color=(48, 40, 62))
 
@@ -4349,7 +4599,7 @@ def build_portrait():
     draw_tufts(cv, sorted(tufts, key=lambda t: t[1]), seed=71, ss=S)
 
     # ---- moinho no topo direito ----
-    draw_windmill(cv, 0.775 * W, 0.2435 * H, 0.116 * H, rot=0.34, sun_right=False, seed=5, blades=False)
+    draw_windmill(cv, 0.775 * W, 0.2435 * H, 0.116 * H, rot=0.34, sun_right=False, seed=5, blades=False, flag=False)
     base_tufts = []
     r2 = random.Random(103)
     for k in range(16):
@@ -4457,7 +4707,12 @@ def build_portrait():
     A(CL, 0.545, 1.020, 0.012, 1.3)
     A(LV, 0.700, 0.800, 0.0075, 2.0, h=10.0, lean=0.03)
     A(LV, 0.300, 0.800, 0.0075, 2.0, h=10.0, lean=-0.03)
-    draw_flower_bed(cv, items, sun_right=False, seed=81, ss=S)
+    # flores do canteiro rente a base viram camada RGBA animada (#mapFx);
+    # as linhas mais altas (v < 0.845) ficam estaticas na arte base
+    sway_items = [it for it in items if it[2] >= 0.845 * H]
+    static_items = [it for it in items if it[2] < 0.845 * H]
+    draw_flower_bed(cv, static_items, sun_right=False, seed=81, ss=S)
+    draw_flower_bed(cv, sway_items, sun_right=False, seed=81, ss=S, shadows_only=True, shadow_cv=cv)
 
     det = []
     for (u, v, s, k) in [(0.248, 0.985, 0.017, 'red'), (0.270, 1.002, 0.011, 'red'), (0.752, 0.990, 0.017, 'brown'), (0.770, 1.004, 0.011, 'red'),
@@ -4476,16 +4731,18 @@ def build_portrait():
                                          (0.345, 1.022, 0.085, -1.10, 0.50, 0.08), (0.655, 1.024, 0.085, math.pi + 1.10, 0.52, -0.08),
                                          (0.30, 0.80, 0.058, -1.15, 0.42, 0.10), (0.70, 0.80, 0.058, math.pi + 1.15, 0.44, -0.10)]:
         leaves.append((u * W, v * H, ln * H, ang, tone, curve))
-    draw_big_leaves(cv, leaves, seed=87, ss=S)
+    leaves_sway = [it for it in leaves if it[1] >= 0.94 * H]
+    leaves_static = [it for it in leaves if it[1] < 0.94 * H]
+    draw_big_leaves(cv, leaves_static, seed=87, ss=S)
 
-    front_t = []
+    front_t, front_sway = [], []
     for (u0, v0, s0, cnt, lean) in [(0.015, 1.005, 0.052, 10, 0.10), (0.110, 1.012, 0.046, 9, 0.0), (0.270, 1.015, 0.040, 8, -0.05), (0.360, 1.018, 0.034, 6, 0.0),
                                     (0.985, 1.005, 0.052, 10, -0.10), (0.890, 1.012, 0.046, 9, 0.0), (0.730, 1.015, 0.040, 8, 0.05), (0.640, 1.018, 0.034, 6, 0.0),
                                     (0.450, 1.020, 0.028, 5, 0.0), (0.550, 1.020, 0.028, 5, 0.0)]:
         for k in range(cnt):
             u = u0 + rng.uniform(-0.022, 0.022)
             v = v0 + rng.uniform(-0.010, 0.006)
-            front_t.append((u * W, v * H, s0 * H * rng.uniform(0.7, 1.1), 6, lean + rng.uniform(-0.14, 0.14)))
+            front_sway.append((u * W, v * H, s0 * H * rng.uniform(0.7, 1.1), 6, lean + rng.uniform(-0.14, 0.14)))
     # faixa de transicao: laminas altas entre o prado calmo e o canteiro
     for k in range(46):
         u = rng.uniform(0.01, 0.99)
@@ -4493,12 +4750,7 @@ def build_portrait():
         front_t.append((u * W, v * H, rng.uniform(0.022, 0.038) * H, 6, rng.uniform(-0.22, 0.22)))
     draw_tufts(cv, front_t, seed=89, ss=S)
 
-    # ---- borboletas ----
-    draw_butterflies(cv, [(0.290 * W, 0.760 * H, 0.026 * H, 'monarch', -0.34, 0.88),
-                          (0.710 * W, 0.742 * H, 0.024 * H, 'morpho', 0.32, 0.86),
-                          (0.855 * W, 0.815 * H, 0.022 * H, 'lilac', -0.22, 0.86),
-                          (0.145 * W, 0.830 * H, 0.024 * H, 'peach', 0.24, 0.86),
-                          (0.490 * W, 0.790 * H, 0.020 * H, 'morpho', -0.18, 0.86)], seed=91, ss=S)
+    # ---- borboletas: agora voam no cenario pelo MapFx (nao ficam pintadas) ----
 
     # ---- atmosfera ----
     for (u, v, r, st) in [(0.05, 0.90, 0.040, 0.14), (0.95, 0.91, 0.042, 0.13), (0.22, 0.965, 0.034, 0.11), (0.78, 0.972, 0.034, 0.11),
@@ -4515,8 +4767,15 @@ def build_portrait():
     float_seeds(cv, [(0.365 * W, 0.800 * H, 0.007 * H), (0.635 * W, 0.840 * H, 0.007 * H), (0.500 * W, 0.735 * H, 0.006 * H)], seed=95)
     screen_veil(cv, sx, sy, 0.60 * W, 0.30 * H, (255, 208, 140), 0.13, 1.0)
 
-    return finish_image(cv, bloom=0.26, bloom_thr=0.70, bloom_sigma=0.018, contrast=0.085, sat=1.12, warm=0.03,
-                        vignette=0.20, vig_cy=0.52, grain=1.0, seed=47, clarity=0.08)
+    img = finish_image(cv, bloom=0.26, bloom_thr=0.70, bloom_sigma=0.018, contrast=0.085, sat=1.12, warm=0.03,
+                       vignette=0.20, vig_cy=0.52, grain=1.0, seed=47, clarity=0.08)
+
+    # ---- camada RGBA do canteiro que balanca (base do retrato) ----
+    ov = RgbaCanvas(W, H)
+    draw_flower_bed(ov, sway_items, sun_right=False, seed=81, ss=S, shadows=False)
+    draw_big_leaves(ov, leaves_sway, seed=87, ss=S)
+    draw_tufts(ov, front_sway, seed=89, ss=S)
+    return img, ov
 
 
 
@@ -4528,8 +4787,8 @@ def main():
     flags = [a for a in argv if a.startswith('--')]
     args = [a for a in argv if not a.startswith('--')]
     only = (args[0] if args else 'all').lower()
-    if only not in ('all', 'thumb', 'lobby', 'wide', 'portrait', 'rotor'):
-        print('uso: py scripts/gen-campos-art.py [all|thumb|lobby|wide|portrait|rotor] [--crops]')
+    if only not in ('all', 'thumb', 'lobby', 'wide', 'portrait', 'rotor', 'flag'):
+        print('uso: py scripts/gen-campos-art.py [all|thumb|lobby|wide|portrait|rotor|flag] [--crops]')
         sys.exit(2)
     crops = '--crops' in flags
     os.makedirs(OUT, exist_ok=True)
@@ -4555,16 +4814,19 @@ def main():
         sys.stdout.flush()
     if only in ('all', 'wide'):
         t1 = time.time()
-        img = build_wide()
+        img, ovl, ovr = build_wide()
         save_jpg(img, 'match-ultrawide.jpg', 86, 650 * 1024, min_q=72, crops=_crops([
             (0.105, 0.56, 0.19, 0.62), (0.875, 0.32, 0.19, 0.64), (0.40, 0.20, 0.40, 0.38), (0.5, 0.66, 0.42, 0.50)]))
+        save_sway_layer(ovl, 'fx/meadow-sway-wide-l.webp', WIDE_GRADE)
+        save_sway_layer(ovr, 'fx/meadow-sway-wide-r.webp', WIDE_GRADE)
         print('  wide %.1fs' % (time.time() - t1))
         sys.stdout.flush()
     if only in ('all', 'portrait'):
         t1 = time.time()
-        img = build_portrait()
+        img, ovp = build_portrait()
         save_jpg(img, 'match-portrait.jpg', 86, 450 * 1024, min_q=72, crops=_crops([
             (0.50, 0.115, 0.86, 0.19), (0.50, 0.83, 0.90, 0.30), (0.08, 0.68, 0.50, 0.50), (0.50, 0.46, 0.60, 0.40)]))
+        save_sway_layer(ovp, 'fx/meadow-sway-portrait.webp', PORTRAIT_GRADE)
         print('  portrait %.1fs' % (time.time() - t1))
         sys.stdout.flush()
     if only in ('all', 'rotor'):
@@ -4572,6 +4834,12 @@ def main():
         img = build_windmill_rotor()
         save_webp_alpha(img, 'fx/windmill-rotor.webp')
         print('  rotor %.1fs' % (time.time() - t1))
+        sys.stdout.flush()
+    if only in ('all', 'flag'):
+        t1 = time.time()
+        img = build_windmill_flag()
+        save_webp_alpha(img, 'fx/windmill-flag-sheet.webp')
+        print('  flag %.1fs' % (time.time() - t1))
         sys.stdout.flush()
     print('total %.1fs' % (time.time() - t0))
 

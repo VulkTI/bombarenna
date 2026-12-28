@@ -169,7 +169,7 @@ const CHARS = {
     id: 'robo',
     ability: 'shield',
     shieldMs: Math.max(100, envNumber('ARENA_SHIELD_MS', 2500)),
-    cooldownMs: Math.max(100, envNumber('ARENA_ROBO_CD_MS', 9000)),
+    cooldownMs: Math.max(100, envNumber('ARENA_ROBO_CD_MS', 5000)),
   },
   neve: {
     id: 'neve',
@@ -336,6 +336,14 @@ function speedMultFor(p, now) {
 function isSupercharged(p, now) {
   const t = Number.isFinite(now) ? now : Date.now();
   return !!(p && p.superchargedUntil && t < p.superchargedUntil);
+}
+// v1.9: CD fixo do Robô para receber um raio. Durante o CD ele é tratado
+// pelo raio como qualquer outro personagem (casa alvo é letal; cruz dá Shock).
+function isRobotBoltLocked(p, now) {
+  if (!p || (p.char || 'robo') !== 'robo') return false;
+  const until = p.boltCdUntil || 0;
+  if (!(until > 0)) return false;
+  return now == null ? true : now < until;
 }
 // Tempo de passo do jogador: bots e humanos usam exatamente a mesma velocidade
 // para o mesmo nível de +velocidade (mais os multiplicadores temporários).
@@ -510,6 +518,7 @@ const server = http.createServer((req, res) => {
       boltIntervalDecay: RULES.BOLT_INTERVAL_DECAY,
       boltEndGuardMs: RULES.BOLT_END_GUARD_MS,
       boltBaseSuperchargedMs: RULES.BOLT_BASE_SUPERCHARGED_MS,
+      boltRobotCdMs: RULES.BOLT_ROBOT_CD_MS,
       boltSpeedBonus: RULES.BOLT_SPEED_BONUS,
       boltCdReduction: RULES.BOLT_CD_REDUCTION,
       boltStunMs: RULES.BOLT_STUN_MS,
@@ -519,6 +528,21 @@ const server = http.createServer((req, res) => {
       nukeDazeMs: RULES.NUKE_DAZE_MS,
       nukeDazeMin: RULES.NUKE_DAZE_MIN,
       nukeDazeMax: RULES.NUKE_DAZE_MAX,
+      // v1.9: Rajada de Vento de Campos Gramados (fonte: shared/rules.js)
+      gustDir: RULES.GUST_DIR,
+      gustFirstFrac: RULES.GUST_FIRST_FRAC,
+      gustFirstMinMs: RULES.GUST_FIRST_MIN_MS,
+      gustMinGapMs: RULES.GUST_MIN_GAP_MS,
+      gustMaxGapMs: RULES.GUST_MAX_GAP_MS,
+      gustMinDurationMs: RULES.GUST_MIN_DURATION_MS,
+      gustMaxDurationMs: RULES.GUST_MAX_DURATION_MS,
+      gustEndGuardMs: RULES.GUST_END_GUARD_MS,
+      gustSpeedMin: RULES.GUST_SPEED_MIN,
+      gustSpeedMax: RULES.GUST_SPEED_MAX,
+      gustEnvelopeMs: RULES.GUST_ENVELOPE_MS,
+      gustSceneLeadMs: RULES.GUST_SCENE_LEAD_MS,
+      gustSceneReleaseMs: RULES.GUST_SCENE_RELEASE_MS,
+      gustScenePeak: RULES.GUST_SCENE_PEAK,
       fuseMs: FUSE_MS,
       // v1.5: tetos de acúmulo (3x; +bomba inalterado) e regras do NUKE
       maxSpeedStacks: MAX_SPEED,
@@ -754,6 +778,8 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     superchargedTotal: 0,
     superchargedAt: 0,
     superchargedPotency: 0,
+    // v1.9: CD fixo do Robô para receber outro raio (ms absolutos).
+    boltCdUntil: 0,
     // v1.8: Map boomId → instante até quando as chamas de uma explosão já
     // absorvida pelo Supercharged (corte/Nuke) não ferem mais; sobrevive ao
     // fim do efeito para o Robô não morrer queimado pela explosão que negou.
@@ -940,8 +966,8 @@ function startRound(room, now) {
   room._lastEndBroadcast = 0;
   const sched = RULES.buildRoundSchedule(room.settings.timeLimitSec * 1000);
   // Anéis (fechamento) + evento especial declarado pelo mapa (kind em
-  // shared/maps.js, ex.: 'voltaic-gem'); mapas sem evento (eventFor → null,
-  // como Campos Gramados) jogam só com o fechamento em anéis.
+  // shared/maps.js: 'voltaic-gem' na Arena Voltaica, 'meadow-gust' em Campos
+  // Gramados); mapas sem evento (eventFor → null) jogam só com os anéis.
   room.events = arenaEvents.createRoundEvents(sched, now, MAP_REGISTRY.eventFor(room.settings.mapId));
 
   for (const p of room.players.values()) {
@@ -988,6 +1014,7 @@ function startRound(room, now) {
     p.superchargedTotal = 0;
     p.superchargedAt = 0;
     p.superchargedPotency = 0;
+    p.boltCdUntil = 0;
     p.superCutBooms = null;
     p.stunUntil = 0;
     p.shockUntil = 0;
@@ -1045,6 +1072,7 @@ function abortToLobby(room) {
     p.superchargedTotal = 0;
     p.superchargedAt = 0;
     p.superchargedPotency = 0;
+    p.boltCdUntil = 0;
     p.superCutBooms = null;
     p.stunUntil = 0;
     p.shockUntil = 0;
@@ -1308,6 +1336,7 @@ function updateTemporaryBuffs(room, p, now) {
     p.dazeUntil = 0;
     p.dazeSlow = 0;
   }
+  if (p.boltCdUntil && now >= p.boltCdUntil) p.boltCdUntil = 0;
   p.stepMs = stepMsForPlayer(p, now);
 }
 
@@ -1446,12 +1475,16 @@ function boxHitsSet(room, p, set) {
 
 // Crédito de movimento (px): reabastece na velocidade máxima permitida pelo
 // nível de velocidade do jogador, com um pequeno acúmulo para rajadas/atraso.
-function refillMoveTokens(p, now) {
+// v1.9: durante a Rajada de Vento (Campos Gramados) o cliente também prevê o
+// empurrão para a esquerda; `extraSpeed` (px/ms da rajada ativa) entra no
+// reabastecimento e no teto para o relato continuar válido.
+function refillMoveTokens(p, now, extraSpeed) {
   const v = playerSpeedPxPerMs(p, now);
-  const cap = v * MOVE_ALLOW_MS + 2;
+  const boost = Math.max(0, Number(extraSpeed) || 0);
+  const cap = (v + boost) * MOVE_ALLOW_MS + 2;
   const dt = Math.max(0, now - (p.moveTokenAt || now));
   if (p.moveTokens == null) p.moveTokens = cap;
-  p.moveTokens = Math.min(cap, p.moveTokens + v * dt);
+  p.moveTokens = Math.min(cap, p.moveTokens + (v + boost) * dt);
   p.moveTokenAt = now;
   return cap;
 }
@@ -1530,7 +1563,7 @@ function applyClientMove(room, p, msg, now) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   if (x < HALF || y < HALF || x > MAP_W - HALF || y > MAP_H - HALF) return false;
 
-  refillMoveTokens(p, now);
+  refillMoveTokens(p, now, gustSpeedAt(room, now));
   const dist = Math.hypot(x - p.x, y - p.y);
   if (dist > p.moveTokens + 0.5) return false;
 
@@ -1783,7 +1816,9 @@ function superBoomGraceSet(p, boomId, now) {
 // um novo raio (não acumulam).
 function applyShock(room, p, potency, now) {
   if (!p || !p.inRound || !p.alive) return;
-  if ((p.char || 'robo') === 'robo') return;
+  // Robôs são imunes ao Shock, exceto durante o CD para receber raio: nesse
+  // período o Robô é tratado como qualquer outro personagem (inclusive Shock).
+  if ((p.char || 'robo') === 'robo' && !isRobotBoltLocked(p, now)) return;
   const pot = Math.max(0, Math.min(1, Number(potency) || 0));
   p.stunUntil = now + RULES.BOLT_STUN_MS * pot;
   p.shockUntil = now + RULES.BOLT_SHOCK_MS * pot;
@@ -1842,8 +1877,24 @@ function cutSupercharged(room, p, now) {
   updateTemporaryBuffs(room, p, now);
 }
 
+// v1.9: raio na casa alvo é letal para não-Robôs e para o Robô durante o CD
+// para receber raio (nesse CD ele é como qualquer outro personagem).
+function killByBolt(room, p, now) {
+  if (!p || !p.alive) return;
+  p.alive = false;
+  p.inputDir = 0;
+  const pos = playerPos(p);
+  const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
+  stopPlayer(p);
+  room.fx.push({ k: 'die', x: dx, y: dy, color: p.color, id: p.id, cause: 'bolt' });
+  traceBot(room, { t: 'die', id: p.id, at: now, x: pos.x, y: pos.y, by: null, kind: 'bolt', boom: null, self: false });
+}
+
 // Nuke em Robô Supercharged: dano negado, perde o Supercharged e recebe
 // Atordoamento de 3 s (só velocidade): 1% + 19% × (1 − restante/total).
+// v1.9: se o Campo de Força estiver ativo junto com o Supercharged, é o
+// escudo que absorve o Nuke (ver killCheck): o Supercharged é preservado e
+// não há Atordoamento. O escudo sozinho não absorve Nuke (o Robô morre).
 function nukeHitSupercharged(room, p, now) {
   const total = p.superchargedTotal || 0;
   const elapsed = Math.max(0, now - p.superchargedAt);
@@ -1860,8 +1911,10 @@ const arenaEvents = createArenaEvents({
   T_EMPTY, T_WALL, COLS, ROWS, TILE,
   key, bombAt, boxHitsSet, isDefaultSlot, stopPlayer, traceBot, playerPos,
   applyShock, applySupercharged, cutSupercharged,
+  isRobotBoltLocked, killByBolt,
+  sweepContinuous, commitContinuous,
 });
-const { peekNextShrink, updateArenaEvents, arenaEventInfo } = arenaEvents;
+const { peekNextShrink, updateArenaEvents, arenaEventInfo, gustSpeedAt } = arenaEvents;
 
 function processExplosions(room, now) {
   const queue = room.bombs.filter((b) => b.explodeAt <= now);
@@ -2000,8 +2053,18 @@ function killCheck(room, now) {
           // Grava a graça das chamas desta explosão (sobrevive ao fim do efeito).
           superBoomGraceSet(p, boomId, now);
           if (f.kind === 'nuke') {
-            // Nuke: dano negado, perde Supercharged e recebe Atordoamento.
-            if (isSupercharged(p, now)) {
+            // v1.9: Supercharged + Campo de Força ativo: o escudo absorve o
+            // Nuke e se estilhaça; o Supercharged é preservado e não há
+            // Atordoamento (nega também os efeitos negativos do Nuke).
+            if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed) {
+              p.shieldUntil = 0;
+              p.shieldUsed = true;
+              p.shieldGraceBoom = boomId;
+              p.shieldGraceUntil = now + FLAME_MS + 150;
+              room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
+              traceBot(room, { t: 'shieldBreak', id: p.id, at: now, boom: boomId });
+            } else if (isSupercharged(p, now)) {
+              // Nuke: dano negado, perde Supercharged e recebe Atordoamento.
               nukeHitSupercharged(room, p, now);
               traceBot(room, { t: 'nukeDaze', id: p.id, at: now, boom: boomId, dazeSlow: p.dazeSlow, dazeUntil: p.dazeUntil });
             }
@@ -2015,9 +2078,10 @@ function killCheck(room, now) {
           }
           continue;
         }
-        if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed) {
-          // O Campo de Força absorve UMA explosão e se estilhaça; as demais
-          // explosões (inclusive no mesmo instante) atingem o Robô.
+        if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed && f.kind !== 'nuke') {
+          // O Campo de Força absorve UMA explosão (exceto Nuke: escudo sozinho
+          // não salva da Nuke) e se estilhaça; as demais explosões (inclusive
+          // no mesmo instante) atingem o Robô.
           p.shieldUntil = 0;
           p.shieldUsed = true;
           p.shieldGraceBoom = boomId;
@@ -2048,7 +2112,7 @@ function killCheck(room, now) {
 
 // ---------------------------------------------------------------------------
 // Habilidades ativas dos personagens (v1.4.0)
-// - Robô: Campo de força (imune a explosões por 2,5 s; recarga de 9 s).
+// - Robô: Campo de força (imune a explosões por 2,5 s; recarga de 5 s).
 // - Boneco de Neve: congela uma bomba próxima por 3 s (ela explode ao fim do
 //   prazo) e, andando contra ela, empurra a bomba congelada 1 casa a cada 0,75 s.
 // - Maga: teleporta até 3 casas na direção do olhar, atravessando paredes,
@@ -2386,6 +2450,7 @@ function snapshot(room, now) {
               potency: p.superchargedPotency,
             }
           : null,
+        boltCdLeft: p.boltCdUntil && now < p.boltCdUntil ? Math.max(0, p.boltCdUntil - now) : 0,
         stunLeft: p.stunUntil && now < p.stunUntil ? Math.max(0, p.stunUntil - now) : 0,
         shockLeft: p.shockUntil && now < p.shockUntil ? Math.max(0, p.shockUntil - now) : 0,
         shockSlow: p.shockUntil && now < p.shockUntil ? p.shockSlow : 0,
@@ -2734,11 +2799,12 @@ function boltAreaForStrike(room, s) {
 
 // Marca a área dos raios pendentes como perigo no instante do impacto. Bots
 // não-Robôs tratam a cruz/alvo como zona de perigo nos 2 s até o impacto;
-// bots Robô não precisam fugir (não levam Shock).
-function addBoltDanger(room, d, p) {
+// bots Robô fora do CD não precisam fugir (não levam Shock). Durante o CD
+// para receber raio, o Robô trata a área como qualquer outro personagem.
+function addBoltDanger(room, d, p, now) {
   const ev = room.events;
   if (!ev || ev.kind !== 'voltaic-gem' || !Array.isArray(ev.pending) || !ev.pending.length) return;
-  if (p && cleanChar(p.char) === 'robo') return;
+  if (p && cleanChar(p.char) === 'robo' && !isRobotBoltLocked(p, now)) return;
   for (const s of ev.pending) {
     for (const [x, y] of boltAreaForStrike(room, s)) {
       if (s.at < d[y][x]) d[y][x] = s.at;
@@ -2746,7 +2812,7 @@ function addBoltDanger(room, d, p) {
   }
 }
 
-function arenaDangerMap(room, p) {
+function arenaDangerMap(room, p, now) {
   const d = Array.from({ length: ROWS }, () => new Float64Array(COLS).fill(Infinity));
   const evArena = room.events;
   if (evArena && evArena.bounds && !evArena.shrinkDone && evArena.schedule) {
@@ -2787,7 +2853,7 @@ function arenaDangerMap(room, p) {
       if (at < d[b.b][x]) d[b.b][x] = at;
     }
   }
-  addBoltDanger(room, d, p);
+  addBoltDanger(room, d, p, now);
   return d;
 }
 
@@ -2835,7 +2901,7 @@ function dangerMap(room, extraBomb, now, p) {
   // Fechamento da arena: o próximo anel que vira parede (aviso vermelho) vira
   // perigo a partir do instante do fechamento — os bots saem do anel antes de
   // ele fechar, em vez de serem esmagados como qualquer jogador distraído.
-  const d = arenaDangerMap(room, p);
+  const d = arenaDangerMap(room, p, now);
   // v1.8: Robô Supercharged é imune a explosões de bombas comuns (inclusive
   // as próprias) e atravessa essas chamas; só Nuke e anéis o ameaçam.
   const immuneCommon = !!(p && cleanChar(p.char) === 'robo' && isSupercharged(p, now));
@@ -2939,7 +3005,7 @@ function botFleePath(room, p, now, danger) {
   const stepMs = stepMsForPlayer(p, now);
   const exitMargin = stepMs + BOT_EXIT_MARGIN_MS;
   const deadline = botDeadline(now);
-  const arenaDanger = arenaDangerMap(room, p);
+  const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const scx = p.cx, scy = p.cy;
   // Alcança o miolo final (5×5) a pé, sem quebrar tijolo? Quem já está ligado
@@ -3094,7 +3160,7 @@ function botNavigatePath(room, p, danger, lv, now) {
   // Só passa por casas que continuam seguras depois de entrar, atravessar e
   // sair com folga (evita planejar rota através de um anel que vai fechar).
   const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
-  const arenaDanger = arenaDangerMap(room, p);
+  const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const enemyAdj = new Set();
   if (cfg.chase > 0) {
@@ -3165,7 +3231,7 @@ function botNavigate(room, p, danger, lv, now) {
 // parado, mas com pausas naturais entre um destino e outro.
 function botWanderPath(room, p, danger, now) {
   const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
-  const arenaDanger = arenaDangerMap(room, p);
+  const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const nodes = [{ x: p.cx, y: p.cy, d: 0, parent: -1 }];
   const seen = new Set([key(p.cx, p.cy)]);
@@ -3210,7 +3276,7 @@ function botReachPath(room, p, danger, now, tx, ty) {
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
   if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
   const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
-  const arenaDanger = arenaDangerMap(room, p);
+  const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   if (arenaDanger[ty][tx] <= arenaCut) return null; // destino dentro do anel/evento especial
   const nodes = [{ x: p.cx, y: p.cy, parent: -1 }];
@@ -3531,7 +3597,7 @@ function botPlanFlee(room, p, now, danger, immediate) {
   // não é a rota segura — desde que não seja entrar em chamas imediatas.
   if (!immediate && lv.escapeSlip && !ai.slipped && res.cells.length > 1 && Math.random() < lv.escapeSlip) {
     const opts = [];
-    const arenaDanger = arenaDangerMap(room, p);
+    const arenaDanger = arenaDangerMap(room, p, now);
     for (let dir = 1; dir <= 4; dir++) {
       const [dx, dy] = dirDelta(dir);
       const nx = p.cx + dx, ny = p.cy + dy;
@@ -3622,7 +3688,7 @@ function botRoboRiskyPlant(room, p, now, lv, info) {
 function botBlinkBest(room, p, now, danger, goal) {
   const cfg = CHARS.maga;
   const deadline = botDeadline(now);
-  const arenaDanger = arenaDangerMap(room, p);
+  const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
   const px = p.cx, py = p.cy;
   const coreReach = arenaCoreReach(room);
@@ -3767,7 +3833,7 @@ function botSimBombs(room, mods, now, p) {
     const next = peekNextShrink(room);
     if (next) for (const [x, y] of next.cells) if (shrinkAt < danger[y][x]) danger[y][x] = shrinkAt;
   }
-  addBoltDanger(room, danger, p);
+  addBoltDanger(room, danger, p, now);
   const immuneCommon = !!(p && cleanChar(p.char) === 'robo' && isSupercharged(p, now));
   for (const f of room.flames) {
     if (immuneCommon && f.kind !== 'nuke') continue;
@@ -4699,6 +4765,9 @@ function botBoltCellClear(room, tx, ty, at, now) {
 
 function botBoltSeekTarget(room, p, now, danger) {
   if (cleanChar(p.char) !== 'robo' || !p.alive || !p.inRound) return null;
+  // v1.9: durante o CD para receber raio o Robô não pode absorver outro raio
+  // (seria como qualquer outro personagem: morreria na casa alvo).
+  if (isRobotBoltLocked(p, now)) return null;
   const ev = room.events;
   if (!ev || ev.kind !== 'voltaic-gem' || !Array.isArray(ev.pending) || !ev.pending.length) return null;
   const already = isSupercharged(p, now);
@@ -4765,7 +4834,7 @@ function botThink(room, p, now) {
     return;
   }
   const danger = dangerMap(room, null, now, p);
-  const arenaDanger = arenaDangerMap(room, p);
+  const arenaDanger = arenaDangerMap(room, p, now);
   const deadline = botDeadline(now);
   const char = cleanChar(p.char);
   let inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
@@ -5919,12 +5988,14 @@ module.exports = {
   playerSpeedPxPerMs,
   speedMultFor,
   isSupercharged,
+  isRobotBoltLocked,
   updateTemporaryBuffs,
   applyShock,
   applySupercharged,
   endSupercharged,
   cutSupercharged,
   nukeHitSupercharged,
+  killByBolt,
   killCheck,
   processExplosions,
   projectedBoundsAt,

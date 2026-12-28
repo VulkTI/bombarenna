@@ -9,7 +9,7 @@
 ## 1. Visão geral
 
 - **Mapa:** só a **Arena Voltaica** (`event: { kind: 'voltaic-gem', name: 'Raio da Arena Voltaica' }` em `shared/maps.js` e no `theme.json` — só esses 2 campos). `EVENT_KINDS = ['voltaic-gem']`; `eventFor('campos-gramados')` devolve `null`.
-- **Ideia:** durante a rodada caem raios em uma casa sorteada do miolo atual. Cada raio é avisado por **2 s** com uma marcação branca pulsante no alvo. O impacto **não destrói nada, não tira bombas/power-ups e não mata ninguém**: não-Robôs na área levam **Shock**; um **Robô** na casa alvo ganha **Supercharged**; um **Nuke** em Robô Supercharged nega o dano, remove o Supercharged e aplica **Atordoamento**.
+- **Ideia:** durante a rodada caem raios em uma casa sorteada do miolo atual. Cada raio é avisado por **2 s** com uma marcação branca pulsante no alvo. O impacto **não destrói tijolo/parede nem mexe em bombas/power-ups**. A **casa alvo é letal** para não-Robôs e para o Robô durante o **CD fixo de 12 s para receber raio** (nesse CD ele é tratado como qualquer outro personagem); um Robô fora do CD na casa alvo ganha **Supercharged** e entra nesse CD. Nos blocos adjacentes (cruz do raio forte), não-Robôs (e Robô em CD) levam **Shock**; Robô Supercharged na cruz de um alvo sem Robô tem o efeito cortado pela metade. Um **Nuke** em Robô Supercharged nega o dano, remove o Supercharged e aplica **Atordoamento**.
 - **Selo do HUD:** enquanto o mapa for Arena Voltaica (ou o evento for `voltaic-gem`), `#eventBadge`/`#eventText` ficam **totalmente ocultos** — sem texto, ícone ou contagem do raio. A gema no cenário continua como pista visual (ociosa/carga/descarga — ver §8). O jogador descobre o raio pela marcação branca e pela gema. Em Campos Gramados o selo continua mostrando só o fechamento em anéis.
 - **Cronograma:** derivado de `T` (tempo limite da rodada; padrão 1:30) por `buildBoltSchedule(limitMs)` — **sem variáveis de ambiente**.
 - **Cores/VFX:** 100% branco/prateado (sem fogo/explosão padrão de bomba, sem laranja/azul/violeta no VFX). Ver `docs/mapas/animacoes-e-fx.md`.
@@ -28,6 +28,7 @@ Removidos: `GEM_*` (`GEM_WARN_MS`, `GEM_CADENCE_MS`, `GEM_END_GUARD_MS`, `GEM_FO
 | `BOLT_INTERVAL_DECAY` | `0.8` | Fator de decaimento do intervalo (`g(n) = max(2000, 5000 × 0,8^(n−1))`). |
 | `BOLT_END_GUARD_MS` | `3000` | Último impacto permitido é `≤ T − 3 s`. |
 | `BOLT_BASE_SUPERCHARGED_MS` | `6000` | Duração base do Supercharged (× p). |
+| `BOLT_ROBOT_CD_MS` | `12000` | CD **fixo** do Robô para receber outro raio (não escala com `p`): durante ele o Robô é como qualquer outro personagem (casa alvo mata; adjacente dá Shock, sem corte de 50%). |
 | `BOLT_SPEED_BONUS` | `1.5` | Bônus de velocidade do Supercharged (`1 + 1,5·p`). |
 | `BOLT_CD_REDUCTION` | `0.3` | Redução de CD e de pavio do Robô Supercharged (`−30%·p`). |
 | `BOLT_STUN_MS` | `1000` | Stun do Shock (`× p`). |
@@ -87,15 +88,16 @@ Removidos: `GEM_*` (`GEM_WARN_MS`, `GEM_CADENCE_MS`, `GEM_END_GUARD_MS`, `GEM_FO
 - **Força decidida no impacto** pelos limites do miolo naquele instante:
   - **Forte:** largura ≥ 7 **e** altura ≥ 7 (13×11, 11×9, 9×7) → área = **cruz de alcance 1** (alvo + 4 vizinhos ortogonais; 5 casas), recortada nos limites do mapa.
   - **Fraco:** 7×5 ou 5×5 → área = **só a casa alvo**.
-- **Impacto — alvo SEM Robô:**
-  - Sem explosão de dano: **não destrói tijolo nem parede, não mexe em bombas nem power-ups, ninguém morre, nada vira parede**.
-  - Todo personagem **não-Robô** (`char !== 'robo'`, humano ou bot) na área (inclusive na casa alvo) recebe **Shock**. Robôs na área não recebem Shock.
-  - Robô Supercharged na cruz de um alvo sem Robô tem o Supercharged **cortado pela metade** (1× por impacto do raio).
-- **Impacto — alvo COM Robô (qualquer personagem `char === 'robo'`, humano ou bot, vivo na rodada):**
-  - **Nenhuma explosão/dano** e nenhum corte nos outros Robôs.
-  - Robô(s) na casa alvo ganham **Supercharged** (renova se já estiver ativo, com a potência/duração do novo raio).
-  - **Não-Robôs** na área levam **Shock**. Outros Robôs na área: nada.
-- **fx emitido:** `{ k: 'boltStrike', x, y, cells: [{ x, y }], robotHit, weak, potency }` (`cells` = área afetada: cruz no forte, só o alvo no fraco). O `fx` viaja no snapshot e é limpo após o `broadcastState`.
+- **Sem explosão de dano:** o raio **não destrói tijolo nem parede, não mexe em bombas nem power-ups, não cria paredes/chamas**.
+- **Impacto — casa alvo (letal):**
+  - Todo personagem **não-Robô** (`char !== 'robo'`, humano ou bot) na casa alvo **morre**: `alive = false`, `stopPlayer`, `fx { k: 'die', x, y, color, id, cause: 'bolt' }` e `traceBot { t: 'die', kind: 'bolt', … }` (no cliente o `die` de causa `bolt` usa paleta branca/prateada).
+  - **Robô em CD** para receber raio (`now < boltCdUntil`) na casa alvo também **morre** (é tratado como qualquer outro personagem).
+  - **Robô fora do CD** na casa alvo ganha **Supercharged** com a potência/duração do raio e inicia o **CD fixo de 12000 ms** (`BOLT_ROBOT_CD_MS`, não escala com `p`). Só depois de o CD expirar um novo raio direto pode absorver/renovar.
+- **Impacto — blocos adjacentes (cruz do raio forte; no fraco não há adjacentes):**
+  - **Não-Robôs** e **Robôs em CD** levam **Shock**. O Robô em CD não recebe o corte de 50% (é tratado como não-Robô).
+  - **Robô fora do CD** não leva Shock. Sem Robô fora do CD absorvendo o alvo naquele impacto, Robô(s) Supercharged na cruz têm o Supercharged **cortado pela metade** (1× por impacto do raio).
+  - Com um Robô fora do CD absorvendo a casa alvo, os demais Robôs da área não levam nada (além do Shock dos não-Robôs e Robôs em CD).
+- **fx emitido:** `{ k: 'boltStrike', x, y, cells: [{ x, y }], robotHit, weak, potency }` (`cells` = área afetada: cruz no forte, só o alvo no fraco; `robotHit` = algum Robô fora do CD absorveu a casa alvo). O `fx` viaja no snapshot e é limpo após o `broadcastState`.
 
 ---
 
@@ -103,13 +105,14 @@ Removidos: `GEM_*` (`GEM_WARN_MS`, `GEM_CADENCE_MS`, `GEM_END_GUARD_MS`, `GEM_FO
 
 - **Duração total:** `6 s × p` (`BOLT_BASE_SUPERCHARGED_MS × p`; 1º raio = 6 s).
 - **Velocidade:** multiplicador `1 + 1,5·p` (2,5× em `p = 1`).
-- **CD da habilidade (Campo de Força, 9 s):** `−30%·p` — vale para recargas iniciadas durante o efeito e para a recarga em andamento ao ganhar o efeito (`restante × (1 − 0,3p)`). Recargas já definidas seguem até o fim mesmo depois que o efeito acaba (sem restaurar).
+- **CD da habilidade (Campo de Força, 5 s):** `−30%·p` — vale para recargas iniciadas durante o efeito e para a recarga em andamento ao ganhar o efeito (`restante × (1 − 0,3p)`). Recargas já definidas seguem até o fim mesmo depois que o efeito acaba (sem restaurar).
 - **Pavio das bombas:** bombas **comuns** plantadas pelo Robô enquanto Supercharged têm pavio `2200 ms × (1 − 0,3·p)`; **o Nuke não é afetado**. Bombas já plantadas mantêm o pavio com que foram plantadas.
-- **Imunidade a explosões:** bombas próprias e alheias, Nuke (ver §6) e a explosão em cruz do raio. **O anel do fechamento continua esmagando** (não é explosão).
+- **Imunidade a explosões:** bombas próprias e alheias e a explosão em cruz do raio; contra **Nuke** vale o §6 (só Supercharged: dano negado, perde o efeito e leva Atordoamento; Supercharged + Campo de Força ativo: o escudo absorve a Nuke e se estilhaça, mantendo o Supercharged sem Atordoamento). **O anel do fechamento continua esmagando** (não é explosão).
 - **Corte de 50% por explosão de bomba:** cada explosão (própria ou alheia; contada **1× por explosão**, mesmo com vários focos de chama no mesmo instante) tem o dano negado e corta o total pela metade: `novoTotal = total / 2`; `restante = novoTotal − decorrido`; se `≤ 0`, o efeito termina na hora. Ex.: 6 s, 2 s decorridos, toma bomba → total 3 s → resta 1 s.
-- **Novo raio direto no Robô** (que já estava Supercharged): renova com duração cheia `6 s × p_novo` e potência `p_novo`.
+- **CD fixo para receber raio (`boltCdLeft`):** ao absorver um raio na casa alvo, o Robô fica **12000 ms** (`BOLT_ROBOT_CD_MS`) sem poder receber outro. Durante o CD ele é tratado como qualquer outro personagem pelo raio: **casa alvo mata** (mesmo que ainda esteja Supercharged) e **bloco adjacente dá Shock** (sem corte de 50%). Como o Supercharged dura no máximo 6 s e o CD 12 s, na prática o efeito termina antes do CD.
+- **Novo raio direto no Robô fora do CD** (CD expirado): absorve e renova com duração cheia `6 s × p_novo` e potência `p_novo`, reiniciando o CD de 12 s.
 - **Ao acabar:** volta a velocidade/CD/pavio normais.
-- **Zera** em `startRound`/`abortToLobby` e na expiração (`updateTemporaryBuffs`).
+- **Zera** em `startRound`/`abortToLobby`; o Supercharged também zera na expiração (`updateTemporaryBuffs`) e `boltCdUntil` zera ao expirar o CD em `updateTemporaryBuffs`.
 
 ---
 
@@ -119,19 +122,21 @@ Removidos: `GEM_*` (`GEM_WARN_MS`, `GEM_CADENCE_MS`, `GEM_END_GUARD_MS`, `GEM_FO
 - **Lentidão:** nos `3 s × p` seguintes, velocidade `−50%·p` (multiplicador `1 − 0,5p`).
 - Piso `p = 0,4`: stun 0,4 s; lentidão 1,2 s a −20%.
 - **Novo Shock** renova/substitui duração e intensidade pelos valores do novo raio (não acumula).
-- Vale para humanos e bots; **Robôs são imunes ao Shock do raio** (não recebem stun nem lentidão do raio).
+- Vale para humanos e bots; **Robôs são imunes ao Shock do raio**, exceto durante o CD para receber raio: nesse CD o Robô leva Shock como qualquer não-Robô.
 
 ---
 
 ## 6. Atordoamento (Nuke × Robô Supercharged)
 
-- Um **Nuke** (próprio ou alheio) que atinge o Robô Supercharged: **dano negado**, **perde o Supercharged imediatamente** e recebe **Atordoamento** por `3 s` (`NUKE_DAZE_MS`).
+- Um **Nuke** (próprio ou alheio) que atinge o Robô Supercharged **sem o Campo de Força ativo**: **dano negado**, **perde o Supercharged imediatamente** e recebe **Atordoamento** por `3 s` (`NUKE_DAZE_MS`).
+- **Supercharged + Campo de Força ativo:** o escudo absorve a Nuke e se estilhaça (`fx shieldBreak`), o **Supercharged é preservado** (mesmo total/restante/potência) e **não há Atordoamento** — o escudo nega também os efeitos negativos que o Robô teria se dependesse só do Supercharged. As chamas da mesma Nuke ficam em graça (mesmo `boomId`). Depois de o escudo quebrar, um novo Nuke no Robô Supercharged volta à regra normal (remove o Supercharged e atordoa).
+- **Campo de Força sozinho (sem Supercharged) não absorve Nuke:** o Robô morre normalmente, sem `shieldBreak`; o escudo continua absorvendo 1 explosão de bomba comum.
 - O Atordoamento **só reduz a velocidade de movimento**, de **1% a 20%**, conforme o quanto restava do Supercharged no instante da Nuke:
   - `redução = 1% + 19% × (1 − restante/total)` (`NUKE_DAZE_MIN + (NUKE_DAZE_MAX − NUKE_DAZE_MIN) × (1 − restante/total)`).
   - Restava 100% → 1%; metade → 10,5%; 0% → 20%.
 - Exclusivo desse caso (o Shock do raio não muda). Depois disso o Robô volta a ser vulnerável a bombas e ao anel.
-- O Atordoamento não impede ações. Um raio direto posterior ainda dá Supercharged; o Atordoamento segue seu tempo (sem conflito).
-- Nuke em quem **não** é Robô Supercharged continua matando normalmente.
+- O Atordoamento não impede ações. Como o Nuke só atinge o Robô Supercharged (que acabou de receber um raio e está no CD de 12 s), durante todo o Atordoamento o Robô está em CD: um raio direto posterior na casa alvo **mata** o Robô em vez de dar Supercharged.
+- Nuke em quem **não** é Robô Supercharged (inclusive Robô só com o Campo de Força) continua matando normalmente.
 
 ### 6.1 Multiplicador de velocidade
 
@@ -144,7 +149,7 @@ Removidos: `GEM_*` (`GEM_WARN_MS`, `GEM_CADENCE_MS`, `GEM_END_GUARD_MS`, `GEM_FO
 ### 7.1 Snapshot (`state`)
 
 - `event.strikes = { placed, total, pending: [{ x, y, in, potency, warnMs }], nextIn, marking, warnMs }` (sem `cells`/`cadenceMs`). Em mapa sem evento (Campos Gramados): `kind: null`, `total: 0`, `pending: []`, `nextIn: null`, `warnMs: 0`.
-- Jogador: `supercharged: { left, total, potency } | null`, `stunLeft`, `shockLeft`, `shockSlow` (fração), `dazeLeft`, `dazeSlow` (fração).
+- Jogador: `supercharged: { left, total, potency } | null`, `boltCdLeft` (ms restantes do CD fixo do Robô para receber raio; 0 fora do CD e para não-Robôs), `stunLeft`, `shockLeft`, `shockSlow` (fração), `dazeLeft`, `dazeSlow` (fração).
 - Bomba: `fuseMs` (pavio total com que foi plantada — 2200 ms, ou reduzido no Robô Supercharged; o Nuke não muda).
 - `fx`: `boltStrike` (acima) no snapshot, limpo após o `broadcastState`.
 
@@ -152,7 +157,7 @@ Removidos: `GEM_*` (`GEM_WARN_MS`, `GEM_CADENCE_MS`, `GEM_END_GUARD_MS`, `GEM_FO
 
 Removidos `gemWarnMs`/`gemCadenceMs`. Novos campos (todos de `shared/rules.js`):
 
-`boltWarnMs`, `boltBaseIntervalMs`, `boltMinIntervalMs`, `boltIntervalDecay`, `boltEndGuardMs`, `boltBaseSuperchargedMs`, `boltSpeedBonus`, `boltCdReduction`, `boltStunMs`, `boltShockMs`, `boltShockSlow`, `boltWeakBelow`, `nukeDazeMs`, `nukeDazeMin`, `nukeDazeMax`.
+`boltWarnMs`, `boltBaseIntervalMs`, `boltMinIntervalMs`, `boltIntervalDecay`, `boltEndGuardMs`, `boltBaseSuperchargedMs`, `boltRobotCdMs`, `boltSpeedBonus`, `boltCdReduction`, `boltStunMs`, `boltShockMs`, `boltShockSlow`, `boltWeakBelow`, `nukeDazeMs`, `nukeDazeMin`, `nukeDazeMax`.
 
 ---
 
@@ -187,14 +192,14 @@ Detalhes de arte/VFX em `docs/mapas/animacoes-e-fx.md`.
 
 ## 9. IA dos bots (`server.js`)
 
-- **Bot Robô — buscar o alvo (`botBoltSeekTarget`, modo `boltSeek`):** durante a marcação, se o alvo é chão vazio (sem bomba, sem chama iminente) e alcançável a pé antes do impacto com folga (`travel + 250 ms ≤ at`), vai para a casa alvo para tomar o raio → Supercharged (sem explosão). Se já está Supercharged, só busca se o efeito atual estiver perto de acabar e a potência nova for ao menos a atual.
-- **Robô Supercharged:** modo agressivo — usa o Campo de Força sem economizar (`botRoboConsider`, `why:'supercharged'`), persegue o adversário vivo mais próximo (`botHuntPath`), planta bombas com pavio curto; continua evitando o Nuke (perde o efeito e recebe Atordoamento) e o fechamento dos anéis.
-- **Shock (stun):** durante o stun o bot não age (`stunUntil`; `botThink` retorna com `inputDir = 0`); depois joga com a lentidão. O **Atordoamento** do Nuke só reduz a velocidade e não bloqueia ações (inclusive um raio direto posterior ainda dá Supercharged normalmente).
-- **Bots não-Robôs:** tratam a área do raio pendente (cruz no forte, só o alvo no fraco — `boltAreaForStrike`/`addBoltDanger`) como zona de perigo nos 2 s até o impacto e saem dela para não levar Shock. Bots Robô não precisam fugir da cruz (não levam Shock; a explosão do raio não machuca).
+- **Bot Robô — buscar o alvo (`botBoltSeekTarget`, modo `boltSeek`):** durante a marcação, se o alvo é chão vazio (sem bomba, sem chama iminente) e alcançável a pé antes do impacto com folga (`travel + 250 ms ≤ at`), vai para a casa alvo para tomar o raio → Supercharged (sem explosão). **Não busca durante o CD para receber raio** (`isRobotBoltLocked`/`boltCdUntil`), pois seria tratado como não-Robô e morreria na casa alvo. Fora do CD e já Supercharged, só busca se o efeito atual estiver perto de acabar e a potência nova for ao menos a atual.
+- **Robô Supercharged:** modo agressivo — usa o Campo de Força sem economizar (`botRoboConsider`, `why:'supercharged'`), persegue o adversário vivo mais próximo (`botHuntPath`), planta bombas com pavio curto; continua evitando o Nuke (perde o efeito e recebe Atordoamento) e o fechamento dos anéis. Durante o CD para receber raio (que cobre todo o Supercharged obtido por raio) o bot Robô não busca o alvo e, se houver marcação pendente, vê a área como perigo como qualquer personagem.
+- **Shock (stun):** durante o stun o bot não age (`stunUntil`; `botThink` retorna com `inputDir = 0`); depois joga com a lentidão. O **Atordoamento** do Nuke só reduz a velocidade e não bloqueia ações; como ele só ocorre com o Robô Supercharged, o Robô está em CD e um raio direto posterior o mata.
+- **Bots não-Robôs e Robô em CD:** tratam a área do raio pendente (cruz no forte, só o alvo no fraco — `boltAreaForStrike`/`addBoltDanger`) como zona de perigo nos 2 s até o impacto e saem dela para não morrer (alvo) nem levar Shock (adjacente). Bots Robô fora do CD não precisam fugir da cruz (não levam Shock nem morrem ali).
 
 ---
 
 ## 10. Testes e verificação
 
-- `node test/smoke.js` cobre: agenda/potência (`buildBoltSchedule`, 28 raios em 1:30, 17 em 1:00, 40 em 2:00), alvo no miolo, forte × fraco, impacto sem Robô (nada destruído, só Shock), impacto com Robô (Supercharged, renovação, Shock nos não-Robôs), corte de 50% por bomba, Nuke → Atordoamento (1%–20%/3 s), bot Robô buscando alvo, bot não-Robô fugindo da cruz, selo oculto na Arena Voltaica, Campos Gramados inalterada (`strikes.total === 0`) e asserts estáticos da remoção de `gemStrike`/`crystalWalls`/`gemWarnMs`.
+- `node test/smoke.js` cobre: agenda/potência (`buildBoltSchedule`, 28 raios em 1:30, 17 em 1:00, 40 em 2:00), alvo no miolo, forte × fraco, casa alvo letal para não-Robô e para Robô em CD (`die cause bolt`), blocos adjacentes com Shock (não-Robô e Robô em CD, sem corte de 50% para o Robô em CD), Robô fora do CD no alvo (Supercharged + CD fixo de 12000 ms; renovação só após o CD expirar), corte de 50% por bomba e na cruz, Nuke → Atordoamento (1%–20%/3 s; Nuke + Campo de Força ativo no Supercharged: escudo absorve e mantém o Supercharged sem Atordoamento; escudo sozinho não absorve Nuke e o Robô morre), bot Robô buscando alvo (e recusando durante o CD), bot não-Robô fugindo da cruz, selo oculto na Arena Voltaica, Campos Gramados inalterada (`strikes.total === 0`) e asserts estáticos da remoção de `gemStrike`/`crystalWalls`/`gemWarnMs`.
 - Ajuda (`#helpModal`) atualizada; `?v=36` (v1.8.x; `?v=35` na v1.8.0); versão `v1.8.0`.

@@ -1,6 +1,6 @@
-# Update log — Bombarena (V1.1.0 → V1.7.1)
+# Update log — Bombarena (V1.1.0 → V1.7.2)
 
-Escopo: branch `main`, do primeiro ao último commit com número de versão (V1.1.0 até V1.7.1), contando apenas versões finais. Commits sem número de versão e snapshots de desenvolvimento foram ignorados. Cada versão mostra o que mudou em relação à versão final anterior; os três snapshots da V1.6.0 estão consolidados na entrada V1.6.0.
+Escopo: branch `main`, do primeiro ao último commit com número de versão (V1.1.0 até V1.7.2), contando apenas versões finais. Commits sem número de versão e snapshots de desenvolvimento foram ignorados. Cada versão mostra o que mudou em relação à versão final anterior; os três snapshots da V1.6.0 estão consolidados na entrada V1.6.0.
 
 ## V1.1.0 — 22/12/2026
 
@@ -190,3 +190,11 @@ Escopo: branch `main`, do primeiro ao último commit com número de versão (V1.
 - **Contorno de quinas ajustado:** no teclado, o desvio automático de quina vale para folga perpendicular de até **20 px** (cerca de 0,4 casa); no joystick do celular, até **6 px**. De frente no bloco (folga maior), o personagem para; a exceção continua sendo a bomba congelada pelo Toque Congelante.
 - **Animações e efeitos pausam fora da tela:** elementos fora da área visível têm as animações pausadas; quando a arena ou os efeitos do mapa saem da tela, eles param de atualizar e desenhar, e as gemas fora de vista não avançam — tudo retoma de onde parou ao voltar.
 - **Ajuda atualizada:** a tela de ajuda explica o joystick flutuante e os novos limites de contorno de quinas.
+
+## V1.7.2 — 27/12/2026
+
+- **Campos Gramados — Rajada de Vento:** novo evento especial do mapa (`meadow-gust`). Rajadas aleatórias (primeira em ~18% do tempo, duração de 2,6–4,2 s, intervalos de 9–16 s) empurram todos os jogadores vivos para a esquerda a 0,06–0,10 px/ms, com envelope suave de até 0,9 s na entrada e na saída; segure para a direita para resistir e use paredes, tijolos e bombas para se proteger. Os bots também reagem.
+- **Campos Gramados — arte e cenário animado:** arte de partida refeita e cenário desenhado em sprites (moinho com bandeirola, flores que balançam, raios de sol, borboletas, pólen e riscos de vento). Durante a rajada, o cenário inteiro acelera suavemente (até 2×) e volta ao ritmo normal depois; os efeitos aéreos passam por cima da arena.
+- **Arena Voltaica — Raio letal e CD do Robô:** a casa alvo do raio agora é letal para não-Robôs e para o Robô durante o CD fixo de 12 s para receber outro raio. Fora do CD, o Robô no alvo ganha Supercharged e entra no CD; durante o CD ele é tratado como qualquer outro personagem no raio (alvo mata, adjacente dá Shock). O HUD e o botão de habilidade mostram o CD do raio.
+- **Robô — Campo de Força:** recarga reduzida de 9 s para 5 s. O escudo sozinho não absorve NUKE (o Robô morre); com Supercharged ativo, o escudo absorve a NUKE, se estilhaça e mantém o Supercharged, sem Atordoamento.
+- **Desempenho e ajuda:** otimizações de renderização dos canvas de FX e textos de ajuda atualizados.

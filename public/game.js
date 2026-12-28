@@ -197,8 +197,8 @@
       id: 'robo', name: 'Robô', icon: '🤖', art: 'chars/robo.svg',
       ability: 'shield', abilityName: 'Campo de Força', abilityIcon: '🛡',
       abilityShort: 'Absorve 1 explosão (ou dura 2,5 s).',
-      abilityDesc: 'Ativa um campo de força que absorve 1 explosão e se estilhaça (ou expira em 2,5 s). Recarga: 9 s.',
-      cooldownMs: 9000, activeMs: 2500,
+      abilityDesc: 'Ativa um campo de força que absorve 1 explosão e se estilhaça (ou expira em 2,5 s); não absorve NUKE (exceto com Supercharged, mantendo o efeito). Recarga: 5 s.',
+      cooldownMs: 5000, activeMs: 2500,
     },
     neve: {
       id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg',
@@ -528,6 +528,22 @@
     return { configure, get, stamp };
   })();
 
+  // Envelope suave da Rajada de Vento (fonte: shared/rules.js): 0 no início e
+  // no fim, rampa smoothstep de até 0,9 s, 1 no platô. Fallback sem RULES: 1.
+  function gustEnv(elapsedMs, durationMs) {
+    if (RULES && typeof RULES.gustEnvelope === 'function') return RULES.gustEnvelope(elapsedMs, durationMs);
+    return durationMs > 0 ? 1 : 0;
+  }
+  // Envelope da aceleração do cenário (fonte: shared/rules.js): rampa de 2 s
+  // antes da rajada, platô durante ela e retorno em 2 s depois do fim.
+  function gustSceneEnv(tMs, startAtMs, endAtMs) {
+    if (RULES && typeof RULES.gustSceneEnvelope === 'function') return RULES.gustSceneEnvelope(tMs, startAtMs, endAtMs);
+    return 0;
+  }
+  function gustScenePeak() {
+    return RULES && Number.isFinite(RULES.GUST_SCENE_PEAK) && RULES.GUST_SCENE_PEAK > 1 ? RULES.GUST_SCENE_PEAK : 2;
+  }
+
   // =========================================================================
   // Camada de FX do mapa (canvas #mapFx, atrás do conteúdo e acima do
   // .map-bg): anima só o que aparece no jogo e só o que é do mapa atual.
@@ -538,15 +554,48 @@
   //      brilhante e anéis girando mais rápido;
   //    - descarga (`fx.k === 'boltStrike'` → MapFx.strike): clarão branco,
   //      anéis no pico de velocidade e retorno suave ao estado ocioso.
-  // Pausa fora da tela de jogo e com modal aberto (limpa), em
-  // prefers-reduced-motion (limpa) e congela com aba oculta ou overlay de fim
-  // de rodada. O ambiente (faíscas/pólen) é desenhado no canvas da arena por
-  // drawAmbient(), dentro de draw().
+  //  - cenário de Campos Gramados (fx.meadow): fundo no #mapFx, atrás do
+  //    tabuleiro — sol, moinho, bandeirola e flores que balançam (sprites
+  //    RGBA); os efeitos aéreos (riscos de vento, pétalas, pólen e borboletas
+  //    voando para a esquerda, vento oeste) passam POR CIMA da arena: são
+  //    desenhados no #arenaFront (canvas sobre o #arena, abaixo das faixas/
+  //    overlay) e, no #mapFx, só fora do retângulo da arena — mesma passagem
+  //    contínua do cenário pelas bordas do tabuleiro.
+  // Pausa fora da tela de jogo e com modal aberto (limpa a gema; congela o
+  // cenário), em prefers-reduced-motion (gema limpa; cenário parado) e congela
+  // com aba oculta ou overlay de fim de rodada. O ambiente da Arena Voltaica
+  // (faíscas/chuva) é desenhado no canvas da arena por drawAmbient().
   // =========================================================================
   const MapFx = (() => {
     let cv = null;
     let c = null;
     let vw = 0, vh = 0, scale = 0;
+    // v1.9: canvas da frente (#arenaFront, sobre o tabuleiro) para os efeitos
+    // aéreos do cenário de Campos Gramados passarem por cima da arena.
+    let frontCv = null;
+    let frontC = null;
+    let frontW = 0, frontH = 0, frontScale = 0;
+    // Último rect do #arenaFront medido no ensure() (o mesmo quadro dos efeitos
+    // aéreos), para frontRect() não pedir outro getBoundingClientRect.
+    let frontRectVal = null;
+    // Layout do cenário em cache: getBoundingClientRect/clientWidth forçam
+    // layout síncrono depois das escritas de DOM do frame; só são remedidos
+    // quando a tela muda (invalidate), no resize ou a cada ~12 quadros pintados.
+    let frontDirty = true, layoutDirty = true, paintAge = 0;
+    let docW = 0, docH = 0;
+    // Orçamento de pixels dos canvas de FX (mapFx/arenaFront) e ritmo do prado:
+    // o cenário de Campos Gramados é lento, então é redesenhado ~30 fps (a
+    // 60 Hz) em vez de todo quadro; se o dispositivo não sustentar ~48 fps
+    // (EMA do intervalo entre rAFs > 21 ms por ~1,2 s) cai para o tier leve
+    // (~20 fps e 0,9 MPx) e volta sozinho depois de ~6 s estáveis.
+    const FX_PIXEL_BUDGET = 1.7e6;
+    const FX_LOW_BUDGET = 0.9e6;
+    const FX_FRONT_BUDGET = 1.0e6;
+    const FX_FRONT_LOW_BUDGET = 0.6e6;
+    const FX_MEADOW_PACE = 28;
+    const FX_LOW_PACE = 42;
+    let fxLoadTier = 0, frameEma = 16.7, slowAcc = 0, calmAcc = 0, fxPerfKey = '';
+    let lastFxCall = 0, lastPaint = 0;
     let fx = null;
     let charge = 0;
     let strikeAt = -1e9;
@@ -560,6 +609,24 @@
     // Rotor do moinho (fx.windmill, Campos Gramados): fase própria integrada
     // por dt, para girar sempre no mesmo ritmo e congelar em pausas sem saltos.
     let rotorPhase = 0.34;
+    // Relógio do cenário de Campos Gramados (fx.meadow, em segundos): integrado
+    // por dt como o rotor, para vento/pétalas/pólen/borboletas e o balanço das
+    // flores congelarem juntos em pausas sem saltos.
+    let sceneT = 0;
+    // Intensidade suavizada da Rajada de Vento (0..1, Campos Gramados): sobe
+    // enquanto `event.gust.active` e muda a POSE do cenário (flores mais
+    // inclinadas para a esquerda, riscos de vento mais curvados/brilhantes e
+    // sol um pouco mais forte).
+    let gustK = 0;
+    // Aceleração do cenário na rajada (Campos Gramados): `gustFoot` guarda a
+    // última rajada ativa (início/fim projetados no relógio local) para a
+    // rampa de retorno continuar por 2 s depois que o snapshot a desativa;
+    // `sceneRate` (1..GUST_SCENE_PEAK) multiplica o relógio do cenário e o
+    // rotor do moinho, sem tocar na simulação dos jogadores.
+    let gustFoot = null;
+    let gustFootRound = '';
+    let gustSceneBoost = 0;
+    let sceneRate = 1;
     // Gemas secundárias (fx.gems) e destroços flutuantes (fx.debris): 100%
     // visuais no cliente, sem relação com o evento do servidor nem com casas.
     let gems = [];
@@ -589,7 +656,31 @@
       lastNow = 0;
       orbitPhase = [0.7, 2.4, 4.1];
       rotorPhase = fx && fx.windmill && Number.isFinite(fx.windmill.phase0) ? fx.windmill.phase0 : 0.34;
+      sceneT = 0;
+      gustK = 0;
+      gustFoot = null;
+      gustFootRound = '';
+      gustSceneBoost = 0;
+      sceneRate = 1;
+      sunKey = '';
+      sunDrawnNo = -1;
       cleared = false;
+      // O tier leve só zera quando o tipo de cenário muda (prado ↔ gema):
+      // handleRoom() reaplica o tema a cada início/fim de rodada, e reiniciar
+      // a medição ali impediria o tier de se firmar em aparelho lento.
+      const perfKey = (fx && fx.meadow ? 1 : 0) + '|' + (fx && fx.gem ? 1 : 0) + '|' + (fx && fx.windmill ? 1 : 0);
+      if (perfKey !== fxPerfKey) {
+        fxPerfKey = perfKey;
+        fxLoadTier = 0;
+        frameEma = 16.7;
+        slowAcc = 0;
+        calmAcc = 0;
+      }
+      lastFxCall = 0;
+      lastPaint = 0;
+      paintAge = 0;
+      frontDirty = true;
+      layoutDirty = true;
       buildSecondary();
     }
     // --- Gemas secundárias + destroços flutuantes ---------------------------
@@ -880,23 +971,84 @@
       if (!cv) return false;
       if (!c) c = cv.getContext('2d');
       if (!c) return false;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      // dpr efetivo com teto de pixels: em telas 2x/4K um #mapFx de 8 MPx
+      // (1920×1080 CSS × 2) custa caro demais para um cenário de fundo; o
+      // teto de 1,7 MPx (0,9 MPx no tier leve) mantém o visual e corta o
+      // preenchimento em 2–4×.
+      const rawDpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+      const budget = fxLoadTier ? FX_LOW_BUDGET : FX_PIXEL_BUDGET;
+      const dpr = Math.max(0.5, Math.min(rawDpr, Math.sqrt(budget / (w * h))));
       if (vw !== w || vh !== h || scale !== dpr) {
         vw = w; vh = h; scale = dpr;
         cv.width = Math.round(w * dpr);
         cv.height = Math.round(h * dpr);
+        frontDirty = true;
+        layoutDirty = true;
       }
       c.setTransform(scale, 0, 0, scale, 0, 0);
+      // Canvas da frente (#arenaFront): mesmo tamanho do .arena-shell em CSS px
+      // × dpr; o desenho usa coordenadas de tela deslocadas pela origem dele.
+      if (!frontCv) frontCv = $('arenaFront');
+      if (frontCv && !frontC) frontC = frontCv.getContext('2d');
+      // Medições de layout só a cada ~12 quadros pintados (ou quando o layout
+      // muda): evita getBoundingClientRect/clientWidth forçando layout síncrono
+      // depois das escritas de DOM do MESMO quadro.
+      if (layoutDirty || docW <= 0 || paintAge >= 12) {
+        const de = typeof document !== 'undefined' ? document.documentElement : null;
+        docW = (de && de.clientWidth) || w;
+        docH = (de && de.clientHeight) || h;
+        if (frontCv && frontC) {
+          const fr = frontCv.getBoundingClientRect();
+          frontRectVal = fr.width > 0 && fr.height > 0
+            ? { left: fr.left, top: fr.top, width: fr.width, height: fr.height }
+            : null;
+          const fw = Math.max(1, Math.round(fr.width)), fh = Math.max(1, Math.round(fr.height));
+          // O #arenaFront (efeitos aéreos) tem orçamento próprio: cobre só a
+          // arena, mas em dpr 2 ainda passava de 1,8 MPx em tela grande.
+          const fbudget = fxLoadTier ? FX_FRONT_LOW_BUDGET : FX_FRONT_BUDGET;
+          const fdpr = Math.max(0.5, Math.min(rawDpr, Math.sqrt(fbudget / (fw * fh))));
+          if (frontW !== fw || frontH !== fh || frontScale !== fdpr) {
+            frontW = fw; frontH = fh; frontScale = fdpr;
+            frontCv.width = Math.round(fw * fdpr);
+            frontCv.height = Math.round(fh * fdpr);
+          }
+          frontC.setTransform(fdpr, 0, 0, fdpr, 0, 0);
+        }
+        frontDirty = false;
+        layoutDirty = false;
+        paintAge = 0;
+      }
+      paintAge++;
       return true;
+    }
+    // Limpa o canvas da frente em pixels do dispositivo (independe do dpr).
+    function clearFront() {
+      if (!frontC || !frontCv) return;
+      frontC.save();
+      frontC.setTransform(1, 0, 0, 1, 0, 0);
+      frontC.clearRect(0, 0, frontCv.width, frontCv.height);
+      frontC.restore();
     }
     function clear() {
       if (!cleared && c) {
         c.clearRect(0, 0, vw, vh);
+        clearFront();
         cleared = true;
       }
       charge = 0;
       lastNow = 0;
+      sceneT = 0;
+      gustK = 0;
+      gustFoot = null;
+      gustFootRound = '';
+      gustSceneBoost = 0;
+      sceneRate = 1;
+      sunKey = '';
+      lastFxCall = 0;
+      lastPaint = 0;
+      frontDirty = true;
+      layoutDirty = true;
       resetSecondary();
     }
     // Posição da gema na tela acompanhando o background-size: cover do .map-bg
@@ -942,6 +1094,13 @@
     }
     function reduced() {
       return reduceMotion;
+    }
+    // O layout do cenário mudou (ex.: fitArena ajustou --arena-chrome ou o
+    // gutter dos controles de toque): remede o rect do #arenaFront no próximo
+    // quadro em vez de esperar a atualização periódica.
+    function invalidate() {
+      frontDirty = true;
+      layoutDirty = true;
     }
     function rgba(rgb, a) {
       return 'rgba(' + Math.round(rgb[0]) + ', ' + Math.round(rgb[1]) + ', ' + Math.round(rgb[2]) + ', ' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
@@ -1119,9 +1278,9 @@
     // Retângulo da arte de fundo desenhada com background-size: cover (mesma
     // matemática do CSS do .map-bg), para ancorar o rotor do moinho na arte.
     function coverRect(imgAspect) {
-      const de = typeof document !== 'undefined' ? document.documentElement : null;
-      const cw = (de && de.clientWidth) || vw;
-      const ch = (de && de.clientHeight) || vh;
+      const de = docW > 0 ? null : (typeof document !== 'undefined' ? document.documentElement : null);
+      const cw = docW || (de && de.clientWidth) || vw || 1;
+      const ch = docH || (de && de.clientHeight) || vh || 1;
       const viewAspect = cw / ch;
       let rw, rh;
       if (viewAspect > imgAspect) { rw = cw; rh = cw / imgAspect; }
@@ -1132,7 +1291,8 @@
     // para não sobrepor; o rotor (fx/windmill-rotor.webp, eixo no centro do
     // quadro) gira no eixo pintado na torre. Ancoras em fração da arte:
     // cx = centro horizontal, baseY/h = base e altura do moinho na arte
-    // (16:9 na largura, 9:16 no retrato — mesma troca do @media orientation).
+    // (2048×864 = 21:9 na largura, 9:16 no retrato — mesma troca do @media
+    // orientation).
     function drawWindmill(dt, frozen) {
       const wm = fx && fx.windmill;
       if (!wm) return;
@@ -1141,7 +1301,7 @@
       const portrait = vh > vw;
       const art = portrait ? wm.portrait : wm.wide;
       if (!art) return;
-      const rc = coverRect(portrait ? 9 / 16 : 16 / 9);
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
       const hPx = art.h * rc.h;
       const side = wm.rotor * hPx;
       const hubX = rc.x + art.cx * rc.w;
@@ -1151,8 +1311,10 @@
       if (frozen) {
         rotorPhase = p0;
       } else {
+        // O rotor acompanha a aceleração suave do cenário na Rajada de Vento
+        // (sceneRate: 1× fora dela, até GUST_SCENE_PEAK durante a rajada).
         const speed = Number.isFinite(wm.speed) ? wm.speed : 0.8;
-        rotorPhase = (rotorPhase + dt * 0.001 * speed) % (Math.PI * 2);
+        rotorPhase = (rotorPhase + dt * 0.001 * speed * sceneRate) % (Math.PI * 2);
       }
       c.save();
       c.translate(hubX, hubY);
@@ -1160,37 +1322,659 @@
       c.drawImage(spr, -side / 2, -side / 2, side, side);
       c.restore();
     }
+    // Bandeirola do moinho (fx.windmill.flag): sprite sheet de 12 quadros em
+    // âmbar (asa de andorinha) apontando para a esquerda (vento oeste). A
+    // âncora (attachX/Y em fração do quadro) é a amarra no mastro, presa ao
+    // topo do moinho em (cx, baseY − top·h); o quadro mede w×h em múltiplos
+    // de h (altura do moinho). `frozen` (prefers-reduced-motion) usa o quadro 0.
+    function drawWindmillFlag(t, frozen) {
+      const wm = fx && fx.windmill;
+      const fl = wm && wm.flag;
+      if (!fl) return;
+      const sheet = spr(fl.spriteKey || 'windmillFlag');
+      if (!sheet) return;
+      const portrait = vh > vw;
+      const art = portrait ? wm.portrait : wm.wide;
+      if (!art) return;
+      const frames = Number.isFinite(fl.frames) && fl.frames > 0 ? Math.floor(fl.frames) : 12;
+      const fw = sheet.width / frames, fh = sheet.height;
+      if (!(fw >= 1) || !(fh >= 1)) return;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const hPx = art.h * rc.h;
+      const dw = fl.w * hPx, dh = fl.h * hPx;
+      const dx = rc.x + art.cx * rc.w - fl.attachX * dw;
+      const dy = rc.y + (art.baseY - fl.top * art.h) * rc.h - fl.attachY * dh;
+      if (dx > rc.cw || dx + dw < 0 || dy > rc.ch || dy + dh < 0) return;
+      // O quadro segue `t` (sceneT), que acelera junto com o cenário na rajada.
+      const fps = Number.isFinite(fl.fps) && fl.fps > 0 ? fl.fps : 12;
+      const fi = frozen ? 0 : ((Math.floor(t * fps) % frames) + frames) % frames;
+      c.drawImage(sheet, fi * fw, 0, fw, fh, dx, dy, dw, dh);
+    }
+
+    // ---- Cenário de Campos Gramados (fx.meadow) -----------------------------
+    // Tudo desenhado no #mapFx (atrás do conteúdo do jogo, acima do fundo):
+    // nenhum FX de ambiente fica dentro do canvas da arena. Vento oeste
+    // (windDir = -1 → tela: direita para a esquerda).
+    function meadowDir() {
+      return fx && fx.meadow && fx.meadow.windDir === 1 ? 1 : -1;
+    }
+    function spr(key) {
+      return typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get(key) : null;
+    }
+    // Matiz das borboletas (`b.filter` do theme.json) aplicada UMA vez num canvas
+    // offscreen em cache por filtro, em vez de `ctx.filter` a cada borboleta em
+    // cada quadro (filtro por desenho é caro e derruba o FPS em celular).
+    const tintCache = new WeakMap();
+    let tintUnsupported = false;
+    function tintedSheet(sheet, filter) {
+      if (!filter || !sheet || tintUnsupported) return sheet;
+      let byFilter = tintCache.get(sheet);
+      if (!byFilter) { byFilter = new Map(); tintCache.set(sheet, byFilter); }
+      const hit = byFilter.get(filter);
+      if (hit) return hit;
+      try {
+        const off = document.createElement('canvas');
+        off.width = sheet.width;
+        off.height = sheet.height;
+        const g = off.getContext('2d');
+        if (!g || !('filter' in g)) { tintUnsupported = true; return sheet; }
+        g.filter = filter;
+        if (!g.filter || g.filter === 'none') { tintUnsupported = true; return sheet; }
+        g.drawImage(sheet, 0, 0);
+        byFilter.set(filter, off);
+        return off;
+      } catch (e) {
+        tintUnsupported = true;
+        return sheet;
+      }
+    }
+    // Flores que balançam: sprites RGBA recortados da arte (rect [x,y,w,h] em
+    // px da arte 2048×864 / 1080×1920). Cisalhamento com pivô na base da arte
+    // joga o topo para a esquerda (vento oeste) com rajadas lentas; `frozen`
+    // (prefers-reduced-motion) desenha a pose neutra, igual à arte original.
+    function drawSway(t, frozen) {
+      const md = fx && fx.meadow;
+      if (!md || !md.sway) return;
+      const portrait = vh > vw;
+      const list = portrait ? md.sway.portrait : md.sway.wide;
+      if (!Array.isArray(list) || !list.length) return;
+      const artW = portrait ? 1080 : 2048, artH = portrait ? 1920 : 864;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const yBase = rc.y + rc.h;
+      const dir = meadowDir();
+      for (let i = 0; i < list.length; i++) {
+        const L = list[i];
+        if (!L || !Array.isArray(L.rect) || L.rect.length !== 4) continue;
+        const img = spr(L.key);
+        if (!img) continue;
+        const r = L.rect;
+        const dx = rc.x + (r[0] / artW) * rc.w;
+        const dy = rc.y + (r[1] / artH) * rc.h;
+        const dw = (r[2] / artW) * rc.w;
+        const dh = (r[3] / artH) * rc.h;
+        c.save();
+        if (!frozen) {
+          const ph = Number.isFinite(L.phase) ? L.phase : i * 1.37;
+          // Rajada de Vento: o relógio `t` (sceneT) já acelera junto com o
+          // cenário; aqui a pose só aumenta a inclinação para a esquerda.
+          const wave = Math.sin(t * 1.65 + ph);
+          const gust = 0.5 + 0.5 * Math.sin(t * 0.55 + ph * 0.73 + 0.4);
+          const flutter = Math.sin(t * 5.3 + ph * 2.1 + (r[0] / artW) * 7.0);
+          const storm = gustK * (0.085 + 0.026 * Math.sin(t * 6.4 + ph * 1.7));
+          // cisalhamento > 0 empurra o topo para a esquerda (dir = -1)
+          const bend = -(0.046 + 0.036 * wave + 0.030 * gust + 0.008 * flutter + storm) * dir;
+          c.translate(0, yBase);
+          c.transform(1, 0, bend, 1, 0, 0);
+          c.translate(0, -yBase);
+        }
+        c.drawImage(img, dx, dy, dw, dh);
+        c.restore();
+      }
+    }
+    // Riscos de vento procedurais: cada slot sorteia (por hash do ciclo) altura
+    // no prado, comprimento, curva, espessura e velocidade; entram pela direita
+    // e saem pela esquerda com cauda e gancho na ponta (redemoinho).
+    function drawWindLines(t) {
+      const md = fx && fx.meadow;
+      if (!md) return;
+      const portrait = vh > vw;
+      const artW = portrait ? 1080 : 2048, artH = portrait ? 1920 : 864;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const u = Math.max(0.55, Math.min(1.7, rc.h / 864));
+      const dir = meadowDir();
+      // Rajada de Vento: o relógio `t` (sceneT) acelera o percurso; a rajada
+      // ainda deixa a curva e o brilho um pouco maiores.
+      const slots = 8;
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      for (let i = 0; i < slots; i++) {
+        const period = 3.6 + (i % 3) * 0.95;
+        const ph = t / period + i * 0.37;
+        const cyc = Math.floor(ph);
+        const k = ph - cyc;
+        const h0 = rand01(cyc * 7.13 + i * 19.7 + 3.1);
+        const h1 = rand01(cyc * 3.71 + i * 11.3 + 5.9);
+        const h2 = rand01(cyc * 5.27 + i * 23.1 + 1.7);
+        if (h0 > 0.86) continue;
+        const fade = Math.pow(Math.sin(Math.PI * k), 0.85);
+        if (fade < 0.03) continue;
+        const bandTop = portrait ? 0.42 : 0.36;
+        const y = rc.y + (bandTop + (0.94 - bandTop) * h1) * rc.h;
+        const len = (portrait ? 0.26 + 0.16 * h2 : 0.12 + 0.11 * h2) * rc.w;
+        const amp = (5 + 9 * (h0 / 0.86)) * u * (h2 > 0.5 ? 1 : -1) * (1 + 0.35 * gustK);
+        const pad = 45 * u;
+        const span = rc.w + len + pad * 2;
+        const headX = dir < 0 ? rc.x + rc.w + pad - k * span : rc.x - pad - len + k * span;
+        const tailX = headX - dir * len;
+        const a0 = Math.min(0.92, (0.20 + 0.10 * h1) * fade * (1 + 0.5 * gustK));
+        c.beginPath();
+        c.moveTo(tailX, y - amp * 0.35);
+        c.bezierCurveTo(tailX + dir * len * 0.34, y - amp, tailX + dir * len * 0.58, y + amp, tailX + dir * len * 0.78, y - amp * 0.15);
+        c.quadraticCurveTo(tailX + dir * len * 0.90, y - amp * 0.85, headX, y + amp * 0.12);
+        c.quadraticCurveTo(headX + dir * amp * 1.25, y + amp * 0.75, headX + dir * amp * 0.35, y + amp * 1.35);
+        c.strokeStyle = 'rgba(226, 255, 198, ' + a0.toFixed(3) + ')';
+        c.lineWidth = (1.5 + 1.6 * h2) * u;
+        c.stroke();
+        c.strokeStyle = 'rgba(255, 255, 255, ' + (a0 * 0.55).toFixed(3) + ')';
+        c.lineWidth = Math.max(0.8, (0.7 + 0.5 * h2) * u);
+        c.stroke();
+      }
+      c.restore();
+    }
+    // Pétalas levadas pela brisa (direita → esquerda), com fade nas bordas.
+    function drawPetals(t) {
+      const portrait = vh > vw;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const u = Math.max(0.6, Math.min(1.7, rc.h / 864));
+      const dir = meadowDir();
+      const cols = ['rgba(255, 209, 102,', 'rgba(255, 250, 238,', 'rgba(255, 168, 198,', 'rgba(214, 178, 255,', 'rgba(255, 226, 138,', 'rgba(255, 190, 160,'];
+      const pad = 45 * u;
+      const span = rc.w + pad * 2;
+      for (let i = 0; i < 7; i++) {
+        const seed = i * 5.173;
+        const speed = 34 + (i % 3) * 12;
+        const raw = (t * speed * u + i * 191.3) % span;
+        const xx = dir < 0 ? rc.x + rc.w + pad - raw : rc.x - pad + raw;
+        const edge = Math.min(1, raw / (50 * u), (span - raw) / (50 * u));
+        if (edge <= 0.02) continue;
+        const bandTop = portrait ? 0.46 : 0.42;
+        const py = rc.y + (bandTop + ((i * 0.193 + 0.11) % 0.5)) * rc.h + Math.sin(t * (0.9 + i * 0.17) + seed) * 20 * u;
+        const rot = Math.sin(t * (1.3 + (i % 2) * 0.5) + seed) * 1.1 + t * 0.4 * (dir < 0 ? 1 : -1) * (i % 2 ? 1 : -1);
+        const r = (3.4 + (i % 3) * 0.9) * u;
+        c.save();
+        c.translate(xx, py);
+        c.rotate(rot);
+        c.globalAlpha = Math.min(1, edge) * 0.8;
+        c.fillStyle = cols[i % cols.length] + '0.72)';
+        c.beginPath();
+        c.ellipse(0, 0, r * 1.7, r * 0.85, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        c.beginPath();
+        c.ellipse(-r * 0.4, -r * 0.22, r * 0.6, r * 0.28, 0, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+    }
+    // Pólen: grãos procedurais (branco e âmbar-claro) + sprite dedicado
+    // (pollen-sprite) cintilando, todos levados para a esquerda.
+    function drawPollen(t) {
+      const portrait = vh > vw;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const u = Math.max(0.6, Math.min(1.7, rc.h / 864));
+      const dir = meadowDir();
+      const pad = 35 * u;
+      const span = rc.w + pad * 2;
+      for (let i = 0; i < 24; i++) {
+        const seed = i * 7.233;
+        const speed = 20 + (i % 4) * 8;
+        const raw = (t * speed * u + i * 97.1) % span;
+        const xx = dir < 0 ? rc.x + rc.w + pad - raw : rc.x - pad + raw;
+        const edge = Math.min(1, raw / (40 * u), (span - raw) / (40 * u));
+        if (edge <= 0.02) continue;
+        const baseY = rc.y + ((Math.sin(seed) * 0.5 + 0.5) * 0.50 + 0.40) * rc.h;
+        const yy = baseY + Math.sin(t * (0.8 + (i % 3) * 0.3) + seed) * 16 * u;
+        const tw = 0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.3);
+        c.fillStyle = i % 5 === 0
+          ? 'rgba(255, 255, 255, ' + (edge * (0.16 + 0.3 * tw)).toFixed(3) + ')'
+          : 'rgba(255, 224, 130, ' + (edge * (0.14 + 0.32 * tw)).toFixed(3) + ')';
+        c.beginPath();
+        c.arc(xx, yy, (1.4 + (i % 3) * 0.5) * u, 0, Math.PI * 2);
+        c.fill();
+      }
+      const pollen = spr('pollen');
+      if (pollen) {
+        for (let i = 0; i < 9; i++) {
+          const seed = i * 4.317;
+          const speed = 26 + (i % 4) * 9;
+          const raw = (t * speed * u + i * 113.7) % span;
+          const xx = dir < 0 ? rc.x + rc.w + pad - raw : rc.x - pad + raw;
+          const edge = Math.min(1, raw / (45 * u), (span - raw) / (45 * u));
+          if (edge <= 0.02) continue;
+          const yy = rc.y + ((Math.sin(seed * 1.7) * 0.5 + 0.5) * 0.46 + 0.42) * rc.h + Math.sin(t * (0.7 + (i % 3) * 0.25) + seed) * 20 * u;
+          const tw = 0.5 + 0.5 * Math.sin(t * (1.8 + (i % 3) * 0.4) + i * 1.9);
+          const sz = (12 + (i % 3) * 6 + 4 * tw) * u;
+          c.globalAlpha = edge * (0.35 + 0.55 * tw);
+          c.drawImage(pollen, xx - sz / 2, yy - sz / 2, sz, sz);
+        }
+        c.globalAlpha = 1;
+      }
+    }
+    // Borboletas voando no cenário (substituem as que eram pintadas na arte):
+    // cada uma nasce, voa em curva fechada derivando para a esquerda (vento
+    // oeste) e some; sprite sheet de 6 quadros + matiz CSS por borboleta
+    // (âmbar, azul morpho, lilás, pêssego). Sem sprite, asa procedural.
+    function drawButterflies(t) {
+      const md = fx && fx.meadow;
+      if (!md) return;
+      const portrait = vh > vw;
+      const list = portrait ? (md.butterfliesPortrait || md.butterflies) : md.butterflies;
+      if (!Array.isArray(list) || !list.length) return;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const dir = meadowDir();
+      const sheet = spr('butterfly');
+      const frames = 6;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (!b) continue;
+        // O ciclo segue `t` (sceneT), que acelera junto com o cenário na rajada.
+        const period = Number.isFinite(b.period) ? b.period : 22;
+        const ph = t / period + (Number.isFinite(b.phase) ? b.phase : i * 0.23);
+        const cyc = Math.floor(ph);
+        const k = ph - cyc;
+        const fade = Math.pow(Math.sin(Math.PI * k), 0.55);
+        if (fade < 0.03) continue;
+        const seed = i * 2.399 + cyc * 1.731;
+        const bx = Number.isFinite(b.x) ? b.x : 0.5;
+        const by = Number.isFinite(b.y) ? b.y : 0.7;
+        const rx = Number.isFinite(b.rx) ? b.rx : 0.03;
+        const ry = Number.isFinite(b.ry) ? b.ry : 0.04;
+        const drift = Number.isFinite(b.drift) ? b.drift : 0.06;
+        const pos = (tt) => {
+          const a = tt * Math.PI * 2;
+          return {
+            x: bx + dir * (tt - 0.5) * drift + rx * Math.cos(a * 2 + seed) + rx * 0.45 * Math.cos(a + seed * 1.7),
+            y: by + ry * Math.sin(a * 3 + seed) + ry * 0.5 * Math.sin(a * 2 + seed * 0.7),
+          };
+        };
+        const p = pos(k);
+        const q = pos(k - 0.012);
+        const px = rc.x + p.x * rc.w, py = rc.y + p.y * rc.h;
+        const sz = (Number.isFinite(b.size) ? b.size : 0.05) * rc.h;
+        if (px < -sz || px > vw + sz || py < -sz || py > vh + sz) continue;
+        const vx = q.x - p.x, vy = q.y - p.y;
+        const tilt = Math.max(-0.5, Math.min(0.5, Math.atan2(vy * (rc.h / rc.w), Math.abs(vx) + 1e-5)));
+        c.save();
+        c.globalAlpha = fade;
+        c.translate(px, py);
+        c.rotate(tilt + Math.sin(t * 0.9 + seed) * 0.12);
+        if (vx < 0) c.scale(-1, 1); // arte da borboleta olha para a direita
+        if (sheet) {
+          const fw = sheet.width / frames;
+          const fi = ((Math.floor(t * (13 + (i % 3) * 2) + i * 2) % frames) + frames) % frames;
+          // Matiz pré-aplicada no canvas offscreen em cache (sem ctx.filter por quadro).
+          const art = tintedSheet(sheet, b.filter);
+          c.drawImage(art, fi * fw, 0, fw, sheet.height, -sz / 2, -sz / 2, sz, sz);
+        } else {
+          const flap = Math.abs(Math.sin(t * (9 + (i % 3) * 1.5) + i));
+          const s = sz * 0.18;
+          c.fillStyle = i % 3 === 0 ? 'rgba(255, 209, 102, 0.9)' : i % 3 === 1 ? 'rgba(140, 214, 255, 0.9)' : 'rgba(214, 178, 255, 0.9)';
+          c.beginPath();
+          c.ellipse(-s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, -0.5, 0, Math.PI * 2);
+          c.fill();
+          c.beginPath();
+          c.ellipse(s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, 0.5, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = 'rgba(40, 34, 28, 0.75)';
+          c.fillRect(-0.8, -s * 0.5, 1.6, s);
+        }
+        c.restore();
+      }
+    }
+    // Raios de sol animados (fx.sun): o JPG guarda só o disco/halo do sol
+    // (paint_sky); o leque de feixes é desenhado aditivamente num buffer
+    // próprio, recortado pelo céu (alfa desvanecido antes da linha das
+    // colinas, fade em v da arte) e composto com 'lighter'. Cada feixe
+    // [ângulo, sigma, amplitude] (ray em fx.sun.wide/portrait, mesmo sorteio
+    // do antigo god_rays) oscila de ângulo, largura e brilho; o leque inteiro
+    // balança devagar e o halo do sol pulsa. `frozen` (prefers-reduced-motion)
+    // desenha o leque parado na fase zero, como os raios que eram pintados.
+    // Perfil gaussiano exp(-(d/σ)²) aproximado por camadas de cunhas
+    // concêntricas com pesos decrescentes (sem blur/custo de filtro).
+    const SUN_STEPS = [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.45, 1.75, 2.1, 2.5, 3.0, 3.6];
+    const SUN_W = SUN_STEPS.map((s, i) => Math.exp(-(i ? SUN_STEPS[i - 1] * SUN_STEPS[i - 1] : 0)) - Math.exp(-s * s));
+    let sunBuf = null, sunCtx = null;
+    // Cache do leque de sol: o buffer offscreen é renderizado a 1/4 dos pixels
+    // (feixes são gradientes suaves; o upscaling bilinear é indistinguível e
+    // corta ~16× o preenchimento) e só é reconstruído a cada 2 quadros pintados
+    // (~15 Hz com o prado a ~30 fps) ou quando a geometria/cor muda; os
+    // gradientes só são recriados junto com a geometria. O leque é lento
+    // (oscilações < 0,6 rad/s), então o ritmo menor fica visualmente igual.
+    const SUN_DS = 4;
+    let sunNo = 0, sunDrawnNo = -1, sunKey = '', sunGradKey = '';
+    let sunRayGrad = null, sunHaloGrad = null;
+    function drawSunRays(t, frozen) {
+      const sun = fx && fx.sun;
+      if (!sun) return;
+      const portrait = vh > vw;
+      const a = portrait ? sun.portrait : sun.wide;
+      if (!a || !Array.isArray(a.rays) || !a.rays.length) return;
+      const rc = coverRect(portrait ? 9 / 16 : 2048 / 864);
+      const sx = rc.x + a.x * rc.w, sy = rc.y + a.y * rc.h;
+      const L = a.len * rc.h;
+      if (!(L > 8)) return;
+      const tt = frozen ? 0 : t;
+      const col = Array.isArray(sun.color) ? sun.color : [255, 208, 138];
+      const cr = Math.max(0, Math.min(255, Math.round(col[0])));
+      const cg = Math.max(0, Math.min(255, Math.round(col[1])));
+      const cb = Math.max(0, Math.min(255, Math.round(col[2])));
+      const rgba = (al) => 'rgba(' + cr + ',' + cg + ',' + cb + ',' + al.toFixed(4) + ')';
+      // Rajada de Vento: o leque segue `t` (sceneT), que acelera junto com o
+      // cenário, e ainda fica um pouco mais brilhante.
+      const strength = (Number.isFinite(sun.strength) ? sun.strength : 0.25) * (1 + 0.3 * gustK);
+      // O leque só existe no céu: o buffer é recortado na altura do sol e
+      // desvanecido em alfa antes da linha das colinas (fade em v da arte).
+      const fade = Array.isArray(a.fade) ? a.fade : [0.25, 0.36];
+      const hy0 = rc.y + fade[0] * rc.h, hy1 = rc.y + fade[1] * rc.h;
+      const bx0 = Math.max(0, Math.floor(sx - L * 1.06));
+      const by0 = Math.max(0, Math.floor(sy - L * 0.16));
+      const bx1 = Math.min(vw, Math.ceil(sx + L * 1.06));
+      const by1 = Math.min(vh, Math.ceil(Math.min(hy1, sy + L * 1.07)));
+      const bw = bx1 - bx0, bh = by1 - by0;
+      if (bw <= 2 || bh <= 2) return;
+      if (!sunBuf) {
+        sunBuf = document.createElement('canvas');
+        sunCtx = sunBuf.getContext('2d');
+        sunGradKey = '';
+        sunKey = '';
+      }
+      const sw = Math.max(2, Math.ceil(bw / SUN_DS));
+      const sh = Math.max(2, Math.ceil(bh / SUN_DS));
+      const resize = sunBuf.width !== sw || sunBuf.height !== sh;
+      if (resize) { sunBuf.width = sw; sunBuf.height = sh; }
+      const px = (sx - bx0) / SUN_DS, py = (sy - by0) / SUN_DS;
+      const R = (L * 1.05) / SUN_DS;
+      // halo quente do sol: pulsa devagar (o disco em si continua no JPG)
+      const hr = ((Number.isFinite(a.r) ? a.r : 1) * 0.26 * rc.h) / SUN_DS;
+      const key = [sw, sh, frozen ? 1 : 0, bx0, by0, sx, sy, L, cr, cg, cb, hy0, hy1].join('|');
+      sunNo++;
+      if (resize || key !== sunKey || (!frozen && sunNo - sunDrawnNo >= 2)) {
+        sunDrawnNo = sunNo;
+        sunKey = key;
+        const b = sunCtx;
+        b.setTransform(1, 0, 0, 1, 0, 0);
+        b.globalAlpha = 1;
+        b.globalCompositeOperation = 'source-over';
+        b.clearRect(0, 0, sw, sh);
+        b.globalCompositeOperation = 'lighter';
+        // perfil radial de um feixe (near * fall * fade do antigo god_rays)
+        const gKey = [px, py, R, hr, cr, cg, cb].join('|');
+        if (gKey !== sunGradKey) {
+          sunGradKey = gKey;
+          const grad = b.createRadialGradient(px, py, 0, px, py, R);
+          const prof = [[0, 0], [0.0381, 0.0827], [0.1238, 0.812], [0.2381, 0.6567], [0.4, 0.5],
+            [0.6286, 0.3628], [0.8095, 0.1522], [0.9524, 0.0114], [1, 0]];
+          for (let i = 0; i < prof.length; i++) grad.addColorStop(prof[i][0], rgba(prof[i][1]));
+          sunRayGrad = grad;
+          if (hr > 1) {
+            // gradiente fixo do halo; a pulsação entra por globalAlpha
+            const hg = b.createRadialGradient(px, py, 0, px, py, hr);
+            hg.addColorStop(0, 'rgba(255, 240, 204, 1)');
+            hg.addColorStop(0.42, rgba(0.42));
+            hg.addColorStop(1, rgba(0));
+            sunHaloGrad = hg;
+          } else {
+            sunHaloGrad = null;
+          }
+        }
+        if (sunHaloGrad && hr > 1) {
+          const ha = (Number.isFinite(sun.glow) ? sun.glow : 0.11) * (0.72 + 0.28 * Math.sin(tt * 0.9 + 1.1));
+          b.globalAlpha = Math.max(0, Math.min(1, ha));
+          b.fillStyle = sunHaloGrad;
+          b.beginPath();
+          b.arc(px, py, hr, 0, Math.PI * 2);
+          b.fill();
+        }
+        // feixes: cada raio (ângulo, sigma, amplitude) oscila e cintila; o leque
+        // inteiro balança devagar em torno do sol.
+        const fan = 0.032 * Math.sin(tt * 0.21 + 0.6) + 0.012 * Math.sin(tt * 0.47 + 1.7);
+        const breathe = 0.7 + 0.3 * (0.5 + 0.5 * Math.sin(tt * 0.33 + 0.4));
+        const rays = a.rays;
+        b.fillStyle = sunRayGrad;
+        for (let i = 0; i < rays.length; i++) {
+          const ray = rays[i];
+          if (!Array.isArray(ray) || ray.length < 3) continue;
+          const ang = ray[0] + fan + 0.014 * Math.sin(tt * (0.31 + 0.05 * (i % 4)) + i * 1.9);
+          const wd = ray[1] * (0.82 + 0.30 * (0.5 + 0.5 * Math.sin(tt * (0.43 + 0.07 * (i % 5)) + i * 2.3)));
+          const amp = ray[2] * (0.70 + 0.30 * (0.5 + 0.5 * Math.sin(tt * (0.52 + 0.09 * (i % 4)) + i * 1.3))) * breathe;
+          if (!(amp > 0.001) || !(wd > 0.0005)) continue;
+          for (let s = 0; s < SUN_STEPS.length; s++) {
+            const half = wd * SUN_STEPS[s];
+            b.globalAlpha = Math.min(1, amp * strength * SUN_W[s]);
+            b.beginPath();
+            b.moveTo(px, py);
+            b.arc(px, py, R, ang - half, ang + half);
+            b.closePath();
+            b.fill();
+          }
+        }
+        // desvanece o buffer antes da linha das colinas (destination-out)
+        b.globalAlpha = 1;
+        b.globalCompositeOperation = 'destination-out';
+        const fg = b.createLinearGradient(0, (hy0 - by0) / SUN_DS, 0, (hy1 - by0) / SUN_DS);
+        fg.addColorStop(0, 'rgba(0,0,0,0)');
+        fg.addColorStop(1, 'rgba(0,0,0,1)');
+        b.fillStyle = fg;
+        b.fillRect(0, 0, sw, sh);
+        b.globalCompositeOperation = 'source-over';
+      }
+      // compõe aditivo no #mapFx (acende o céu sem cobrir a arena)
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.drawImage(sunBuf, bx0, by0, bw, bh);
+      c.restore();
+    }
+    // Alvo (0..1) da intensidade da POSE da Rajada de Vento no instante `now`,
+    // lido do snapshot atual (`event.gust.active/left/durationMs/power`): usa o
+    // mesmo envelope suave do empurrão (gustEnvelope: rampa de até 0,9 s na
+    // entrada e na saída) para inclinar flores/riscos e reforçar o sol.
+    function meadowGustTarget(now) {
+      const snap = S.snap;
+      const ev = snap && snap.phase === 'playing' ? snap.event : null;
+      const g = ev && ev.gust;
+      if (!g || !g.active || !(g.speed > 0)) return 0;
+      const elapsed = Math.max(0, now - S.snapAt);
+      const rem = (g.left || 0) - elapsed;
+      if (rem <= 0) return 0;
+      const dur = g.durationMs || 3000;
+      const age = Math.max(0, dur - rem);
+      return gustEnv(age, dur) * (0.6 + 0.4 * (Number(g.power) || 0));
+    }
+    // Alvo (0..1) da ACELERAÇÃO do cenário na Rajada de Vento. A rampa começa
+    // GUST_SCENE_LEAD_MS antes do início da próxima rajada (lida de `gust.in`
+    // enquanto ela não está ativa), fica em 1 durante a rajada e cai ao longo
+    // de GUST_SCENE_RELEASE_MS depois do fim. `gustFoot` guarda o início/fim da
+    // última rajada ativa para a rampa de retorno continuar mesmo depois que o
+    // snapshot a marca como inativa (e `in` já aponta para a próxima).
+    function meadowGustSceneTarget(now) {
+      const snap = S.snap;
+      const ev = snap && snap.phase === 'playing' ? snap.event : null;
+      const g = ev && ev.kind === 'meadow-gust' ? ev.gust : null;
+      const roundKey = g ? String(snap.round) : '';
+      if (roundKey !== gustFootRound) {
+        gustFootRound = roundKey;
+        gustFoot = null;
+      }
+      if (!g) return 0;
+      const release = RULES && Number.isFinite(RULES.GUST_SCENE_RELEASE_MS) ? RULES.GUST_SCENE_RELEASE_MS : 2000;
+      const elapsed = Math.max(0, now - S.snapAt);
+      let pre = 0;
+      let active = 0;
+      let tail = 0;
+      if (g.active) {
+        const dur = Math.max(1, g.durationMs || 3000);
+        const endAt = S.snapAt + Math.max(0, g.left || 0);
+        const startAt = endAt - dur;
+        if (!gustFoot || Math.abs(gustFoot.endAt - endAt) > 500) gustFoot = { startAt, endAt };
+        active = gustSceneEnv(now, gustFoot.startAt, gustFoot.endAt);
+      } else {
+        if (!gustFoot || now > gustFoot.endAt + release) gustFoot = null;
+        if (g.in != null) {
+          const nextStartAt = S.snapAt + Math.max(0, Number(g.in) || 0);
+          // Se o snapshot ainda não virou "active" e o início já chegou,
+          // segura no pico (t = nextStartAt) em vez de cair para 1×.
+          pre = gustSceneEnv(Math.min(now, nextStartAt), nextStartAt, nextStartAt);
+        }
+        if (gustFoot) tail = gustSceneEnv(now, gustFoot.startAt, gustFoot.endAt);
+      }
+      return Math.max(pre, active, tail);
+    }
+    // Retângulo CSS do #arenaFront na viewport (origem das coordenadas de tela
+    // no canvas da frente) ou null se o canvas não estiver visível/medido.
+    function frontRect() {
+      if (!frontCv || !frontC) return null;
+      if (frontRectVal) return frontRectVal;
+      const r = frontCv.getBoundingClientRect();
+      if (!(r.width > 0) || !(r.height > 0)) return null;
+      return r;
+    }
+    // Executa `fn` com `c` apontando para o canvas da frente (sobre a arena,
+    // coordenadas de tela deslocadas pela origem do #arenaFront e recortadas
+    // nele) ou para o #mapFx recortado FORA do retângulo da arena — assim os
+    // efeitos aéreos atravessam a arena sem duplicar fora dela.
+    function withAirCtx(front, rect, fn) {
+      if (!rect) return;
+      const g = front ? frontC : c;
+      if (!g) return;
+      g.save();
+      if (front) {
+        g.setTransform(frontScale, 0, 0, frontScale, -rect.left * frontScale, -rect.top * frontScale);
+      } else {
+        g.beginPath();
+        g.rect(0, 0, vw, vh);
+        g.rect(rect.left, rect.top, rect.width, rect.height);
+        g.clip('evenodd');
+      }
+      const prev = c;
+      c = g;
+      try { fn(); } finally { c = prev; }
+      g.restore();
+    }
+    function drawMeadow(dt, frozen) {
+      if (!(fx && fx.meadow)) return;
+      const rect = !frozen ? frontRect() : null;
+      if (!frozen) {
+        // O relógio do cenário é multiplicado por `sceneRate` (1×..pico):
+        // a Rajada de Vento acelera suavemente todas as animações do cenário
+        // (vento, pétalas, pólen, borboletas, flores, bandeirola e sol).
+        sceneT += dt * 0.001 * sceneRate;
+        withAirCtx(false, rect, () => drawWindLines(sceneT));
+        withAirCtx(true, rect, () => drawWindLines(sceneT));
+      }
+      drawSunRays(sceneT, frozen);
+      drawWindmillFlag(sceneT, frozen);
+      drawSway(sceneT, frozen);
+      if (frozen) {
+        // Movimento reduzido: sem partículas/vento; limpa a camada da frente.
+        clearFront();
+        return;
+      }
+      const particles = () => {
+        drawPetals(sceneT);
+        drawPollen(sceneT);
+        drawButterflies(sceneT);
+      };
+      withAirCtx(false, rect, particles);
+      withAirCtx(true, rect, particles);
+    }
     function frame(now) {
       const hasGem = !!(fx && fx.gem);
       const hasWindmill = !!(fx && fx.windmill);
-      if (!hasGem && !hasWindmill) return clear();
+      const hasMeadow = !!(fx && fx.meadow);
+      if (!hasGem && !hasWindmill && !hasMeadow) return clear();
       if (S.screen !== 'game') return clear();
       if (typeof document !== 'undefined') {
-        // Aba oculta, canvas fora da viewport ou overlay de fim de rodada:
-        // congela sem avançar o relógio das órbitas (retoma de onde parou).
+        // Aba oculta ou overlay de fim de rodada: congela sem avançar o relógio
+        // das órbitas (retoma de onde parou). O .map-fx é fixo cobrindo a
+        // viewport, então não precisa de getBoundingClientRect por quadro.
         if (document.hidden) { lastNow = 0; return; }
         if (!cv) cv = $('mapFx');
-        if (cv && !isOnScreen(cv)) { lastNow = 0; return; }
         if (document.querySelector && document.querySelector('.modal:not(.hidden)')) {
-          // O moinho faz parte do cenário: congela em vez de sumir com as velas.
+          // O moinho e o cenário fazem parte do fundo: congelam em vez de sumir.
           if (!hasGem && hasWindmill) { lastNow = 0; return; }
+          if (!hasGem && hasMeadow) { lastNow = 0; return; }
           return clear();
         }
         const ov = document.getElementById('overlay');
         if (ov && !ov.classList.contains('hidden')) { lastNow = 0; return; }
       }
       if (reduceMotion) {
-        // Movimento reduzido: sem giro; o rotor fica parado na pose da arte.
-        if (hasGem || !hasWindmill) return clear();
+        // Movimento reduzido: sem giro e sem partículas; o rotor e as flores
+        // ficam parados na pose neutra da arte (a rajada não anima nada).
+        if (hasGem || (!hasWindmill && !hasMeadow)) return clear();
         if (!ensure()) return;
         cleared = false;
+        gustK = 0;
+        gustFoot = null;
+        gustFootRound = '';
+        gustSceneBoost = 0;
+        sceneRate = 1;
         c.clearRect(0, 0, vw, vh);
-        drawWindmill(0, true);
+        if (hasWindmill) drawWindmill(0, true);
+        if (hasMeadow) drawMeadow(0, true);
         return;
       }
+      // Medição leve de carga (só no prado de Campos Gramados): EMA do
+      // intervalo entre rAFs. Se não sustentar ~48 fps por ~1,2 s, cai para o
+      // tier leve (menos pixels e ~20 fps no cenário); volta após ~6 s
+      // estáveis. A Arena Voltaica e o moinho com gema ficam fora do tier.
+      if (hasMeadow && !hasGem) {
+        if (lastFxCall > 0) {
+          const gap = now - lastFxCall;
+          if (gap > 4 && gap < 350) {
+            const g = Math.min(gap, 100);
+            frameEma += (g - frameEma) * 0.06;
+            if (frameEma > 21) {
+              slowAcc += g;
+              calmAcc = 0;
+            } else if (frameEma < 18.5) {
+              calmAcc += g;
+              slowAcc = Math.max(0, slowAcc - g * 0.5);
+            }
+            if (slowAcc > 1200 && fxLoadTier === 0) {
+              fxLoadTier = 1;
+              slowAcc = 0;
+              calmAcc = 0;
+              layoutDirty = true;
+              lastPaint = 0;
+            } else if (fxLoadTier === 1 && calmAcc > 6000) {
+              fxLoadTier = 0;
+              slowAcc = 0;
+              calmAcc = 0;
+              layoutDirty = true;
+              lastPaint = 0;
+            }
+          }
+        }
+        lastFxCall = now;
+      } else {
+        lastFxCall = 0;
+        slowAcc = 0;
+        calmAcc = 0;
+      }
+      // Campos Gramados (prado): cenário lento redesenhado a ~30 fps (60 Hz)
+      // ou ~20 fps no tier leve; o tabuleiro, a gema (Arena Voltaica) e o HUD
+      // continuam a cada quadro.
+      if (hasMeadow && !hasGem) {
+        const pace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
+        if (lastPaint > 0 && now - lastPaint < pace) return;
+      }
       if (!ensure()) return;
+      lastPaint = now;
       cleared = false;
       c.clearRect(0, 0, vw, vh);
+      if (hasMeadow) clearFront();
 
       // dt limitado: retomar depois de pausa/aba oculta não dá salto nos anéis.
       let dt = lastNow > 0 ? now - lastNow : 16.7;
@@ -1198,6 +1982,18 @@
       if (dt > 50) dt = 50;
       lastNow = now;
 
+      // Rajada de Vento (Campos Gramados): `gustK` é a pose/brilho suavizado
+      // por dt; `sceneRate` é a aceleração do cenário (rampa de 2 s antes,
+      // pico durante a rajada e retorno em 2 s depois), aplicada ao relógio do
+      // cenário e ao rotor do moinho — a arena e os jogadores não mudam.
+      const meadowFx = hasMeadow || hasWindmill;
+      const gTarget = meadowFx ? meadowGustTarget(now) : 0;
+      gustK += (gTarget - gustK) * (1 - Math.exp(-dt / 120));
+      if (gustK < 0.002) gustK = 0;
+      gustSceneBoost = meadowFx ? meadowGustSceneTarget(now) : 0;
+      sceneRate = 1 + (gustScenePeak() - 1) * gustSceneBoost;
+
+      if (hasMeadow) drawMeadow(dt, false);
       if (hasWindmill) drawWindmill(dt, false);
       if (!hasGem) return;
 
@@ -1388,7 +2184,7 @@
       }
       c.restore();
     }
-    return { configure, frame, strike, reduced, beamPath, boltBeams };
+    return { configure, frame, strike, reduced, beamPath, boltBeams, invalidate };
   })();
 
   // v1.8: desenha uma polilinha de raio da gema até o alvo (branco/prateado):
@@ -2199,11 +2995,15 @@
       }
     }
     const gutterVal = gutter ? `${gutter}px` : '0px';
-    if (screenEl.style.getPropertyValue('--touch-gutter') !== gutterVal) screenEl.style.setProperty('--touch-gutter', gutterVal);
+    if (screenEl.style.getPropertyValue('--touch-gutter') !== gutterVal) {
+      screenEl.style.setProperty('--touch-gutter', gutterVal);
+      if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
+    }
     const val = Math.max(60, Math.ceil(used) + 4) + 'px';
     if (val === arenaChrome) return;
     arenaChrome = val;
     shell.style.setProperty('--arena-chrome', val);
+    if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
   }
 
   // Recalcula o espaço útil da tela (arena x topbar/HUD/controles) e volta a
@@ -4182,6 +4982,7 @@
     const ci = charInfo(p.char);
     const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
     let status = '';
+    let bolt = '';
     if (opts.playing) {
       if (!p.inRound) {
         status = '<span class="chip-status wait"><i class="chip-dot" aria-hidden="true"></i>Aguardando</span>';
@@ -4189,6 +4990,17 @@
         status = '<span class="chip-status alive"><i class="chip-dot" aria-hidden="true"></i>Vivo</span>';
       } else {
         status = '<span class="chip-status dead"><i class="chip-dot" aria-hidden="true"></i>Eliminado</span>';
+      }
+      // v1.9: Robô vivo mostra o CD do raio (12 s): contagem regressiva
+      // enquanto está bloqueado e ⚡ quando já pode absorver outro raio.
+      if (p.inRound && p.alive && ci.id === 'robo') {
+        const boltCd = Math.max(0, Number(p.boltCdLeft) || 0);
+        if (boltCd > 0) {
+          const sec = Math.ceil(boltCd / 1000);
+          bolt = `<span class="chip-bolt cooling" title="CD do raio: ${sec} s (na casa alvo você morre)">⚡ ${sec}s</span>`;
+        } else {
+          bolt = '<span class="chip-bolt ready" title="Raio liberado: fora do CD (pode absorver o próximo raio na casa alvo)">⚡ pronto</span>';
+        }
       }
     }
     const letter = p.bot
@@ -4208,6 +5020,7 @@
         <span class="chip-sub">
           <span class="chip-score" title="${p.score} de ${target} vitórias">${p.score}/${target}</span>
           ${status}
+          ${bolt}
         </span>
       </span>
     </div>`;
@@ -4230,6 +5043,7 @@
       snap.players
         .map((p) => [
           p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.botLevel, p.color, p.char,
+          p.boltCdLeft > 0 ? Math.ceil(p.boltCdLeft / 1000) : 0,
         ].join(':'))
         .join('|') +
       '|' +
@@ -4360,11 +5174,12 @@
     updateOverlayCountdown();
   }
 
-  // Aviso dos eventos da arena. v1.8: na Arena Voltaica o selo fica
-  // TOTALMENTE oculto (o Raio é descoberto pela marcação branca no tabuleiro e
-  // pela gema, sem texto/contagem). Campos Gramados, que não tem evento
-  // especial, mantém o selo só com o fechamento em anéis (T/3 a 2T/3). Usa o
-  // relógio local para descer suave entre snapshots.
+  // Selo dos eventos da arena. v1.8: na Arena Voltaica o selo fica TOTALMENTE
+  // oculto (o Raio é descoberto pela marcação branca no tabuleiro e pela gema,
+  // sem texto/contagem). Em Campos Gramados a Rajada de Vento não tem aviso em
+  // texto (o cenário acelerando é a única pista); o selo mostra só o
+  // fechamento em anéis (T/3 a 2T/3). Usa o relógio local para descer suave
+  // entre snapshots.
   function updateEventBadge(now) {
     const badge = $('eventBadge');
     if (!badge) return;
@@ -4382,8 +5197,8 @@
       return;
     }
     const elapsed = Math.max(0, now - S.snapAt);
-    const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
     const sec = (ms) => Math.ceil(ms / 1000);
+    const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
     let text = '';
     let warn = false;
     if (shrinkMs != null) {
@@ -4402,7 +5217,8 @@
     badge.classList.toggle('warn', warn);
     $('eventText').textContent = text;
     badge.title = 'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
-      'Quem for pego por um anel é esmagado. Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
+      'Quem for pego por um anel é esmagado. ' +
+      'Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
     // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
     // duas linhas no celular, o HUD cresce e a arena precisa se reajustar.
     fitArena();
@@ -5007,10 +5823,18 @@
       L.tp = me.tp;
       snapLocalTo(me.x, me.y, me.dir);
     }
+    // v1.9: durante a Rajada de Vento o servidor empurra e o cliente prevê o
+    // mesmo empurrão; a diferença de fase entre os ticks (até ~1 tick de
+    // rajada) é tolerada para não haver puxão a cada snapshot. Diferenças
+    // maiores (bloqueio por bomba, aba oculta, correção) continuam recolocando
+    // o jogador na posição autoritativa.
+    const gustNow = localGust(snap, performance.now());
+    const gustTol = gustNow ? gustNow.g.speed * 70 : 0;
+    const tol = 1.25 + gustTol;
     const ack = me.seq || 0;
     if (ack > 0 && ack <= L.seq) {
       const h = L.history.find((e) => e.seq === ack);
-      if (h && Math.hypot(h.x - me.x, h.y - me.y) > 1.25) {
+      if (h && Math.hypot(h.x - me.x, h.y - me.y) > tol) {
         // O servidor recusou/corrigiu (parede, tijolo, bomba, velocidade...).
         L.x = me.x;
         L.y = me.y;
@@ -5021,6 +5845,15 @@
       }
       if (ack >= L.seq) L.history.length = 0;
       else L.history = L.history.filter((e) => e.seq > ack);
+    } else if (gustNow && Math.hypot(L.x - me.x, L.y - me.y) > tol) {
+      // Sem histórico (parado): se a rajada/autoridade deixou o local longe do
+      // servidor (ex.: aba oculta), adota a posição autoritativa.
+      L.x = me.x;
+      L.y = me.y;
+      L.sentValid = false;
+      L.tapX = 0;
+      L.tapY = 0;
+      L.tapUntil = 0;
     }
   }
 
@@ -5486,10 +6319,58 @@
     return best;
   }
 
+  // v1.9: Rajada de Vento (Campos Gramados). O snapshot traz `event.gust`
+  // ({ active, dir, speed, power, left, durationMs, in, ... }); o cliente prevê
+  // o mesmo empurrão para a esquerda do servidor (só no eixo x, parando em
+  // paredes/tijolos/bombas) para o jogador local não ser "puxado de volta"
+  // pela reconciliação.
+  function localGust(snap, now) {
+    const ev = snap && snap.phase === 'playing' ? snap.event : null;
+    const g = ev && ev.gust;
+    if (!g || !g.active || !(g.speed > 0) || (g.dir != null && g.dir !== -1)) return null;
+    const elapsed = Math.max(0, now - S.snapAt);
+    const left = (g.left || 0) - elapsed;
+    if (left <= 0) return null;
+    const dur = g.durationMs || 3000;
+    return { g, left, dur, age: Math.max(0, dur - left) };
+  }
+  function applyLocalGust(snap, dtMs, now) {
+    const L = S.local;
+    const lg = localGust(snap, now);
+    if (!lg) return 0;
+    // Mesmo envelope suave do servidor (gustEnvelope): o empurrão começa e
+    // termina em rampa, sem solavanco.
+    const env = gustEnv(lg.age, lg.dur);
+    const dist = lg.g.speed * env * Math.min(Math.min(dtMs, 60), lg.left);
+    let remaining = dist;
+    let moved = 0;
+    let guard = 0;
+    while (remaining > 0.0001 && guard++ < 96) {
+      const s = Math.min(remaining, 1.5);
+      remaining -= s;
+      const ignore = bombsOverlappingLocal(snap, L.x, L.y);
+      const nx = L.x - s;
+      if (!canOccupyLocal(snap, nx, L.y, ignore, L.x, L.y)) break;
+      L.x = nx;
+      moved += s;
+    }
+    if (moved > 0.01) {
+      L.walk += moved;
+      // O empurrão é um deslocamento reto: se o jogador estava virando uma
+      // quina, avisa a posição da curva antes de voltar a andar com o input.
+      if (L.lastMoveKind && L.lastMoveKind !== 2) flushMoveBend(L);
+      L.lastMoveKind = 2;
+    }
+    return moved;
+  }
+
   // Avança a simulação local um quadro (dtMs em milissegundos).
   function updateLocalMovement(dtMs, snap, now) {
     const L = S.local;
     if (!L.active || S.screen !== 'game' || !snap || snap.phase !== 'playing') return;
+    // Rajada de Vento: empurra o jogador local para a esquerda mesmo parado,
+    // paralisado ou segurando o NUKE (o servidor também empurra todos os vivos).
+    applyLocalGust(snap, dtMs, now);
     // v1.8: durante o stun do Shock o movimento local para (o servidor ignora
     // as entradas até o stun acabar); depois volta com a lentidão prevista.
     const me = localMe();
@@ -5822,7 +6703,9 @@
         const dieCols =
           f.cause === 'wall'
             ? ['#9bb4d8', '#6f86aa', '#d6e2f5', `rgb(${rgb})`]
-            : [`rgb(${rgb})`, `rgba(${rgb}, 0.8)`, '#ffffff'];
+            : f.cause === 'bolt'
+              ? ['#ffffff', '#eef1f6', '#c9d0dc', `rgb(${rgb})`]
+              : [`rgb(${rgb})`, `rgba(${rgb}, 0.8)`, '#ffffff'];
         addParticles(24, cx, cy, dieCols, {
           speedMin: 50, speedMax: 240, up: 90, gravity: 520, lifeMin: 0.45, lifeMax: 0.9, sizeMin: 3, sizeMax: 6, jitter: 12,
         });
@@ -5832,7 +6715,8 @@
         // v1.8: Raio da Arena Voltaica — impacto 100% branco/prateado: o
         // desenho (chegada em 3 quadros + explosão de raios na cruz ou na casa
         // única) roda em drawBoltFx, acima do tabuleiro; aqui ficam som,
-        // tremor e faíscas. Nada é destruído e ninguém morre pelo raio.
+        // tremor e faíscas. Nada é destruído; a casa alvo é letal para
+        // não-Robôs e para o Robô durante o CD para receber raio.
         // Som: estalo seco do raio na hora, trovão ~100 ms depois e a gema
         // (arquivos em public/assets/audio; ver Sound.boltStrike).
         Sound.boltStrike();
@@ -7895,7 +8779,8 @@
     const scLeft = p.supercharged ? Math.max(0, (p.supercharged.left || 0) - elapsed) : 0;
     const shockLeft = Math.max(0, (p.shockLeft || 0) - elapsed);
     const dazeLeft = Math.max(0, (p.dazeLeft || 0) - elapsed);
-    if (scLeft <= 0 && shockLeft <= 0 && dazeLeft <= 0) return;
+    const cdLeft = Math.max(0, (p.boltCdLeft || 0) - elapsed);
+    if (scLeft <= 0 && shockLeft <= 0 && dazeLeft <= 0 && cdLeft <= 0) return;
     const seed = (p.slot || 0) * 1.7;
     ctx.save();
     ctx.lineCap = 'round';
@@ -7931,6 +8816,34 @@
         ctx.arc(sx, sy, 1.7 + 0.7 * tw, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    if (cdLeft > 0) {
+      // v1.9: CD do Robô para receber outro raio — anel prateado que esvazia
+      // no chão + segundos restantes acima do personagem (vale para o jogador
+      // e para os bots; some quando o raio fica liberado de novo).
+      const frac = Math.min(1, cdLeft / 12000);
+      const a0 = -Math.PI / 2;
+      ctx.strokeStyle = 'rgba(190, 204, 228, 0.34)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, by + 15.5, 20, 7.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(x, by + 15.5, 20, 7.5, 0, a0, a0 + Math.PI * 2 * frac);
+      ctx.stroke();
+      const label = `CD ${Math.ceil(cdLeft / 1000)}s`;
+      const ty = p.bot ? by - 46 : by - 30;
+      ctx.font = '900 11px Nunito, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(8, 11, 24, 0.9)';
+      ctx.strokeText(label, x, ty);
+      ctx.fillStyle = '#e8eefc';
+      ctx.fillText(label, x, ty);
     }
     if (shockLeft > 0) {
       // faíscas/estrelas prateadas piscando ao redor (Shock)
@@ -8371,21 +9284,19 @@
 
   // Ambiente do mapa no canvas da arena (só o que está na tela: draw() só roda
   // com a partida visível). 'storm' = chuva fina, brasas/faíscas, arcos e
-  // relâmpago curto da Arena Voltaica; 'meadow' = riscos de vento, pétalas,
-  // pólen (procedural + sprite) e borboletas (sprite sheet de 6 quadros) de
-  // Campos Gramados. Pausa com prefers-reduced-motion, com modal aberto e com
-  // o overlay de fim de rodada.
+  // relâmpago curto da Arena Voltaica. Campos Gramados não tem ambiente dentro
+  // da arena: vento, pétalas, pólen, borboletas e flores balançando ficam no
+  // cenário (#mapFx, ver MapFx/fx.meadow). Pausa com prefers-reduced-motion,
+  // com modal aberto e com o overlay de fim de rodada.
   function drawAmbient(now) {
     const mode = arenaFx && arenaFx.ambient;
-    if (!mode || mode === 'none') return;
+    if (mode !== 'storm') return;
     if (MapFx.reduced()) return;
     if (document.querySelector('.modal:not(.hidden)')) return;
     const overlayEl = document.getElementById('overlay');
     if (overlayEl && !overlayEl.classList.contains('hidden')) return;
     const t = now / 1000;
-    const spr = typeof FxSprites !== 'undefined' && FxSprites ? FxSprites.get : () => null;
     ctx.save();
-    if (mode === 'storm') {
       // v1.8: chuva fina lilás/azul caindo na diagonal — risquinhos
       // espelhados horizontalmente (descem para a direita e derivam para a
       // esquerda, inverso do desenho original).
@@ -8458,121 +9369,6 @@
         ctx.lineTo(bx - 2, 48);
         ctx.stroke();
       }
-    } else if (mode === 'meadow') {
-      // Riscos de vento (2) atravessando o tabuleiro da esquerda para a direita.
-      ctx.lineCap = 'round';
-      for (let w = 0; w < 2; w++) {
-        const cyc = (t * (0.13 + w * 0.04) + w * 0.57) % 1;
-        const gx = -90 + cyc * (W + 180);
-        const gy = H * (w === 0 ? 0.24 : 0.78) + Math.sin(t * 0.7 + w * 2.1) * 16;
-        const fade = Math.sin(Math.PI * cyc);
-        ctx.strokeStyle = 'rgba(226, 255, 198, ' + (0.24 * fade).toFixed(3) + ')';
-        ctx.lineWidth = 2 + w * 1.4;
-        ctx.beginPath();
-        ctx.moveTo(gx - 78, gy + 10);
-        ctx.quadraticCurveTo(gx - 24, gy - 14, gx + 28, gy - 2);
-        ctx.quadraticCurveTo(gx + 58, gy + 8, gx + 96, gy - 8);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(255, 255, 255, ' + (0.14 * fade).toFixed(3) + ')';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(gx - 50, gy + 18);
-        ctx.quadraticCurveTo(gx, gy - 2, gx + 62, gy + 6);
-        ctx.stroke();
-      }
-      // Pétalas/flores levadas pela brisa (5).
-      for (let i = 0; i < 5; i++) {
-        const seed = i * 5.173;
-        const speed = 26 + (i % 3) * 9;
-        const px = ((t * speed + i * 149.3) % (W + 60)) - 30;
-        const py = H * (0.12 + ((i * 0.21 + 0.13) % 0.82)) + Math.sin(t * (0.9 + i * 0.17) + seed) * 22;
-        const rot = Math.sin(t * (1.3 + (i % 2) * 0.5) + seed) * 1.1 + t * 0.4 * (i % 2 ? 1 : -1);
-        const col = ['rgba(255, 209, 102,', 'rgba(255, 250, 238,', 'rgba(255, 168, 198,', 'rgba(214, 178, 255,', 'rgba(255, 226, 138,'][i];
-        const r = 3.4 + (i % 3) * 0.9;
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(rot);
-        ctx.fillStyle = col + '0.72)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, r * 1.7, r * 0.85, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-        ctx.beginPath();
-        ctx.ellipse(-r * 0.4, -r * 0.22, r * 0.6, r * 0.28, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      // Pólen: grãos procedurais (branco e âmbar-claro) levados pela brisa.
-      const count = 18;
-      for (let i = 0; i < count; i++) {
-        const seed = i * 7.233;
-        const speed = 14 + (i % 4) * 6;
-        const xx = ((t * speed + i * 97.1) % (W + 40)) - 20;
-        const baseY = ((Math.sin(seed) * 0.5 + 0.5) * 0.9 + 0.05) * H;
-        const yy = baseY + Math.sin(t * (0.8 + (i % 3) * 0.3) + seed) * 16;
-        const tw = 0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.3);
-        ctx.fillStyle = i % 5 === 0
-          ? 'rgba(255, 255, 255, ' + (0.16 + 0.3 * tw).toFixed(3) + ')'
-          : 'rgba(255, 224, 130, ' + (0.14 + 0.32 * tw).toFixed(3) + ')';
-        ctx.beginPath();
-        ctx.arc(xx, yy, 1.4 + (i % 3) * 0.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Pólen grande: sprite dedicado (pollen-sprite) cintilando.
-      const pollen = spr('pollen');
-      if (pollen) {
-        for (let i = 0; i < 9; i++) {
-          const seed = i * 4.317;
-          const speed = 18 + (i % 4) * 7;
-          const xx = ((t * speed + i * 113.7) % (W + 50)) - 25;
-          const yy = ((Math.sin(seed * 1.7) * 0.5 + 0.5) * 0.86 + 0.06) * H + Math.sin(t * (0.7 + (i % 3) * 0.25) + seed) * 20;
-          const tw = 0.5 + 0.5 * Math.sin(t * (1.8 + (i % 3) * 0.4) + i * 1.9);
-          const sz = 10 + (i % 3) * 6 + 4 * tw;
-          ctx.globalAlpha = 0.35 + 0.55 * tw;
-          ctx.drawImage(pollen, xx - sz / 2, yy - sz / 2, sz, sz);
-        }
-        ctx.globalAlpha = 1;
-      }
-      // Borboletas: sprite sheet de 6 quadros (asa abrindo/fechando); a segunda
-      // recebe um matiz azul via ctx.filter. Sem sprite, vale o desenho antigo.
-      const sheet = spr('butterfly');
-      for (let b = 0; b < 2; b++) {
-        const px = W * (0.16 + 0.68 * (0.5 + 0.5 * Math.sin(t * (0.21 + b * 0.09) + b * 2.4)));
-        const py = H * (0.2 + 0.56 * (0.5 + 0.5 * Math.sin(t * (0.33 + b * 0.12) + b * 1.9 + 1.1)));
-        if (sheet) {
-          const frames = 6;
-          const fw = sheet.width / frames;
-          const fi = ((Math.floor(t * (13 + b * 3) + b * 2) % frames) + frames) % frames;
-          const sz = 30 + b * 8;
-          const dir = Math.cos(t * (0.21 + b * 0.09) + b * 2.4 + (b ? Math.PI : 0));
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate(Math.sin(t * 0.6 + b) * 0.4);
-          if (dir < 0) ctx.scale(-1, 1);
-          if (b === 1) ctx.filter = 'hue-rotate(168deg) saturate(1.3) brightness(1.04)';
-          ctx.drawImage(sheet, fi * fw, 0, fw, sheet.height, -sz / 2, -sz / 2, sz, sz);
-          ctx.restore();
-        } else {
-          const flap = Math.abs(Math.sin(t * (9 + b * 2) + b));
-          const s = 5.2 + b * 1.2;
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate(Math.sin(t * 0.6 + b) * 0.5);
-          ctx.fillStyle = b === 0
-            ? 'rgba(255, 209, 102, ' + (0.62 + 0.3 * flap).toFixed(3) + ')'
-            : 'rgba(140, 214, 255, ' + (0.58 + 0.3 * flap).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.ellipse(-s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, -0.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.ellipse(s * 0.55, 0, s * (0.35 + 0.5 * flap), s * 0.62, 0.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(40, 34, 28, 0.75)';
-          ctx.fillRect(-0.8, -s * 0.5, 1.6, s);
-          ctx.restore();
-        }
-      }
-    }
     ctx.restore();
   }
 

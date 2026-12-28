@@ -9,13 +9,24 @@
  *      · 'voltaic-gem' → Raio da Arena Voltaica: marcação de 2 s no bloco
  *                        alvo e impacto (cruz de alcance 1 se forte, só o
  *                        alvo se fraco) — cronograma em buildBoltSchedule.
- *    Mapas sem evento especial (ex.: Campos Gramados) só têm o fechamento em
- *    anéis: `kind` fica null, `plan` vazio e nenhum raio é agendado.
+ *      · 'meadow-gust' → Rajada de Vento (Campos Gramados): rajadas
+ *                        aleatórias (buildGustSchedule) que empurram todos os
+ *                        jogadores vivos para a esquerda, respeitando
+ *                        paredes/tijolos/bombas; `plan` guarda as rajadas.
+ *    Mapas sem evento especial só têm o fechamento em anéis: `kind` fica
+ *    null, `plan` vazio e nada é agendado.
  *
- * O impacto do raio nunca vira parede nem destrói nada: Robô no alvo ganha
- * Supercharged (renova); não-Robôs na área levam Shock. Os efeitos vivem no
- * servidor e entram por injeção (applyShock/applySupercharged/cutSupercharged)
- * para o módulo continuar puro e testável.
+ * O impacto do raio nunca vira parede nem destrói nada. A casa ALVO é letal
+ * para não-Robôs e para o Robô durante o CD fixo para receber raio (nesse CD
+ * ele é como qualquer outro personagem); Robô no alvo fora do CD ganha
+ * Supercharged (renova). Nos blocos adjacentes (cruz do raio forte) vale o
+ * comportamento atual: não-Robôs (e Robô em CD) levam Shock; Robô
+ * Supercharged na cruz de um alvo sem Robô tem o efeito cortado pela metade.
+ * Os efeitos vivem no servidor e entram por injeção (applyShock/
+ * applySupercharged/cutSupercharged/isRobotBoltLocked/killByBolt) para o
+ * módulo continuar puro e testável. A rajada também move os jogadores
+ * pelo mesmo núcleo contínuo do servidor (sweepContinuous/commitContinuous,
+ * injetados), coletando power-ups ao cruzar de casa.
  */
 const RULES = require('../../shared/rules.js');
 
@@ -24,6 +35,8 @@ module.exports = function createArenaEvents(deps) {
     T_EMPTY, T_WALL, COLS, ROWS, TILE,
     key, bombAt, boxHitsSet, isDefaultSlot, stopPlayer, traceBot, playerPos,
     applyShock, applySupercharged, cutSupercharged,
+    isRobotBoltLocked, killByBolt,
+    sweepContinuous, commitContinuous,
   } = deps;
 
   // Fecha uma faixa de casas virando paredes; o que estiver nelas é esmagado/limpo.
@@ -167,31 +180,43 @@ module.exports = function createArenaEvents(deps) {
     }
     const areaSet = new Set(cells.map(([x, y]) => key(x, y)));
     const targetSet = new Set([key(tx, ty)]);
-    const dead = [];
+    // Robôs fora do alvo (na cruz) sem CD: candidatos ao corte de 50% caso
+    // nenhum Robô elegível esteja na casa alvo.
+    const adjacentRobots = [];
 
     let robotHit = false;
     for (const p of room.players.values()) {
       if (!p.inRound || !p.alive) continue;
       const isRobot = (p.char || 'robo') === 'robo';
+      const locked = isRobot && typeof isRobotBoltLocked === 'function' && isRobotBoltLocked(p, now);
       const inTarget = boxHitsSet(room, p, targetSet);
       const inArea = boxHitsSet(room, p, areaSet);
       if (!inArea) continue;
-      if (isRobot) {
+      if (isRobot && !locked) {
         if (inTarget) {
           robotHit = true;
           if (typeof applySupercharged === 'function') applySupercharged(room, p, strike.potency, now);
-        } else if (!robotHit) {
-          dead.push(p);
+          // v1.9: receber raio inicia o CD fixo para receber outro (não
+          // escala com a potência).
+          p.boltCdUntil = now + RULES.BOLT_ROBOT_CD_MS;
+        } else {
+          adjacentRobots.push(p);
         }
+      } else if (inTarget) {
+        // Casa alvo é letal para não-Robôs e para o Robô durante o CD para
+        // receber raio (nesse CD ele é como qualquer outro personagem).
+        if (typeof killByBolt === 'function') killByBolt(room, p, now);
       } else if (typeof applyShock === 'function') {
+        // Blocos adjacentes: Shock nos não-Robôs e no Robô em CD (nesse CD
+        // ele é como qualquer outro personagem: sem o corte de 50%).
         applyShock(room, p, strike.potency, now);
       }
     }
     // Robô Supercharged na cruz de um alvo SEM Robô: a explosão do raio corta
     // o Supercharged pela metade (1× por impacto). Com Robô no alvo, os outros
     // Robôs da área não sofrem nada.
-    if (!robotHit && dead.length && typeof cutSupercharged === 'function') {
-      for (const p of dead) cutSupercharged(room, p, now);
+    if (!robotHit && adjacentRobots.length && typeof cutSupercharged === 'function') {
+      for (const p of adjacentRobots) cutSupercharged(room, p, now);
     }
 
     room.fx.push({
@@ -205,76 +230,119 @@ module.exports = function createArenaEvents(deps) {
     });
   }
 
-  const EVENT_KINDS = {
-    'voltaic-gem': {
-      warnMs: RULES.BOLT_WARN_MS,
-      endGuardMs: RULES.BOLT_END_GUARD_MS,
-      pick: (room) => pickBoltTarget(room),
-      fire: (room, strike, now) => fireBolt(room, strike, now),
-    },
-  };
-
-  // Sem evento especial: o mapa só tem o fechamento em anéis.
-  function handlerFor(kind) {
-    return Object.prototype.hasOwnProperty.call(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : null;
+  // -------------------------------------------------------------------------
+  // Rajada de Vento (evento especial `meadow-gust`, Campos Gramados)
+  // -------------------------------------------------------------------------
+  // Empurra um jogador (humano ou bot) para a esquerda em `dist` px, sem
+  // atravessar paredes/tijolos/bombas: tenta o passo inteiro e, se bloquear,
+  // aproxima por busca binária até encostar no obstáculo. Mantém o núcleo
+  // contínuo (x/y, cx/cy, nx/ny, prog) e coleta power-up ao mudar de casa.
+  function pushPlayerLeft(room, p, dist, now) {
+    if (!(dist > 0.001) || !p.inRound || !p.alive) return 0;
+    if (typeof sweepContinuous !== 'function' || typeof commitContinuous !== 'function') return 0;
+    const fromX = p.x;
+    const y = p.y;
+    let moved = 0;
+    if (sweepContinuous(room, p, fromX - dist, y, null)) {
+      moved = dist;
+    } else {
+      let lo = 0;
+      let hi = dist;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) / 2;
+        if (sweepContinuous(room, p, fromX - mid, y, null)) lo = mid;
+        else hi = mid;
+      }
+      moved = lo;
+    }
+    if (moved > 0.01) commitContinuous(room, p, fromX - moved, y, 0, now);
+    return moved;
   }
 
-  // Normaliza o evento especial do mapa; null quando o mapa não tem evento.
-  function normalizeSpec(spec) {
-    const r = spec && typeof spec === 'object' ? spec : {};
-    const handler = handlerFor(r.kind);
-    if (!handler) return null;
-    const out = { kind: r.kind, name: 'Raio da Arena Voltaica' };
-    if (typeof r.name === 'string' && r.name.trim()) out.name = r.name;
-    return out;
+  // Rajadas: cada item de ev.plan é { startAt, endAt, durationMs, speed, power }
+  // em ms relativos a ev.startedAt. `ev.gust` guarda a rajada ativa (ou null).
+  function tickGust(room, ev, now) {
+    const plan = Array.isArray(ev.plan) ? ev.plan : [];
+    // Inicia todas as rajadas cujo horário chegou (ignora as que já passaram
+    // inteiras num tick muito atrasado) e encerra a anterior se ainda estiver ativa.
+    while (ev.idx < plan.length) {
+      const g = plan[ev.idx];
+      const absStart = ev.startedAt + g.startAt;
+      if (now < absStart) break;
+      ev.idx += 1;
+      if (now >= ev.startedAt + g.endAt) continue;
+      if (ev.gust) {
+        ev.gust = null;
+        room.fx.push({ k: 'gustEnd' });
+      }
+      ev.gust = {
+        idx: ev.idx - 1,
+        startAt: absStart,
+        endAt: ev.startedAt + g.endAt,
+        speed: g.speed,
+        power: g.power,
+        lastAt: now,
+      };
+      room.fx.push({
+        k: 'gustStart',
+        dir: RULES.GUST_DIR,
+        speed: g.speed,
+        power: g.power,
+        durationMs: g.endAt - g.startAt,
+      });
+    }
+    const cur = ev.gust;
+    if (!cur) return;
+    if (now >= cur.endAt) {
+      ev.gust = null;
+      room.fx.push({ k: 'gustEnd' });
+      return;
+    }
+    const dt = Math.max(0, Math.min(120, now - cur.lastAt));
+    cur.lastAt = now;
+    if (dt <= 0) return;
+    // Transição suave: a velocidade nominal é multiplicada pelo envelope
+    // (0 no início/fim, rampa em smoothstep de até 0,9 s), então a rajada
+    // começa e termina sem solavanco. O cliente usa a mesma função.
+    const env = RULES.gustEnvelope(now - cur.startAt, cur.endAt - cur.startAt);
+    const dist = cur.speed * env * dt;
+    if (!(dist > 0)) return;
+    for (const p of room.players.values()) pushPlayerLeft(room, p, dist, now);
   }
 
-  // Monta o estado dos eventos de uma rodada: anéis + evento especial do mapa.
-  function createRoundEvents(sched, startedAt, spec) {
-    const norm = normalizeSpec(spec);
-    const handler = norm ? handlerFor(norm.kind) : null;
-    const plan = handler ? RULES.buildBoltSchedule(sched.limitMs).strikes : [];
-    const shrinkTimes = sched.shrinkTimes || [];
-    const hasRings = shrinkTimes.length > 0;
+  // Rajada ativa no instante `now` (0 quando não há): usada para liberar o
+  // crédito de movimento extra do cliente durante o empurrão. Já inclui o
+  // envelope suave (a velocidade instantânea, não o pico nominal).
+  function gustSpeedAt(room, now) {
+    const ev = room && room.events;
+    const g = ev && ev.gust;
+    if (!g || now < g.startAt || now >= g.endAt) return 0;
+    return g.speed * RULES.gustEnvelope(now - g.startAt, g.endAt - g.startAt);
+  }
+
+  function gustSnapshot(ev, now) {
+    if (!ev || ev.kind !== 'meadow-gust') return null;
+    const plan = Array.isArray(ev.plan) ? ev.plan : [];
+    const cur = ev.gust;
+    const active = !!(cur && now >= cur.startAt && now < cur.endAt);
+    const nextAt = ev.idx < plan.length ? ev.startedAt + plan[ev.idx].startAt : null;
     return {
-      kind: norm ? norm.kind : null,
-      spec: norm,
-      plan,
-      warnMs: handler ? handler.warnMs : 0,
-      idx: 0,
-      pending: [],
-      placed: 0,
-      shrinkIdx: 0,
-      shrinkDone: !hasRings,
-      shrinking: false,
-      nextShrinkAt: hasRings ? startedAt + shrinkTimes[0] : null,
-      // Miolo inicial 13×11 (1..COLS-2 × 1..ROWS-2); o fechamento aperta 1 casa
-      // de cada lado que ainda pode diminuir até o quadrado central 5×5.
-      bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
-      schedule: sched,
-      startedAt,
-      limitAt: startedAt + sched.limitMs,
+      active,
+      dir: RULES.GUST_DIR,
+      speed: active ? cur.speed : 0,
+      power: active ? cur.power : 0,
+      left: active ? Math.max(0, cur.endAt - now) : 0,
+      durationMs: active ? Math.max(1, cur.endAt - cur.startAt) : 0,
+      in: nextAt != null ? Math.max(0, nextAt - now) : null,
+      count: ev.idx || 0,
+      total: plan.length,
     };
   }
 
-  function updateArenaEvents(room, now) {
-    const ev = room.events;
-    if (!ev) return;
-    const sched = ev.schedule;
-
-    // 1) Fechamento em anéis: cada passo vira parede 1 casa de cada lado.
-    let guardShrink = 0;
-    while (!ev.shrinkDone && ev.nextShrinkAt != null && now >= ev.nextShrinkAt && guardShrink++ < 32) {
-      ev.shrinking = true;
-      if (!nextShrinkStep(room, now)) break;
-    }
-
-    // 2) Raio da Arena Voltaica: fila de marcações (2 s de aviso) -> impacto.
-    // Marcas encostadas (intervalo de 2 s) e ticks atrasados podem deixar mais
-    // de uma pendente; o loop processa tudo em ordem cronológica.
-    // Mapa sem evento especial (handler null) para aqui: só anéis.
-    const handler = handlerFor(ev.kind);
-    if (!handler) return;
+  // Raio: fila de marcações (2 s de aviso) -> impacto. Marcas encostadas
+  // (intervalo de 2 s) e ticks atrasados podem deixar mais de uma pendente;
+  // o loop processa tudo em ordem cronológica.
+  function tickBolt(room, ev, now, handler) {
     if (!Array.isArray(ev.pending)) ev.pending = [];
     const plan = ev.plan || [];
     let guard = 0;
@@ -300,6 +368,89 @@ module.exports = function createArenaEvents(deps) {
     }
   }
 
+  const EVENT_KINDS = {
+    'voltaic-gem': {
+      name: 'Raio da Arena Voltaica',
+      warnMs: RULES.BOLT_WARN_MS,
+      endGuardMs: RULES.BOLT_END_GUARD_MS,
+      buildPlan: (sched) => RULES.buildBoltSchedule(sched.limitMs).strikes,
+      pick: (room) => pickBoltTarget(room),
+      fire: (room, strike, now) => fireBolt(room, strike, now),
+      tick: (room, ev, now, handler) => tickBolt(room, ev, now, handler),
+    },
+    'meadow-gust': {
+      name: 'Rajada de Vento',
+      warnMs: 0,
+      endGuardMs: RULES.GUST_END_GUARD_MS,
+      buildPlan: (sched) => RULES.buildGustSchedule(sched.limitMs).gusts,
+      tick: (room, ev, now) => tickGust(room, ev, now),
+    },
+  };
+
+  // Sem evento especial: o mapa só tem o fechamento em anéis.
+  function handlerFor(kind) {
+    return Object.prototype.hasOwnProperty.call(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : null;
+  }
+
+  // Normaliza o evento especial do mapa; null quando o mapa não tem evento.
+  function normalizeSpec(spec) {
+    const r = spec && typeof spec === 'object' ? spec : {};
+    const handler = handlerFor(r.kind);
+    if (!handler) return null;
+    const out = { kind: r.kind, name: handler.name };
+    if (typeof r.name === 'string' && r.name.trim()) out.name = r.name;
+    return out;
+  }
+
+  // Monta o estado dos eventos de uma rodada: anéis + evento especial do mapa.
+  function createRoundEvents(sched, startedAt, spec) {
+    const norm = normalizeSpec(spec);
+    const handler = norm ? handlerFor(norm.kind) : null;
+    const plan = handler ? handler.buildPlan(sched) : [];
+    const shrinkTimes = sched.shrinkTimes || [];
+    const hasRings = shrinkTimes.length > 0;
+    return {
+      kind: norm ? norm.kind : null,
+      spec: norm,
+      plan,
+      warnMs: handler ? handler.warnMs : 0,
+      idx: 0,
+      pending: [],
+      placed: 0,
+      // Rajada de Vento: rajada ativa (ou null); usado só por 'meadow-gust'.
+      gust: null,
+      shrinkIdx: 0,
+      shrinkDone: !hasRings,
+      shrinking: false,
+      nextShrinkAt: hasRings ? startedAt + shrinkTimes[0] : null,
+      // Miolo inicial 13×11 (1..COLS-2 × 1..ROWS-2); o fechamento aperta 1 casa
+      // de cada lado que ainda pode diminuir até o quadrado central 5×5.
+      bounds: { l: 1, r: COLS - 2, t: 1, b: ROWS - 2 },
+      schedule: sched,
+      startedAt,
+      limitAt: startedAt + sched.limitMs,
+    };
+  }
+
+  function updateArenaEvents(room, now) {
+    const ev = room.events;
+    if (!ev) return;
+    const sched = ev.schedule;
+
+    // 1) Fechamento em anéis: cada passo vira parede 1 casa de cada lado.
+    let guardShrink = 0;
+    while (!ev.shrinkDone && ev.nextShrinkAt != null && now >= ev.nextShrinkAt && guardShrink++ < 32) {
+      ev.shrinking = true;
+      if (!nextShrinkStep(room, now)) break;
+    }
+
+    // 2) Evento especial do mapa (Raio ou Rajada de Vento). Mapa sem evento
+    // especial (handler null) para aqui: só anéis.
+    const handler = handlerFor(ev.kind);
+    if (!handler) return;
+    handler.tick(room, ev, now, handler);
+  }
+
   function arenaEventInfo(room, now) {
     const ev = room.events;
     if (!ev) return null;
@@ -308,21 +459,26 @@ module.exports = function createArenaEvents(deps) {
     const spec = ev.spec || {};
     const preview = !ev.shrinkDone ? peekNextShrink(room) : null;
     const handler = handlerFor(ev.kind);
+    // `strikes` é só do Raio (voltaic-gem): nos demais kinds (inclusive
+    // meadow-gust, cujo ev.plan guarda rajadas) fica zerado.
+    const bolt = ev.kind === 'voltaic-gem';
     const pending = Array.isArray(ev.pending) ? ev.pending : [];
-    const warnMs = handler ? handler.warnMs : 0;
-    const pendingInfo = pending.map((s) => ({
+    const warnMs = bolt && handler ? handler.warnMs : 0;
+    const pendingInfo = bolt ? pending.map((s) => ({
       x: s.x,
       y: s.y,
       in: Math.max(0, s.at - now),
       potency: s.potency,
       warnMs,
-    }));
-    const plan = ev.plan || [];
-    const nextAt = pending.length
-      ? pending[0].at
-      : ev.idx < plan.length
-        ? ev.startedAt + plan[ev.idx].at
-        : null;
+    })) : [];
+    const plan = bolt && Array.isArray(ev.plan) ? ev.plan : [];
+    const nextAt = !bolt
+      ? null
+      : pending.length
+        ? pending[0].at
+        : ev.idx < plan.length
+          ? ev.startedAt + plan[ev.idx].at
+          : null;
     return {
       kind: ev.kind || null,
       name: spec.name || null,
@@ -343,18 +499,21 @@ module.exports = function createArenaEvents(deps) {
       limitIn: Math.max(0, ev.limitAt - now),
       elapsedMs: Math.max(0, now - ev.startedAt),
       strikes: {
-        placed: ev.placed || 0,
-        total: plan.length,
+        placed: bolt ? (ev.placed || 0) : 0,
+        total: bolt ? plan.length : 0,
         pending: pendingInfo,
-        nextIn: nextAt != null ? Math.max(0, nextAt - now) : null,
+        nextIn: bolt && nextAt != null ? Math.max(0, nextAt - now) : null,
         marking: pendingInfo.length > 0,
         warnMs,
       },
+      // Só para 'meadow-gust' (nos demais kinds fica null): rajada ativa,
+      // próxima rajada, força/direção e contagem (para HUD e MapFx).
+      gust: gustSnapshot(ev, now),
     };
   }
 
   return {
     peekNextShrink, updateArenaEvents, arenaEventInfo, sealCells,
-    createRoundEvents, EVENT_KINDS,
+    createRoundEvents, EVENT_KINDS, gustSpeedAt,
   };
 };
