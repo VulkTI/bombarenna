@@ -71,10 +71,10 @@
   //    1 jogador, 0 a 3 tentativas por rodada (15% nenhuma, 50% uma, 27%
   //    duas, 8% três); a 1ª em max(6 s, 15% de T)..45% de T, as próximas a
   //    cada 13–22 s, nenhuma começando depois de T − 8 s. No modo difícil
-  //    (`difficulty === 'hard'`) os botes não têm teto e são agressivos:
-  //    ataca sem parar até a guarda de T − 8 s, 1ª em
-  //    max(2,5 s, 3% de T)..12% de T, intervalos de 5–8,5 s por lane e
-  //    escalonamento de lanes de 0,4–0,9 s. Com mais
+  //    (`difficulty === 'hard'`) os botes são mais espaçados e têm teto de
+  //    16 por lane (THIEF_HARD_MAX_ATTEMPTS; além da guarda de T − 8 s):
+  //    1ª em max(3,5 s, 4% de T)..16% de T, intervalos de 7–11,5 s por lane
+  //    e escalonamento de lanes de 0,6–1,3 s. Com mais
   //    jogadores (2..4) cada jogador extra abre uma lane própria de
   //    borboleta (até 4 slots/lanes), mas não soma tentativa
   //    (THIEF_EXTRA_PER_PLAYER = 0, teto total 3): a rodada fica no sorteio
@@ -315,30 +315,42 @@
   const THIEF_FLAME_GRACE_MS = 180;   // folga após a chama apagar para voltar a circular
   const THIEF_PATH_MAX = 12;          // amostras do trajeto enviadas no snapshot
   const THIEF_JOIN_MS = 2600;         // cliente: tempo para sair da posição ambiente e convergir ao trajeto do servidor
-  // Modo difícil (só em `difficulty === 'hard'`): em vez de largar a bomba
-  // roubada numa casa aleatória, a borboleta pontua cada casa-alvo pela
-  // armadilha que a explosão faria ali — cobre jogador(es) vivo(s), com
-  // bônus se for o alvo do roubo e bônus por poucas saídas livres ortogonais
-  // da casa do jogador que fiquem fora da explosão (cantos/corredores).
+  // Inteligência de armadilha da borboleta (nos DOIS modos, normal e
+  // difícil): em vez de largar a bomba roubada numa casa aleatória, ela
+  // pontua cada casa-alvo pela armadilha que a explosão faria ali — cobre
+  // jogador(es) vivo(s), com bônus se for o alvo do roubo, bônus por poucas
+  // saídas livres ortogonais da casa do jogador que fiquem fora da explosão
+  // (cantos/corredores), bônus para jogador "moscando" (parado na casa) e
+  // bônus quando ele não consegue sair da explosão antes do pavio acabar.
   const THIEF_HARD_COVER_SCORE = 100;   // por jogador vivo coberto pela explosão
   const THIEF_HARD_TARGET_BONUS = 60;   // extra se o jogador coberto é o alvo do roubo
   const THIEF_HARD_EXIT_SCORE = 25;     // por saída ortogonal bloqueada/presa na explosão (4 - saídas livres)
-  // Modo difícil (`difficulty === 'hard'`): os botes da borboleta não têm
-  // teto — ela ataca sem parar até a guarda de T − 8 s: 1ª tentativa em
-  // [max(2,5 s, 3% de T), 12% de T], intervalos de 5–8,5 s entre tentativas da
-  // mesma lane e escalonamento das lanes de 0,4–0,9 s. As frações de
-  // quantidade (THIEF_HARD_NONE/ONE/TWO_FRAC) ficam em 0 e não são mais
-  // usadas para limitar o plano (mantidas por compatibilidade).
+  const THIEF_TRAP_IDLE_MS = 600;       // ms parado (centro da casa, sem andar) para contar como "moscando"
+  const THIEF_TRAP_IDLE_BONUS = 80;     // extra por jogador parado coberto pela explosão
+  const THIEF_TRAP_KILL_BONUS = 120;    // extra quando o jogador coberto não tem fuga antes do pavio
+  const THIEF_TRAP_REACT_MS = 260;      // ms de reação somados ao tempo de fuga do jogador
+  // Janela extra (após o dropAt) em que a borboleta ainda procura uma casa
+  // que cubra alguém antes de largar em qualquer casa segura (ambos os modos).
+  const THIEF_TRAP_WINDOW_MS = 1200;
+  // Modo difícil (`difficulty === 'hard'`): a borboleta ataca com mais
+  // frequência que no normal, mas com teto por lane e ritmo mais espaçado
+  // (menos travessuras, mais certeiras): 1ª tentativa em
+  // [max(3,5 s, 4% de T), 16% de T], intervalos de 7–11,5 s entre tentativas
+  // da mesma lane, escalonamento das lanes de 0,6–1,3 s e no máximo
+  // THIEF_HARD_MAX_ATTEMPTS botes por lane. As frações de quantidade
+  // (THIEF_HARD_NONE/ONE/TWO_FRAC) ficam em 0 e não são mais usadas para
+  // limitar o plano (mantidas por compatibilidade).
   const THIEF_HARD_NONE_FRAC = 0;
   const THIEF_HARD_ONE_FRAC = 0;
   const THIEF_HARD_TWO_FRAC = 0;
-  const THIEF_HARD_FIRST_MIN_MS = 2500;
-  const THIEF_HARD_FIRST_MIN_FRAC = 0.03;
-  const THIEF_HARD_FIRST_MAX_FRAC = 0.12;
-  const THIEF_HARD_GAP_MIN_MS = 5000;
-  const THIEF_HARD_GAP_MAX_MS = 8500;
-  const THIEF_HARD_LANE_STAGGER_MIN_MS = 400;
-  const THIEF_HARD_LANE_STAGGER_MAX_MS = 900;
+  const THIEF_HARD_MAX_ATTEMPTS = 16;
+  const THIEF_HARD_FIRST_MIN_MS = 3500;
+  const THIEF_HARD_FIRST_MIN_FRAC = 0.04;
+  const THIEF_HARD_FIRST_MAX_FRAC = 0.16;
+  const THIEF_HARD_GAP_MIN_MS = 7000;
+  const THIEF_HARD_GAP_MAX_MS = 11500;
+  const THIEF_HARD_LANE_STAGGER_MIN_MS = 600;
+  const THIEF_HARD_LANE_STAGGER_MAX_MS = 1300;
   // Modo difícil: a borboleta fica bem mais agressiva na perseguição e no
   // bote — orbita mais colada no alvo, quase sem hesitação, voa mais rápido,
   // dá o bote mais rápido e com menos margem de segurança (alcança a bomba
@@ -354,7 +366,6 @@
   const THIEF_HARD_HOVER_GAP_MS = 4200;
   const THIEF_HARD_CARRY_MIN_MS = 2500;
   const THIEF_HARD_CARRY_MAX_MS = 5000;
-  const THIEF_HARD_TRAP_WINDOW_MS = 1200;
 
   // Visitas casuais da borboleta (mesma borboleta do cenário descendo para
   // dentro da arena só para passear, sem interagir com bombas/jogadores):
@@ -490,10 +501,10 @@
    * seguintes da mesma lane somam THIEF_GAP_MIN_MS..MAX_MS. Nenhuma começa
    * depois de T − THIEF_END_GUARD_MS (a lane para). No modo difícil
    * (`difficulty === 'hard'`) só mudam as faixas/frações (mesma estrutura e
-   * mesma ordem de chamadas ao `rng`): sem teto de botes — as mesmas faixas
-   * geram tentativas continuamente até a guarda de T − 8 s; 1ª em
-   * [max(2,5 s, 3% de T), max(1º+1 s, 12% de T)]; intervalos de 5–8,5 s entre
-   * tentativas da mesma lane; escalonamento das lanes de 0,4–0,9 s. `rng` é
+   * mesma ordem de chamadas ao `rng`): teto de THIEF_HARD_MAX_ATTEMPTS botes
+   * por lane e ritmo mais espaçado (menos travessuras) — 1ª em
+   * [max(3,5 s, 4% de T), max(1º+1 s, 16% de T)]; intervalos de 7–11,5 s entre
+   * tentativas da mesma lane; escalonamento das lanes de 0,6–1,3 s. `rng` é
    * injetável nos testes (1ª chamada: índice da borboleta; 2ª: quantidade;
    * depois: t0, escalonamentos das lanes e intervalos). Cada item do plano é um bote
    * devido: se ela desistir do alvo antes do bote (alvo morreu/saiu ou
@@ -535,12 +546,13 @@
     const players = Math.max(1, Math.min(MAX_PLAYERS, Math.floor(Number(playerCount)) || 1));
     // Modo legado (1 jogador / ausente): mesmos sorteios e mesmo formato de
     // saída de sempre ({ at } sem lane), só acrescentando lanes: 1. No modo
-    // difícil não há teto: segue gerando tentativas até a guarda T − 8 s.
+    // difícil o teto é THIEF_HARD_MAX_ATTEMPTS por lane (além da guarda
+    // T − 8 s), com gaps mais espaçados.
     if (players <= 1) {
       const attempts = [];
       let at = firstLo + clamp01(rand()) * (firstHi - firstLo);
       if (hard) {
-        while (at <= lastStart + 1e-9) {
+        while (at <= lastStart + 1e-9 && attempts.length < THIEF_HARD_MAX_ATTEMPTS) {
           attempts.push({ at: Math.round(at) });
           at += gapMin + clamp01(rand()) * (gapMax - gapMin);
         }
@@ -557,10 +569,13 @@
     // 2+ jogadores: uma lane por jogador. Normal: o total não ganha bônus por
     // jogador extra (THIEF_EXTRA_PER_PLAYER = 0; teto THIEF_MAX_ATTEMPTS_TOTAL
     // = 3), só é espalhado entre lanes, que largam escalonadas a partir de t0.
-    // Difícil: sem teto — cada lane repete a cada gapMin..gapMax até T − 8 s.
+    // Difícil: cada lane repete a cada gapMin..gapMax até o teto
+    // THIEF_HARD_MAX_ATTEMPTS ou a guarda T − 8 s.
     const lanes = players;
     const extra = players - 1;
-    const count = hard ? Infinity : Math.min(THIEF_MAX_ATTEMPTS_TOTAL, base + extra * THIEF_EXTRA_PER_PLAYER);
+    const count = hard
+      ? THIEF_HARD_MAX_ATTEMPTS * lanes
+      : Math.min(THIEF_MAX_ATTEMPTS_TOTAL, base + extra * THIEF_EXTRA_PER_PLAYER);
     const t0 = firstLo + clamp01(rand()) * (firstHi - firstLo);
     const laneStart = [t0];
     for (let j = 1; j < lanes; j++) {
@@ -707,13 +722,14 @@
     THIEF_VISIT_END_GUARD_MS, THIEF_VISIT_MISS_MS, THIEF_VISIT_LEAD_MS, THIEF_VISIT_MAX,
     THIEF_DROP_R, THIEF_DROP_ETA_PAD_MS, THIEF_DROP_RETRY_MS, THIEF_DROP_ROAM_R,
     THIEF_HARD_COVER_SCORE, THIEF_HARD_TARGET_BONUS, THIEF_HARD_EXIT_SCORE,
-    THIEF_HARD_NONE_FRAC, THIEF_HARD_ONE_FRAC, THIEF_HARD_TWO_FRAC,
+    THIEF_TRAP_IDLE_MS, THIEF_TRAP_IDLE_BONUS, THIEF_TRAP_KILL_BONUS, THIEF_TRAP_REACT_MS, THIEF_TRAP_WINDOW_MS,
+    THIEF_HARD_NONE_FRAC, THIEF_HARD_ONE_FRAC, THIEF_HARD_TWO_FRAC, THIEF_HARD_MAX_ATTEMPTS,
     THIEF_HARD_FIRST_MIN_MS, THIEF_HARD_FIRST_MIN_FRAC, THIEF_HARD_FIRST_MAX_FRAC,
     THIEF_HARD_GAP_MIN_MS, THIEF_HARD_GAP_MAX_MS,
     THIEF_HARD_LANE_STAGGER_MIN_MS, THIEF_HARD_LANE_STAGGER_MAX_MS,
     THIEF_HARD_SPEED, THIEF_HARD_STRIKE_SPEED, THIEF_HARD_STRIKE_DETOUR, THIEF_HARD_SAFETY_MS, THIEF_HARD_RECONFIRM_MS,
     THIEF_HARD_ORBIT_R, THIEF_HARD_ORBIT_W, THIEF_HARD_HOVER_MS, THIEF_HARD_HOVER_GAP_MS,
-    THIEF_HARD_CARRY_MIN_MS, THIEF_HARD_CARRY_MAX_MS, THIEF_HARD_TRAP_WINDOW_MS,
+    THIEF_HARD_CARRY_MIN_MS, THIEF_HARD_CARRY_MAX_MS,
     THIEF_PERCH, thiefRoost, buildThiefSchedule, buildThiefVisitSchedule, thiefButterflyBag, hashSeed, mulberry32,
     buildBoltSchedule, buildGustSchedule, buildRoundSchedule, formatClock,
   };

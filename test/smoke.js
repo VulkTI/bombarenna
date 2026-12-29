@@ -414,7 +414,7 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.8.0',
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.8.1',
     'healthz informa a versão do jogo (v1.8.0)'
   );
   assert(
@@ -5016,6 +5016,49 @@ async function testV18VoltaicBolt() {
         'v1.8: 36 sorteios uniformes ficam todos em 1..13 × 1..11 e podem cair em casa com tijolo (alvo aceita qualquer casa do miolo)'
       );
 
+      // v1.8.1: no modo difícil o alvo do raio só cai em blocos livres (casas
+      // T_EMPTY) dentro dos limites atuais do miolo; sem nenhuma casa livre,
+      // cai no sorteio uniforme do miolo (fallback). No normal o MESMO mapa
+      // continua com o sorteio uniforme por todas as casas (inclusive
+      // parede/tijolo).
+      const hb = { l: 1, r: 13, t: 1, b: 11 };
+      const freeMap = new Map();
+      for (let y = hb.t; y <= hb.b; y++) {
+        for (let x = hb.l; x <= hb.r; x++) {
+          const m = (x + y) % 3;
+          room.map[y][x] = m === 0 ? S.T_EMPTY : (m === 1 ? S.T_WALL : S.T_BRICK);
+          if (m === 0) freeMap.set(x + ',' + y, [x, y]);
+        }
+      }
+      ev.hard = true; ev.difficulty = 'hard';
+      const seenHard = new Set();
+      let allFreeHard = true;
+      for (let i = 0; i < 120; i++) {
+        const s = pickWith(i / 120, hb);
+        if (!s || s.x < hb.l || s.x > hb.r || s.y < hb.t || s.y > hb.b || !freeMap.has(s.x + ',' + s.y)) allFreeHard = false;
+        else seenHard.add(s.x + ',' + s.y);
+      }
+      const loHard = pickWith(0, hb);
+      const hiHard = pickWith(0.999999, hb);
+      ev.hard = false; ev.difficulty = 'normal';
+      let hitsBlockedNorm = false;
+      for (let i = 0; i < 60; i++) {
+        const s = pickWith(i / 60, hb);
+        if (s && !freeMap.has(s.x + ',' + s.y)) hitsBlockedNorm = true;
+      }
+      // Fallback: miolo 3×3 todo fechado com paredes → nenhuma casa T_EMPTY.
+      for (let y = 5; y <= 7; y++) for (let x = 7; x <= 9; x++) room.map[y][x] = S.T_WALL;
+      ev.hard = true;
+      const fbHard = pickWith(0.5, { l: 7, r: 9, t: 5, b: 7 });
+      assert(
+        allFreeHard && seenHard.size === freeMap.size &&
+          loHard && loHard.x === 2 && loHard.y === 1 && freeMap.has('2,1') &&
+          hiHard && hiHard.x === 13 && hiHard.y === 11 && freeMap.has('13,11') &&
+          hitsBlockedNorm &&
+          fbHard && fbHard.x >= 7 && fbHard.x <= 9 && fbHard.y >= 5 && fbHard.y <= 7,
+        'v1.8.1 (raio, hard): miolo 13×11 misto (' + freeMap.size + ' casas T_EMPTY entre paredes/tijolos) — 120 sorteios do difícil caem TODOS em T_EMPTY dentro dos bounds, percorrendo as ' + freeMap.size + ' livres (extremos: ' + (loHard ? loHard.x + ',' + loHard.y : '?') + ' e ' + (hiHard ? hiHard.x + ',' + hiHard.y : '?') + '); no normal o MESMO mapa continua podendo cair em parede/tijolo (' + hitsBlockedNorm + '); sem nenhuma casa livre no miolo o difícil não trava e usa o fallback uniforme dentro dos bounds (' + (fbHard ? fbHard.x + ',' + fbHard.y : '?') + ')'
+      );
+
       // Impacto sempre em cruz de 5 casas em qualquer tamanho de miolo
       // (13×11, 11×9, 9×7, 7×5 e 5×5), com o fechamento em anéis rodando
       // junto: não existe mais raio fraco (`weak` é sempre false).
@@ -6235,9 +6278,9 @@ async function testV18ReleaseUnlock() {
   try {
     const health = await waitHealth(BASE3, 8000);
     assert(
-      health.version === '1.8.0' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
+      health.version === '1.8.1' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
         health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
-      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.8.0 e os dois mapas'
+      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.8.1 e os dois mapas'
     );
     const mapsRes = await fetch(BASE3 + '/api/maps');
     const mapsJson = await mapsRes.json();
@@ -6296,8 +6339,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=54/.test(htmlText) && /game\.js\?v=54/.test(htmlText), 'assets do HTML usam cache-busting ?v=54 (v1.8.0)');
-    assert(/id="versionTag"[^>]*>v1\.8\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.8.0');
+    assert(/style\.css\?v=55/.test(htmlText) && /game\.js\?v=55/.test(htmlText), 'assets do HTML usam cache-busting ?v=55 (v1.8.1)');
+    assert(/id="versionTag"[^>]*>v1\.8\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.8.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -7297,8 +7340,8 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js\?v=54"><\/script>\s*<script src="\/shared\/maps\.js\?v=54"><\/script>\s*<script src="update-log\.js\?v=54"><\/script>\s*<script src="game\.js\?v=54">/.test(htmlText),
-      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=54) antes de game.js'
+        /<script src="\/shared\/rules\.js\?v=55"><\/script>\s*<script src="\/shared\/maps\.js\?v=55"><\/script>\s*<script src="update-log\.js\?v=55"><\/script>\s*<script src="game\.js\?v=55">/.test(htmlText),
+      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=55) antes de game.js'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
@@ -7539,7 +7582,7 @@ async function main() {
         /const MapFx = \(\(\) => \{/.test(gameJsText) && /function drawAmbient/.test(gameJsText) && /prefers-reduced-motion/.test(gameJsText) &&
         /\.map-fx\s*\{/.test(cssText) && /drawAmbient\(now\)/.test(gameJsText) && /MapFx\.frame\(now\)/.test(gameJsText) &&
         /function drawGemBeams/.test(gameJsText) && /function strokeGemBolt/.test(gameJsText) && /drawGemBeams\(now, ev\)/.test(gameJsText) &&
-        /function beamPath/.test(gameJsText) && /function boltBeams/.test(gameJsText) && /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate \}/.test(gameJsText) &&
+        /function beamPath/.test(gameJsText) && /function boltBeams/.test(gameJsText) && /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect \}/.test(gameJsText) &&
         !/gemStrike|crystalWalls|crystalSig|Descarga da Gema|Gema carregando|event-badge\.violet/.test(gameJsText),
       'v1.8.0/v1.10: cliente lê ev.strikes (pending array), pinta a marcação branca pulsante (boltMark), traça o raio da gema até o bloco alvo (beamPath/boltBeams no MapFx + strokeGemBolt/drawGemBeams no canvas da arena, arco de carga na marcação e raio cheio no impacto), trata boltStrike (S.boltFx + drawBoltFx com sprites boltArrive/boltBurst sempre em cruz e fallback procedural; sem ramo fraco/boltBurstSingle), desenha auras (Supercharged/Shock/Atordoamento), prevê stun/velocidade/pavio, mantém a camada MapFx da gema e o ambiente do mapa — sem gemStrike/crystalWalls/Descarga'
     );
@@ -7580,8 +7623,8 @@ async function main() {
       /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
         /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
         /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
-        /style\.css\?v=54/.test(htmlText) && /game\.js\?v=54/.test(htmlText) && /shared\/rules\.js\?v=54/.test(htmlText) && /shared\/maps\.js\?v=54/.test(htmlText),
-      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=54)'
+        /style\.css\?v=55/.test(htmlText) && /game\.js\?v=55/.test(htmlText) && /shared\/rules\.js\?v=55/.test(htmlText) && /shared\/maps\.js\?v=55/.test(htmlText),
+      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=55)'
     );
     assert(
       /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
@@ -7605,7 +7648,7 @@ async function main() {
         /id="btnUpdateLogAll"[^>]*aria-expanded="false"[^>]*aria-controls="updateLogHistory"/.test(htmlText) &&
           /id="updateLogHistory"[^>]*>[\s\S]*?id="btnUpdateLogToggleAll"[\s\S]*?id="updateLogVersions"/.test(htmlText) &&
           /window\.BOMBARENA_UPDATE_LOG\s*=\s*\{/.test(updateLogJsText) &&
-          /"version":\s*"V1\.8\.0"/.test(updateLogJsText) && /"version":\s*"V1\.1\.0"/.test(updateLogJsText) &&
+          /"version":\s*"V1\.8\.1"/.test(updateLogJsText) && /"version":\s*"V1\.1\.0"/.test(updateLogJsText) &&
           (updateLogJsText.match(/"version":\s*"V\d/g) || []).length === (updateLogMdText.match(/^## V\d/gm) || []).length &&
           /"update-log":\s*"node scripts\/build-update-log\.js"/.test(pkgText) &&
           /function renderUpdateLogHistory\(\)/.test(historySource) && /function appendUpdateInline\(parent, text\)/.test(historySource) &&
@@ -7624,7 +7667,7 @@ async function main() {
       assert(
         /"source":\s*"docs\/update-log-jogador\.md"/.test(updateLogJsText) &&
           !forbidden.test(updateLogJsText) && !forbidden.test(latestBlockText) &&
-          /Modo Difícil/.test(latestBlockText) && /Ajustes e correções/.test(latestBlockText),
+          /Ajustes e correções/.test(latestBlockText),
         'update log do jogador: bloco atual e histórico completo sem termos internos ou referências de desenvolvimento (com Campos Gramados liberado na V1.8.0, os nomes do mapa e dos eventos podem aparecer)'
       );
     }
@@ -7660,13 +7703,13 @@ async function main() {
         /FxSprites\.get\('gemIdle'\)/.test(gameJsText) && /FxSprites\.get\('gemCharge'\)/.test(gameJsText) && /FxSprites\.get\('gemDischarge'\)/.test(gameJsText) &&
         /const GEM_DISCHARGE_MS = 900;/.test(gameJsText) && /const imgAspect = portrait \? 9 \/ 16 : 2048 \/ 864;/.test(gameJsText) &&
         /orbitPhase\[i\] \+= dt \* RINGS\[i\]\.speed \* spin;/.test(gameJsText) &&
-        /if \(ov && !ov\.classList\.contains\('hidden'\)\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
+        /if \(!uiCover\.overlayHidden\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
         /FxSprites\.get\('boltMark'\)/.test(gameJsText) && /FxSprites\.get\('boltArrive'\)/.test(gameJsText) &&
         /const sprKey = 'boltBurst';/.test(gameJsText) && /FxSprites\.get\(sprKey\)/.test(gameJsText) &&
         !/boltBurstSingle' : 'boltBurst'/.test(gameJsText) &&
         /boltFx: \[\]/.test(gameJsText) && !/crystalWalls: new Set\(\)/.test(gameJsText) && !/FxSprites\.get\('crystal'\)|FxSprites\.get\('rune'\)/.test(gameJsText) &&
         /spr\('pollen'\)/.test(gameJsText) && /spr\('butterfly'\)/.test(gameJsText) &&
-        /if \(document\.querySelector\('\.modal:not\(\.hidden\)'\)\) return;/.test(gameJsText) &&
+        /if \(uiCover\.modal \|\| !uiCover\.overlayHidden\) return;/.test(gameJsText) &&
         /const sig = \(S\.themeMapId \|\| ''\) \+ '\|' \+ dpr \+ '\|' \+ snap\.map \+ '\|' \+ sprSig;/.test(gameJsText),
       'v1.8.0/v1.10: sprites de FX por mapa entram no jogo com fallback procedural (gema idle/carga/descarga no MapFx com órbitas integradas por dt, anéis procedurais, descarga de 900 ms, âncora pela proporção real 2048×864/9:16 e pausa com overlay; boltArrive/boltBurst/boltMark no Raio — sempre em cruz, sem usar boltBurstSingle; pólen/borboleta no ambiente), o cache do tabuleiro não depende mais de cristais e o ambiente pausa com modal aberto'
     );
@@ -7779,7 +7822,8 @@ async function main() {
     assert(
       /const FX_PIXEL_BUDGET = 1\.7e6;/.test(gameJsText) && /const FX_LOW_BUDGET = 0\.9e6;/.test(gameJsText) &&
         /const FX_FRONT_BUDGET = 1\.0e6;/.test(gameJsText) && /const FX_FRONT_LOW_BUDGET = 0\.6e6;/.test(gameJsText) &&
-        /const FX_MEADOW_PACE = 28;/.test(gameJsText) && /const FX_LOW_PACE = 42;/.test(gameJsText) &&
+        /const FX_MEADOW_PACE = 33;/.test(gameJsText) && /const FX_LOW_PACE = 50;/.test(gameJsText) &&
+        /const FX_GEM_HOT_PACE = 20;/.test(gameJsText) && !/FX_DECO_BUDGET/.test(gameJsText) &&
         /const dpr = Math\.max\(0\.5, Math\.min\(rawDpr, Math\.sqrt\(budget \/ \(w \* h\)\)\)\);/.test(gameJsText) &&
         /const fdpr = Math\.max\(0\.5, Math\.min\(rawDpr, Math\.sqrt\(fbudget \/ \(fw \* fh\)\)\)\);/.test(gameJsText) &&
         /if \(hasMeadow && !hasGem\) \{/.test(gameJsText) && /now - lastPaint < pace\) return;/.test(gameJsText) &&
@@ -7854,17 +7898,41 @@ async function main() {
         'v1.9.x (perf Arena): gema principal sem trava na janela quente/descarga e ~30 fps (tier leve 42 ms) em ociosidade/morna; EMA/tier leve roda também com hasGem, com os mesmos limiares do prado (EMA > 21 ms por ~1,2 s → tier 1; volta após ~6 s com EMA < 18,5 ms; zera só quando prado ↔ gema muda)'
       );
       assert(
-        /function drawDecoLayer\(now, dt, ev\)/.test(gameJsText) && /decoCv = document\.createElement\('canvas'\);/.test(gameJsText) &&
-          /decoC\.setTransform\(scale, 0, 0, scale, 0, 0\);/.test(gameJsText) &&
-          /if \(decoDirty \|\| lastDecoAt <= 0 \|\| now - lastDecoAt >= decoPace\) \{/.test(gameJsText) &&
-          /const decoPace = fxLoadTier \? FX_LOW_PACE : FX_MEADOW_PACE;/.test(gameJsText) &&
-          /if \(ddt > 50\) ddt = 50;/.test(gameJsText) && /drawDebris\(now\);/.test(gameJsText) && /drawSecondaryGems\(now, dt, ev, !!ev\);/.test(gameJsText) &&
-          /c\.drawImage\(decoCv, 0, 0, vw, vh\);/.test(gameJsText) &&
-          /function clearDeco\(\)/.test(gameJsText) && /clearDeco\(\);/.test(gameJsText) && /lastDecoNow = 0;/.test(gameJsText) &&
-          /if \(decoCv && \(decoCv\.width !== cv\.width \|\| decoCv\.height !== cv\.height\)\) \{/.test(gameJsText) &&
-          /if \(lastNow <= 0\) lastDecoNow = 0;/.test(gameJsText) &&
-          /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate \};/.test(gameJsText),
-        'v1.9.x (perf Arena): destroços e gemas secundárias em camada offscreen própria (decoCv) com dt próprio limitado a 50 ms e redesenho a ~30 fps (tier leve 42 ms), composta no #mapFx com um drawImage por quadro pintado; clear()/pausas limpam e congelam as duas camadas; API pública do MapFx intacta'
+        /drawDebris\(now\);\s*\n\s*drawSecondaryGems\(now, dt, ev, !!ev\);/.test(gameJsText) &&
+          /function drawSecondaryGems\(now, dt, ev, playing\)/.test(gameJsText) &&
+          /function drawOrbit\(g, a, front, phases, boost, coreRgb, glowRgb\)/.test(gameJsText) &&
+          !/decoCv|drawDecoLayer|clearDeco|FX_DECO_BUDGET/.test(gameJsText) &&
+          /let dt = lastNow > 0 \? now - lastNow : 16\.7;/.test(gameJsText) &&
+          /if \(dt > 50\) dt = 50;/.test(gameJsText) &&
+          /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect \};/.test(gameJsText),
+        'v1.11 (perf Arena): destroços e gemas secundárias desenhados direto no #mapFx (mesma resolução e ritmo da gema principal, dt limitado a 50 ms), sem canvas offscreen/recomposição; API pública do MapFx intacta'
+      );
+    }
+    // v1.12: cortes gerais (valem para qualquer mapa) — estado de modal/overlay
+    // em cache (MutationObserver) em vez de querySelector por tick, rect do
+    // #arena reaproveitado nos raios da gema (sem getBoundingClientRect por
+    // quadro), e o diagnóstico ?diag=1 mostra o renderizador GPU.
+    {
+      assert(
+        /const uiCover = \{ modal: false, overlayHidden: true, ready: false \};/.test(gameJsText) &&
+          /function initUiCoverWatch\(\)/.test(gameJsText) && /new MutationObserver\(uiCoverRefresh\)/.test(gameJsText) &&
+          /mo\.observe\(modals\[i\], \{ attributes: true, attributeFilter: \['class'\] \}\)/.test(gameJsText) &&
+          /initUiCoverWatch\(\);/.test(gameJsText) &&
+          /if \(uiCover\.modal\) \{\s*\n\s*\/\/ O moinho e o cenário/.test(gameJsText) &&
+          /if \(!uiCover\.overlayHidden\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
+          /if \(uiCover\.modal \|\| !uiCover\.overlayHidden\) return;/.test(gameJsText) &&
+          /if \(uiCover\.modal \|\| !uiCover\.overlayHidden\) return false;/.test(gameJsText) &&
+          /if \(uiCover\.modal\) return;\s*\n\s*const beams = MapFx\.boltBeams/.test(gameJsText) &&
+          /function arenaBlocked\(\) \{[\s\S]{0,320}?return !uiCover\.overlayHidden;\s*\n\s*\}/.test(gameJsText) &&
+          !/function arenaBlocked\(\) \{[\s\S]{0,400}?uiCover\.modal/.test(gameJsText.match(/function arenaBlocked\(\) \{[\s\S]*?\n  \}/)[0]) &&
+          /function arenaRect\(\) \{/.test(gameJsText) && /arenaRect \};/.test(gameJsText) &&
+          /const rect = \(MapFx\.arenaRect && MapFx\.arenaRect\(\)\) \|\| canvas\.getBoundingClientRect\(\);/.test(gameJsText) &&
+          /let rect = arenaRectCache;/.test(gameJsText) &&
+          /if \(typeof MapFx !== 'undefined' && MapFx && MapFx\.invalidate\) MapFx\.invalidate\(\);/.test(gameJsText) &&
+          /WEBGL_debug_renderer_info/.test(gameJsText) && /'gpu ' \+ gpuRenderer/.test(gameJsText) &&
+          (gameJsText.match(/document\.querySelector\('\.modal:not\(\.hidden\)'\)/g) || []).length === 1 &&
+          (gameJsText.match(/getBoundingClientRect\(\)/g) || []).length < 25,
+        'v1.12 (perf geral): modal/overlay em cache (uiCover + MutationObserver) sem querySelector por tick; rect do #arena em cache (MapFx.arenaRect) para raios/beamPath sem getBoundingClientRect por quadro; fitArena invalida o cache; ?diag=1 mostra o renderizador GPU (identifica SwiftShader/software)'
       );
     }
     // v1.8.x (fix): no layout de computador a arena ocupa quase toda a altura e
@@ -7872,7 +7940,7 @@ async function main() {
     // cobria a gema superior. gemAnchor mantém a gema inteira no vão acima da
     // arena (reduzindo-a se preciso) sem mudar toque/retrato nem telas altas.
     {
-      const gemMatch = gameJsText.match(/function gemAnchor\(gem\) \{[\s\S]*?\n    \}/);
+      const gemMatch = gameJsText.match(/function gemAnchor\(gem, cachedRect\) \{[\s\S]*?\n    \}/);
       let calcGem = null;
       if (gemMatch) {
         try {
@@ -7965,7 +8033,7 @@ async function main() {
           child.marks.some((m) => m[0] === 'anim-offscreen' && m[1] === true) &&
           body.marks.some((m) => m[0] === 'anim-offscreen' && m[1] === false) &&
           nested.marks.some((m) => m[0] === 'anim-offscreen' && m[1] === true) &&
-          /const arenaOnScreen = isOnScreen\(canvas\);[\s\S]*?if \(arenaOnScreen\) \{\s*updateFx\(dtMs \/ 1000\);\s*draw\(now, dtMs\);/.test(gameJsText) &&
+          /if \(arenaVisibleAt <= 0 \|\| now - arenaVisibleAt >= 400\) \{\s*arenaVisible = isOnScreen\(canvas\);[\s\S]*?if \(arenaVisible\) \{\s*updateFx\(dtMs \/ 1000\);\s*draw\(now, dtMs\);/.test(gameJsText) &&
           !/if \(cv && !isOnScreen\(cv\)\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
           /\.map-fx\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%;/s.test(cssText) &&
           /if \(document\.hidden\) \{ lastNow = 0; return; \}/.test(gameJsText) && /const cull = base\.r \* 8;/.test(gameJsText),
@@ -8063,6 +8131,9 @@ async function testV2ThiefButterfly() {
       RULES.THIEF_JOIN_MS === 2600 && RULES.THIEF_FLAME_GRACE_MS === 180 &&
       RULES.THIEF_DROP_R === 12 && RULES.THIEF_DROP_ETA_PAD_MS === 250 &&
       RULES.THIEF_DROP_RETRY_MS === 200 && RULES.THIEF_DROP_ROAM_R === 150 &&
+      RULES.THIEF_TRAP_IDLE_MS === 600 && RULES.THIEF_TRAP_IDLE_BONUS === 80 &&
+      RULES.THIEF_TRAP_KILL_BONUS === 120 && RULES.THIEF_TRAP_REACT_MS === 260 && RULES.THIEF_TRAP_WINDOW_MS === 1200 &&
+      RULES.THIEF_HARD_MAX_ATTEMPTS === 16 &&
       RULES.THIEF_MAX_ATTEMPTS === 3 && RULES.THIEF_INV_MAX === 1 && RULES.THIEF_BUTTERFLIES === 5 &&
       RULES.MAX_PLAYERS === 4 && RULES.THIEF_EXTRA_PER_PLAYER === 0 &&
       RULES.THIEF_MAX_ATTEMPTS_TOTAL === 3 &&
@@ -8230,10 +8301,13 @@ async function testV2ThiefButterfly() {
         typeof RULES.cleanDifficulty === 'function' && RULES.cleanDifficulty('hard') === 'hard' &&
         RULES.cleanDifficulty('normal') === 'normal' && RULES.cleanDifficulty('x') === 'normal' &&
         RULES.THIEF_HARD_COVER_SCORE === 100 && RULES.THIEF_HARD_TARGET_BONUS === 60 && RULES.THIEF_HARD_EXIT_SCORE === 25 &&
+        RULES.THIEF_TRAP_IDLE_MS === 600 && RULES.THIEF_TRAP_IDLE_BONUS === 80 &&
+        RULES.THIEF_TRAP_KILL_BONUS === 120 && RULES.THIEF_TRAP_REACT_MS === 260 && RULES.THIEF_TRAP_WINDOW_MS === 1200 &&
         RULES.THIEF_HARD_NONE_FRAC === 0 && RULES.THIEF_HARD_ONE_FRAC === 0 && RULES.THIEF_HARD_TWO_FRAC === 0 &&
-        RULES.THIEF_HARD_FIRST_MIN_MS === 2500 && RULES.THIEF_HARD_FIRST_MIN_FRAC === 0.03 && RULES.THIEF_HARD_FIRST_MAX_FRAC === 0.12 &&
-        RULES.THIEF_HARD_GAP_MIN_MS === 5000 && RULES.THIEF_HARD_GAP_MAX_MS === 8500 &&
-        RULES.THIEF_HARD_LANE_STAGGER_MIN_MS === 400 && RULES.THIEF_HARD_LANE_STAGGER_MAX_MS === 900 &&
+        RULES.THIEF_HARD_MAX_ATTEMPTS === 16 &&
+        RULES.THIEF_HARD_FIRST_MIN_MS === 3500 && RULES.THIEF_HARD_FIRST_MIN_FRAC === 0.04 && RULES.THIEF_HARD_FIRST_MAX_FRAC === 0.16 &&
+        RULES.THIEF_HARD_GAP_MIN_MS === 7000 && RULES.THIEF_HARD_GAP_MAX_MS === 11500 &&
+        RULES.THIEF_HARD_LANE_STAGGER_MIN_MS === 600 && RULES.THIEF_HARD_LANE_STAGGER_MAX_MS === 1300 &&
         RULES.THIEF_HARD_SPEED === 0.13 && RULES.THIEF_HARD_STRIKE_SPEED === 0.30 && RULES.THIEF_HARD_SAFETY_MS === 420 &&
         RULES.THIEF_HARD_ORBIT_R === 72 && RULES.THIEF_HARD_CARRY_MAX_MS === 5000 &&
         /function thiefTuning\(ev\)/.test(arenaEventsSrc) && /const cfg = thiefTuning\(ev\);/.test(arenaEventsSrc) &&
@@ -8245,12 +8319,19 @@ async function testV2ThiefButterfly() {
         /difficulty: room\.settings\.difficulty/.test(serverJsText) &&
         /defaultDifficulty: 'normal'/.test(serverJsText) && /difficulties: RULES\.DIFFICULTY_OPTIONS/.test(serverJsText) &&
         /createRoundEvents\(sched, now, MAP_REGISTRY\.eventsFor\(room\.settings\.mapId\), undefined, undefined, playerCount, room\.settings\.difficulty\)/.test(serverJsText) &&
-        /function thiefTrapScore\(room, ev, th, item, cell\)/.test(arenaEventsSrc) &&
-        /const hard = !!ev\.hard/.test(arenaEventsSrc) && /item\.trap = !!pick\.trap/.test(arenaEventsSrc) &&
-        /const trapRun = !!\(ev\.hard && \(item\.trap/.test(arenaEventsSrc) &&
-        /ev\.hard && item\.trap && !force && !\(item\.hardTrapFallback > 0 && now >= item\.hardTrapFallback\) && thiefTrapScore\(room, ev, th, item, cell\) <= 0/.test(arenaEventsSrc) &&
+        /function thiefTrapScore\(room, ev, th, item, cell, now\)/.test(arenaEventsSrc) &&
+        /const hard = !!\(ev && ev\.hard\)/.test(arenaEventsSrc) &&
+        /function thiefPickDropTarget\(room, ev, th, now, item, threats, cb, rng\)/.test(arenaEventsSrc) &&
+        /item\.trap = !!pick\.trap/.test(arenaEventsSrc) &&
+        /const trapRun = !force && !!item\.trap/.test(arenaEventsSrc) &&
+        /const dropNow = trapRun \|\| trapDeadline/.test(arenaEventsSrc) &&
+        /item\.trap && !force && thiefTrapScore\(room, ev, th, item, cell, now\) <= 0/.test(arenaEventsSrc) &&
+        /function thiefPlayerIdle\(p, now\)/.test(arenaEventsSrc) &&
+        /function thiefEscapeSteps\(room, ev, blastSet, sx, sy\)/.test(arenaEventsSrc) &&
+        /THIEF_TRAP_IDLE_BONUS/.test(arenaEventsSrc) && /THIEF_TRAP_KILL_BONUS/.test(arenaEventsSrc) &&
+        /function pickBoltTarget\(room\)/.test(arenaEventsSrc) && /if \(ev && ev\.hard && room\.map\)/.test(arenaEventsSrc) &&
         /difficulty: ev\.difficulty \|\| 'normal'/.test(arenaEventsSrc) && /hard,/.test(arenaEventsSrc),
-      'modo difícil (servidor/regras): cleanDifficulty/DIFFICULTY_OPTIONS e constantes THIEF_HARD_* em shared/rules.js; makeSettings/settings (só lobby)/roomsApiPayload/healthz/startRound em server.js; createRoundEvents marca ev.hard/ev.difficulty antes dos planos, arenaEventInfo expõe difficulty e a Borboleta usa thiefTrapScore/item.trap/trapRun só com ev.hard'
+      'modo difícil (servidor/regras): cleanDifficulty/DIFFICULTY_OPTIONS e constantes THIEF_HARD_* em shared/rules.js; makeSettings/settings (só lobby)/roomsApiPayload/healthz/startRound em server.js; createRoundEvents marca ev.hard/ev.difficulty antes dos planos, arenaEventInfo expõe difficulty; v1.8.1: a IA de armadilha (thiefTrapScore/item.trap/trapRun + bônus de jogador moscando e sem fuga via thiefPlayerIdle/thiefEscapeSteps) vale nos DOIS modos (normal e difícil) e o alvo do raio no difícil só cai em T_EMPTY dentro do miolo (pickBoltTarget); ev.hard fica só com cronograma/tuning hard, saída pós-largada e recarga do bote'
     );
     assert(
       /id="roomCfgDiffSection"/.test(htmlSrc) && /id="roomCfgDiff"/.test(htmlSrc) &&
@@ -8410,10 +8491,11 @@ async function testV2ThiefButterfly() {
       );
     }
 
-    // B1c) Modo difícil: sem teto de botes — ataca sem parar até a guarda
-    // T − 8 s (o sorteio de quantidade é ignorado), 1ª em [max(2,5 s, 3% de
-    // T), 12% de T], intervalos de 5–8,5 s por lane, stagger de lanes 0,4–0,9 s.
-    // Normal/ausente continua idêntico ao legado acima.
+﻿    // B1c) Modo difícil: menos travessuras e mais espaçadas — teto de
+    // THIEF_HARD_MAX_ATTEMPTS botes por lane, 1ª em [max(3,5 s, 4% de T),
+    // 16% de T], intervalos de 7–11,5 s por lane, stagger de lanes 0,6–1,3 s.
+    // O sorteio de quantidade continua ignorado no difícil; normal/ausente
+    // continua idêntico ao legado acima.
     {
       const hSeq = (arr) => { let i = 0; return () => arr[i++ % arr.length]; };
       const mkHard = (T, roll, rest) => RULES.buildThiefSchedule(T, hSeq([0.4, roll].concat(rest || [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5])), 1, 'hard');
@@ -8431,30 +8513,36 @@ async function testV2ThiefButterfly() {
       const highT90 = mkHard(90000, 0.70, ones);
       const lowT60 = mkHard(60000, 0.70, zeros);
       const highT60 = mkHard(60000, 0.70, ones);
+      const lowT120 = mkHard(120000, 0.70, zeros);
+      const highT120 = mkHard(120000, 0.70, ones);
+      const huge = RULES.buildThiefSchedule(600000, hSeq([0.4, 0.5, 0.0, 0.5]), 1, 'hard');
       assert(
         RULES.THIEF_HARD_NONE_FRAC === 0 && RULES.THIEF_HARD_ONE_FRAC === 0 && RULES.THIEF_HARD_TWO_FRAC === 0 &&
-          h1.count === 34 && h1.attempts.length === 34 && h1.count > RULES.THIEF_MAX_ATTEMPTS &&
-          h2.count === 34 && h3.count === 34 && h1b.count === 34 && h2a.count === 34 && h3a.count === 34 &&
+          RULES.THIEF_HARD_MAX_ATTEMPTS === 16 && huge.count === 16 && huge.attempts.length === 16 &&
+          h1.count === 16 && h1.attempts.length === 16 && h1.count > RULES.THIEF_MAX_ATTEMPTS &&
+          h2.count === 16 && h3.count === 16 && h1b.count === 16 && h2a.count === 16 && h3a.count === 16 &&
           JSON.stringify(h1.attempts) === JSON.stringify(h2.attempts) &&
           JSON.stringify(h1.attempts) === JSON.stringify(h3.attempts) &&
           JSON.stringify(h1.attempts) === JSON.stringify(h1b.attempts) &&
           JSON.stringify(h1.attempts) === JSON.stringify(h2a.attempts) &&
           JSON.stringify(h1.attempts) === JSON.stringify(h3a.attempts) &&
-          h1.attempts.every((a) => !('lane' in a)) && h1.lanes === 1 &&
-          hardFirstLo(90000) === 2700 && hardFirstHi(90000) === 10800 &&
-          hardFirstLo(60000) === 2500 && hardFirstHi(60000) === 7200 &&
-          hardFirstLo(180000) === 5400 && hardFirstHi(180000) === 21600 &&
-          lowT90.count === 16 && lowT90.firstAt === 2700 && highT90.firstAt === 10800 &&
-          lowT60.count === 10 && lowT60.firstAt === 2500 && highT60.count === 6 && highT60.firstAt <= 7200 &&
-          highT90.attempts[1].at - highT90.attempts[0].at === 8500 &&
-          h3.attempts[1].at - h3.attempts[0].at === 5000 &&
-          h3.attempts.every((a, i) => i === 0 || a.at - h3.attempts[i - 1].at === 5000) &&
-          lowT90.attempts[15].at === 77700 &&
+          h1.attempts.every((a) => !('lane' in a)) && h1.lanes === 1 && h1.firstAt === 7200 &&
+          h1.attempts.every((a, i) => i === 0 || a.at - h1.attempts[i - 1].at === 7000) &&
+          hardFirstLo(90000) === 3600 && hardFirstHi(90000) === 14400 &&
+          hardFirstLo(60000) === 3500 && hardFirstHi(60000) === 9600 &&
+          hardFirstLo(180000) === 7200 && hardFirstHi(180000) === 28800 &&
+          hardFirstLo(120000) === 4800 && hardFirstHi(120000) === 19200 &&
+          hardFirstLo(30000) === 3500 && hardFirstHi(30000) === 4800 &&
+          lowT90.count === 12 && lowT90.firstAt === 3600 && lowT90.attempts[11].at === 80600 &&
+          highT90.count === 6 && highT90.firstAt === 14400 && highT90.attempts[5].at === 71900 &&
+          lowT60.count === 7 && lowT60.firstAt === 3500 && lowT60.attempts[6].at === 45500 &&
+          highT60.count === 4 && highT60.firstAt === 9600 && highT60.attempts[3].at === 44100 &&
+          lowT120.count === 16 && highT120.count === 9 && highT120.firstAt === 19200 &&
+          highT90.attempts[1].at - highT90.attempts[0].at === 11500 &&
+          h3.attempts[1].at - h3.attempts[0].at === 7000 &&
           h3.attempts.every((a) => a.at <= 180000 - RULES.THIEF_END_GUARD_MS),
-        'v1.11 (hard, borboleta): sem teto no difícil — o sorteio de quantidade (0,05/0,25/0,65/0,9999/0,40) é ignorado e o plano segue até a guarda T−8 s: 1 jogador T=180 s → 34 botes (gap mín. 5000 ms; gap máx. 8500 ms → 9 em T=90 s e 6 em T=60 s), 1ª em [max(2,5 s, 3% de T), 12% de T] (T=1:30 → 2,7–10,8 s; T=1:00 → 2,5–7,2 s), itens { at } sem lane com 1 jogador e nada depois de T−8 s'
+        'v1.8.1 (hard, borboleta): menos travessuras e mais espaçadas — teto de ' + RULES.THIEF_HARD_MAX_ATTEMPTS + ' botes por lane (T=180 s/600 s limitados a 16; T=90 s → 12 no gap mínimo e 6 no máximo; T=60 s → 7 e 4; T=120 s → 16 e 9), o sorteio de quantidade (0,05/0,25/0,65/0,9999/0,40) é ignorado, 1ª em [max(3,5 s, 4% de T), max(1º+1 s, 16% de T)] (T=1:30 → 3,6–14,4 s; T=1:00 → 3,5–9,6 s; T=2:00 → 4,8–19,2 s), intervalos de 7–11,5 s na mesma lane, itens { at } sem lane com 1 jogador e nada depois de T−8 s'
       );
-      // Sem teto com 2/3/4 jogadores (cada lane repete até T−8 s) e stagger
-      // das lanes em 0,4–0,9 s.
       const hardMulti = (players, stagger, gap) =>
         RULES.buildThiefSchedule(180000, hSeq([0.4, 0.70, 0.0, stagger, stagger, stagger].concat(new Array(200).fill(gap))), players, 'hard');
       const hm2z = hardMulti(2, 0.0, 0.0);
@@ -8463,6 +8551,8 @@ async function testV2ThiefButterfly() {
       const hm2x = hardMulti(2, 0.999999, 0.5);
       const hm3x = hardMulti(3, 0.999999, 0.5);
       const hm4x = hardMulti(4, 0.999999, 0.5);
+      const hm2h = hardMulti(2, 0.999999, 0.999999);
+      const hm4h = hardMulti(4, 0.999999, 0.999999);
       const staggerOk = (sc, lanes, lo, hi) => {
         const m = new Map();
         for (const a of sc.attempts) if (!m.has(a.lane)) m.set(a.lane, a.at);
@@ -8487,34 +8577,45 @@ async function testV2ThiefButterfly() {
         }
         return true;
       };
+      const laneLen = (sc, lanes) => {
+        const m = new Map();
+        for (const a of sc.attempts) m.set(a.lane, (m.get(a.lane) || 0) + 1);
+        return Array.from({ length: lanes }, (_, l) => m.get(l) || 0);
+      };
       const hardGuard = 180000 - RULES.THIEF_END_GUARD_MS;
       assert(
         hm2z.lanes === 2 && hm3z.lanes === 3 && hm4z.lanes === 4 &&
-          hm2z.attempts.length === 68 && hm3z.attempts.length === 102 && hm4z.attempts.length === 136 &&
-          hm2z.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL && hm3z.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
-          hm2z.attempts.every((a) => a.at <= hardGuard) && hm3z.attempts.every((a) => a.at <= hardGuard) && hm4z.attempts.every((a) => a.at <= hardGuard) &&
-          hm2x.attempts.every((a) => a.at <= hardGuard) && hm3x.attempts.every((a) => a.at <= hardGuard) && hm4x.attempts.every((a) => a.at <= hardGuard) &&
-          hm2x.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL && hm4x.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
-          laneGapsOk(hm2z, 2, 5000, 5000) && laneGapsOk(hm3z, 3, 5000, 5000) && laneGapsOk(hm4z, 4, 5000, 5000) &&
-          laneGapsOk(hm2x, 2, 5000, 8500) && laneGapsOk(hm3x, 3, 5000, 8500) && laneGapsOk(hm4x, 4, 5000, 8500) &&
-          staggerOk(hm2z, 2, 400, 900) && staggerOk(hm3z, 3, 400, 900) && staggerOk(hm4z, 4, 400, 900) &&
-          staggerOk(hm2x, 2, 400, 900) && staggerOk(hm3x, 3, 400, 900) && staggerOk(hm4x, 4, 400, 900) &&
-          hm4x.attempts.find((a) => a.lane === 1).at - hm4x.attempts.find((a) => a.lane === 0).at === 900 &&
-          hm4z.attempts.find((a) => a.lane === 2).at - hm4z.attempts.find((a) => a.lane === 1).at === 400,
-        'v1.11 (hard, borboleta multi): sem teto com 2/3/4 jogadores — cada lane repete até T−8 s (gaps de 5,0 s → 34 tentativas por lane: 68/102/136; gaps de 5–8,5 s com stagger 0,9 s → 25 por lane: 50/75/100, também > 3), itens { at, lane } ordenados, largadas das lanes escalonadas em 0,4–0,9 s (mín. 400 ms, máx. 900 ms) e nada depois de T−8 s'
+          hm2z.attempts.length === 32 && hm3z.attempts.length === 48 && hm4z.attempts.length === 64 &&
+          hm2x.attempts.length === 32 && hm3x.attempts.length === 48 && hm4x.attempts.length === 64 &&
+          laneLen(hm2z, 2).every((n) => n === RULES.THIEF_HARD_MAX_ATTEMPTS) &&
+          laneLen(hm4x, 4).every((n) => n === RULES.THIEF_HARD_MAX_ATTEMPTS) &&
+          hm2h.attempts.length === 30 && hm4h.attempts.length === 59 &&
+          laneLen(hm2h, 2).every((n) => n === 15) && laneLen(hm4h, 4).join(',') === '15,15,15,14' &&
+          [hm2z, hm3z, hm4z, hm2x, hm3x, hm4x, hm2h, hm4h].every((sc) => sc.attempts.every((a) => a.at <= hardGuard)) &&
+          hm2z.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL && hm4z.attempts.length > RULES.THIEF_MAX_ATTEMPTS_TOTAL &&
+          laneGapsOk(hm2z, 2, 7000, 7000) && laneGapsOk(hm3z, 3, 7000, 7000) && laneGapsOk(hm4z, 4, 7000, 7000) &&
+          laneGapsOk(hm2x, 2, 7000, 11500) && laneGapsOk(hm3x, 3, 7000, 11500) && laneGapsOk(hm4x, 4, 7000, 11500) &&
+          laneGapsOk(hm2h, 2, 7000, 11500) && laneGapsOk(hm4h, 4, 7000, 11500) &&
+          staggerOk(hm2z, 2, 600, 1300) && staggerOk(hm3z, 3, 600, 1300) && staggerOk(hm4z, 4, 600, 1300) &&
+          staggerOk(hm2x, 2, 600, 1300) && staggerOk(hm3x, 3, 600, 1300) && staggerOk(hm4x, 4, 600, 1300) &&
+          staggerOk(hm2h, 2, 600, 1300) && staggerOk(hm4h, 4, 600, 1300) &&
+          hm4x.attempts.find((a) => a.lane === 1).at - hm4x.attempts.find((a) => a.lane === 0).at === 1300 &&
+          hm4z.attempts.find((a) => a.lane === 2).at - hm4z.attempts.find((a) => a.lane === 1).at === 600 &&
+          (() => { const m = new Map(); for (const a of hm4h.attempts) if (!m.has(a.lane)) m.set(a.lane, a.at); return m.get(3) - m.get(2) === 1300 && m.get(1) - m.get(0) === 1300; })(),
+        'v1.8.1 (hard, borboleta multi): teto de THIEF_HARD_MAX_ATTEMPTS por lane e gaps de 7–11,5 s — com 2/3/4 jogadores em T=180 s, gaps mínimos → 16 por lane (32/48/64); gaps máx. com stagger 1,3 s → 15/15/15/14 (59 no total, guarda T−8 s); itens { at, lane } ordenados, largadas das lanes escalonadas em 0,6–1,3 s e nada depois de T−8 s'
       );
-      // 300 sorteios aleatórios no difícil: sem teto, janela, gaps,
+      // 300 sorteios aleatórios no difícil: teto por lane, janela, gaps,
       // stagger e guarda.
       let badHard = 0;
-      const hardCounts = [0, 0];
+      let lanesTested = 0, maxPerLane = 0, minPerLane60 = Infinity;
+      const lowT30 = RULES.buildThiefSchedule(30000, RULES.mulberry32(RULES.hashSeed('thief-hard-t30')), 4, 'hard');
+      if (lowT30.lanes !== 4 || lowT30.attempts.length < 4 || lowT30.attempts.length > 4 * RULES.THIEF_HARD_MAX_ATTEMPTS) badHard++;
       for (let i = 0; i < 300; i++) {
         const players = (i % 4) + 1;
         const lim = [30000, 60000, 90000, 120000][i % 4];
         const s = RULES.buildThiefSchedule(lim, RULES.mulberry32(RULES.hashSeed('thief-hard-' + i)), players, 'hard');
-        if (s.attempts.length > RULES.THIEF_MAX_ATTEMPTS) hardCounts[1] += 1; else hardCounts[0] += 1;
         if (s.lanes !== players) badHard++;
-        if (s.count !== s.attempts.length || s.attempts.length < RULES.THIEF_MAX_ATTEMPTS) badHard++;
-        if (lim >= 60000 && s.attempts.length <= RULES.THIEF_MAX_ATTEMPTS) badHard++;
+        if (s.count !== s.attempts.length) badHard++;
         const lo = Math.max(RULES.THIEF_HARD_FIRST_MIN_MS, Math.round(lim * RULES.THIEF_HARD_FIRST_MIN_FRAC));
         const hi = Math.max(lo + 1000, Math.round(lim * RULES.THIEF_HARD_FIRST_MAX_FRAC));
         const perLane = Array.from({ length: players }, () => []);
@@ -8531,8 +8632,13 @@ async function testV2ThiefButterfly() {
         if (perLane[0].length && (perLane[0][0] < lo - 1 || perLane[0][0] > hi + 1)) badHard++;
         for (let l = 0; l < players; l++) {
           const arr = perLane[l];
-          if (!arr.length) badHard++;
-          if (arr.length && arr[arr.length - 1] < lim - RULES.THIEF_END_GUARD_MS - RULES.THIEF_HARD_GAP_MAX_MS - 1) badHard++;
+          lanesTested += 1;
+          maxPerLane = Math.max(maxPerLane, arr.length);
+          if (!arr.length || arr.length > RULES.THIEF_HARD_MAX_ATTEMPTS) badHard++;
+          if (lim >= 60000 && arr.length <= RULES.THIEF_MAX_ATTEMPTS) badHard++;
+          if (lim >= 60000) minPerLane60 = Math.min(minPerLane60, arr.length);
+          if (arr.length < RULES.THIEF_HARD_MAX_ATTEMPTS && arr.length &&
+              arr[arr.length - 1] < lim - RULES.THIEF_END_GUARD_MS - RULES.THIEF_HARD_GAP_MAX_MS - 1) badHard++;
           for (let k = 1; k < arr.length; k++) {
             const gap = arr[k] - arr[k - 1];
             if (gap < RULES.THIEF_HARD_GAP_MIN_MS - 1 || gap > RULES.THIEF_HARD_GAP_MAX_MS + 1) badHard++;
@@ -8548,8 +8654,8 @@ async function testV2ThiefButterfly() {
         }
       }
       assert(
-        badHard === 0 && hardCounts[0] === 62 && hardCounts[1] === 238,
-        'v1.11 (hard, borboleta): 300 sorteios (1..4 jogadores, T de 30–120 s) não têm teto de botes (count = attempts.length; em T≥60 s todos passam de 3 — 223/225; em T=30 s o máximo físico antes da guarda com gaps de 5–8,5 s é 3–4 — 62 com 3 e 13 com 4, nunca por teto), itens { at }/{ at, lane }, 1ª em [max(2,5 s,3%)..12% de T], intervalos 5–8,5 s na mesma lane, última de cada lane perto da guarda, stagger 0,4–0,9 s e nada depois de T−8 s (erros: ' + badHard + '; acima de 3: ' + hardCounts[1] + '/300)'
+        badHard === 0 && lanesTested > 700 && maxPerLane <= RULES.THIEF_HARD_MAX_ATTEMPTS && minPerLane60 > RULES.THIEF_MAX_ATTEMPTS,
+        'v1.8.1 (hard, borboleta): 300 sorteios (1..4 jogadores, T de 30–120 s, ' + lanesTested + ' lanes) respeitam o teto de ' + RULES.THIEF_HARD_MAX_ATTEMPTS + ' botes por lane (máx. observado ' + maxPerLane + '; em T≥60 s todos passam de 3 — mín. ' + minPerLane60 + '), itens { at }/{ at, lane }, 1ª em [max(3,5 s,4%)..16% de T], intervalos de 7–11,5 s na mesma lane, stagger de 0,6–1,3 s e guarda T−8 s (erros: ' + badHard + ')'
       );
       // Normal/ausente continua idêntico ao legado (com difficulty normal ou
       // qualquer outro valor).
@@ -8914,7 +9020,7 @@ async function testV2ThiefButterfly() {
         }
         const preX = th.x, preY = th.y, preCarry = !!th.bomb;
         if (th.phase === 'carry' && th.bomb) carryPath.push([Math.round(th.x * 10) / 10, Math.round(th.y * 10) / 10]);
-        const preDropFree = !fxDrop && !!bomb && th.bomb && now >= th.bomb.dropAt &&
+        const preDropFree = !fxDrop && !!bomb && th.bomb && (now >= th.bomb.dropAt || !!th.bomb.trap) &&
           room.powerups.every((u) => !(u.x === bomb.x && u.y === bomb.y)) && room.bombs.length === 0;
         S.updateArenaEvents(room, now);
         phases.add(th.phase);
@@ -8988,11 +9094,12 @@ async function testV2ThiefButterfly() {
           room.bombs.length === 1 && room.bombs[0] === bomb && bomb.x === dropCell.x && bomb.y === dropCell.y &&
           bomb.ex === (dropCell.x + 0.5) * T && bomb.ey === (dropCell.y + 0.5) * T &&
           bomb.thiefDetached === true && ev.thief.steals === 1 && ev.thief.drops === 1 &&
-          Math.abs((bomb.explodeAt - (NOW0 + dropAt)) - fuseLeftAtSteal) <= 60 && Math.abs((dropAt - stealAt) - 6500) <= 100,
-        'largada: casa T_EMPTY livre dentro dos limites atuais, fora de bomba/power-up/jogador; bomba volta ao tabuleiro com o dono original (slot não desconta de novo) e pavio pausado/retomado (4–9 s de carregamento; rng 0,5 → ~6,5 s)'
+          Math.abs((bomb.explodeAt - (NOW0 + dropAt)) - fuseLeftAtSteal) <= 60 &&
+          dropAt - stealAt >= 50 && dropAt - stealAt <= fxSteal.carryMs + 100 && fxSteal.carryMs <= 6500 + 1e-6,
+        'largada: casa T_EMPTY livre dentro dos limites atuais, fora de bomba/power-up/jogador; bomba volta ao tabuleiro com o dono original (slot não desconta de novo) e pavio pausado/retomado; com a IA de armadilha do normal a borboleta pode largar antes de esgotar o carregamento (4–9 s; rng 0,5 → 6500 ms), atacando a casa que cobre o jogador'
       );
       assert(
-        dropPhysical && dropSnapCarry && carryPath.length >= 20,
+        dropPhysical && dropSnapCarry && carryPath.length >= 3,
         'largada física (sem teleporte): a borboleta voa carregando a bomba (' + carryPath.length + ' amostras de voo) até a casa-alvo e só solta quando está na casa (≤ ' + RULES.THIEF_DROP_R + ' px do centro); no quadro da soltura andou ' + dropJump.toFixed(1) + ' px (estava a ' + dropPrevDist.toFixed(1) + ' px do centro no tick anterior); fx thiefDrop em (ex,ey) do centro real, snapshot carrying=false/bomb=null no mesmo tick'
       );
       assert(
@@ -9253,8 +9360,10 @@ async function testV2ThiefButterfly() {
 
     // C7) Perto do fim da rodada: antecipa a largada para T − margem (voo
     // físico até a casa-alvo, soltura só quando está nela); inventário vazio.
+    // O alvo sai da rodada logo após o roubo (sem ninguém para a bomba cobrir,
+    // a IA de armadilha não larga antes) para forçar a largada de fim de rodada.
     {
-      const { room, h1 } = mkRoom();
+      const { room, h1, h2 } = mkRoom();
       const ev = room.events;
       const th = ev.thief;
       let bomb = null, fxDrop = null, fxSteal = null, dropT = null, stealT = null, fuseLeftAtSteal = 0, limitSet = false;
@@ -9276,7 +9385,10 @@ async function testV2ThiefButterfly() {
         const preX = th.x, preY = th.y, preCarry = !!th.bomb;
         S.updateArenaEvents(room, now);
         for (const f of room.fx) {
-          if (f.k === 'thiefSteal' && !fxSteal) { fxSteal = f; stealT = t; fuseLeftAtSteal = f.fuseLeft; }
+          if (f.k === 'thiefSteal' && !fxSteal) {
+            fxSteal = f; stealT = t; fuseLeftAtSteal = f.fuseLeft;
+            h1.alive = false; h1.inRound = false; h2.alive = false; h2.inRound = false;
+          }
           if (f.k === 'thiefDrop' && !fxDrop) {
             fxDrop = f; dropT = t;
             const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
@@ -9953,7 +10065,8 @@ async function testV2ThiefButterfly() {
 
     // D6) Modo difícil: settings/host + createRoundEvents/snapshot + Borboleta
     // Ladra escolhe casa de armadilha que cobre o alvo e solta fisicamente
-    // assim que chega (sem esperar o dropAt); no normal nada disso muda.
+    // assim que chega (sem esperar o dropAt). No normal (v1.8.1) a mesma
+    // inteligência de armadilha vale, mantendo o tuning de voo normal.
     {
       const mkDiffRoom = (code, difficulty) => {
         const room = S.createRoom(code, { visibility: 'private', allowSpectators: false, mapId: 'campos-gramados', timeLimitSec: 90, difficulty });
@@ -10073,7 +10186,7 @@ async function testV2ThiefButterfly() {
       const normRun = runFlow('normal');
       const hardRes = hardRun.res, normRes = normRun.res;
       const hardEarly = hardRes.dropNow != null && hardRes.dropAtSteal != null && hardRes.dropNow < hardRes.dropAtSteal;
-      const normNotEarly = normRes.dropNow != null && normRes.dropAtSteal != null && normRes.dropNow >= normRes.dropAtSteal - 1;
+      const normEarly = normRes.dropNow != null && normRes.dropAtSteal != null && normRes.dropNow < normRes.dropAtSteal;
       assert(
         hardRes.hardFlag === true && hardRes.diff === 'hard' && hardRes.sawTrap && hardRes.trapCell && hardRes.dropFx &&
           hardRes.dropCell.x === hardRes.trapCell.x && hardRes.dropCell.y === hardRes.trapCell.y &&
@@ -10083,10 +10196,110 @@ async function testV2ThiefButterfly() {
           JSON.stringify({ dropCell: hardRes.dropCell, trapCell: hardRes.trapCell, dropEm: hardRes.dropAtSteal - hardRes.dropNow, step: hardRes.dropStep, cover: hardRes.dropCoverH1, phys: hardRes.dropPhys, safe: hardRes.thiefSafeAfter })
       );
       assert(
-        normRes.hardFlag === false && normRes.diff === 'normal' && !normRes.sawTrap && normRes.dropFx && normNotEarly &&
-          normRes.dropPhys && normRes.dropStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6,
-        'borboleta modo normal (mesmo cenário/RNG): não marca armadilha, espera o dropAt sorteado para soltar e mantém a largada física — ' +
-          JSON.stringify({ dropCell: normRes.dropCell, dropEm: normRes.dropAtSteal - normRes.dropNow, step: normRes.dropStep, cover: normRes.dropCoverH1 })
+        normRes.hardFlag === false && normRes.diff === 'normal' && normRes.sawTrap && normRes.trapCell && normRes.dropFx &&
+          normRes.dropCell.x === normRes.trapCell.x && normRes.dropCell.y === normRes.trapCell.y &&
+          normRes.dropCoverH1 && normEarly && normRes.dropPhys && normRes.dropStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 &&
+          normRes.thiefSafeAfter,
+        'v1.8.1 borboleta modo normal (mesmo cenário/RNG): usa a mesma inteligência de armadilha do difícil — marca item.trap numa casa cuja explosão cobre o alvo h1, voa e solta fisicamente (≤ THIEF_DROP_R, sem teleporte) antes do dropAt sorteado e escapa da própria bomba — ' +
+          JSON.stringify({ dropCell: normRes.dropCell, trapCell: normRes.trapCell, dropEm: normRes.dropAtSteal - normRes.dropNow, step: normRes.dropStep, cover: normRes.dropCoverH1, phys: normRes.dropPhys, safe: normRes.thiefSafeAfter })
+      );
+    }
+
+    // D6b) v1.8.1: IA de armadilha mais certeira (nos dois modos) — bônus para
+    // jogador "moscando" (parado há THIEF_TRAP_IDLE_MS) e para jogador sem
+    // fuga antes do pavio (passos de fuga × passo + reação > fuseLeft).
+    // Cenário: alvo h1 em (4,6) sempre "andando"; h2 em (11,6), longe:
+    //  · h2 parado → casa que cobre h2 (100+25+80=205) vence a do alvo h1 (100+60+25=185);
+    //  · h2 andando → a do alvo h1 (185) vence a de h2 (125);
+    //  · h2 andando e lento (passo alto, sem fuga) → casa que cobre h2 (125+120=245) volta a vencer.
+    {
+      const probeBlast = (room, x, y, range) => {
+        const set = new Set([x + ',' + y]);
+        for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          for (let i = 1; i <= Math.max(1, range || 1); i++) {
+            const bx = x + d[0] * i, by = y + d[1] * i;
+            if (bx < 0 || by < 0 || bx >= S.COLS || by >= S.ROWS) break;
+            const tile = room.map[by][bx];
+            if (tile === S.T_WALL) break;
+            set.add(bx + ',' + by);
+            if (tile === S.T_BRICK) break;
+          }
+        }
+        return set;
+      };
+      const runSmart = (difficulty, mode) => {
+        rngQ.length = 0;
+        const { room, h1, h2 } = mkRoom({ difficulty, plan: [{ at: 1000 }], idx: 2 });
+        place(h1, 4, 6);
+        place(h2, 11, 6);
+        h1.lastMoveAt = NOW0;
+        h2.lastMoveAt = mode === 'idle' ? NOW0 - 2000 : NOW0;
+        const ev = room.events;
+        const th = ev.thief;
+        const res = {
+          hardFlag: ev.hard, trapSeen: false, trapCell: null, dropCell: null, dropAtStolen: null, dropEm: null,
+          coverH1: false, coverH2: false, dropPhys: false, stepAtPick: null,
+        };
+        let bomb = null;
+        for (let t = 0; t <= 60000; t += 50) {
+          const now = NOW0 + t;
+          if (t === 1000) rngQ.push(0); // alvo = h1
+          h1.lastMoveAt = now; // h1 sempre "andando" (não conta como moscando)
+          if (mode !== 'idle') h2.lastMoveAt = now; // h2 andando
+          if (mode === 'kill' && th.phase === 'carry' && th.bomb && h2.stepMs === 300) {
+            // passo alto o bastante para não sair da explosão antes do pavio acabar
+            h2.stepMs = Math.ceil(th.bomb.fuseLeft - RULES.THIEF_TRAP_REACT_MS + 60);
+            res.stepAtPick = h2.stepMs;
+          }
+          if (!bomb && th.phase === 'hunt' && th.targetId === 'h1' && Math.hypot(th.x - 4.5 * T, th.y - 6.5 * T) <= 150) {
+            S.placeBomb(room, h1, now, 1);
+            bomb = room.bombs[0];
+            bomb.explodeAt = now + 2200;
+          }
+          if (th.phase === 'carry' && th.bomb) {
+            if (res.dropAtStolen == null) res.dropAtStolen = th.bomb.dropAt;
+            if (th.bomb.trap && th.bomb.dropCell) {
+              res.trapSeen = true;
+              if (!res.trapCell) res.trapCell = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
+            }
+          }
+          const preX = th.x, preY = th.y;
+          S.updateArenaEvents(room, now);
+          const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+          for (const f of room.fx) {
+            if (f.k === 'thiefDrop' && !res.dropCell) {
+              res.dropCell = { x: f.x, y: f.y };
+              res.dropEm = res.dropAtStolen != null ? res.dropAtStolen - now : null;
+              const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
+              res.dropPhys = curCell === f.x + ',' + f.y && Math.hypot(th.x - dc.x, th.y - dc.y) <= RULES.THIEF_DROP_R + 1e-6 &&
+                Math.hypot(th.x - preX, th.y - preY) <= RULES.THIEF_FLEE_SPEED * 50 + 0.6;
+              const blast = probeBlast(room, f.x, f.y, bomb ? bomb.range : 1);
+              res.coverH1 = blast.has('4,6');
+              res.coverH2 = blast.has('11,6');
+            }
+          }
+          if (res.dropCell) break;
+          room.fx = [];
+        }
+        return res;
+      };
+      const normIdle = runSmart('normal', 'idle');
+      const normMove = runSmart('normal', 'move');
+      const normKill = runSmart('normal', 'kill');
+      const hardIdle = runSmart('hard', 'idle');
+      const trapMatch = (r) => r.trapSeen && r.trapCell && r.dropCell &&
+        r.dropCell.x === r.trapCell.x && r.dropCell.y === r.trapCell.y;
+      assert(
+        normIdle.hardFlag === false && trapMatch(normIdle) && normIdle.dropPhys &&
+          normIdle.coverH2 && !normIdle.coverH1 && normIdle.dropEm > 0 &&
+          normMove.hardFlag === false && trapMatch(normMove) && normMove.dropPhys &&
+          normMove.coverH1 && !normMove.coverH2 && normMove.dropEm > 0 &&
+          normKill.hardFlag === false && trapMatch(normKill) && normKill.dropPhys &&
+          normKill.coverH2 && !normKill.coverH1 && normKill.dropEm > 0 && normKill.stepAtPick > 0 &&
+          hardIdle.hardFlag === true && trapMatch(hardIdle) && hardIdle.dropPhys &&
+          hardIdle.coverH2 && !hardIdle.coverH1 && hardIdle.dropEm > 0,
+        'v1.8.1 (borboleta, IA de armadilha certeira nos dois modos): alvo h1 em (4,6) andando e h2 em (11,6) — com h2 parado (moscando), a casa-armadilha cobre h2 (bônus de +80 vence os +60 do alvo); com h2 andando, cobre o alvo h1; com h2 andando e lento (sem fuga antes do pavio, +120), volta a cobrir h2; no difícil, com h2 parado, também cobre h2 — todas as largadas são físicas e antes do dropAt sorteado — ' +
+          JSON.stringify({ normIdle, normMove, normKill, hardIdle })
       );
     }
 
@@ -10203,7 +10416,7 @@ async function testV2ThiefButterfly() {
           endDone && idleAfterDrop && !backHuntEarly &&
           nextSessionAt != null && gapMs >= RULES.THIEF_HARD_GAP_MIN_MS &&
           th.sessions === 2 && nextTarget === 'h2',
-        'borboleta modo difícil (pós-largada): ao soltar a bomba vai para leave (não volta a rondar o mesmo alvo), chega ao poleiro em idle com targetId null, fica fora pelo menos THIEF_HARD_GAP_MIN_MS (pausa aleatória 5–8,5 s; ' + gapMs + ' ms) mesmo com 3 itens do plano já liberados, e só então inicia a 2ª sessão com novo sorteio de alvo (h2 com rng 0,5) — ' +
+        'borboleta modo difícil (pós-largada): ao soltar a bomba vai para leave (não volta a rondar o mesmo alvo), chega ao poleiro em idle com targetId null, fica fora pelo menos THIEF_HARD_GAP_MIN_MS (pausa aleatória 7–11,5 s; ' + gapMs + ' ms) mesmo com 3 itens do plano já liberados, e só então inicia a 2ª sessão com novo sorteio de alvo (h2 com rng 0,5) — ' +
           JSON.stringify({ dropAt, dropPhase, dropTarget, gapMs, cool: coolAtDrop - (NOW0 + dropAt), sessions: th.sessions, nextTarget })
       );
     }

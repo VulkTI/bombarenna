@@ -232,6 +232,28 @@
   const esc = (s) =>
     String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // v1.12: estado de "arena coberta" (modal aberto / overlay de fim de rodada)
+  // em cache, atualizado por MutationObserver na classList dos modais e do
+  // #overlay. Antes cada tick do loop e cada pintura do MapFx chamavam
+  // querySelector('.modal:not(.hidden)') / getElementById('overlay').
+  const uiCover = { modal: false, overlayHidden: true, ready: false };
+  function uiCoverRefresh() {
+    if (typeof document === 'undefined') return;
+    uiCover.modal = !!(document.querySelector && document.querySelector('.modal:not(.hidden)'));
+    const ov = document.getElementById('overlay');
+    uiCover.overlayHidden = !ov || ov.classList.contains('hidden');
+  }
+  function initUiCoverWatch() {
+    uiCoverRefresh();
+    uiCover.ready = true;
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
+    const mo = new MutationObserver(uiCoverRefresh);
+    const modals = document.querySelectorAll('.modal');
+    for (let i = 0; i < modals.length; i++) mo.observe(modals[i], { attributes: true, attributeFilter: ['class'] });
+    const ov = document.getElementById('overlay');
+    if (ov) mo.observe(ov, { attributes: true, attributeFilter: ['class'] });
+  }
+
   // =========================================================================
   // Estado global do cliente
   // =========================================================================
@@ -587,32 +609,46 @@
     // Último rect do #arenaFront medido no ensure() (o mesmo quadro dos efeitos
     // aéreos), para frontRect() não pedir outro getBoundingClientRect.
     let frontRectVal = null;
+    // Rect do #arena medido junto (v1.11): gemAnchor() rodava getBoundingClientRect
+    // a cada pintura do MapFx; agora usa este cache remedido com o layout.
+    let arenaRectCache = null;
     // Layout do cenário em cache: getBoundingClientRect/clientWidth forçam
     // layout síncrono depois das escritas de DOM do frame; só são remedidos
     // quando a tela muda (invalidate), no resize ou a cada ~12 quadros pintados.
     let frontDirty = true, layoutDirty = true, paintAge = 0;
     let docW = 0, docH = 0;
-    // Orçamento de pixels dos canvas de FX (mapFx/arenaFront) e ritmo do prado:
-    // o cenário de Campos Gramados é lento, então é redesenhado ~30 fps (a
-    // 60 Hz) em vez de todo quadro; se o dispositivo não sustentar ~48 fps
-    // (EMA do intervalo entre rAFs > 21 ms por ~1,2 s) cai para o tier leve
-    // (~20 fps e 0,9 MPx) e volta sozinho depois de ~6 s estáveis.
+    // Orçamento de pixels dos canvas de FX (mapFx/arenaFront) e ritmo do
+    // cenário: ~30 fps no tier cheio (EMA do intervalo entre ticks > 21 ms por
+    // ~1,2 s cai para o tier leve, ~20 fps e menos pixels; volta após ~6 s
+    // estáveis). v1.11 mantém a resolução/nitidez original (1,7 MPx): o ganho
+    // vem de desenhar a decoração direto no #mapFx, sem canvas offscreen, e do
+    // ritmo único de pintura (~30 fps, inclusive na janela quente da gema).
     const FX_PIXEL_BUDGET = 1.7e6;
     const FX_LOW_BUDGET = 0.9e6;
     const FX_FRONT_BUDGET = 1.0e6;
     const FX_FRONT_LOW_BUDGET = 0.6e6;
-    const FX_MEADOW_PACE = 28;
-    const FX_LOW_PACE = 42;
+    const FX_MEADOW_PACE = 33;
+    const FX_LOW_PACE = 50;
+    // v1.10: no toque (body.touch) o MapFx já nasce no tier leve, com um
+    // orçamento ainda menor para o #mapFx (0,6 MPx) e sem voltar ao tier cheio
+    // depois de 6 s estáveis — economia de GPU/bateria no celular.
+    const FX_TOUCH_BUDGET = 0.6e6;
+    // Piso de ritmo da janela quente/descarga da gema principal no tier cheio:
+    // no relógio de ticks de 60 Hz, 20 ms = uma pintura a cada 2 ticks (~30 fps,
+    // igual à ociosidade — a gema é fundo animado); no tier leve vale
+    // FX_LOW_PACE.
+    const FX_GEM_HOT_PACE = 20;
     // Janela quente da gema principal (Arena Voltaica): últimos 800 ms antes
     // do impacto (`rem <= FX_GEM_HOT_MS`) mais a descarga; aí desenha todo quadro.
     const FX_GEM_HOT_MS = 800;
     let fxLoadTier = 0, frameEma = 16.7, slowAcc = 0, calmAcc = 0, fxPerfKey = '';
+    function mobileFx() {
+      return !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('touch'));
+    }
     let lastFxCall = 0, lastPaint = 0;
-    // Camada de decoração (destroços + gemas secundárias) em canvas offscreen
-    // próprio, com relógio e ritmo independentes da gema principal.
-    let decoCv = null;
-    let decoC = null;
-    let decoDirty = true, lastDecoAt = 0, lastDecoNow = 0;
+    // v1.11: destroços + gemas secundárias são desenhados direto no #mapFx
+    // (mesma resolução e o mesmo ritmo da gema principal), sem canvas offscreen
+    // nem recomposição — visual nítido e menos preenchimento por quadro.
     let fx = null;
     let charge = 0;
     let strikeAt = -1e9;
@@ -714,19 +750,28 @@
       const perfKey = (fx && fx.meadow ? 1 : 0) + '|' + (fx && fx.gem ? 1 : 0) + '|' + (fx && fx.windmill ? 1 : 0);
       if (perfKey !== fxPerfKey) {
         fxPerfKey = perfKey;
-        fxLoadTier = 0;
+        // v1.10: no toque começa direto no tier leve (orçamento de 0,6 MPx e
+        // ritmo de 42 ms); no desktop continua começando no tier cheio.
+        fxLoadTier = mobileFx() ? 1 : 0;
         frameEma = 16.7;
         slowAcc = 0;
         calmAcc = 0;
       }
       lastFxCall = 0;
       lastPaint = 0;
-      lastDecoAt = 0;
-      lastDecoNow = 0;
-      decoDirty = true;
       paintAge = 0;
       frontDirty = true;
       layoutDirty = true;
+      // v1.11: o #arenaFront (camada aérea) só é usado pelo cenário de Campos
+      // Gramados; nas outras arenas fica oculto (sem textura composta por cima
+      // do tabuleiro). Ao voltar ao prado, show + layoutDirty remede e
+      // redimensiona o canvas de novo.
+      const frontEl = typeof document !== 'undefined' ? $('arenaFront') : null;
+      if (frontEl) {
+        const wantFront = !!(fx && fx.meadow);
+        const disp = wantFront ? '' : 'none';
+        if (frontEl.style.display !== disp) frontEl.style.display = disp;
+      }
       buildSecondary();
     }
     // --- Gemas secundárias + destroços flutuantes ---------------------------
@@ -1028,34 +1073,6 @@
         }
       }
     }
-    // Camada de decoração (destroços + gemas secundárias) em canvas offscreen
-    // próprio, composta no #mapFx com um drawImage por quadro pintado. Tem
-    // relógio/dt próprios (≤ 50 ms) e redesenha a ~30 fps (tier leve ~20–24 fps),
-    // inclusive durante a janela quente da gema principal.
-    function drawDecoLayer(now, dt, ev) {
-      if (!decoC || !decoCv) return false;
-      const decoPace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
-      if (decoDirty || lastDecoAt <= 0 || now - lastDecoAt >= decoPace) {
-        decoDirty = false;
-        lastDecoAt = now;
-        let ddt = lastDecoNow > 0 ? now - lastDecoNow : (dt > 0 ? dt : 16.7);
-        if (!(ddt > 0)) ddt = 16.7;
-        if (ddt > 50) ddt = 50;
-        lastDecoNow = now;
-        dt = ddt;
-        const prev = c;
-        c = decoC;
-        try {
-          c.setTransform(scale, 0, 0, scale, 0, 0);
-          c.clearRect(0, 0, vw, vh);
-          drawDebris(now);
-          drawSecondaryGems(now, dt, ev, !!ev);
-        } finally {
-          c = prev;
-        }
-      }
-      return true;
-    }
     function ensure() {
       if (!cv) cv = $('mapFx');
       if (!cv) return false;
@@ -1067,7 +1084,9 @@
       // preenchimento em 2–4×.
       const rawDpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
-      const budget = fxLoadTier ? FX_LOW_BUDGET : FX_PIXEL_BUDGET;
+      const budget = mobileFx()
+        ? fxLoadTier ? FX_TOUCH_BUDGET : FX_LOW_BUDGET
+        : fxLoadTier ? FX_LOW_BUDGET : FX_PIXEL_BUDGET;
       const dpr = Math.max(0.5, Math.min(rawDpr, Math.sqrt(budget / (w * h))));
       if (vw !== w || vh !== h || scale !== dpr) {
         vw = w; vh = h; scale = dpr;
@@ -1077,18 +1096,6 @@
         layoutDirty = true;
       }
       c.setTransform(scale, 0, 0, scale, 0, 0);
-      // Camada de decoração offscreen: mesmo tamanho/orçamento do #mapFx.
-      if (!decoCv) {
-        decoCv = document.createElement('canvas');
-        decoC = decoCv.getContext('2d');
-      }
-      if (decoCv && (decoCv.width !== cv.width || decoCv.height !== cv.height)) {
-        decoCv.width = cv.width;
-        decoCv.height = cv.height;
-        decoDirty = true;
-        lastDecoNow = 0;
-      }
-      if (decoC) decoC.setTransform(scale, 0, 0, scale, 0, 0);
       // Canvas da frente (#arenaFront): mesmo tamanho do .arena-shell em CSS px
       // × dpr; o desenho usa coordenadas de tela deslocadas pela origem dele.
       if (!frontCv) frontCv = $('arenaFront');
@@ -1105,18 +1112,27 @@
           frontRectVal = fr.width > 0 && fr.height > 0
             ? { left: fr.left, top: fr.top, width: fr.width, height: fr.height }
             : null;
-          const fw = Math.max(1, Math.round(fr.width)), fh = Math.max(1, Math.round(fr.height));
-          // O #arenaFront (efeitos aéreos) tem orçamento próprio: cobre só a
-          // arena, mas em dpr 2 ainda passava de 1,8 MPx em tela grande.
-          const fbudget = fxLoadTier ? FX_FRONT_LOW_BUDGET : FX_FRONT_BUDGET;
-          const fdpr = Math.max(0.5, Math.min(rawDpr, Math.sqrt(fbudget / (fw * fh))));
-          if (frontW !== fw || frontH !== fh || frontScale !== fdpr) {
-            frontW = fw; frontH = fh; frontScale = fdpr;
-            frontCv.width = Math.round(fw * fdpr);
-            frontCv.height = Math.round(fh * fdpr);
+          if (fr.width > 0 && fr.height > 0) {
+            const fw = Math.max(1, Math.round(fr.width)), fh = Math.max(1, Math.round(fr.height));
+            // O #arenaFront (efeitos aéreos) tem orçamento próprio: cobre só a
+            // arena, mas em dpr 2 ainda passava de 1,8 MPx em tela grande.
+            const fbudget = fxLoadTier ? FX_FRONT_LOW_BUDGET : FX_FRONT_BUDGET;
+            const fdpr = Math.max(0.5, Math.min(rawDpr, Math.sqrt(fbudget / (fw * fh))));
+            if (frontW !== fw || frontH !== fh || frontScale !== fdpr) {
+              frontW = fw; frontH = fh; frontScale = fdpr;
+              frontCv.width = Math.round(fw * fdpr);
+              frontCv.height = Math.round(fh * fdpr);
+            }
+            frontC.setTransform(fdpr, 0, 0, fdpr, 0, 0);
           }
-          frontC.setTransform(fdpr, 0, 0, fdpr, 0, 0);
         }
+        // Rect do #arena para o gemAnchor() (Arena Voltaica) sem forçar
+        // layout no meio de cada pintura do MapFx.
+        const arenaEl = $('arena');
+        const ar = arenaEl && arenaEl.getBoundingClientRect ? arenaEl.getBoundingClientRect() : null;
+        arenaRectCache = ar && ar.width > 0 && ar.height > 0
+          ? { left: ar.left, top: ar.top, width: ar.width, height: ar.height }
+          : null;
         frontDirty = false;
         layoutDirty = false;
         paintAge = 0;
@@ -1132,29 +1148,14 @@
       frontC.clearRect(0, 0, frontCv.width, frontCv.height);
       frontC.restore();
     }
-    function clearDeco() {
-      if (decoC && decoCv) {
-        decoC.save();
-        decoC.setTransform(1, 0, 0, 1, 0, 0);
-        decoC.clearRect(0, 0, decoCv.width, decoCv.height);
-        decoC.restore();
-      }
-      decoDirty = true;
-      lastDecoAt = 0;
-      lastDecoNow = 0;
-    }
     function clear() {
       if (!cleared && c) {
         c.clearRect(0, 0, vw, vh);
         clearFront();
-        clearDeco();
         cleared = true;
       }
       charge = 0;
       lastNow = 0;
-      lastDecoNow = 0;
-      lastDecoAt = 0;
-      decoDirty = true;
       sceneT = 0;
       gustK = 0;
       gustFoot = null;
@@ -1172,7 +1173,7 @@
     // Posição da gema na tela acompanhando o background-size: cover do .map-bg
     // (arte ultrawide 2048x864 na paisagem/desktop; retrato 1080x1920 = 9:16
     // no celular em pé). x/y/portraitY são % da imagem de fundo da partida.
-    function gemAnchor(gem) {
+    function gemAnchor(gem, cachedRect) {
       const portrait = vh > vw;
       const imgAspect = portrait ? 9 / 16 : 2048 / 864;
       const viewAspect = vw / vh;
@@ -1193,8 +1194,11 @@
       // cobria a gema superior. Mantém a gema inteira no vão acima da arena,
       // reduzindo-a se o vão for curto, para não sumir atrás do tabuleiro.
       if (!portrait && isDesktopLayout()) {
-        const arena = $('arena');
-        const rect = arena ? arena.getBoundingClientRect() : null;
+        let rect = cachedRect || null;
+        if (!rect) {
+          const arena = $('arena');
+          rect = arena ? arena.getBoundingClientRect() : null;
+        }
         if (rect && rect.height > 0 && rect.top > 0) {
           const gap = 3, topPad = 2, half = 1.18;
           const avail = rect.top - gap;
@@ -1220,6 +1224,20 @@
       frontDirty = true;
       layoutDirty = true;
     }
+    // v1.12: rect do #arena em cache (CSS px), remedido no ensure() com o layout.
+    function arenaRect() {
+      return arenaRectCache;
+    }
+    // Diagnóstico opcional (?diag=1): tier atual do MapFx e EMA do intervalo
+    // entre quadros, sem custo no caminho normal.
+    function stats() {
+      return {
+        tier: fxLoadTier, ema: frameEma,
+        vw, vh, scale,
+        mapW: Math.round(vw * scale), mapH: Math.round(vh * scale),
+      };
+    }
+    if (typeof window !== 'undefined') window.__mapFxStats = stats;
     function rgba(rgb, a) {
       return 'rgba(' + Math.round(rgb[0]) + ', ' + Math.round(rgb[1]) + ', ' + Math.round(rgb[2]) + ', ' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
     }
@@ -1368,11 +1386,16 @@
     // no #mapFx (fora da arena) e no canvas da arena (sobre o tabuleiro).
     function beamPath(cellX, cellY, now, salt) {
       if (!fx || !fx.gem) return null;
-      const el = $('arena');
-      if (!el) return null;
-      const rect = el.getBoundingClientRect();
+      // v1.12: usa o rect do #arena medido no ensure() (arenaRectCache) em vez
+      // de getBoundingClientRect por raio/quadro; só mede se o cache não existe.
+      let rect = arenaRectCache;
+      if (!rect) {
+        const el = $('arena');
+        if (!el) return null;
+        rect = el.getBoundingClientRect();
+      }
       if (!(rect.width > 0) || !(rect.height > 0)) return null;
-      const a = gemAnchor(fx.gem);
+      const a = gemAnchor(fx.gem, arenaRectCache);
       const bx = rect.left + (((cellX + 0.5) * TILE) / W) * rect.width;
       const by = rect.top + (((cellY + 0.5) * TILE) / H) * rect.height;
       const dx = bx - a.x, dy = by - a.y;
@@ -2543,14 +2566,15 @@
         // viewport, então não precisa de getBoundingClientRect por quadro.
         if (document.hidden) { lastNow = 0; return; }
         if (!cv) cv = $('mapFx');
-        if (document.querySelector && document.querySelector('.modal:not(.hidden)')) {
+        // v1.12: estado de modal/overlay em cache (uiCover, MutationObserver)
+        // em vez de querySelector/getElementById a cada tick.
+        if (uiCover.modal) {
           // O moinho e o cenário fazem parte do fundo: congelam em vez de sumir.
           if (!hasGem && hasWindmill) { lastNow = 0; return; }
           if (!hasGem && hasMeadow) { lastNow = 0; return; }
           return clear();
         }
-        const ov = document.getElementById('overlay');
-        if (ov && !ov.classList.contains('hidden')) { lastNow = 0; return; }
+        if (!uiCover.overlayHidden) { lastNow = 0; return; }
       }
       if (reduceMotion) {
         // Movimento reduzido: sem giro e sem partículas; o rotor e as flores
@@ -2598,16 +2622,18 @@
               calmAcc = 0;
               layoutDirty = true;
               lastPaint = 0;
-              lastDecoAt = 0;
-              decoDirty = true;
             } else if (fxLoadTier === 1 && calmAcc > 6000) {
-              fxLoadTier = 0;
-              slowAcc = 0;
-              calmAcc = 0;
-              layoutDirty = true;
-              lastPaint = 0;
-              lastDecoAt = 0;
-              decoDirty = true;
+              // v1.10: no toque o tier leve é permanente (economia de bateria);
+              // no desktop volta ao tier cheio após ~6 s estáveis.
+              if (mobileFx()) {
+                calmAcc = 0;
+              } else {
+                fxLoadTier = 0;
+                slowAcc = 0;
+                calmAcc = 0;
+                layoutDirty = true;
+                lastPaint = 0;
+              }
             }
           }
         }
@@ -2627,6 +2653,12 @@
       } else if (hasGem && !gemPace.hot) {
         const pace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
         if (lastPaint > 0 && now - lastPaint < pace) return;
+      } else if (hasGem) {
+        // v1.10: a janela quente/descarga da gema também tem piso de ritmo:
+        // no tier cheio acompanha o cap de 60 fps do loop (15 ms); no tier
+        // leve desenha a cada FX_LOW_PACE (≈24 fps) em vez de todo quadro.
+        const hotPace = fxLoadTier ? FX_LOW_PACE : FX_GEM_HOT_PACE;
+        if (lastPaint > 0 && now - lastPaint < hotPace) return;
       }
       if (!ensure()) return;
       lastPaint = now;
@@ -2635,8 +2667,6 @@
       if (hasMeadow) clearFront();
 
       // dt limitado: retomar depois de pausa/aba oculta não dá salto nos anéis.
-      // A camada de decoração tem relógio próprio e também zera após pausa.
-      if (lastNow <= 0) lastDecoNow = 0;
       let dt = lastNow > 0 ? now - lastNow : 16.7;
       if (!(dt > 0)) dt = 16.7;
       if (dt > 50) dt = 50;
@@ -2660,7 +2690,7 @@
       if (!hasGem) return;
 
       const gem = fx.gem;
-      const a = gemAnchor(gem);
+      const a = gemAnchor(gem, arenaRectCache);
       // Rodada nova (muda o número da rodada ou entra/sai de 'playing'): reinicia
       // o agendamento das gemas secundárias; snapshots da mesma rodada (20 Hz,
       // S.snapAt renova a cada um, e o mapa muda a cada tijolo explodido) não
@@ -2675,11 +2705,12 @@
           g.nextAt = now + ((Number(evd[0]) || 4) + i * 1.1) * 1000;
         }
       }
-      // 0) Destroços flutuantes + gemas secundárias em camada própria (só
-      // visuais: não disparam evento do servidor nem miram casas; pausam junto
-      // com o resto do MapFx). A camada redesenha a ~30 fps mesmo na janela
-      // quente; o #mapFx a compõe com um drawImage por quadro pintado.
-      if (drawDecoLayer(now, dt, ev)) c.drawImage(decoCv, 0, 0, vw, vh);
+      // 0) Destroços flutuantes + gemas secundárias (só visuais: não disparam
+      // evento do servidor nem miram casas; pausam junto com o resto do
+      // MapFx). v1.11: desenhados direto no #mapFx, no mesmo ritmo e na mesma
+      // resolução da gema principal — sem canvas offscreen nem recomposição.
+      drawDebris(now);
+      drawSecondaryGems(now, dt, ev, !!ev);
       // v1.8: a gema carrega enquanto há marcação pendente do raio (fila
       // `strikes.pending`); a mais antiga manda no carregamento.
       let target = 0;
@@ -2842,7 +2873,7 @@
       }
       c.restore();
     }
-    return { configure, frame, strike, reduced, beamPath, boltBeams, invalidate };
+    return { configure, frame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect };
   })();
 
   // v1.8: desenha uma polilinha de raio da gema até o alvo (branco/prateado):
@@ -3057,6 +3088,9 @@
     gustNode: null,
     gustLevel: 0,
     gustWanted: false,
+    // v1.10: último ganho de ventania programado (evita cancelar/reagendar o
+    // AudioParam a cada quadro quando o nível não muda).
+    gustApplied: null,
 
     track(handle) {
       if (!handle || !handle.src || !handle.gain) return handle;
@@ -3357,6 +3391,12 @@
           return;
         }
       }
+      // v1.10: o loop chama setGust a cada quadro; durante o platô da rajada o
+      // nível não muda e cada chamada cancelava/reagendava o AudioParam sem
+      // necessidade. Só reprograma quando o ganho alvo muda de verdade.
+      const want = this.gustGain(lvl);
+      if (this.gustApplied != null && Math.abs(want - this.gustApplied) < 0.002) return;
+      this.gustApplied = want;
       try {
         const g = h.gain.gain;
         if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(t);
@@ -3367,13 +3407,14 @@
         }
         g.setTargetAtTime(this.gustGain(lvl), t, 0.07);
       } catch (_) {
-        /* mantém o ganho atual */
+        this.gustApplied = null;
       }
     },
     // Desvanece e para o loop da ventania (fade 0 = imediato). O nó só é
     // esquecido no `ended`, então um novo setGust durante o fade o reaproveita.
     stopGust(fade) {
       this.gustWanted = false;
+      this.gustApplied = null;
       const h = this.gustNode;
       if (!h || !this.ctx || h.stopping) return;
       h.stopping = true;
@@ -3819,10 +3860,31 @@
       if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
     }
     const val = Math.max(60, Math.ceil(used) + 4) + 'px';
-    if (val === arenaChrome) return;
-    arenaChrome = val;
-    shell.style.setProperty('--arena-chrome', val);
-    if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
+    if (val !== arenaChrome) {
+      arenaChrome = val;
+      shell.style.setProperty('--arena-chrome', val);
+      if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
+    }
+    // v1.10: com o --arena-chrome aplicado, o canvas da arena se redimensiona
+    // para o tamanho CSS realmente exibido × DPR (só quando o DPR alvo muda).
+    syncArenaCanvas();
+    // v1.12: o fit mudou o layout do HUD/arena; os rects em cache do MapFx
+    // (arena/frente) são remedidos na próxima pintura.
+    if (typeof MapFx !== 'undefined' && MapFx && MapFx.invalidate) MapFx.invalidate();
+  }
+
+  // v1.10: mudanças de HUD/selo (snapshot 20 Hz, relógio, contagem regressiva)
+  // apenas agendam UM fitArena no próximo rAF em vez de forçar layout síncrono
+  // dentro do handler do WebSocket ou do quadro.
+  let fitArenaQueued = 0;
+  function scheduleFitArena() {
+    if (fitArenaQueued) return;
+    fitArenaQueued = window.requestAnimationFrame(() => {
+      fitArenaQueued = 0;
+      if (S.screen !== 'game') return;
+      arenaVisibleAt = 0;
+      fitArena();
+    });
   }
 
   // Recalcula o espaço útil da tela (arena x topbar/HUD/controles) e volta a
@@ -3850,6 +3912,22 @@
       const ae = document.activeElement;
       if (ae && typeof ae.blur === 'function') ae.blur();
       fitArena();
+      // v1.10: liga o loop (que fica parado em menu/lobby) já com desenho
+      // imediato e sem herdar o congelamento do overlay de fim de rodada.
+      nextTickAt = 0;
+      arenaVisibleAt = 0;
+      arenaFrozen = false;
+      ensureLoop();
+    } else {
+      // v1.10: fora da partida o rAF para (menu/lobby não precisam dele: as
+      // animações de UI são CSS) e o MapFx/ambiente limpam as camadas uma vez.
+      stopLoop();
+      if (ambientCv) {
+        ambientCv = null;
+        ambientC = null;
+        lastAmbientAt = 0;
+      }
+      if (typeof MapFx !== 'undefined' && MapFx) MapFx.frame(performance.now());
     }
     window.scrollTo(0, 0);
   }
@@ -5494,8 +5572,7 @@
     showScreen('game');
     updateSpecBanner();
     renderRoomHud();
-    arenaChrome = '';
-    fitArena();
+    scheduleFitArena();
     toast('👁 Você está assistindo. Boa diversão!', 2200);
   }
 
@@ -5509,12 +5586,14 @@
     const el = $('specBanner');
     if (!el) return;
     if (!S.spectator || !S.room) {
-      el.classList.add('hidden');
+      if (!el.classList.contains('hidden')) el.classList.add('hidden');
       return;
     }
     const n = S.room.spectators || 0;
-    el.textContent = `👁 ASSISTINDO · Sala ${S.room.code}${n ? ` · ${n} espectador${n > 1 ? 'es' : ''}` : ''}`;
-    el.classList.remove('hidden');
+    const text = `👁 ASSISTINDO · Sala ${S.room.code}${n ? ` · ${n} espectador${n > 1 ? 'es' : ''}` : ''}`;
+    // v1.10: chamado a cada snapshot (20 Hz); só escreve quando o texto muda.
+    if (el.textContent !== text) el.textContent = text;
+    if (el.classList.contains('hidden')) el.classList.remove('hidden');
   }
 
   function handleRoom(msg) {
@@ -5575,6 +5654,9 @@
     renderHud(snap);
     renderOverlay(snap);
     updateEventBadge(now);
+    // v1.10: garante o loop ativo na tela de jogo (ex.: ao voltar do segundo
+    // plano ou entrar na partida no meio dela).
+    ensureLoop();
   }
 
   function handleKicked(msg) {
@@ -6019,7 +6101,9 @@
     </div>`;
   }
 
+  let hudLayoutSig = '';
   function renderRoomHud() {
+    hudLayoutSig = '';
     if (!S.room) return;
     const players = [...S.room.players].sort((a, b) => a.slot - b.slot);
     $('scoreStrip').innerHTML = players
@@ -6051,10 +6135,16 @@
       $('roundLabel').textContent =
         snap.phase === 'matchEnd' ? 'Fim de jogo' : snap.phase === 'roundEnd' ? 'Fim da rodada' : `Rodada ${snap.round}`;
       // O HUD pode mudar de altura (nº de jogadores, quebra de linha, selos):
-      // recalcula a arena para caber na tela sem rolar.
-      if (S.screen === 'game') {
-        arenaChrome = '';
-        fitArena();
+      // recalcula a arena para caber na tela sem rolar. O relógio do CD do
+      // raio (que muda o texto a cada segundo) não entra na assinatura de
+      // layout: só o agendamento no próximo rAF evita layout síncrono aqui.
+      const layoutSig = [
+        snap.phase, snap.round, S.spectator ? 1 : 0,
+        snap.players.map((p) => [p.id, p.name, p.score, p.alive, p.inRound, p.conn, p.bot, p.botLevel, p.char].join(':')).join('|'),
+      ].join('#');
+      if (layoutSig !== hudLayoutSig) {
+        hudLayoutSig = layoutSig;
+        if (S.screen === 'game') scheduleFitArena();
       }
     }
     const me = S.you && snap.players.find((p) => p.id === S.you.id);
@@ -6185,7 +6275,7 @@
         badge.classList.add('hidden');
         badge.classList.remove('warn');
         $('eventText').textContent = '';
-        fitArena();
+        scheduleFitArena();
       }
       return;
     }
@@ -6214,8 +6304,9 @@
       'Em Campos Gramados a Rajada de Vento e a Borboleta Ladra acontecem juntas e não mudam os anéis. ' +
       'Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
     // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
-    // duas linhas no celular, o HUD cresce e a arena precisa se reajustar.
-    fitArena();
+    // duas linhas no celular, o HUD cresce e a arena precisa se reajustar
+    // (agendado para o próximo rAF, fora do caminho do loop/do snapshot).
+    scheduleFitArena();
   }
 
   // Relógio da rodada (tempo restante até o limite escolhido pelo anfitrião).
@@ -7815,6 +7906,10 @@
   }
 
   function updateFx(dt) {
+    // v1.10: overlay de fim de rodada/partida congela partículas, anéis,
+    // textos e tremor (o drawArena faz o último quadro). Modal aberto durante
+    // a partida NÃO pausa o jogo: a arena e os efeitos continuam rodando.
+    if (frameBlocked) return;
     for (let i = S.particles.length - 1; i >= 0; i--) {
       const p = S.particles[i];
       p.life += dt;
@@ -7848,9 +7943,18 @@
   // Canvas e desenho
   // =========================================================================
   const canvas = $('arena');
-  const ctx = canvas.getContext('2d');
+  // `let`: a camada do ambiente 'storm' (Arena Voltaica) troca o alvo de
+  // desenho temporariamente para um canvas offscreen (drawAmbientLayer).
+  // v1.11: a arena é sempre opaca (o boardCanvas cobre o quadro inteiro), então
+  // o contexto dispensa o canal alfa — o compositor não precisa misturar o
+  // canvas com o fundo a cada quadro.
+  let ctx = canvas.getContext('2d', { alpha: false });
   let dpr = 1;
   let bgCanvas = null;
+  // Contadores do diagnóstico opcional de desempenho (?diag=1) e para DevTools
+  // remoto (window.__bombarenaPerf). Custo: três incrementos por quadro.
+  const perfStats = { build: 'perf-v113', draws: 0, raf: 0, ticks: 0 };
+  if (typeof window !== 'undefined') window.__bombarenaPerf = perfStats;
   // Cache do tabuleiro estático (paredes + tijolos) em um canvas offscreen.
   // O draw() por frame faz só 2 drawImage (fundo + tabuleiro) em vez de ~157
   // desenhos por frame; o cache é refeito quando o mapa muda (tijolo destruído,
@@ -7899,7 +8003,7 @@
     bgCanvas = document.createElement('canvas');
     bgCanvas.width = Math.round(W * dpr);
     bgCanvas.height = Math.round(H * dpr);
-    const b = bgCanvas.getContext('2d');
+    const b = bgCanvas.getContext('2d', { alpha: false });
     const C = arenaColors();
     b.setTransform(dpr, 0, 0, dpr, 0, 0);
     const g = b.createLinearGradient(0, 0, W, H);
@@ -7960,13 +8064,44 @@
     b.fillRect(0, 0, W, H);
   }
 
+  // v1.10: a arena é dimensionada pelo tamanho CSS realmente exibido × DPR
+  // (limitado), não por 720×624×DPR fixo: no celular em retrato o canvas
+  // lógico de 720 px aparece com ~360 CSS px, e o backing store de 2,5× tinha
+  // 1800×1560 (2,8 MPx) para mostrar ~1,0 MPx. O teto de DPR no toque é 2.
+  function mobileCanvasUi() {
+    return !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('touch'));
+  }
+  function targetArenaDpr() {
+    const dev = Math.max(1, Number(window.devicePixelRatio) || 1);
+    const maxDpr = mobileCanvasUi() ? 2 : 2.5;
+    let cssW = 0;
+    if (canvas && canvas.getBoundingClientRect) {
+      const r = canvas.getBoundingClientRect();
+      if (r && r.width > 0) cssW = r.width;
+    }
+    if (cssW > 0) {
+      // passos de 0,05 evitam recriar os caches a cada pixel de resize
+      const want = (cssW / W) * dev;
+      return Math.max(1, Math.min(maxDpr, Math.round(want * 20) / 20));
+    }
+    // Tela de jogo ainda oculta (menu/lobby): alvo conservador; ao entrar na
+    // partida fitArena() → syncArenaCanvas() mede a largura real.
+    return Math.max(1, Math.min(maxDpr, dev));
+  }
   function setupCanvas() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    dpr = targetArenaDpr();
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     boardSig = '';
     buildBackground();
     buildTileSprites();
+  }
+  // Recria os canvases da arena só quando o DPR alvo muda (entrar na partida,
+  // girar a tela, redimensionar, trocar de monitor, mudar de tema).
+  function syncArenaCanvas() {
+    if (typeof document === 'undefined' || !canvas) return;
+    const nd = targetArenaDpr();
+    if (nd !== dpr || !bgCanvas) setupCanvas();
   }
 
   // Cache do tabuleiro: assinatura = tema + dpr + mapa + sprites de FX.
@@ -7980,10 +8115,14 @@
       boardCanvas.width = Math.round(W * dpr);
       boardCanvas.height = Math.round(H * dpr);
     }
-    const b = boardCanvas.getContext('2d');
+    const b = boardCanvas.getContext('2d', { alpha: false });
     if (!b) return null;
     b.setTransform(1, 0, 0, 1, 0, 0);
     b.clearRect(0, 0, boardCanvas.width, boardCanvas.height);
+    // v1.10: fundo + tabuleiro compostos no mesmo cache (o fundo é opaco e
+    // cobre o quadro inteiro). O draw() por quadro passa a fazer UM drawImage
+    // em vez de clearRect + fundo + tabuleiro (3 passagens cheias → 1).
+    if (bgCanvas) b.drawImage(bgCanvas, 0, 0, boardCanvas.width, boardCanvas.height);
     b.setTransform(dpr, 0, 0, dpr, 0, 0);
     boardCtxProxy.current = b;
     try {
@@ -8385,11 +8524,13 @@
   function drawGemBeams(now, ev) {
     if (typeof MapFx === 'undefined' || !MapFx.boltBeams || !MapFx.beamPath) return;
     if (MapFx.reduced && MapFx.reduced()) return;
-    if (typeof document !== 'undefined' && document.querySelector && document.querySelector('.modal:not(.hidden)')) return;
+    if (uiCover.modal) return;
     const beams = MapFx.boltBeams(now, ev);
     if (!beams.length) return;
-    const rect = canvas.getBoundingClientRect();
-    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    // v1.12: rect do #arena em cache (MapFx.arenaRect) — sem getBoundingClientRect
+    // a cada quadro com raio ativo; se o cache ainda não existe, mede uma vez.
+    const rect = (MapFx.arenaRect && MapFx.arenaRect()) || canvas.getBoundingClientRect();
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return;
     const sx = W / rect.width; // px de tela → unidades lógicas da arena
     const toLocal = (px, py) => [((px - rect.left) / rect.width) * W, ((py - rect.top) / rect.height) * H];
     for (let i = 0; i < beams.length; i++) {
@@ -10320,9 +10461,7 @@
     const mode = arenaFx && arenaFx.ambient;
     if (mode !== 'storm') return;
     if (MapFx.reduced()) return;
-    if (document.querySelector('.modal:not(.hidden)')) return;
-    const overlayEl = document.getElementById('overlay');
-    if (overlayEl && !overlayEl.classList.contains('hidden')) return;
+    if (uiCover.modal || !uiCover.overlayHidden) return;
     const t = now / 1000;
     ctx.save();
       // v1.8: chuva fina lilás/azul caindo na diagonal — risquinhos
@@ -10400,33 +10539,91 @@
     ctx.restore();
   }
 
+  // v1.10: o ambiente 'storm' da Arena Voltaica (chuva, brasas, arcos e
+  // relâmpago) é pintado numa camada offscreen própria na MESMA resolução do
+  // canvas da arena, no ritmo do MapFx (~30 fps; ~21 fps no toque) em vez de a
+  // cada quadro do monitor. O drawArena só compõe a camada com um drawImage;
+  // entre pinturas ela fica parada.
+  const AMBIENT_PACE = 33;
+  const AMBIENT_PACE_TOUCH = 48;
+  let ambientCv = null;
+  let ambientC = null;
+  let lastAmbientAt = 0;
+  function drawAmbientLayer(now) {
+    const mode = arenaFx && arenaFx.ambient;
+    if (mode !== 'storm') {
+      if (ambientCv) {
+        ambientCv = null;
+        ambientC = null;
+        lastAmbientAt = 0;
+      }
+      return false;
+    }
+    if (MapFx.reduced && MapFx.reduced()) return false;
+    if (uiCover.modal || !uiCover.overlayHidden) return false;
+    const aw = canvas.width;
+    const ah = canvas.height;
+    if (!ambientCv) {
+      ambientCv = document.createElement('canvas');
+      ambientC = ambientCv.getContext('2d');
+    }
+    if (!ambientC) return false;
+    if (ambientCv.width !== aw || ambientCv.height !== ah) {
+      ambientCv.width = aw;
+      ambientCv.height = ah;
+      lastAmbientAt = 0;
+    }
+    const pace = mobileCanvasUi() ? AMBIENT_PACE_TOUCH : AMBIENT_PACE;
+    if (lastAmbientAt > 0 && now - lastAmbientAt < pace) return true;
+    lastAmbientAt = now;
+    ambientC.setTransform(1, 0, 0, 1, 0, 0);
+    ambientC.clearRect(0, 0, aw, ah);
+    ambientC.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const prevCtx = ctx;
+    ctx = ambientC;
+    try {
+      drawAmbient(now);
+    } finally {
+      ctx = prevCtx;
+    }
+    return true;
+  }
+
   // -------------------------------------------------------------------------
   // Frame completo
   // -------------------------------------------------------------------------
-  function draw(now, dtMs) {
+  function drawArena(now, dtMs) {
     const snap = S.snap;
     if (!snap || !snap.map) return;
+    perfStats.draws += 1;
     const mapStr = snap.map;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0, W, H);
-    else {
-      ctx.fillStyle = '#101d32';
-      ctx.fillRect(0, 0, W, H);
+    const ev = snap.phase === 'playing' ? snap.event : null;
+    const board = ensureBoardCanvas(snap);
+    const shaking = S.shake > 0.2;
+    if (!board || shaking) {
+      // Sem cache (fallback) ou com tremor: o fundo estático é desenhado à
+      // parte porque o boardCanvas composto inclui uma cópia dele que treme
+      // junto (o fundo por baixo continua parado, como antes).
+      if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0, W, H);
+      else {
+        ctx.fillStyle = '#101d32';
+        ctx.fillRect(0, 0, W, H);
+      }
     }
+    // v1.10: boardCanvas já contém fundo + paredes/tijolos (opaco, cobre o
+    // quadro inteiro) → um único drawImage, sem clearRect nem 2º fundo.
 
     let sx = 0;
     let sy = 0;
-    if (S.shake > 0.2) {
+    if (shaking) {
       sx = (Math.random() * 2 - 1) * S.shake;
       sy = (Math.random() * 2 - 1) * S.shake;
     }
     ctx.save();
     ctx.translate(sx, sy);
 
-    const ev = snap.phase === 'playing' ? snap.event : null;
-    const board = ensureBoardCanvas(snap);
     if (board) {
       ctx.drawImage(board, 0, 0, W, H);
     } else {
@@ -10442,7 +10639,8 @@
       drawWallMarkers(ev, now);
       drawShrinkPreview(now);
     }
-    drawAmbient(now);
+    // v1.10: ambiente 'storm' numa camada própria a ~30 fps (ver drawAmbientLayer).
+    if (drawAmbientLayer(now)) ctx.drawImage(ambientCv, 0, 0, W, H);
 
     drawPowerups(snap, now);
     drawNukeChargePreview(snap, now);
@@ -10463,16 +10661,99 @@
   // Loop de animação
   // =========================================================================
   let lastFrame = performance.now();
-  // Desenha a cada quadro do monitor (60/75/120/144 Hz...): sem o limite
-  // artificial de ~75 fps, que prendia telas de 120 Hz a 60 fps.
+  // v1.10/v1.11 (consumo): o loop principal só roda na tela de jogo (menu e
+  // lobby ficam sem rAF) e o loop INTEIRO tem cap de 60 Hz — não só o desenho
+  // da arena. Em telas de 75/90/120/144/165 Hz os rAFs extras voltam na hora,
+  // sem rodar lógica local, UI, áudio, MapFx nem medições de layout; a
+  // simulação e as partículas continuam em dt real. O primeiro tick após
+  // entrar/retomar é imediato.
+  const FRAME_MIN_MS = 1000 / 60;
+  const FRAME_TOL_MS = 1.5;
+  let rafId = 0;
+  let loopOn = false;
+  let nextTickAt = 0; // instante ideal do próximo tick (lógica + desenho)
+  let arenaFrozen = false; // só overlay de fim de rodada/partida (modal não pausa)
+  let frameBlocked = false;
+  let arenaVisible = true, arenaVisibleAt = 0; // isOnScreen(canvas) com throttle
+
+  function loopWanted() {
+    // Só a tela de jogo liga o loop (menu/lobby ficam sem rAF). Não olha
+    // document.hidden: o próprio navegador pausa/retoma o rAF quando a aba
+    // fica oculta, e alt+tab (perder o foco da janela) não pode congelar o jogo.
+    return S.screen === 'game';
+  }
+  function ensureLoop() {
+    if (loopOn || !loopWanted()) return;
+    loopOn = true;
+    lastFrame = performance.now();
+    nextTickAt = 0; // garante um tick/desenho imediato ao entrar/retomar
+    arenaVisibleAt = 0;
+    rafId = window.requestAnimationFrame(frame);
+  }
+  function stopLoop() {
+    loopOn = false;
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+  // Overlay de fim de rodada/partida na frente da arena: congela o desenho e a
+  // simulação visual até sair (o MapFx e o ambiente já fazem o mesmo).
+  // v1.12: modal aberto durante a partida (ajuda, áudio etc.) NÃO entra aqui —
+  // o jogo continua rodando e desenhando atrás do modal; só o overlay bloqueia.
+  function arenaBlocked() {
+    // flags em cache (uiCover); fallback síncrono se o observer ainda não foi
+    // inicializado (ex.: chamadas fora do init).
+    if (!uiCover.ready) uiCoverRefresh();
+    return !uiCover.overlayHidden;
+  }
+
+  // Desenho da arena: com o overlay de fim de rodada desenha um último quadro
+  // e congela; retoma no primeiro tick após sair. Modal não interfere. O cap de
+  // 60 Hz é do loop (frame).
+  function draw(now, dtMs) {
+    if (frameBlocked) {
+      if (!arenaFrozen) {
+        arenaFrozen = true;
+        drawArena(now, dtMs);
+      }
+      return;
+    }
+    arenaFrozen = false;
+    drawArena(now, dtMs);
+  }
+
   function frame(now) {
+    rafId = 0;
+    perfStats.raf += 1;
+    if (!loopWanted()) {
+      loopOn = false;
+      return;
+    }
+    // Cap de 60 Hz no loop inteiro: deadline acumulado (em 75 Hz pula 1 a cada
+    // 5 quadros; em 90/120/144 Hz pula os excedentes) com tolerância de 1,5 ms.
+    // O rAF continua agendado para retomar no vsync seguinte.
+    if (nextTickAt > 0 && now + FRAME_TOL_MS < nextTickAt) {
+      rafId = window.requestAnimationFrame(frame);
+      return;
+    }
+    if (nextTickAt <= 0 || now - nextTickAt > 250) nextTickAt = now + FRAME_MIN_MS;
+    else nextTickAt += FRAME_MIN_MS;
+    if (nextTickAt <= now) nextTickAt = now + FRAME_MIN_MS;
+    perfStats.ticks += 1;
     const dtMs = Math.min(60, Math.max(1, now - lastFrame));
     lastFrame = now;
+    frameBlocked = arenaBlocked();
     updateOverlayCountdown();
     if (S.screen === 'game' && S.snap && S.snap.map) {
       // Arena fora da viewport: a simulação/entrada continua, mas partículas,
       // efeitos e o desenho do canvas ficam parados até ela voltar à tela.
-      const arenaOnScreen = isOnScreen(canvas);
+      // A checagem força layout, então é refeita só a cada 400 ms (a arena
+      // não se move durante a partida; showScreen/resize zeram o cache).
+      if (arenaVisibleAt <= 0 || now - arenaVisibleAt >= 400) {
+        arenaVisible = isOnScreen(canvas);
+        arenaVisibleAt = now;
+      }
       if (S.snap.phase === 'playing') {
         updateLocalMovement(dtMs, S.snap, now);
         sendLocalMove(false);
@@ -10482,7 +10763,7 @@
       // v1.9: ventania da Rajada de Vento — o ganho do loop segue o nível lido
       // do snapshot (0 quando inativa/fora da partida/aba oculta) e para no fade.
       Sound.setGust(gustAudioTarget(now));
-      if (arenaOnScreen) {
+      if (arenaVisible) {
         updateFx(dtMs / 1000);
         draw(now, dtMs);
       }
@@ -10491,7 +10772,7 @@
     updateNukeHold(now);
     updateBombUi(now);
     updateAbilityUi(now);
-    window.requestAnimationFrame(frame);
+    rafId = window.requestAnimationFrame(frame);
   }
 
   // =========================================================================
@@ -10533,7 +10814,10 @@
         cooling = true;
       }
     }
-    const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, p.toFixed(3), nukeLeft].join('|');
+    // v1.10: --p quantizado em passos de 1/60 (≈27 escritas/s na recarga de
+    // 2,2 s, em vez de style/classes/title/aria a cada quadro do monitor).
+    const pQ = Math.round(p * 60) / 60;
+    const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, pQ.toFixed(3), nukeLeft].join('|');
     if (sig === bombUi.lastSig) return;
     bombUi.lastSig = sig;
     const dock = $('bombDock');
@@ -10548,7 +10832,7 @@
       b.el.classList.toggle('cooling', cooling);
       b.el.classList.toggle('has-ready', canPlay && ready > 0);
       b.el.classList.toggle('nuke-armed', armed);
-      b.el.style.setProperty('--p', p.toFixed(3));
+      b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', !canPlay || ready === 0 ? 'true' : 'false');
       if (b.ico) {
         const glyph = armed ? '☢️' : '💣';
@@ -10618,15 +10902,17 @@
     const freezing = canPlay && ci.id === 'neve' && !!me.freezing && !pushable && !cooling;
     const cdTotal = Math.max(1, ci.cooldownMs || 1);
     const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
+    // v1.10: mesmo quantizador do botão de bomba (passos de 1/60 no anel).
+    const pQ = Math.round(p * 60) / 60;
     const cdSec = cdLeft > 0 ? Math.ceil(cdLeft / 1000) : 0;
-    const sig = [canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, freezing ? 1 : 0, p.toFixed(3), shieldLeft > 0 ? 1 : 0, cdSec].join('|');
+    const sig = [canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, freezing ? 1 : 0, pQ.toFixed(3), shieldLeft > 0 ? 1 : 0, cdSec].join('|');
     if (sig === abilityUi.lastSig) return;
     abilityUi.lastSig = sig;
     for (const b of abilityUi.btns) {
       b.el.classList.toggle('cooling', cooling);
       b.el.classList.toggle('has-ready', canPlay && !cooling);
       b.el.classList.toggle('shield-up', shieldLeft > 0);
-      b.el.style.setProperty('--p', p.toFixed(3));
+      b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
       if (b.ico.textContent !== ci.abilityIcon) b.ico.textContent = ci.abilityIcon;
       let status = '';
@@ -10968,6 +11254,7 @@
     initBombUi();
     initAbilityUi();
     fsSetup();
+    initUiCoverWatch();
     ModalShell.init();
     OffscreenAnim.start();
 
@@ -11345,6 +11632,10 @@
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', releaseAllInputs);
+    // Aba oculta: só solta os inputs e silencia a ventania; o jogo (rAF,
+    // música e efeitos) NÃO é suspenso — alt+tab para outra janela continua
+    // rodando normalmente. Quando o navegador pausa o rAF por aba oculta, ele
+    // mesmo retoma o callback pendente ao voltar.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         releaseAllInputs();
@@ -11400,11 +11691,11 @@
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
-    // nitidez ao mudar de tela/monitor
+    // nitidez ao mudar de tela/monitor: o canvas da arena segue o tamanho CSS
+    // exibido × DPR (syncArenaCanvas recria só quando o alvo muda).
     window.addEventListener('resize', () => {
-      const nd = Math.min(window.devicePixelRatio || 1, 2.5);
-      if (nd !== dpr) setupCanvas();
       fitLayout();
+      syncArenaCanvas();
       if (S.screen === 'game') window.requestAnimationFrame(fitLayout);
     });
     window.addEventListener('orientationchange', () => {
@@ -11426,7 +11717,10 @@
       if (S.screen === 'game' || S.screen === 'menu') e.preventDefault();
     }, { passive: false });
 
-    window.requestAnimationFrame(frame);
+    // v1.10: o loop só liga quando a tela de jogo é aberta (showScreen/ensureLoop);
+    // no menu/lobby não há rAF contínuo — as animações de UI são CSS.
+    ensureLoop();
+    setupPerfDiag();
 
     // versão no canto da marca: vX.Y.Z + commit publicado (quando o Render informa)
     fetch('/healthz', { cache: 'no-store' })
@@ -11457,6 +11751,63 @@
 
     // se a URL tem sala e já temos um id salvo, tenta voltar direto para a partida
     tryAutoJoin();
+  }
+
+  // Painel de diagnóstico opcional (abrir com ?diag=1): mostra na tela o build
+  // ativo, Hz do rAF (taxa da tela), ticks processados do loop e desenhos
+  // reais da arena por segundo, canvas/DPR, tier do MapFx, tamanho do snapshot
+  // e heap. Sem custo quando o parâmetro não está na URL.
+  function setupPerfDiag() {
+    if (typeof location === 'undefined' || !/[?&]diag=1(?:&|$)/.test(location.search)) return;
+    if (document.getElementById('perfDiag')) return;
+    const box = document.createElement('div');
+    box.id = 'perfDiag';
+    box.style.cssText = 'position:fixed;left:4px;top:4px;z-index:99999;pointer-events:none;' +
+      'background:rgba(0,0,0,.78);color:#8f8;font:11px/1.35 ui-monospace,Consolas,monospace;' +
+      'padding:5px 7px;border-radius:6px;white-space:pre;max-width:calc(100vw - 16px);';
+    document.body.appendChild(box);
+    // v1.12: identifica o renderizador GPU do navegador (WebGL) — se aparecer
+    // SwiftShader/llvmpipe/software, o Chrome está sem aceleração de hardware e
+    // os canvas caem na CPU, o que explica consumo alto. Só roda com ?diag=1.
+    const gpuRenderer = (() => {
+      try {
+        const t = document.createElement('canvas');
+        const gl = t.getContext('webgl') || t.getContext('experimental-webgl');
+        if (!gl) return 'sem WebGL';
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const name = String((ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '?');
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+        const soft = /swiftshader|llvmpipe|software|basic render/i.test(name);
+        return (soft ? 'SOFTWARE! ' : '') + name.slice(0, 60);
+      } catch (_) {
+        return '?';
+      }
+    })();
+    let last = performance.now(), lastDraws = perfStats.draws, lastRaf = perfStats.raf, lastTicks = perfStats.ticks;
+    let hz = 0, tps = 0, dps = 0;
+    setInterval(() => {
+      const now = performance.now();
+      const dt = Math.max(1, now - last);
+      dps = (perfStats.draws - lastDraws) * 1000 / dt;
+      tps = (perfStats.ticks - lastTicks) * 1000 / dt;
+      hz = (perfStats.raf - lastRaf) * 1000 / dt;
+      last = now; lastDraws = perfStats.draws; lastRaf = perfStats.raf; lastTicks = perfStats.ticks;
+      const st = typeof window.__mapFxStats === 'function' ? window.__mapFxStats() : null;
+      const mem = performance.memory && performance.memory.usedJSHeapSize
+        ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + 'MB' : '-';
+      const snapKb = S.snap ? (JSON.stringify(S.snap).length / 1024).toFixed(1) + 'KB' : '-';
+      box.textContent = [
+        'build ' + perfStats.build + ' · tela ' + S.screen + (document.hidden ? ' (oculta)' : ''),
+        'rAF ' + hz.toFixed(0) + '/s · loop ' + tps.toFixed(0) + '/s · arena ' + dps.toFixed(0) + '/s',
+        'canvas ' + canvas.width + '×' + canvas.height + ' · dpr ' + dpr + ' · device ' + (window.devicePixelRatio || 1),
+        'janela ' + window.innerWidth + '×' + window.innerHeight + ' · touch ' + (document.body.classList.contains('touch') ? 'sim' : 'não'),
+        'MapFx tier ' + (st ? st.tier : '-') + ' · ema ' + (st ? st.ema.toFixed(1) : '-') + 'ms' +
+          (st && st.mapW ? ' · canvas ' + st.mapW + '×' + st.mapH : ''),
+        'gpu ' + gpuRenderer,
+        'snap ' + snapKb + ' · heap ' + mem,
+      ].join('\n');
+    }, 500);
   }
 
   init();

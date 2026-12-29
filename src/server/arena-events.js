@@ -166,10 +166,28 @@ module.exports = function createArenaEvents(deps) {
   // Registro de eventos especiais por `kind`
   // -------------------------------------------------------------------------
 
-  // Alvo do raio: sorteio uniforme entre TODAS as casas do miolo atual
-  // (inclusive parede fixa, tijolo, bomba, power-up ou personagem).
+  // Alvo do raio: no modo normal, sorteio uniforme entre TODAS as casas do
+  // miolo atual (inclusive parede fixa, tijolo, bomba, power-up ou
+  // personagem). No modo difícil (`room.events.hard`), o raio só cai em
+  // blocos livres — casas T_EMPTY dentro dos limites atuais do miolo (sem
+  // parede fixa nem tijolo; bomba, power-up ou personagem em cima de uma casa
+  // livre continuam podendo ser atingidos). Sem nenhuma casa livre no miolo,
+  // cai no sorteio uniforme do miolo como fallback.
   function pickBoltTarget(room) {
-    const b = room.events.bounds;
+    const ev = room.events;
+    const b = ev.bounds;
+    if (ev && ev.hard && room.map) {
+      const free = [];
+      for (let y = b.t; y <= b.b; y++) {
+        const row = room.map[y];
+        if (!row) continue;
+        for (let x = b.l; x <= b.r; x++) if (row[x] === T_EMPTY) free.push([x, y]);
+      }
+      if (free.length) {
+        const pick = free[Math.floor(Math.random() * free.length)];
+        return { x: pick[0], y: pick[1] };
+      }
+    }
     const w = Math.max(1, b.r - b.l + 1);
     const h = Math.max(1, b.b - b.t + 1);
     const x = b.l + Math.floor(Math.random() * w);
@@ -1097,7 +1115,7 @@ module.exports = function createArenaEvents(deps) {
       grabbedAt: now,
       dropCell: null,   // casa-alvo da largada física (null = nenhuma válida ainda)
       dropPickAt: 0,    // próxima tentativa de escolher casa-alvo (throttle)
-      trap: false,      // modo difícil: casa-alvo escolhida para armar armadilha
+      trap: false,      // casa-alvo escolhida para armar armadilha (cobre alguém)
     };
     th.steals += 1;
     th.strikeId = null;
@@ -1234,8 +1252,8 @@ module.exports = function createArenaEvents(deps) {
     return esc / RULES.THIEF_FLEE_SPEED + RULES.THIEF_DROP_SAFETY_MS <= fuseLeft;
   }
 
-  // Modo difícil: a caixa do jogador (mesma meia-largura THIEF_PLAYER_HALF)
-  // ou a casa atual/próxima dele é coberta pela explosão da bomba de teste?
+  // A caixa do jogador (mesma meia-largura THIEF_PLAYER_HALF) ou a casa
+  // atual/próxima dele é coberta pela explosão da bomba de teste?
   function thiefBlastHitsPlayer(blastSet, p) {
     if (blastSet.has(key(p.cx, p.cy))) return true;
     if (Number.isFinite(p.nx) && Number.isFinite(p.ny) && blastSet.has(key(p.nx, p.ny))) return true;
@@ -1275,15 +1293,65 @@ module.exports = function createArenaEvents(deps) {
     return exits;
   }
 
-  // Modo difícil: pontuação de armadilha de soltar a bomba roubada na casa
-  // `cell`. Simula a explosão da bomba ali (mesma geometria de
-  // thiefBombBlast; a bomba roubada já saiu de room.bombs, então a casa de
-  // origem está livre) e soma: THIEF_HARD_COVER_SCORE por jogador vivo na
-  // rodada coberto, THIEF_HARD_TARGET_BONUS se for o alvo do roubo e
-  // THIEF_HARD_EXIT_SCORE por saída ortogonal da casa do jogador que a
-  // explosão bloqueia/tranca (4 - saídas livres fora do blast). 0 = a
-  // explosão não cobre ninguém.
-  function thiefTrapScore(room, ev, th, item, cell) {
+  // Jogador "moscando": parado no centro da casa (sem andar) há pelo menos
+  // THIEF_TRAP_IDLE_MS — o alvo mais certeiro da bomba-armadilha.
+  function thiefPlayerIdle(p, now) {
+    if (!p) return false;
+    const cx = Number.isFinite(p.cx) ? p.cx : Math.floor((Number(p.x) || 0) / TILE);
+    const cy = Number.isFinite(p.cy) ? p.cy : Math.floor((Number(p.y) || 0) / TILE);
+    const px = Number.isFinite(p.x) ? p.x : (cx + 0.5) * TILE;
+    const py = Number.isFinite(p.y) ? p.y : (cy + 0.5) * TILE;
+    if (Math.hypot(px - (cx + 0.5) * TILE, py - (cy + 0.5) * TILE) > 4) return false;
+    if (Number.isFinite(p.nx) && Number.isFinite(p.ny) && (p.nx !== cx || p.ny !== cy)) return false;
+    if (now == null) return true;
+    const idleMs = Number.isFinite(RULES.THIEF_TRAP_IDLE_MS) ? RULES.THIEF_TRAP_IDLE_MS : 600;
+    const last = Number(p.lastMoveAt) || 0;
+    return last <= 0 || now - last >= idleMs;
+  }
+
+  // Menor número de passos (casas T_EMPTY dentro dos limites atuais da
+  // arena, sem bomba no caminho) da casa (sx,sy) do jogador até uma casa fora
+  // da explosão `blastSet`; 0 se a casa atual já está fora; Infinity se não
+  // houver fuga alcançável.
+  function thiefEscapeSteps(room, ev, blastSet, sx, sy) {
+    const startK = key(sx, sy);
+    if (!blastSet.has(startK)) return 0;
+    const b = ev && ev.bounds ? ev.bounds : { l: 0, r: COLS - 1, t: 0, b: ROWS - 1 };
+    if (sx < b.l || sx > b.r || sy < b.t || sy > b.b) return 0;
+    const blocked = new Set();
+    for (const bomb of room.bombs) if (bomb) blocked.add(key(bomb.x, bomb.y));
+    const seen = new Set([startK]);
+    const qx = [sx], qy = [sy], qd = [0];
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let qi = 0; qi < qx.length; qi++) {
+      const x = qx[qi], y = qy[qi], d = qd[qi];
+      if (d > 0 && !blastSet.has(key(x, y))) return d;
+      for (let k = 0; k < 4; k++) {
+        const nx = x + dirs[k][0], ny = y + dirs[k][1];
+        if (nx < b.l || nx > b.r || ny < b.t || ny > b.b) continue;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        if (room.map[ny][nx] !== T_EMPTY) continue;
+        const nk = key(nx, ny);
+        if (seen.has(nk) || blocked.has(nk)) continue;
+        seen.add(nk); qx.push(nx); qy.push(ny); qd.push(d + 1);
+      }
+    }
+    return Infinity;
+  }
+
+  // Inteligência de armadilha (nos dois modos, normal e difícil): pontuação
+  // de soltar a bomba roubada na casa `cell`. Simula a explosão da bomba ali
+  // (mesma geometria de thiefBombBlast; a bomba roubada já saiu de
+  // room.bombs, então a casa de origem está livre) e soma, por jogador vivo
+  // na rodada coberto: THIEF_HARD_COVER_SCORE, + THIEF_HARD_TARGET_BONUS se
+  // for o alvo do roubo, + THIEF_HARD_EXIT_SCORE por saída ortogonal da casa
+  // do jogador bloqueada/tranca (4 - saídas livres fora do blast), +
+  // THIEF_TRAP_IDLE_BONUS se o jogador está "moscando" (parado no centro da
+  // casa há THIEF_TRAP_IDLE_MS) e + THIEF_TRAP_KILL_BONUS se ele não consegue
+  // sair da explosão antes do pavio acabar (passos de fuga × passo do
+  // jogador + THIEF_TRAP_REACT_MS > item.fuseLeft). 0 = a explosão não cobre
+  // ninguém.
+  function thiefTrapScore(room, ev, th, item, cell, now) {
     if (!cell || !item) return 0;
     const ref = item.ref || {};
     const cen = cellCenter(cell.x, cell.y);
@@ -1297,6 +1365,10 @@ module.exports = function createArenaEvents(deps) {
     const cover = Number.isFinite(RULES.THIEF_HARD_COVER_SCORE) ? RULES.THIEF_HARD_COVER_SCORE : 100;
     const targetBonus = Number.isFinite(RULES.THIEF_HARD_TARGET_BONUS) ? RULES.THIEF_HARD_TARGET_BONUS : 60;
     const exitScore = Number.isFinite(RULES.THIEF_HARD_EXIT_SCORE) ? RULES.THIEF_HARD_EXIT_SCORE : 25;
+    const idleBonus = Number.isFinite(RULES.THIEF_TRAP_IDLE_BONUS) ? RULES.THIEF_TRAP_IDLE_BONUS : 80;
+    const killBonus = Number.isFinite(RULES.THIEF_TRAP_KILL_BONUS) ? RULES.THIEF_TRAP_KILL_BONUS : 120;
+    const reactMs = Number.isFinite(RULES.THIEF_TRAP_REACT_MS) ? RULES.THIEF_TRAP_REACT_MS : 260;
+    const fuseLeft = Math.max(0, Number(item.fuseLeft) || 0);
     const targetId = th ? th.targetId : null;
     let score = 0;
     for (const p of room.players.values()) {
@@ -1309,6 +1381,10 @@ module.exports = function createArenaEvents(deps) {
       const pcy = Number.isFinite(p.cy) ? p.cy : Math.floor(pos.y / TILE);
       const exits = thiefTrapExits(room, ev, blastSet, pcx, pcy);
       score += exitScore * Math.max(0, 4 - exits);
+      if (thiefPlayerIdle(p, now)) score += idleBonus;
+      const stepMs = Number.isFinite(p.stepMs) && p.stepMs > 0 ? p.stepMs : 300;
+      const esc = thiefEscapeSteps(room, ev, blastSet, pcx, pcy);
+      if (!Number.isFinite(esc) || esc * stepMs + reactMs > fuseLeft) score += killBonus;
     }
     return score;
   }
@@ -1316,7 +1392,7 @@ module.exports = function createArenaEvents(deps) {
   // Casa-alvo da largada ainda é válida neste instante? (revalidada a cada
   // tick do voo: dentro dos limites atuais, livre, sem perigo, com fuga segura
   // — exceto sob pressão de fim de rodada — e alcançável por rota segura a
-  // partir da posição atual). No modo difícil, casa de armadilha perde a
+  // partir da posição atual). Casa de armadilha (normal e difícil) perde a
   // validade se a explosão deixar de cobrir algum jogador (fora do fim de
   // rodada forçado), para ela reescolher.
   function thiefDropTargetValid(room, ev, th, now, item, cell, threats, cb) {
@@ -1325,30 +1401,30 @@ module.exports = function createArenaEvents(deps) {
     const force = now >= ev.limitAt - RULES.THIEF_ROUND_END_MARGIN_MS;
     const fuseLeft = Math.max(1, item.fuseLeft);
     if (!force && !thiefDropEscapeOk(room, ev, item.ref, cell, threats, fuseLeft)) return false;
-    if (ev.hard && item.trap && !force && !(item.hardTrapFallback > 0 && now >= item.hardTrapFallback) && thiefTrapScore(room, ev, th, item, cell) <= 0) return false;
+    if (item.trap && !force && thiefTrapScore(room, ev, th, item, cell, now) <= 0) return false;
     const cen = cellCenter(cell.x, cell.y);
     return Number.isFinite(thiefRouteDist(threats, th.x, th.y, cen.x, cen.y, cb));
   }
 
-  // Escolhe a casa-alvo da largada: livre/segura, alcançável por rota segura
-  // dentro dos limites atuais e, de preferência, com tempo de chegar até
-  // dropAt (ETA = rota / THIEF_SPEED, com a folga de chegada). Sem candidata
-  // viável no prazo, pega a mais próxima (chega assim que puder). Sob pressão
-  // de fim de rodada (force) aceita qualquer casa livre alcançável — mesmo
-  // sem folga de fuga — e escolhe a mais próxima. null se não houver nenhuma.
-  // No modo difícil (ev.hard), entre as candidatas viáveis com pontuação de
-  // armadilha > 0 (thiefTrapScore) prefere a de maior pontuação, desempatando
-  // pela menor rota/ETA (sorteio só entre empates exatos); se nenhuma cobrir
-  // jogador, cai no sorteio normal entre as viáveis.
+  // Escolhe a casa-alvo da largada: livre/segura e alcançável por rota segura
+  // dentro dos limites atuais. Inteligência de armadilha (normal e difícil):
+  // entre as casas cuja explosão cobre algum jogador (thiefTrapScore > 0),
+  // prefere a de maior pontuação (desempatando pela menor rota/ETA; sorteio
+  // só entre empates exatos) — e a casa-armadilha é atacada assim que a
+  // borboleta chega, sem esperar o dropAt. Sem casa-armadilha, só larga numa
+  // casa segura qualquer depois de dropAt + THIEF_TRAP_WINDOW_MS (ou no fim
+  // da rodada, force, que aceita qualquer casa livre alcançável e escolhe a
+  // mais próxima); antes disso retorna null e ela continua circulando em
+  // segurança e procurando uma casa que cubra alguém. null se não houver
+  // nenhuma casa livre/segura alcançável.
   function thiefPickDropTarget(room, ev, th, now, item, threats, cb, rng) {
     const cells = thiefDropCells(room, ev, now, threats);
     if (!cells.length) return null;
     const force = now >= ev.limitAt - RULES.THIEF_ROUND_END_MARGIN_MS;
     const fuseLeft = Math.max(1, item.fuseLeft);
-    const remaining = Math.max(0, item.dropAt - now);
-    const pad = RULES.THIEF_DROP_ETA_PAD_MS || 0;
     const travel = Math.max(0.001, RULES.THIEF_SPEED);
-    const hard = !!ev.hard;
+    const windowMs = RULES.THIEF_TRAP_WINDOW_MS || 0;
+    const trapDeadline = force || now >= item.dropAt + windowMs;
     const build = (allowUnsafeEscape) => {
       const out = [];
       for (let i = 0; i < cells.length; i++) {
@@ -1357,9 +1433,7 @@ module.exports = function createArenaEvents(deps) {
         const cen = cellCenter(cell.x, cell.y);
         const route = thiefRouteDist(threats, th.x, th.y, cen.x, cen.y, cb);
         if (!Number.isFinite(route)) continue;
-        const c = { x: cell.x, y: cell.y, route, eta: route / travel };
-        if (hard) c.trap = thiefTrapScore(room, ev, th, item, cell);
-        out.push(c);
+        out.push({ x: cell.x, y: cell.y, route, eta: route / travel, trap: thiefTrapScore(room, ev, th, item, cell, now) });
       }
       return out;
     };
@@ -1370,33 +1444,20 @@ module.exports = function createArenaEvents(deps) {
       cands.sort((a, b) => a.route - b.route);
       return { x: cands[0].x, y: cands[0].y, route: cands[0].route, trap: false };
     }
-    const feasible = cands.filter((c) => c.eta <= remaining - pad);
-    if (hard) {
-      // Candidatas que caibam no prazo, se houver alguma; senão qualquer
-      // candidata segura/viável. Armadilha só vale se cobrir alguém (> 0).
-      const base = feasible.length ? feasible : cands;
-      const trapDeadline = item.hardTrapFallback > 0 && now >= item.hardTrapFallback;
-      const traps = trapDeadline ? [] : base.filter((c) => c.trap > 0);
-      if (trapDeadline) {
-        // Passou a janela da armadilha: solta na casa segura mais próxima,
-        // sem ficar carregando a bomba até o fim da rodada.
-        const near = base.slice().sort((a, b) => a.eta - b.eta)[0];
-        return { x: near.x, y: near.y, route: near.route, trap: false };
-      }
-      if (traps.length) {
-        let best = 0;
-        for (const c of traps) if (c.trap > best) best = c.trap;
-        const top = traps.filter((c) => c.trap === best);
-        let minEta = Infinity;
-        for (const c of top) if (c.eta < minEta) minEta = c.eta;
-        const tied = top.filter((c) => c.eta <= minEta + 1e-6);
-        const pick = tied[Math.floor(clampThief(rng()) * tied.length)];
-        return { x: pick.x, y: pick.y, route: pick.route, trap: true };
-      }
+    const traps = cands.filter((c) => c.trap > 0);
+    if (traps.length) {
+      let best = 0;
+      for (const c of traps) if (c.trap > best) best = c.trap;
+      const top = traps.filter((c) => c.trap === best);
+      let minEta = Infinity;
+      for (const c of top) if (c.eta < minEta) minEta = c.eta;
+      const tied = top.filter((c) => c.eta <= minEta + 1e-6);
+      const pick = tied[Math.floor(clampThief(rng()) * tied.length)];
+      return { x: pick.x, y: pick.y, route: pick.route, trap: true };
     }
-    const pool = feasible.length ? feasible : [cands.slice().sort((a, b) => a.eta - b.eta)[0]];
-    const pick = pool[Math.floor(clampThief(rng()) * pool.length)];
-    return { x: pick.x, y: pick.y, route: pick.route, trap: false };
+    if (!trapDeadline) return null;
+    const near = cands.slice().sort((a, b) => a.eta - b.eta)[0];
+    return { x: near.x, y: near.y, route: near.route, trap: false };
   }
 
   // Ponto de passeio lento ao redor da casa-alvo enquanto ainda é cedo para
@@ -1965,13 +2026,15 @@ module.exports = function createArenaEvents(deps) {
     const threats = thiefThreats(room, now, null);
     const curCell = thiefCell(th.x, th.y);
     const force = now >= ev.limitAt - RULES.THIEF_ROUND_END_MARGIN_MS;
-    // Modo difícil: casa-alvo de armadilha é atacada na hora (sem esperar o
-    // dropAt sorteado) e solta assim que a borboleta estiver fisicamente em
-    // cima; atraso/fim de rodada continuam usando o passo de fuga.
-    if (ev.hard && !(item.hardTrapFallback > 0)) item.hardTrapFallback = now + (RULES.THIEF_HARD_TRAP_WINDOW_MS || 1200);
-    const trapRun = !!(ev.hard && (item.trap || (item.hardTrapFallback > 0 && now >= item.hardTrapFallback)) && !force);
+    // Casa-alvo de armadilha (cobre algum jogador) é atacada na hora e solta
+    // assim que a borboleta estiver fisicamente em cima, sem esperar o dropAt
+    // sorteado. Sem armadilha, a largada numa casa segura qualquer só acontece
+    // depois de dropAt + THIEF_TRAP_WINDOW_MS (ou no fim da rodada, force);
+    // atraso/fim de rodada continuam usando o passo de fuga.
     const due = now >= item.dropAt || force;
-    const dropNow = due || trapRun;
+    const trapRun = !force && !!item.trap;
+    const trapDeadline = force || now >= item.dropAt + (RULES.THIEF_TRAP_WINDOW_MS || 0);
+    const dropNow = trapRun || trapDeadline;
     if (curCell && cellDanger(threats, curCell.x, curCell.y)) {
       // Casa atual ameaçada: escapa para a casa segura mais próxima dentro
       // dos limites atuais (sem atravessar fogo/bomba).

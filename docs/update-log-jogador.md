@@ -1,4 +1,4 @@
-# Update log do jogador — Bombarena (V1.1.0 → V1.8.0)
+# Update log do jogador — Bombarena (V1.1.0 → V1.8.1)
 
 Versão para os jogadores do histórico de atualizações. Só entram recursos que dá para usar no jogo, com linguagem simples e sem detalhes internos. O registro técnico para desenvolvedores continua em `docs/update-log.md`.
 
@@ -205,3 +205,14 @@ Versão para os jogadores do histórico de atualizações. Só entram recursos q
 - **❄️ Boneco de Neve mais esperto:** o bot com Toque Congelante agora empurra a bomba congelada para atacar e para abrir caminho quando uma bomba bloqueia a fuga — sem nunca congelar nem empurrar a bomba nuclear.
 - **📜 Histórico completo na ajuda:** o bloco de atualizações ganhou o botão **Ver todas as atualizações**, com a lista de versões para abrir e fechar na hora que quiser.
 - **✨ Ajustes e correções:** pequenos ajustes de comportamento, estabilidade e visual para as partidas ficarem mais gostosas de jogar.
+
+## V1.8.1 — 28/12/2026
+
+- **⚡ Jogo mais leve e fluido:** o cenário, o tabuleiro e os efeitos foram otimizados para gastar menos processador e bateria. O tabuleiro passou a ser desenhado em 60 quadros por segundo certinhos mesmo em monitores mais rápidos, e o fundo animado é atualizado no ritmo certo, sem peso extra. Nas medições, o gasto de processador caiu 22% em média (até 44%) e o trabalho do navegador por quadro caiu 24,5% em média (até 40%).
+- **🖼️ Arena Voltaica mais leve:** a chuva, as brasas, os arcos e a gema continuam com a mesma nitidez, mas custam bem menos para o computador e para o celular: o cenário animado ficou até 34% mais leve e o desenho do tabuleiro, até 50% mais leve em monitores rápidos.
+- **📱 Melhor no celular:** o tabuleiro usa menos memória e o cenário tem uma versão mais econômica, gastando menos bateria; em telas de 60 quadros por segundo, a área desenhada por segundo caiu 40% e o esforço de cálculo do jogo caiu 16%.
+- **🪟 Janelas não pausam a partida:** abrir a ajuda ou as configurações de áudio no meio de uma partida não congela mais o jogo — tudo continua rodando atrás da janela.
+- **⚡ Raio do Difícil só em casas livres:** no modo Difícil, o Raio da Arena Voltaica deixa de cair em paredes e tijolos: o alvo passa a ser sempre uma casa livre do miolo (bombas, power-ups ou personagens em cima de uma casa livre continuam podendo ser atingidos). No Normal, o raio continua sorteando qualquer casa do miolo.
+- **🦋 Borboleta Ladra mais esperta no Normal:** a borboleta do modo Normal agora usa a mesma inteligência do Difícil para soltar a bomba roubada — prefere uma casa cuja explosão alcance um jogador (e fecha as saídas dele), com prioridade para quem está parado (moscando) ou não consegue escapar antes do pavio acabar — e pode largar antes do tempo. A quantidade de travessuras continua a do Normal: até 3 por rodada, com os mesmos intervalos de 13–22 s.
+- **🦋 Difícil com menos travessuras e mais certeiras:** no modo Difícil, a borboleta aparece menos vezes e com mais espaço entre uma travessura e outra (a primeira em 3,5–14,4 s em 1:30, depois de 7 a 11,5 s por lane, até 16 por lane), mas escolhe melhor o lugar da bomba: cobre quem está por perto, quem está parado e quem não tem tempo de escapar; depois de cada largada, sai de cena por 7 a 11,5 s antes de voltar.
+- **✨ Ajustes e correções:** pequenos ajustes de desempenho e estabilidade para as partidas ficarem ainda mais gostosas de jogar.
