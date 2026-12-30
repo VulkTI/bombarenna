@@ -258,7 +258,8 @@ function confirmThrow(room, p, msg, now) {
     const prev = room.players.get(prevThrownBy);
     if (prev) prev.plantLockUntil = 0;
   }
-  p.plantLockUntil = now + dur + getFuseMs();
+  const FUSE_MS = getFuseMs();
+  p.plantLockUntil = now + dur + FUSE_MS;
   bomb.thrownBy = p.id;
   p.abilityReadyAt = now + cfg.cooldownMs;
   p.inputDir = 0;
@@ -321,6 +322,30 @@ function sweepLancadorState(room, now) {
   }
 }
 
+// Dependências injetadas nos handlers por personagem
+// (src/server/characters/abilities/<id>.js). Mantém os handlers isolados, sem
+// precisarem importar este módulo (evita ciclos com o registro de personagens).
+const abilityApi = {
+  dropHeldBomb,
+  isThrowableBomb,
+  nearestThrowableBomb,
+  nearbyBomb,
+  adjacentNuke,
+  traceBot,
+  stopPlayer,
+  isSupercharged,
+  dirDelta,
+  bombAt,
+  collectPowerup,
+  speedPxPerMs,
+  nearestCell,
+  TILE,
+  COLS,
+  ROWS,
+  T_EMPTY,
+  MOVE_ALLOW_MS,
+};
+
 function useAbility(room, p, msg, now) {
   if (!p.alive || !p.inRound) return { ok: false, quiet: true };
   if (p.stunUntil && now < p.stunUntil) return { ok: false, code: 'STUNNED', msg: 'Atordoado pelo Shock — aguarde.' };
@@ -328,155 +353,10 @@ function useAbility(room, p, msg, now) {
   const char = cleanChar(p.char);
   const cfg = CHARS[char];
   const dir = abilityDir(p, msg);
-
-  if (char === 'lancador') {
-    if (p.aimBombId) {
-      // Cancela a mira: solta a bomba na casa atual, com o pavio que restava
-      // (sem reset) e sem iniciar recarga.
-      const dropped = dropHeldBomb(room, p, now);
-      if (dropped) traceBot(room, { t: 'throwCancel', id: p.id, bomb: dropped.id, x: dropped.x, y: dropped.y, at: now });
-      p.inputDir = 0;
-      p.tapDir = 0;
-      p.tapUntil = 0;
-      return { ok: true, changed: true };
-    }
-    if (now < (p.abilityReadyAt || 0)) {
-      return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
-    }
-    let target = null;
-    const wantId = msg && Number.isInteger(msg.bombId) ? msg.bombId : null;
-    if (wantId != null) {
-      const want = room.bombs.find((b) => b.id === wantId);
-      if (want && isThrowableBomb(room, p, want, now)) target = want;
-      else return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba comum para lançá-la.' };
-    } else {
-      target = nearestThrowableBomb(room, p, now);
-      if (!target) return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba comum para lançá-la.' };
-    }
-    const [cx, cy] = nearestCell(p);
-    target.heldBy = p.id;
-    target.flying = null;
-    target.x = cx;
-    target.y = cy;
-    target.ex = (cx + 0.5) * TILE;
-    target.ey = (cy + 0.5) * TILE;
-    p.aimBombId = target.id;
-    p.inputDir = 0;
-    p.tapDir = 0;
-    p.tapUntil = 0;
-    p.dir = dir;
-    stopPlayer(p);
-    p.lastMoveAt = now;
-    room.fx.push({ k: 'throwGrab', id: p.id, bomb: target.id, x: cx, y: cy, owner: target.ownerId, char: 'lancador' });
-    traceBot(room, { t: 'throwGrab', id: p.id, bomb: target.id, owner: target.ownerId, at: now });
-    return { ok: true, changed: true };
-  }
-
-  if (char === 'neve') {
-    // v1.4.2: a habilidade só congela — o empurrão é manual (andando contra a
-    // bomba congelada). Enquanto a bomba congelada não explodiu, não dá para
-    // congelar outra: a recarga de 5 s só começa no instante em que ela explode.
-    if (p.frozenBombId) {
-      const cur = room.bombs.find((b) => b.id === p.frozenBombId && !b.exploding);
-      if (cur) return { ok: false, code: 'COOLDOWN', msg: 'Aguarde a bomba congelada explodir.' };
-      p.frozenBombId = 0;
-    }
-    if (now < (p.abilityReadyAt || 0)) {
-      return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
-    }
-    // A bomba NUKE é imune ao Toque Congelante (humanos e bots): não pode ser
-    // congelada por nenhuma via, não altera pavio/posição, não gasta a
-    // habilidade, não trava frozenBombId e não entra em recarga.
-    let target = null;
-    const wantId = msg && Number.isInteger(msg.bombId) ? msg.bombId : null;
-    if (wantId != null) {
-      // Alvo explícito (usado pela IA dos bots para escolher a bomba exata):
-      // precisa estar ao alcance (Chebyshev <= 1), vivo, não congelado e não ser
-      // NUKE. É ESTRITO: se o alvo pedido não vale, não troca por outra bomba.
-      const want = room.bombs.find((b) => b.id === wantId);
-      if (want && want.kind === 'nuke') {
-        return { ok: false, code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear.' };
-      }
-      if (want && !want.exploding && !want.heldBy && !want.flying && !(want.frozenUntil > now) &&
-          Math.max(Math.abs(want.x - p.cx), Math.abs(want.y - p.cy)) <= 1) {
-        target = want;
-      } else {
-        return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba para congelá-la.' };
-      }
-    } else {
-      target = nearbyBomb(room, p, dir, false, now);
-      if (!target) {
-        if (adjacentNuke(room, p)) {
-          return { ok: false, code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear.' };
-        }
-        return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba para congelá-la.' };
-      }
-    }
-    target.frozenUntil = now + cfg.freezeMs;
-    target.explodeAt = now + cfg.freezeMs; // após o prazo congelada, explode na hora
-    target.frozenBy = p.id;
-    target.nextPushAt = 0; // o primeiro empurrão (andando contra ela) sai na hora
-    p.frozenBombId = target.id;
-    p.dir = dir;
-    room.fx.push({ k: 'freeze', x: target.x, y: target.y, id: target.id, owner: p.id, char: 'neve', ms: cfg.freezeMs });
-    return { ok: true, changed: true };
-  }
-
-  if (now < (p.abilityReadyAt || 0)) {
-    return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
-  }
-
-  if (char === 'robo') {
-    p.shieldUntil = now + cfg.shieldMs;
-    p.shieldUsed = false;
-    p.shieldGraceBoom = 0;
-    p.shieldGraceUntil = 0;
-    // v1.8: Supercharged reduz o CD da habilidade em 30%·p.
-    const cdFactor = isSupercharged(p, now) ? 1 - RULES.BOLT_CD_REDUCTION * (p.superchargedPotency || 0) : 1;
-    p.abilityReadyAt = now + cfg.cooldownMs * cdFactor;
-    p.dir = dir;
-    room.fx.push({ k: 'ability', ability: 'shield', kind: 'shield', x: p.cx, y: p.cy, px: p.x, py: p.y, id: p.id, char: 'robo', ms: cfg.shieldMs });
-    return { ok: true, changed: true };
-  }
-
-  // Maga: teleporte até 3 casas na direção escolhida, atravessando obstáculos.
-  const [px, py] = nearestCell(p);
-  const [dx, dy] = dirDelta(dir);
-  let tx = null;
-  let ty = null;
-  for (let i = 1; i <= cfg.range; i++) {
-    const x = px + dx * i;
-    const y = py + dy * i;
-    if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
-    if (room.map[y][x] === T_EMPTY && !bombAt(room, x, y)) {
-      tx = x;
-      ty = y;
-    }
-  }
-  if (tx == null || ty == null) {
-    return { ok: false, code: 'NO_SPACE', msg: 'Não há para onde teleportar nessa direção.' };
-  }
-  const fromX = p.x;
-  const fromY = p.y;
-  p.x = (tx + 0.5) * TILE;
-  p.y = (ty + 0.5) * TILE;
-  p.cx = tx;
-  p.cy = ty;
-  p.nx = tx;
-  p.ny = ty;
-  p.prog = 0;
-  p.dir = dir;
-  p.inputDir = 0;
-  p.tapDir = 0;
-  p.tapUntil = 0;
-  p.lastMoveAt = now;
-  p.moveTokens = speedPxPerMs(p.speed) * MOVE_ALLOW_MS + 2;
-  p.moveTokenAt = now;
-  p.teleportSeq = (p.teleportSeq || 0) + 1;
-  p.abilityReadyAt = now + cfg.cooldownMs;
-  room.fx.push({ k: 'blink', fx: fromX, fy: fromY, x: p.x, y: p.y, tx, ty, dir, id: p.id, char: 'maga', tp: p.teleportSeq });
-  collectPowerup(room, p, now);
-  return { ok: true, changed: true };
+  // require tardio: quebra o ciclo abilities -> characters/index -> strategies -> bots -> abilities.
+  const def = require('./characters/index.js').getCharacter(char);
+  if (!def || typeof def.abilityHandler !== 'function') return { ok: false, quiet: true };
+  return def.abilityHandler(abilityApi, { room, p, msg, now, dir, cfg });
 }
 
 module.exports = {

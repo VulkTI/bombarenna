@@ -17,7 +17,14 @@ const WebSocket = require('ws');
 function readServerSource() {
   const root = path.join(__dirname, '..');
   const files = [
+    'shared/characters.js',
     'src/server/config.js', 'src/server/nuke.js', 'src/server/characters.js', 'src/server/state.js',
+    'src/server/characters/registry.js', 'src/server/characters/index.js',
+    'src/server/characters/abilities/robo.js', 'src/server/characters/abilities/neve.js',
+    'src/server/characters/abilities/maga.js', 'src/server/characters/abilities/lancador.js',
+    'src/server/characters/strategies/index.js', 'src/server/characters/strategies/robo.js',
+    'src/server/characters/strategies/neve.js', 'src/server/characters/strategies/maga.js',
+    'src/server/characters/strategies/lancador.js',
     'src/server/util.js', 'src/server/bots/traits.js', 'src/server/arena-bridge.js', 'src/server/rooms.js',
     'src/server/lobby.js', 'src/server/lifecycle.js', 'src/server/movement.js', 'src/server/bombs.js',
     'src/server/effects.js', 'src/server/abilities.js', 'src/server/snapshot.js', 'src/server/tick.js',
@@ -6932,7 +6939,7 @@ async function main() {
         /nukeRadiusMax: NUKE_RADIUS_MAX/.test(serverSource) &&
         /NUKE_RADIUS_MAX = NUKE_RADIUS \+ NUKE_RADIUS_STEP \* MAX_RANGE_STACKS/.test(serverSource) &&
         /nukeBlastCells: NUKE_BLAST_CENTERED\.length/.test(serverSource) && /NUKE_HOLD_MS = 450/.test(serverSource) &&
-        /envNumber\('ARENA_MAGA_CD_MS', 8000\)/.test(serverSource),
+        /params: \{ cooldownMs: 8000, range: 3 \},\s*env: \{\s*cooldownMs: \{ name: 'ARENA_MAGA_CD_MS', min: 0 \}/.test(serverSource),
       'v2: servidor expõe em /healthz o passo 0,25, o raio máximo 2,75, o raio base 2 e as 13 casas centradas, com Maga 8 s e carga 0,45 s'
     );
     // v2: IA dos bots (núcleo contínuo compartilhado, habilidades e NUKE)
@@ -11128,7 +11135,8 @@ async function testV19Lancador() {
         'v1.9.1 cliente/servidor: CD de plantar travado em 100% (--p = 1) durante o voo e começa a andar do 100% ao 0% quando a bomba cai (plantLockUntil = pouso + FUSE_MS), bloqueando plantar (comum, extra e NUKE) até zerar'
       );
       assert(
-        /flightSpeed: Math\.max\(0, envNumber\('ARENA_LANCADOR_FLIGHT_SPEED', 0\.25\)\)/.test(serverSrc) &&
+        /params: \{ cooldownMs: 7000, range: 3, minFuseMs: 1000, flightSpeed: 0\.25 \}/.test(serverSrc) &&
+          /flightSpeed: \{ name: 'ARENA_LANCADOR_FLIGHT_SPEED', min: 0 \}/.test(serverSrc) &&
           /lancadorFlightSpeed: CHARS\.lancador\.flightSpeed/.test(serverSrc) &&
           /const flightDist = Math\.hypot\(toX - fromX, toY - fromY\);[\s\S]{0,180}?const dur = speed > 0 \? flightDist \/ speed : 0;/.test(serverSrc) &&
           /const dur = Math\.max\(1, Number\(fly\.dur\) \|\| 300\);/.test(gameJs) &&

@@ -368,46 +368,19 @@ function frozenBombAhead(room, x, y, dir, now) {
   }
   return best;
 }
+// O empurrão da bomba congelada é a mecânica passiva do Boneco de Neve: o
+// personagem registra o hook `pushFrozenBomb` (src/server/characters/abilities/neve.js).
+// Personagens sem o hook (ou qualquer outro personagem) não empurram.
 function tryPushFrozenBomb(room, p, dir, now) {
-  if (cleanChar(p.char) !== 'neve') return { ok: false, quiet: true };
-  if (dir < 1 || dir > 4) return { ok: false, quiet: true };
-  const cfg = CHARS.neve;
-  const [dx, dy] = dirDelta(dir);
-  const bomb = frozenBombAhead(room, p.x, p.y, dir, now);
-  if (!bomb) return { ok: false, quiet: true };
-  const bx = bomb.x;
-  const by = bomb.y;
-  if (now < (bomb.nextPushAt || 0)) return { ok: false, quiet: true };
-  let pdx = dx;
-  let pdy = dy;
-  if (!frozenPushTargetFree(room, bx + pdx, by + pdy)) {
-    // Quina: escolhe o lado perpendicular oposto ao deslocamento lateral do
-    // Boneco de Neve em relação ao centro da bomba (esquerda → direita etc.).
-    if (dx === 0) {
-      const off = p.x - (bx + 0.5) * TILE;
-      if (off < -CORNER_SIDE_EPS) { pdx = 1; pdy = 0; }
-      else if (off > CORNER_SIDE_EPS) { pdx = -1; pdy = 0; }
-      else return { ok: false, quiet: true };
-    } else {
-      const off = p.y - (by + 0.5) * TILE;
-      if (off < -CORNER_SIDE_EPS) { pdx = 0; pdy = 1; }
-      else if (off > CORNER_SIDE_EPS) { pdx = 0; pdy = -1; }
-      else return { ok: false, quiet: true };
-    }
-    if (!frozenPushTargetFree(room, bx + pdx, by + pdy)) return { ok: false, quiet: true };
-  }
-  const tx = bx + pdx;
-  const ty = by + pdy;
-  bomb.x = tx;
-  bomb.y = ty;
-  // Centraliza de novo no px: o centro visual (ex/ey) acompanha a casa nova.
-  bomb.ex = (tx + 0.5) * TILE;
-  bomb.ey = (ty + 0.5) * TILE;
-  bomb.nextPushAt = now + cfg.pushMs;
-  p.dir = pdx > 0 ? 4 : pdx < 0 ? 3 : pdy > 0 ? 2 : 1;
-  room.fx.push({ k: 'push', x: bx, y: by, tx, ty, id: bomb.id, owner: p.id, char: 'neve' });
-  traceBot(room, { t: 'push', id: p.id, bomb: bomb.id, from: [bx, by], to: [tx, ty], at: now });
-  return { ok: true, changed: true };
+  const char = cleanChar(p.char);
+  // require tardio: characters/index -> strategies -> bots -> movement.
+  const def = require('./characters/index.js').getCharacter(char);
+  if (!def || typeof def.pushFrozenBomb !== 'function') return { ok: false, quiet: true };
+  const cfg = CHARS[char];
+  return def.pushFrozenBomb(
+    { frozenBombAhead, frozenPushTargetFree, CORNER_SIDE_EPS, dirDelta, traceBot, TILE },
+    room, p, dir, now, cfg
+  );
 }
 
 module.exports = {

@@ -17,6 +17,9 @@ const config = require('./src/server/config.js');
 const util = require('./src/server/util.js');
 const nuke = require('./src/server/nuke.js');
 const characters = require('./src/server/characters.js');
+// Registra e valida handlers de habilidade + estratégias de bot de cada
+// personagem do manifesto (falha rápida se faltar alguma peça).
+require('./src/server/characters/index.js');
 const state = require('./src/server/state.js');
 const arenaBridge = require('./src/server/arena-bridge.js');
 const roomsMod = require('./src/server/rooms.js');
@@ -67,7 +70,8 @@ const {
   botReachPath, botEscapeInfo,
 } = botDanger;
 const { botThink, updateBotContinuous } = botThinkMod;
-const { botBlinkBest, botChooseNuke, botNukeEval } = botNuke;
+const { botChooseNuke, botNukeEval } = botNuke;
+const { blinkBest: botBlinkBest } = require('./src/server/characters/strategies/maga.js');
 const {
   botNevePushPlan, botNeveFreeze, botNeveRunPlan, botNeveKillPlans, botNevePressPlans, botNevePushEscapePlans,
   botNeveEscapePush, botNeveFindSave, botSimBombs,

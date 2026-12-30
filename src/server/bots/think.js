@@ -3,15 +3,16 @@
 const { MAX_BOMBS, TILE } = require('../config.js');
 const { NUKE_HOLD_MS } = require('../nuke.js');
 const { cleanChar } = require('../characters.js');
-const { dirDelta, isSupercharged, traceBot } = require('../util.js');
+const { traceBot } = require('../util.js');
 const { BOT_ARENA_AVOID_MS, botPrecisionOf } = require('./traits.js');
 const { canPlantBomb, commitContinuous, dirFromVec, sweepContinuous } = require('../movement.js');
-const { bombAt, placeBomb } = require('../bombs.js');
+const { placeBomb } = require('../bombs.js');
 const { botDeadline, botLv, botReactionMs, botSpeedPxPerMs, refillBotTokens } = require('./ai.js');
-const { arenaDangerMap, botArenaBreakout, botArenaQuiet, botBoltSeekTarget, botEscapeInfo, botFleePath, botHuntPath, botNavigatePath, botNearestEnemy, botNearestPowerupCell, botPlanFlee, botReachPath, botWanderPath, botWantsBomb, dangerAtBox, dangerMap } = require('./danger.js');
-const { botBlinkBest, botChooseNuke, botRoboConsider, botRoboRiskyPlant, botStartNukeHold, botUpdateNukeHold, botUseAbility } = require('./nuke.js');
-const { botNeveBump, botNeveEscapePush, botNeveFreeze, botNeveRunPlan } = require('./neve.js');
-const { botLancadorStartThrow, botLancadorThrowWorthPlanting, botUpdateThrowAim } = require('./lancador.js');
+const { arenaDangerMap, botArenaBreakout, botArenaQuiet, botEscapeInfo, botFleePath, botHuntPath, botNavigatePath, botNearestEnemy, botPlanFlee, botReachPath, botWanderPath, botWantsBomb, dangerAtBox, dangerMap } = require('./danger.js');
+const { botChooseNuke, botStartNukeHold, botUpdateNukeHold, botUseAbility } = require('./nuke.js');
+// Comportamentos específicos de cada personagem ficam nas estratégias
+// registradas em src/server/characters/strategies/ (ver shared/characters.js).
+const strategies = require('../characters/strategies/index.js');
 
 
 function botThink(room, p, now) {
@@ -29,6 +30,7 @@ function botThink(room, p, now) {
   const arenaDanger = arenaDangerMap(room, p, now);
   const deadline = botDeadline(now);
   const char = cleanChar(p.char);
+  const strategy = strategies.strategyForCharacter(char);
   let inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
   // Zona de fuga da arena: casa atual (ou encostada na caixa) que vira parede
   // nos próximos BOT_ARENA_AVOID_MS (próximo anel do fechamento ou evento especial
@@ -40,37 +42,29 @@ function botThink(room, p, now) {
   // do plano não conta como ameaça enquanto o timing fecha; qualquer outra
   // bomba/chama/anel que atrapalhe invalida o plano e devolve false, e o fluxo
   // normal (fuga) segue.
-  if (char === 'neve' && ai.nevePlan) {
-    if (botNeveRunPlan(room, p, now, danger, lv)) return;
+  if (strategy.hasPendingPlan && strategy.hasPendingPlan(p)) {
+    if (strategy.runPendingPlan(room, p, now, danger, lv)) return;
     inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
   }
   // Boneco de Neve empurrando uma bomba congelada para abrir a fuga: o
   // executor reavalia a cada decisão e para sozinho quando já há fuga a pé.
-  if (char === 'neve' && ai.neveEscape) {
-    if (botNeveEscapePush(room, p, now, lv)) return;
+  if (strategy.hasPendingEscape && strategy.hasPendingEscape(p)) {
+    if (strategy.runPendingEscape(room, p, now, lv)) return;
     inDanger = dangerAtBox(danger, p.x, p.y) < deadline;
   }
 
   if (inDanger || arenaThreat) {
     // ---- v1.9: Lançador em perigo — arremessar a bomba para longe (ex.: a
     // própria bomba recém-plantada) em vez de só fugir e deixá-la explodir.
-    if (char === 'lancador' && botLancadorStartThrow(room, p, now, danger, lv)) return;
+    if (strategy.onDangerStart && strategy.onDangerStart(room, p, now, danger, lv)) return;
     // ---- Fuga ----
-    if (inDanger && char === 'neve') {
-      // A) salva-vidas: só congela se a bomba bloqueia a fuga e congelá-la cria
-      // uma rota segura dentro do novo prazo; depois foge pelo mapa atualizado.
-      // Se A não se aplica, B) abate forçado pode gravar um plano validado
-      // (que já inclui a fuga depois do último empurrão): executa o plano.
-      if (botNeveFreeze(room, p, now, danger, lv, true)) {
-        if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return;
-        if (botNeveEscapePush(room, p, now, lv)) return;
-        botPlanFlee(room, p, now, dangerMap(room, null, now, p), false);
-        ai.thinkAt = now + 90;
-        return;
-      }
-    }
+    // A) salva-vidas: só congela se a bomba bloqueia a fuga e congelá-la cria
+    // uma rota segura dentro do novo prazo; depois foge pelo mapa atualizado.
+    // Se A não se aplica, B) abate forçado pode gravar um plano validado
+    // (que já inclui a fuga depois do último empurrão): executa o plano.
+    if (inDanger && strategy.onInDanger && strategy.onInDanger(room, p, now, danger, lv)) return;
     // Armadilha: bomba congelada bloqueando a única rota de fuga → empurra.
-    if (char === 'neve' && botNeveEscapePush(room, p, now, lv)) return;
+    if (strategy.onEscapePush && strategy.onEscapePush(room, p, now, lv)) return;
     const flee = botFleePath(room, p, now, danger);
     // Sem rota segura a pé e com o anel como única ameaça (ex.: bolsão atrás de
     // tijolos no canto do spawn, comum em rodadas de 1:00): abre caminho com
@@ -84,24 +78,9 @@ function botThink(room, p, now) {
         return;
       }
     }
-    if (inDanger && char === 'maga' && (!flee.safe || !flee.cells.length) && now >= (p.abilityReadyAt || 0)) {
-      // encurralada / sem fuga a pé: Salto Arcano para o pouso mais seguro
-      const bb = botBlinkBest(room, p, now, danger, null);
-      if (bb.best) {
-        let dir = bb.best.dir;
-        if (Math.random() > botPrecisionOf(lv) && bb.anySafe && bb.anySafe.dir !== dir) dir = bb.anySafe.dir;
-        const res = botUseAbility(room, p, dir, now, { why: 'encurralada' });
-        if (res && res.ok) {
-          ai.path.length = 0;
-          ai.mode = 'idle';
-          ai.fleeing = false;
-          ai.waitUntil = 0;
-          ai.thinkAt = now + 70 + lv.abilityDelay;
-          return;
-        }
-      }
-    }
-    botRoboConsider(room, p, now, lv, inDanger && (!flee.safe || !flee.cells.length));
+    // encurralada / sem fuga a pé: Salto Arcano para o pouso mais seguro
+    if (inDanger && strategy.onTrapped && strategy.onTrapped(room, p, now, danger, lv, flee)) return;
+    if (strategy.considerReactive) strategy.considerReactive(room, p, now, lv, inDanger && (!flee.safe || !flee.cells.length));
     botPlanFlee(room, p, now, danger, false);
     ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
     return;
@@ -113,37 +92,17 @@ function botThink(room, p, now) {
   if (ai.mode === 'flee') { ai.mode = 'idle'; ai.path.length = 0; }
 
   // ---- v1.8: Robô busca o alvo do raio pendente (modo "buscar raio") ----
-  if (char === 'robo' && !p.ai.boltSeek) {
-    const seek = botBoltSeekTarget(room, p, now, danger);
-    if (seek) {
-      ai.path = (seek.path && seek.path.length)
-        ? seek.path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }))
-        : [{ x: (seek.x + 0.5) * TILE, y: (seek.y + 0.5) * TILE }];
-      ai.boltSeek = { x: seek.x, y: seek.y, at: seek.at, potency: seek.potency };
-      ai.mode = 'boltSeek';
-      ai.fleeing = false;
-      ai.waitUntil = 0;
-      ai.thinkAt = now + 120;
-      traceBot(room, { t: 'boltSeek', id: p.id, x: seek.x, y: seek.y, at: seek.at, now });
-      return;
-    }
-  }
+  if (strategy.seekBolt && strategy.seekBolt(room, p, now, danger)) return;
 
   // ---- v1.8: Robô Supercharged — agressivo (escudo sem economizar) ----
-  const superRobo = char === 'robo' && isSupercharged(p, now);
-  if (superRobo) botRoboConsider(room, p, now, lv, false);
+  const superRobo = !!(strategy.isSupercharged && strategy.isSupercharged(p, now));
+  if (superRobo && strategy.considerProactive) strategy.considerProactive(room, p, now, lv);
 
   // ---- Boneco de Neve: B) abate forçado · C) bloqueio tático · D) guardar ----
-  if (char === 'neve') {
-    if (botNeveFreeze(room, p, now, danger, lv, false)) {
-      if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return;
-      ai.thinkAt = now + 110;
-      return;
-    }
-  }
+  if (strategy.onCalm && strategy.onCalm(room, p, now, danger, lv)) return;
 
   // ---- v1.9: Lançador — pegar bomba comum próxima, mirar e confirmar ----
-  if (char === 'lancador' && botLancadorStartThrow(room, p, now, danger, lv)) return;
+  if (strategy.onCalmStart && strategy.onCalmStart(room, p, now, danger, lv)) return;
 
   // ---- NUKE: avaliar lançamento / reposicionar para um pixel melhor ----
   if (!botArenaQuiet(room, p, now) && (p.nuke || 0) > 0 && (p.activeDefault || 0) < 1 && p.activeBombs < MAX_BOMBS &&
@@ -153,7 +112,8 @@ function botThink(room, p, now) {
     if (pick) {
       if (pick.here) {
         // local apertado demais? o Robô pode erguer o escudo antes de começar
-        botRoboRiskyPlant(room, p, now, lv, botEscapeInfo(room, p, now, true));
+        const riskyInfo = botEscapeInfo(room, p, now, true);
+        if (strategy.riskyPlant) strategy.riskyPlant(room, p, now, lv, riskyInfo);
         botStartNukeHold(room, p, now, p.x, p.y);
         ai.thinkAt = now + NUKE_HOLD_MS + 120;
         return;
@@ -183,8 +143,8 @@ function botThink(room, p, now) {
   // ---- Bomba comum ----
   // v1.9: Lançador pode plantar já pensando em arremessar (alvo que atinge um
   // adversário a até 5 casas + alcance da bomba).
-  const lancadorThrowPlant = char === 'lancador' && canPlantBomb(p, now) &&
-    botLancadorThrowWorthPlanting(room, p, now, lv);
+  const lancadorThrowPlant = !!(strategy.throwWorthPlanting && canPlantBomb(p, now) &&
+    strategy.throwWorthPlanting(room, p, now, lv));
   if (
     !botArenaQuiet(room, p, now) &&
     now >= ai.bombCooldown &&
@@ -194,21 +154,14 @@ function botThink(room, p, now) {
   ) {
     const info = botEscapeInfo(room, p, now, false);
     if (info.ok) {
-      botRoboRiskyPlant(room, p, now, lv, info);
+      if (strategy.riskyPlant) strategy.riskyPlant(room, p, now, lv, info);
       if (placeBomb(room, p, now, null)) {
         ai.bombCooldown = superRobo
           ? now + 150 + Math.round((1 - botPrecisionOf(lv)) * 500)
           : now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
-        if (lancadorThrowPlant) {
-          // Fica na casa e reavalia em seguida: o próximo think pega a bomba
-          // para arremessar (ou foge, se o plano não valer mais).
-          ai.path.length = 0;
-          ai.mode = 'idle';
-          ai.waitUntil = 0;
-          ai.thinkAt = now + 40;
-          traceBot(room, { t: 'lancadorPlant', id: p.id, at: now });
-          return;
-        }
+        // Lançador: fica na casa e reavalia em seguida (o próximo think pega a
+        // bomba para arremessar, ou foge se o plano não valer mais).
+        if (lancadorThrowPlant && strategy.afterThrowPlantPlaced && strategy.afterThrowPlantPlaced(room, p, now, ai)) return;
         const after = dangerMap(room, null, now, p);
         botPlanFlee(room, p, now, after, true);
         ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
@@ -239,33 +192,8 @@ function botThink(room, p, now) {
 
   // ---- Maga: atravessar parede/tijolo rumo a power-up ou sair de cerco ----
   const nav = botNavigatePath(room, p, danger, lv, now);
-  if (char === 'maga' && now >= (p.abilityReadyAt || 0)) {
-    const navGoalPu = nav && room.powerups.some((u) => u.x === nav.goal.x && u.y === nav.goal.y);
-    if (room.powerups.length && (!nav || !navGoalPu)) {
-      const target = botNearestPowerupCell(room, p, danger, now);
-      if (target && Math.random() < 0.35 + 0.5 * botPrecisionOf(lv)) {
-        const bb = botBlinkBest(room, p, now, danger, target);
-        if (bb.best) {
-          const res = botUseAbility(room, p, bb.best.dir, now, { why: 'powerup', tx: bb.best.tx, ty: bb.best.ty });
-          if (res && res.ok) {
-            ai.path.length = 0; ai.mode = 'idle';
-            ai.thinkAt = now + 70 + lv.abilityDelay;
-            return;
-          }
-        }
-      }
-    } else if (!nav && Math.random() < 0.3 + 0.5 * botPrecisionOf(lv)) {
-      const bb = botBlinkBest(room, p, now, danger, null);
-      if (bb.best && bb.best.safe && bb.best.ti >= 2) {
-        const res = botUseAbility(room, p, bb.best.dir, now, { why: 'cerco', tx: bb.best.tx, ty: bb.best.ty });
-        if (res && res.ok) {
-          ai.path.length = 0; ai.mode = 'idle';
-          ai.thinkAt = now + 70 + lv.abilityDelay;
-          return;
-        }
-      }
-    }
-  }
+  // Maga: atravessar parede/tijolo rumo a power-up ou sair de cerco.
+  if (strategy.onRoam && strategy.onRoam(room, p, now, nav, danger, lv)) return;
 
   // ---- Navegação / exploração ----
   if (nav && nav.cells.length) {
@@ -299,7 +227,8 @@ function updateBotContinuous(room, p, now, dt) {
   }
   // v1.9: Lançador segurando bomba na mira — imóvel até confirmar/cancelar.
   if (p.aimBombId) {
-    botUpdateThrowAim(room, p, now);
+    const strategy = strategies.strategyForCharacter(cleanChar(p.char));
+    if (strategy && strategy.updateAim) strategy.updateAim(room, p, now);
     return;
   }
   // Modo "buscar raio": segue até a casa alvo e espera parado o impacto.
@@ -406,9 +335,9 @@ function botFollowPath(room, p, now, dt) {
     }
     if (slid) continue;
     const dir = dirFromVec(dx, dy);
-    if (cleanChar(p.char) === 'neve' && ai.mode === 'push') {
-      const bomb = bombAt(room, p.cx + dirDelta(dir)[0], p.cy + dirDelta(dir)[1]);
-      if (bomb && bomb.frozenUntil > now && botNeveBump(room, p, dir, now)) break;
+    if (ai.mode === 'push') {
+      const strategy = strategies.strategyForCharacter(cleanChar(p.char));
+      if (strategy && strategy.onFollowBlocked && strategy.onFollowBlocked(room, p, dir, now, ai)) break;
     }
     // bloqueado: replaneja logo (respiro curto para não repetir no mesmo tick)
     ai.thinkAt = Math.min(ai.thinkAt, now + 45);

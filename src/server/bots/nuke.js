@@ -1,15 +1,15 @@
 'use strict';
 
-const { COLS, ROWS, SHRINK_BOUNDS, TILE, T_BRICK, T_EMPTY, getFuseMs } = require('../config.js');
+const { COLS, ROWS, SHRINK_BOUNDS, TILE, T_BRICK, getFuseMs } = require('../config.js');
 const { NUKE_HOLD_MS, nukeBlastCellsAt, nukeRadiusFor } = require('../nuke.js');
-const { CHARS, cleanChar } = require('../characters.js');
-const { dirDelta, isSupercharged, stepMsForPlayer, traceBot } = require('../util.js');
-const { BOT_ARENA_AVOID_MS, BOT_NUKE_OFFSETS, botPrecisionOf } = require('./traits.js');
+const { cleanChar } = require('../characters.js');
+const { traceBot } = require('../util.js');
+const { BOT_NUKE_OFFSETS, botPrecisionOf } = require('./traits.js');
 const { boxCells, dirFromVec } = require('../movement.js');
-const { bombAt, placeNuke } = require('../bombs.js');
+const { placeNuke } = require('../bombs.js');
 const { useAbility } = require('../abilities.js');
-const { botDeadline, botLv } = require('./ai.js');
-const { arenaCoreReach, arenaDangerMap, botFleePath, botOpenNeighbors, botPlanFlee, botReachableCells, dangerAtBox, dangerMap } = require('./danger.js');
+const { botLv } = require('./ai.js');
+const { botFleePath, botPlanFlee, botReachableCells, dangerAtBox, dangerMap } = require('./danger.js');
 
 
 // Avalia um ponto de lançamento do NUKE (centro exato ex, ey em px): inimigos
@@ -219,97 +219,6 @@ function botUseAbility(room, p, dir, now, meta) {
   return res;
 }
 
-// ---- Robô: Campo de Força -------------------------------------------------
-// Reativo quando a explosão vai alcançá-lo e não há fuga a pé (agenda o escudo
-// com a latência do nível); preventivo quando vai plantar em local apertado;
-// Fácil/Médio às vezes gastam o escudo mesmo podendo fugir (desperdício).
-function botRoboConsider(room, p, now, lv, trapped) {
-  if (cleanChar(p.char) !== 'robo') return;
-  const ai = p.ai;
-  if ((p.shieldUntil || 0) > now) return;
-  if (now < (p.abilityReadyAt || 0)) return;
-  // v1.8: Robô Supercharged usa o Campo de Força sem economizar.
-  if (isSupercharged(p, now)) {
-    ai.shieldSetAt = now;
-    botUseAbility(room, p, p.dir || 2, now, { why: 'supercharged' });
-    return;
-  }
-  if (ai.shieldPending && now < ai.shieldPending + 900) return;
-  if (trapped) {
-    ai.shieldSetAt = now;
-    ai.shieldPending = now + lv.abilityDelay + (1 - botPrecisionOf(lv)) * 140;
-    return;
-  }
-  if (Math.random() < (1 - botPrecisionOf(lv)) * 0.6) {
-    ai.shieldSetAt = now;
-    ai.shieldPending = now + lv.abilityDelay;
-  }
-}
-
-function botRoboRiskyPlant(room, p, now, lv, info) {
-  if (cleanChar(p.char) !== 'robo' || !info || !info.ok) return false;
-  if ((p.shieldUntil || 0) > now) return true;
-  if (now < (p.abilityReadyAt || 0)) return false;
-  const stepMs = stepMsForPlayer(p, now);
-  const margin = getFuseMs() - info.steps * stepMs;
-  if (margin > 650) return false;
-  if (Math.random() > botPrecisionOf(lv)) return false;
-  const res = botUseAbility(room, p, p.dir || 2, now, { why: 'preventivo' });
-  return !!(res && res.ok);
-}
-
-// ---- Maga: Salto Arcano ---------------------------------------------------
-// Avalia as 4 direções: o pouso é a casa vazia/sem bomba mais distante (até 3,
-// atravessando paredes, tijolos e bombas). Escolhe o pouso mais seguro (ou,
-// com objetivo, o mais perto dele) — com baixa habilidade pode escolher outro.
-function botBlinkBest(room, p, now, danger, goal) {
-  const cfg = CHARS.maga;
-  const deadline = botDeadline(now);
-  const arenaDanger = arenaDangerMap(room, p, now);
-  const arenaCut = now + BOT_ARENA_AVOID_MS;
-  const px = p.cx, py = p.cy;
-  const coreReach = arenaCoreReach(room);
-  const startCore = !!coreReach[py][px];
-  let best = null;
-  let anySafe = null;
-  for (let dir = 1; dir <= 4; dir++) {
-    const [dx, dy] = dirDelta(dir);
-    let tx = null, ty = null, ti = 0;
-    for (let i = 1; i <= cfg.range; i++) {
-      const x = px + dx * i, y = py + dy * i;
-      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
-      if (room.map[y][x] === T_EMPTY && !bombAt(room, x, y)) { tx = x; ty = y; ti = i; }
-    }
-    if (tx == null) continue;
-    const d = danger[ty][tx];
-    // pousar numa casa que fecha em menos de ~0,75 s é cair na armadilha do anel
-    if (d <= now + 750) continue;
-    // e nunca pousar dentro do próximo anel do fechamento: o salto pode cair
-    // num bolsão sem saída que vira parede em poucos segundos
-    if (arenaDanger[ty][tx] <= arenaCut) continue;
-    // nem num beco sem saída / bolsão desligado do miolo (a menos que o próprio
-    // bot já esteja num): passar por cima de tijolo para pegar power-up num
-    // buraco de 1 casa é entrar numa armadilha que só fecha com a arena
-    if (botOpenNeighbors(room, tx, ty) <= 1) continue;
-    if (startCore && !coreReach[ty][tx]) continue;
-    const safe = d > deadline;
-    if (safe && !anySafe) anySafe = { dir, tx, ty };
-    let newDist = 0;
-    if (goal) {
-      if (!safe) continue;
-      const curDist = Math.abs(px - goal.x) + Math.abs(py - goal.y);
-      newDist = Math.abs(tx - goal.x) + Math.abs(ty - goal.y);
-      if (newDist >= curDist) continue;
-    }
-    let s = 0;
-    if (safe) s += 1e6 + ti * 30;
-    else s += Math.min(d, deadline) * 0.001 + ti * 10;
-    if (goal) s -= newDist * 10;
-    if (!best || s > best.s) best = { dir, tx, ty, ti, safe, s };
-  }
-  return { best, anySafe };
-}
-
 module.exports = {
   botNukeEval,
   botChooseNuke,
@@ -318,7 +227,4 @@ module.exports = {
   botAbortNuke,
   botUpdateNukeHold,
   botUseAbility,
-  botRoboConsider,
-  botRoboRiskyPlant,
-  botBlinkBest,
 };
