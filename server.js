@@ -209,6 +209,16 @@ const CHARS = {
     range: 3,
     cooldownMs: Math.max(0, envNumber('ARENA_MAGA_CD_MS', 8000)),
   },
+  // v1.9: Lançador — pega uma bomba comum próxima, mira e arremessa até 5 casas.
+  lancador: {
+    id: 'lancador',
+    ability: 'throw',
+    range: 5,
+    minFuseMs: Math.max(0, envNumber('ARENA_LANCADOR_MIN_FUSE_MS', 1000)),
+    // v1.9: velocidade fixa do voo em px/ms — a duração cresce com a distância.
+    flightSpeed: Math.max(0, envNumber('ARENA_LANCADOR_FLIGHT_SPEED', 0.25)),
+    cooldownMs: Math.max(0, envNumber('ARENA_LANCADOR_CD_MS', 7000)),
+  },
 };
 function cleanChar(v) {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(CHARS, v) ? v : 'robo';
@@ -520,6 +530,11 @@ const server = http.createServer((req, res) => {
       speedBuffMs: SPEED_BUFF_MS,
       freezeMs: CHARS.neve.freezeMs,
       pushMs: CHARS.neve.pushMs,
+      // v1.9: Lançador (alcance em casas, CD, pavio mínimo e velocidade do voo)
+      lancadorRange: CHARS.lancador.range,
+      lancadorCooldownMs: CHARS.lancador.cooldownMs,
+      lancadorMinFuseMs: CHARS.lancador.minFuseMs,
+      lancadorFlightSpeed: CHARS.lancador.flightSpeed,
       shieldExplosions: 1,
       botSwapChance: BOT_CHAR_SWAP_CHANCE,
       // Precisão efetiva de cada nível (0..1): fonte única da dificuldade dos
@@ -854,6 +869,12 @@ function makePlayer(room, { id, name, slot, isBot, ws, botLevel, char }) {
     shieldGraceBoom: 0,       // id da explosão absorvida (chamas dela não ferem mais)
     shieldGraceUntil: 0,
     frozenBombId: 0,          // bomba congelada pelo Boneco de Neve (trava a recarga)
+    // v1.9: Lançador — bomba segurada na mira (o CD da bomba cobre o arremesso)
+    aimBombId: 0,
+    // v1.9: Lançador — CD de plantar travado pelo arremesso: durante o voo
+    // fica em 100% e, quando a bomba cai no chão, o CD normal anda até
+    // `plantLockUntil` (pouso + FUSE_MS). Enquanto não zera, não planta nada.
+    plantLockUntil: 0,
     teleportSeq: 0,           // v1.4.1: epoch de teleporte (reconciliação do cliente)
     abilityReadyAt: 0,
     pushReadyAt: 0,
@@ -1167,6 +1188,8 @@ function startRound(room, now) {
     p.shieldGraceBoom = 0;
     p.shieldGraceUntil = 0;
     p.frozenBombId = 0;
+    p.aimBombId = 0;
+    p.plantLockUntil = 0;
     p.teleportSeq = 0;
     p.abilityReadyAt = 0;
     p.pushReadyAt = 0;
@@ -1220,6 +1243,8 @@ function abortToLobby(room) {
     p.shieldGraceBoom = 0;
     p.shieldGraceUntil = 0;
     p.frozenBombId = 0;
+    p.aimBombId = 0;
+    p.plantLockUntil = 0;
     p.teleportSeq = 0;
     p.abilityReadyAt = 0;
     p.pushReadyAt = 0;
@@ -1502,7 +1527,13 @@ function updateTemporaryBuffs(room, p, now) {
 
 // Quantas bombas o jogador ainda consegue plantar agora: 1 se a padrão estiver
 // pronta, mais o estoque de extras. A padrão tem prioridade sempre que recarrega.
-function canPlantBomb(p) {
+// v1.9: Lançador — durante a mira não pode plantar; depois do arremesso o
+// CD de plantar fica travado em 100% durante o voo e só começa a andar (do
+// 100% ao 0%, no pavio normal) quando a bomba cai no chão — não dá para
+// plantar nada (nem extra/NUKE) enquanto `now < p.plantLockUntil`.
+function canPlantBomb(p, now) {
+  if (p && p.aimBombId) return false;
+  if (now != null && p && now < (p.plantLockUntil || 0)) return false;
   return (p.activeDefault || 0) < 1 || (p.extraBombs || 0) > 0;
 }
 
@@ -1589,6 +1620,7 @@ function bombsOverlapping(room, x, y) {
   const out = new Set();
   const c = boxCells(x, y);
   for (const b of room.bombs) {
+    if (b.heldBy || b.flying) continue;
     if (b.x >= c.l && b.x <= c.r && b.y >= c.t && b.y <= c.b) out.add(key(b.x, b.y));
   }
   return out;
@@ -1718,6 +1750,8 @@ function applyClientMove(room, p, msg, now) {
   p.moveSeq = seq;
   // v1.8: durante o stun do Shock o servidor ignora o movimento.
   if (p.stunUntil && now < p.stunUntil) return false;
+  // v1.9: Lançador mirando fica imóvel no servidor.
+  if (p.aimBombId) return false;
 
   const x = Number(msg.x), y = Number(msg.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -1797,7 +1831,10 @@ function updateMovement(room, p, now, dt) {
 // Bombas, tijolos e explosões
 // ---------------------------------------------------------------------------
 function bombAt(room, x, y) {
-  for (const b of room.bombs) if (b.x === x && b.y === y) return b;
+  for (const b of room.bombs) {
+    if (b.heldBy || b.flying) continue; // na mão / em voo não ocupa o chão
+    if (b.x === x && b.y === y) return b;
+  }
   return null;
 }
 
@@ -1855,6 +1892,9 @@ function placeBomb(room, p, now, req) {
   if (!p.alive || !p.inRound) return false;
   if (p.stunUntil && now < p.stunUntil) return false;
   updateTemporaryBuffs(room, p, now);
+  if (p.aimBombId) return false;
+  // v1.9: CD de plantar do Lançador travado pelo arremesso (voo + CD normal).
+  if (now < (p.plantLockUntil || 0)) return false;
   if (p.activeBombs >= MAX_BOMBS) return false;
   // A bomba padrão tem prioridade; quando ela está em recarga, uma bomba do
   // estoque extra (+bomba) é consumida — extras não recarregam. O NUKE só é
@@ -1910,6 +1950,9 @@ function placeNuke(room, p, now, msg, req) {
   if (!p.alive || !p.inRound) return false;
   if (p.stunUntil && now < p.stunUntil) return false;
   updateTemporaryBuffs(room, p, now);
+  if (p.aimBombId) return false;
+  // v1.9: CD de plantar do Lançador travado pelo arremesso (voo + CD normal).
+  if (now < (p.plantLockUntil || 0)) return false;
   if ((p.nuke || 0) < 1) return false;
   if ((p.activeDefault || 0) >= 1) return false; // NUKE ocupa o slot da padrão
   if (p.activeBombs >= MAX_BOMBS) return false;
@@ -1991,6 +2034,8 @@ function applyShock(room, p, potency, now) {
   p.tapDir = 0;
   p.tapUntil = 0;
   p.bombPressed = false;
+  // v1.9: Shock no meio da mira do Lançador solta a bomba na casa atual, sem CD.
+  if (room && p.aimBombId) dropHeldBomb(room, p, now);
   if (p.isBot && p.ai) {
     p.ai.nukeHold = null;
     p.ai.nukeArmedAt = 0;
@@ -2047,6 +2092,9 @@ function killByBolt(room, p, now) {
   if (!p || !p.alive) return;
   p.alive = false;
   p.inputDir = 0;
+  if (room) {
+    if (p.aimBombId) dropHeldBomb(room, p, now);
+  }
   const pos = playerPos(p);
   const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
   stopPlayer(p);
@@ -2079,6 +2127,7 @@ const arenaEvents = createArenaEvents({
   sweepContinuous, commitContinuous,
   // Borboleta Ladra de Bombas (evento próprio de Campos Gramados).
   T_BRICK, nukeBlastCellsAt, nukeRadius: NUKE_RADIUS, flameMs: FLAME_MS,
+  isSupercharged,
 });
 const { peekNextShrink, updateArenaEvents, arenaEventInfo, gustSpeedAt } = arenaEvents;
 
@@ -2091,6 +2140,11 @@ function processExplosions(room, now) {
     if (bi === -1) continue;
     bomb.exploding = true;
     room.bombs.splice(bi, 1);
+    // v1.9: bomba na mão do Lançador que explode solta a mira do portador.
+    if (bomb.heldBy) {
+      const hp = room.players.get(bomb.heldBy);
+      if (hp && hp.aimBombId === bomb.id) hp.aimBombId = 0;
+    }
     // Bomba roubada pela borboleta já liberou o slot do dono ao ser pega
     // (thiefDetached); não desconta duas vezes quando explode depois.
     if (bomb.owner && !bomb.thiefDetached) {
@@ -2260,6 +2314,8 @@ function killCheck(room, now) {
         }
         p.alive = false;
         p.inputDir = 0;
+        // v1.9: morrer mirando solta a bomba na casa atual (pavio preservado).
+        if (p.aimBombId) dropHeldBomb(room, p, now);
         traceBot(room, {
           t: 'die', id: p.id, at: now, x: pos.x, y: pos.y,
           by: f.owner, kind: f.kind || null, boom: f.boom != null ? f.boom : null,
@@ -2371,7 +2427,7 @@ function frozenBombAhead(room, x, y, dir, now) {
   let bestOverlap = 0;
   let bestDist = 0;
   for (const b of room.bombs) {
-    if (b.exploding || !(b.frozenUntil > now)) continue;
+    if (b.exploding || b.heldBy || b.flying || !(b.frozenUntil > now)) continue;
     const x0 = b.x * TILE;
     const x1 = x0 + TILE;
     const y0 = b.y * TILE;
@@ -2443,6 +2499,257 @@ function tryPushFrozenBomb(room, p, dir, now) {
   return { ok: true, changed: true };
 }
 
+// ---------------------------------------------------------------------------
+// v1.9: Lançador
+// ---------------------------------------------------------------------------
+// Bomba comum elegível: default/extra (não NUKE), viva, no chão, não
+// congelada, na casa do jogador ou numa das 4 vizinhas ortogonais.
+function isThrowableBomb(room, p, b, now) {
+  if (!b || b.exploding || b.heldBy || b.flying) return false;
+  if (b.kind !== 'default' && b.kind !== 'extra') return false;
+  if (b.frozenUntil && b.frozenUntil > now) return false;
+  const [px, py] = nearestCell(p);
+  return Math.abs(b.x - px) + Math.abs(b.y - py) <= 1;
+}
+
+// Mais próxima do centro do jogador (px até o centro da bomba); empate: a
+// própria bomba primeiro, depois a de menor id.
+function nearestThrowableBomb(room, p, now) {
+  let best = null;
+  let bd = Infinity;
+  let bOwn = false;
+  for (const b of room.bombs) {
+    if (!isThrowableBomb(room, p, b, now)) continue;
+    const bx = (b.x + 0.5) * TILE;
+    const by = (b.y + 0.5) * TILE;
+    const d = Math.hypot(p.x - bx, p.y - by);
+    const own = b.ownerId === p.id;
+    if (!best || d < bd - 1e-9 ||
+        (Math.abs(d - bd) <= 1e-9 && ((own && !bOwn) || (own === bOwn && b.id < best.id)))) {
+      best = b;
+      bd = d;
+      bOwn = own;
+    }
+  }
+  return best;
+}
+
+// Solta a bomba que está na mão na casa atual do jogador, sem mexer no pavio
+// (sem reset) e sem iniciar recarga.
+function dropHeldBomb(room, p, now) {
+  let bomb = null;
+  for (const b of room.bombs) if (b.heldBy === p.id) { bomb = b; break; }
+  if (p.aimBombId) p.aimBombId = 0;
+  if (!bomb || bomb.exploding) return bomb;
+  const [cx, cy] = nearestCell(p);
+  bomb.heldBy = 0;
+  bomb.flying = null;
+  bomb.x = cx;
+  bomb.y = cy;
+  bomb.ex = (cx + 0.5) * TILE;
+  bomb.ey = (cy + 0.5) * TILE;
+  if (room && Array.isArray(room.fx)) {
+    room.fx.push({ k: 'throwCancel', x: cx, y: cy, id: p.id, bomb: bomb.id, owner: bomb.ownerId });
+  }
+  return bomb;
+}
+
+// Células de uma linha reta (Bresenham) da casa do jogador até o alvo,
+// excluindo a origem. Usada para seguir a direção do cursor quando ele aponta
+// além do alcance de 5 casas ou fora do mapa.
+function throwLineCells(px, py, tx, ty) {
+  const cells = [];
+  if (tx === px && ty === py) return cells;
+  let x = px;
+  let y = py;
+  const dx = Math.abs(tx - px);
+  const dy = Math.abs(ty - py);
+  const sx = px < tx ? 1 : -1;
+  const sy = py < ty ? 1 : -1;
+  let err = dx - dy;
+  for (let guard = 0; guard < 64; guard++) {
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+    cells.push([x, y]);
+    if (x === tx && y === ty) break;
+  }
+  return cells;
+}
+
+// Alvo efetivo do arremesso (mira livre dentro do alcance de 5 casas em
+// Chebyshev): o arco passa por cima de tijolo/bomba/jogador/power-up E de
+// paredes, então qualquer casa T_EMPTY sem bomba no chão e diferente da casa
+// do jogador pode receber a bomba.
+//  - Cursor dentro do mapa e do alcance numa casa válida: pousa exatamente ali.
+//  - Cursor dentro do mapa e do alcance numa casa inválida (parede/tijolo/bomba):
+//    escolhe a casa válida mais próxima dela dentro do alcance (empate: mais
+//    perto de quem arremessa; depois y/x para ser determinístico).
+//  - Cursor além do alcance ou fora do mapa/arena: percorre a reta na direção
+//    apontada até 5 casas e usa a casa válida mais distante nessa direção.
+// Sem casa válida devolve null (NO_SPACE).
+function resolveThrowTarget(room, p, wantX, wantY) {
+  if (!room || !room.map || !p) return null;
+  const tx = Number(wantX);
+  const ty = Number(wantY);
+  if (!Number.isInteger(tx) || !Number.isInteger(ty)) return null;
+  const [px, py] = nearestCell(p);
+  if (tx === px && ty === py) return null;
+  const range = CHARS.lancador.range;
+  const valid = (x, y) =>
+    x >= 0 && y >= 0 && x < COLS && y < ROWS &&
+    !(x === px && y === py) &&
+    room.map[y][x] === T_EMPTY && !bombAt(room, x, y);
+  const inMap = tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS;
+  const inRange = Math.max(Math.abs(tx - px), Math.abs(ty - py)) <= range;
+  if (!inMap || !inRange) {
+    // Fora do alcance/mapa: maior distância válida (até 5) na direção do cursor.
+    const line = throwLineCells(px, py, tx, ty).slice(0, range);
+    let farthest = null;
+    for (const [x, y] of line) {
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      if (valid(x, y)) farthest = { x, y };
+    }
+    return farthest;
+  }
+  const gx = tx;
+  const gy = ty;
+  if (valid(gx, gy)) return { x: gx, y: gy };
+  let best = null;
+  let bestDg = Infinity;
+  let bestDo = Infinity;
+  const y0 = Math.max(0, py - range);
+  const y1 = Math.min(ROWS - 1, py + range);
+  const x0 = Math.max(0, px - range);
+  const x1 = Math.min(COLS - 1, px + range);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (!valid(x, y)) continue;
+      const dg = (x - gx) * (x - gx) + (y - gy) * (y - gy);
+      const dorig = (x - px) * (x - px) + (y - py) * (y - py);
+      if (dg < bestDg || (dg === bestDg && dorig < bestDo) ||
+          (dg === bestDg && dorig === bestDo && (!best || y < best.y || (y === best.y && x < best.x)))) {
+        best = { x, y };
+        bestDg = dg;
+        bestDo = dorig;
+      }
+    }
+  }
+  return best;
+}
+
+// Confirma o arremesso da bomba na mão: valida o alvo, ajusta
+// o pavio mínimo, inicia o voo, marca a recarga e ocupa o CD de plantar de
+// quem arremessou durante todo o voo. Se a bomba é a padrão do próprio
+// arremessador ela continua ocupando o slot dele (o CD normal segue até
+// explodir); se é de outro dono (ou extra própria), o arremesso ocupa o CD
+// da padrão só no voo e updateFlyingBombs devolve no pouso.
+function confirmThrow(room, p, msg, now) {
+  if (!p || !p.alive || !p.inRound) return { ok: false, code: 'DEAD', msg: 'Não dá para lançar agora.' };
+  if (p.stunUntil && now < p.stunUntil) return { ok: false, code: 'STUNNED', msg: 'Atordoado pelo Shock — aguarde.' };
+  if (cleanChar(p.char) !== 'lancador' || !p.aimBombId) {
+    return { ok: false, code: 'NOT_AIMING', msg: 'Use a habilidade para segurar uma bomba primeiro.' };
+  }
+  const bomb = room.bombs.find((b) => b.id === p.aimBombId && b.heldBy === p.id && !b.exploding);
+  if (!bomb) {
+    p.aimBombId = 0;
+    return { ok: false, code: 'NO_BOMB', msg: 'A bomba não está mais na mão.' };
+  }
+  const target = resolveThrowTarget(room, p, msg && msg.x, msg && msg.y);
+  if (!target) return { ok: false, code: 'NO_SPACE', msg: 'Não há casa livre para a bomba cair.' };
+  const cfg = CHARS.lancador;
+  const fromX = Number.isFinite(bomb.ex) ? bomb.ex : (bomb.x + 0.5) * TILE;
+  const fromY = Number.isFinite(bomb.ey) ? bomb.ey : (bomb.y + 0.5) * TILE;
+  const toX = (target.x + 0.5) * TILE;
+  const toY = (target.y + 0.5) * TILE;
+  bomb.heldBy = 0;
+  p.aimBombId = 0;
+  bomb.x = target.x;
+  bomb.y = target.y;
+  bomb.ex = toX;
+  bomb.ey = toY;
+  bomb.explodeAt = Math.max(bomb.explodeAt, now + cfg.minFuseMs);
+  // v1.9: voo em arco com velocidade fixa (px/ms): a duração é a distância em
+  // px entre os centros dividida pela velocidade — o que é fixo é a velocidade.
+  const flightDist = Math.hypot(toX - fromX, toY - fromY);
+  const speed = Math.max(0, cfg.flightSpeed);
+  const dur = speed > 0 ? flightDist / speed : 0;
+  bomb.flying = { fromX, fromY, toX: target.x, toY: target.y, startAt: now, landAt: now + dur, dur };
+  // v1.9: CD de plantar do Lançador — fica travado em 100% durante todo o voo
+  // e, quando a bomba cai no chão, começa a andar do 100% ao 0% no tempo
+  // normal de plantar (FUSE_MS). Não dá para plantar nada enquanto não zera.
+  // A bomba padrão do próprio arremessador continua no slot normal
+  // (`activeDefault`) até explodir; a de outro dono (ou extra) não mexe no
+  // slot, só no CD de plantar. Se outro Lançador re-arremessar a bomba, o CD
+  // de plantar do arremessador anterior é liberado.
+  const prevThrownBy = bomb.thrownBy || 0;
+  if (prevThrownBy && prevThrownBy !== p.id) {
+    const prev = room.players.get(prevThrownBy);
+    if (prev) prev.plantLockUntil = 0;
+  }
+  p.plantLockUntil = now + dur + FUSE_MS;
+  bomb.thrownBy = p.id;
+  p.abilityReadyAt = now + cfg.cooldownMs;
+  p.inputDir = 0;
+  p.tapDir = 0;
+  p.tapUntil = 0;
+  stopPlayer(p);
+  p.lastMoveAt = now;
+  room.fx.push({
+    k: 'throw', id: p.id, bomb: bomb.id, owner: bomb.ownerId, char: 'lancador',
+    fx: fromX, fy: fromY, x: target.x, y: target.y, tx: target.x, ty: target.y, ms: dur,
+  });
+  traceBot(room, { t: 'throw', id: p.id, bomb: bomb.id, owner: bomb.ownerId, fromX, fromY, x: target.x, y: target.y, at: now });
+  return { ok: true, changed: true };
+}
+
+// Aterrissa as bombas em voo (fim da animação): viram bomba comum no chão.
+function updateFlyingBombs(room, now) {
+  for (const b of room.bombs) {
+    if (!b.flying) continue;
+    if (now < b.flying.landAt) continue;
+    const f = b.flying;
+    b.flying = null;
+    b.x = f.toX;
+    b.y = f.toY;
+    b.ex = (f.toX + 0.5) * TILE;
+    b.ey = (f.toY + 0.5) * TILE;
+    b.placedAt = now;
+    // v1.9: o CD de plantar de quem arremessou NÃO destrava aqui: ele começa a
+    // andar no pouso e só zera em `plantLockUntil` (pouso + FUSE_MS).
+    room.fx.push({ k: 'throwLand', id: b.id, owner: b.ownerId, x: f.toX, y: f.toY, ex: b.ex, ey: b.ey, char: 'lancador' });
+  }
+}
+
+// Mantém coerente a mira do Lançador depois de mortes/anéis/borboleta:
+// bomba presa a um jogador morto/fora da rodada cai na casa dele; mira de
+// bomba que sumiu é limpa (o CD da bomba é devolvido no pouso ou em
+// processExplosions/sealCells se a bomba sumir ainda em voo).
+function sweepLancadorState(room, now) {
+  for (const p of room.players.values()) {
+    if (p.aimBombId) {
+      const b = room.bombs.find((x) => x.id === p.aimBombId);
+      if (!p.alive || !p.inRound) {
+        if (b && b.heldBy === p.id && !b.exploding) dropHeldBomb(room, p, now);
+        p.aimBombId = 0;
+      } else if (!b || b.heldBy !== p.id || b.exploding) {
+        p.aimBombId = 0;
+      }
+    }
+  }
+  for (const b of room.bombs) {
+    if (!b.heldBy) continue;
+    const hp = room.players.get(b.heldBy);
+    if (!hp || !hp.alive || !hp.inRound || hp.aimBombId !== b.id) {
+      const cx = b.x, cy = b.y;
+      b.heldBy = 0;
+      b.ex = (cx + 0.5) * TILE;
+      b.ey = (cy + 0.5) * TILE;
+      if (hp && hp.aimBombId === b.id) hp.aimBombId = 0;
+    }
+  }
+}
+
 function useAbility(room, p, msg, now) {
   if (!p.alive || !p.inRound) return { ok: false, quiet: true };
   if (p.stunUntil && now < p.stunUntil) return { ok: false, code: 'STUNNED', msg: 'Atordoado pelo Shock — aguarde.' };
@@ -2450,6 +2757,49 @@ function useAbility(room, p, msg, now) {
   const char = cleanChar(p.char);
   const cfg = CHARS[char];
   const dir = abilityDir(p, msg);
+
+  if (char === 'lancador') {
+    if (p.aimBombId) {
+      // Cancela a mira: solta a bomba na casa atual, com o pavio que restava
+      // (sem reset) e sem iniciar recarga.
+      const dropped = dropHeldBomb(room, p, now);
+      if (dropped) traceBot(room, { t: 'throwCancel', id: p.id, bomb: dropped.id, x: dropped.x, y: dropped.y, at: now });
+      p.inputDir = 0;
+      p.tapDir = 0;
+      p.tapUntil = 0;
+      return { ok: true, changed: true };
+    }
+    if (now < (p.abilityReadyAt || 0)) {
+      return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
+    }
+    let target = null;
+    const wantId = msg && Number.isInteger(msg.bombId) ? msg.bombId : null;
+    if (wantId != null) {
+      const want = room.bombs.find((b) => b.id === wantId);
+      if (want && isThrowableBomb(room, p, want, now)) target = want;
+      else return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba comum para lançá-la.' };
+    } else {
+      target = nearestThrowableBomb(room, p, now);
+      if (!target) return { ok: false, code: 'NO_BOMB', msg: 'Chegue perto de uma bomba comum para lançá-la.' };
+    }
+    const [cx, cy] = nearestCell(p);
+    target.heldBy = p.id;
+    target.flying = null;
+    target.x = cx;
+    target.y = cy;
+    target.ex = (cx + 0.5) * TILE;
+    target.ey = (cy + 0.5) * TILE;
+    p.aimBombId = target.id;
+    p.inputDir = 0;
+    p.tapDir = 0;
+    p.tapUntil = 0;
+    p.dir = dir;
+    stopPlayer(p);
+    p.lastMoveAt = now;
+    room.fx.push({ k: 'throwGrab', id: p.id, bomb: target.id, x: cx, y: cy, owner: target.ownerId, char: 'lancador' });
+    traceBot(room, { t: 'throwGrab', id: p.id, bomb: target.id, owner: target.ownerId, at: now });
+    return { ok: true, changed: true };
+  }
 
   if (char === 'neve') {
     // v1.4.2: a habilidade só congela — o empurrão é manual (andando contra a
@@ -2476,7 +2826,7 @@ function useAbility(room, p, msg, now) {
       if (want && want.kind === 'nuke') {
         return { ok: false, code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear.' };
       }
-      if (want && !want.exploding && !(want.frozenUntil > now) &&
+      if (want && !want.exploding && !want.heldBy && !want.flying && !(want.frozenUntil > now) &&
           Math.max(Math.abs(want.x - p.cx), Math.abs(want.y - p.cy)) <= 1) {
         target = want;
       } else {
@@ -2625,6 +2975,11 @@ function snapshot(room, now) {
         dazeLeft: p.dazeUntil && now < p.dazeUntil ? Math.max(0, p.dazeUntil - now) : 0,
         dazeSlow: p.dazeUntil && now < p.dazeUntil ? p.dazeSlow : 0,
         freezing: !!p.frozenBombId,
+        // v1.9: Lançador — bomba segurada na mira (CD da bomba via activeDefault)
+        aimBombId: p.aimBombId || 0,
+        // v1.9: Lançador — CD de plantar travado pelo arremesso (ms restantes;
+        // no voo fica acima de FUSE_MS = 100% travado e no pouso começa a andar)
+        plantLockLeft: p.plantLockUntil ? Math.max(0, p.plantLockUntil - now) : 0,
         // v1.4.1: epoch de teleporte — quando muda, o cliente adota a posição do
         // servidor na hora (corrige o Salto Arcano que ficava preso no lugar antigo).
         tp: p.teleportSeq || 0,
@@ -2651,6 +3006,19 @@ function snapshot(room, now) {
         char: b.char || (b.owner && b.owner.char) || 'robo',
         frozen,
         frozenLeft: frozen ? Math.max(0, b.frozenUntil - now) : 0,
+        // v1.9: Lançador — bomba na mão de um jogador / em voo até a casa de pouso
+        held: b.heldBy || 0,
+        thrower: b.thrownBy || 0,
+        flying: b.flying
+          ? {
+              fx: Math.round(b.flying.fromX * 100) / 100,
+              fy: Math.round(b.flying.fromY * 100) / 100,
+              tx: b.flying.toX,
+              ty: b.flying.toY,
+              left: Math.max(0, b.flying.landAt - now),
+              dur: b.flying.dur,
+            }
+          : undefined,
       };
     }),
     flames: room.flames.map((f) => ({ x: f.x, y: f.y, left: Math.max(0, f.until - now), char: f.char || 'robo' })),
@@ -2706,8 +3074,9 @@ function tickRoom(room, now) {
     // 1.5) v1.4.2: sem empurrão automático — o Boneco de Neve só empurra a
     // bomba congelada andando contra ela (tratado em applyClientMove/bump).
 
-    // 2) chamas expiradas + explosões
+    // 2) chamas expiradas + pouso das bombas arremessadas + explosões
     room.flames = room.flames.filter((f) => f.until > now);
+    updateFlyingBombs(room, now);
     processExplosions(room, now);
 
     // 3) mortes e powerups queimados
@@ -2726,6 +3095,8 @@ function tickRoom(room, now) {
 
     // 3.5) eventos da arena: fechamento em anéis e evento especial do mapa (com aviso)
     updateArenaEvents(room, now);
+    // 3.6) v1.9: solta bombas na mão de quem morreu (ex.: anel) e limpa travas
+    sweepLancadorState(room, now);
 
     // 4) fim de rodada? Último de pé vence; se o tempo limite (1–3 min) zerar
     // com 2+ jogadores vivos, a rodada termina em empate por tempo e CADA
@@ -2748,6 +3119,9 @@ function tickRoom(room, now) {
           : null;
       room.fx.push({ k: 'roundEnd', winnerId: room.winnerId, reason: room.lastRoundReason });
       for (const p of room.players.values()) {
+        // v1.9: fim de rodada solta a bomba na mão (pavio preservado)
+        if (p.aimBombId) dropHeldBomb(room, p, now);
+        p.aimBombId = 0;
         p.inputDir = 0;
         p.tapDir = 0;
         p.tapUntil = 0;
@@ -2891,6 +3265,8 @@ function makeBotAi(level) {
     nukeGo: null,        // { ex, ey, cx, cy, at }
     nukeArmedAt: 0,
     nukeEvalAt: 0,
+    // v1.9: Lançador — mirada em andamento { bombId, tx, ty, at, startedAt }
+    throwAim: null,
     // fuga
     fleeing: false,
     slipped: false,
@@ -3062,7 +3438,7 @@ function arenaCoreReach(room) {
   return reach;
 }
 
-function dangerMap(room, extraBomb, now, p) {
+function dangerMap(room, extraBomb, now, p, excludeBombId) {
   // Fechamento da arena: o próximo anel que vira parede (aviso vermelho) vira
   // perigo a partir do instante do fechamento — os bots saem do anel antes de
   // ele fechar, em vez de serem esmagados como qualquer jogador distraído.
@@ -3078,7 +3454,11 @@ function dangerMap(room, extraBomb, now, p) {
   }
   const bombs = extraBomb ? room.bombs.concat([extraBomb]) : room.bombs;
   for (const b of bombs) {
-    if (immuneCommon && b.kind !== 'nuke') continue;
+    if (excludeBombId != null && b.id === excludeBombId) continue;
+    // Imune só enquanto o Supercharged ainda estiver ativo no instante da
+    // explosão: se o efeito acabar antes do pavio, a bomba comum volta a ferir
+    // (plantar perto dela confiando na imunidade que expira era morte certa).
+    if (immuneCommon && b.kind !== 'nuke' && isSupercharged(p, b.explodeAt)) continue;
     const t = b.explodeAt;
     if (b.kind === 'nuke') {
       const cen = bombCenter(b);
@@ -3264,38 +3644,89 @@ function botFleePath(room, p, now, danger) {
   // "menos pior"). Casa fora do anel/evento especial vence qualquer casa que
   // vai virar parede (mesmo que ela "demore mais" para fechar que a explosão):
   // entrar no anel é cair numa armadilha, não é fuga.
-  let bestDir = 0;
-  let bestT = -Infinity;
-  let bestLen = 1;
-  let bestArenaOk = false;
-  for (let dir = 1; dir <= 4; dir++) {
-    const [dx, dy] = dirDelta(dir);
-    const nx = scx + dx, ny = scy + dy;
-    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-    if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
-    // Beco sem saída (só encosta nesta casa): correr para lá é entrar numa
-    // armadilha quando o anel fechar. Só aceita se não houver outra saída.
-    if (botOpenNeighbors(room, nx, ny) <= 1) continue;
-    const arenaOk = arenaDanger[ny][nx] > arenaCut;
-    if (bestArenaOk && !arenaOk) continue;
-    let t = Math.min(danger[ny][nx], arenaDanger[ny][nx]);
-    let len = 1;
-    for (let i = 2; i <= 4; i++) {
-      const mx = scx + dx * i, my = scy + dy * i;
-      if (mx < 0 || my < 0 || mx >= COLS || my >= ROWS) break;
-      if (room.map[my][mx] !== T_EMPTY || bombAt(room, mx, my)) break;
-      if (arenaDanger[my][mx] <= arenaCut) break; // não alonga a fuga pelo anel
-      if (botOpenNeighbors(room, mx, my) <= 1) break;
-      const mt = Math.min(danger[my][mx], arenaDanger[my][mx]);
-      if (mt > t + 150) { t = mt; len = i; } else break;
+  // Quanto a casa atual ainda aguenta (bomba/anel) e quanto dá para alcançar
+  // adiante. O fallback só anda se ganhar tempo de verdade: sem isso dois
+  // vizinhos igualmente cobertos faziam o bot oscilar de um para o outro até o
+  // fogo chegar. O alcance olha até 5 passos (com curvas) exigindo que cada
+  // casa ainda esteja livre na chegada — assim um corredor que faz curva e abre
+  // numa casa melhor continua valendo, mesmo que o primeiro passo tenha o mesmo
+  // prazo da casa atual.
+  const cellT = (x, y) => Math.min(danger[y][x], arenaDanger[y][x]);
+  const curT = cellT(scx, scy);
+  const reachT = (nx, ny) => {
+    if (danger[ny][nx] <= now + stepMs + exitMargin) return -Infinity;
+    let best = cellT(nx, ny);
+    const seen = new Set([key(scx, scy), key(nx, ny)]);
+    let frontier = [{ x: nx, y: ny, d: 1 }];
+    while (frontier.length) {
+      const next = [];
+      for (const cur of frontier) {
+        if (cur.d >= 5) continue;
+        for (let dir = 1; dir <= 4; dir++) {
+          const [dx, dy] = dirDelta(dir);
+          const x = cur.x + dx, y = cur.y + dy;
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+          if (room.map[y][x] !== T_EMPTY || bombAt(room, x, y)) continue;
+          const k = key(x, y);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const d = cur.d + 1;
+          if (danger[y][x] <= now + d * stepMs + exitMargin) continue;
+          const t = cellT(x, y);
+          if (t > best) best = t;
+          next.push({ x, y, d });
+        }
+      }
+      frontier = next;
     }
-    if (arenaOk && !bestArenaOk) {
-      bestArenaOk = true;
-      bestT = -Infinity;
+    return best;
+  };
+  // Beco sem saída (só encosta nesta casa) é armadilha quando o anel fecha;
+  // só entra nele em último caso (ex.: é a única casa fora da explosão).
+  const pickFallback = (deadEnds) => {
+    let bDir = 0, bT = -Infinity, bLen = 1, bArenaOk = false;
+    for (let dir = 1; dir <= 4; dir++) {
+      const [dx, dy] = dirDelta(dir);
+      const nx = scx + dx, ny = scy + dy;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+      if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+      if ((botOpenNeighbors(room, nx, ny) <= 1) !== deadEnds) continue;
+      const arenaOk = arenaDanger[ny][nx] > arenaCut;
+      if (bArenaOk && !arenaOk) continue;
+      let t = cellT(nx, ny);
+      let len = 1;
+      for (let i = 2; i <= 4; i++) {
+        const mx = scx + dx * i, my = scy + dy * i;
+        if (mx < 0 || my < 0 || mx >= COLS || my >= ROWS) break;
+        if (room.map[my][mx] !== T_EMPTY || bombAt(room, mx, my)) break;
+        if (arenaDanger[my][mx] <= arenaCut) break; // não alonga a fuga pelo anel
+        if (botOpenNeighbors(room, mx, my) <= 1) break;
+        const mt = cellT(mx, my);
+        if (mt > t + 150) { t = mt; len = i; } else break;
+      }
+      const score = Math.max(t, reachT(nx, ny));
+      if (!(score > curT + 1)) continue; // não troca uma casa perdida por outra igual
+      if (arenaOk && !bArenaOk) {
+        bArenaOk = true;
+        bT = -Infinity;
+      }
+      if (score > bT) { bT = score; bDir = dir; bLen = len; }
     }
-    if (t > bestT) { bestT = t; bestDir = dir; bestLen = len; }
+    return bDir ? { dir: bDir, len: bLen } : null;
+  };
+  const pick = pickFallback(false) || pickFallback(true);
+  const bestDir = pick ? pick.dir : 0;
+  const bestLen = pick ? pick.len : 1;
+  if (!bestDir) {
+    // Nenhuma direção ganha tempo: termina de centralizar na casa atual em vez
+    // de parar atravessado na fronteira (com a caixa invadindo a casa vizinha
+    // que vai queimar). Já no centro, fica parado.
+    const ccx = (scx + 0.5) * TILE, ccy = (scy + 0.5) * TILE;
+    const off = Math.hypot(p.x - ccx, p.y - ccy) > 1.5;
+    const cells = off ? [{ x: scx, y: scy }] : [];
+    const firstDir = off ? (dirFromVec(ccx - p.x, ccy - p.y) || 0) : 0;
+    return { cells, firstDir, safe: false };
   }
-  if (!bestDir) return { cells: [], firstDir: 0, safe: false };
   const [dx, dy] = dirDelta(bestDir);
   const cells = [];
   for (let i = 1; i <= bestLen; i++) cells.push({ x: scx + dx * i, y: scy + dy * i });
@@ -3941,7 +4372,7 @@ function botCheb(ax, ay, bx, by) {
   return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 }
 function botBombEligibleToFreeze(b, now) {
-  return !!b && !b.exploding && !(b.frozenUntil > now) && b.kind !== 'nuke' && b.explodeAt > now + 150;
+  return !!b && !b.exploding && !b.heldBy && !b.flying && !(b.frozenUntil > now) && b.kind !== 'nuke' && b.explodeAt > now + 150;
 }
 
 // Simula as bombas da sala com modificações (mover, remover ou mudar o pavio
@@ -4260,9 +4691,13 @@ function botEnemyDoomedAtFuse(room, q, now, b) {
 function botNevePushEta(p, sx, sy, walk, stepMs) {
   const speed = TILE / stepMs;
   const inSupport = p.cx === sx && p.cy === sy;
+  // Da casa de apoio (centro) até a caixa encostar na bomba: meia casa menos
+  // meia caixa (+4 px de folga). Antes usava quase uma casa inteira e
+  // superestimava ~150 ms por empurrão, derrubando planos apertados.
+  const touch = TILE / 2 - HALF + 4;
   const px = inSupport
-    ? TILE - HALF + 4
-    : (walk && walk.length ? walk.length : 1) * TILE + TILE - HALF + 4;
+    ? touch
+    : (walk && walk.length ? walk.length : 1) * TILE + touch;
   return Math.ceil(px / speed) + 60;
 }
 
@@ -4489,7 +4924,7 @@ function botNeveFindSave(room, p, now, safetyMs) {
       if (!plans.length) continue;
       const plan = plans[0];
       const score = -b.explodeAt - plan.k * 90 - plan.steps * 15;
-      if (!best || score > best.score) best = { bomb: b, score, steps: plan.k + plan.steps, push: true };
+      if (!best || score > best.score) best = { bomb: b, score, steps: plan.k + plan.steps, push: true, plan };
     }
   }
   return best;
@@ -4748,7 +5183,18 @@ function botNeveFreeze(room, p, now, danger, lv, inDanger) {
     // consegue fugir) é que B) abate forçado é considerado.
     const save = botNeveFindSave(room, p, now, safetyMs);
     if (save) {
-      if (!err || err.tier === 'margin') return tryFreeze(save.bomb, 'salvar'); // margin já usada em safetyMs
+      // O plano de congelar + empurrar (A2) já foi validado aqui: congela e
+      // compromete o plano no mesmo ato para o executor não sortear outro erro
+      // nem revalidar com margem mais apertada logo em seguida.
+      const freezeSave = () => {
+        const ok = tryFreeze(save.bomb, 'salvar');
+        if (ok && save.push && save.plan) {
+          const cur = room.bombs.find((x) => x.id === save.bomb.id);
+          if (cur) botNeveCommitEscape(p.ai, cur, save.plan);
+        }
+        return ok;
+      };
+      if (!err || err.tier === 'margin') return freezeSave(); // margin já usada em safetyMs
       if (err.tier === 'skip') return false; // deixa passar a ação boa
       if (err.tier === 'naive' || err.tier === 'overpush') return freezeNaive();
       return tryFreeze(randomAdjacent(save.bomb.id), 'congelar-erro'); // target: alvo pior
@@ -4844,14 +5290,9 @@ function botNeveRunPlan(room, p, now, danger, lv) {
   ai.fleeing = false;
   ai.waitUntil = 0;
   if (walk.length === 0) {
-    // Já na casa de apoio: espera a cadência do empurrão ou anda contra a bomba.
-    const waitPush = b.nextPushAt && now < b.nextPushAt ? b.nextPushAt - now : 0;
-    if (waitPush > 0) {
-      ai.path.length = 0;
-      ai.waitUntil = now + waitPush + 10;
-      ai.thinkAt = now + waitPush + 20;
-      return true;
-    }
+    // Já na casa de apoio: caminha/encosta na bomba; se a recarga do empurrão
+    // ainda não liberou, fica pressionando contra ela (o bump só dispara
+    // quando nextPushAt chega) em vez de parar longe e perder tempo.
     ai.path = [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }];
   } else {
     ai.path = walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
@@ -4936,11 +5377,26 @@ function botNevePushEscapePlans(room, p, now, safetyMs, opts) {
   return plans;
 }
 
+// Compromete um plano de empurrão de fuga no estado da IA (bomba, direção,
+// destino final F, origem e prazo). Diferente de ai.nevePlan (abate forçado),
+// é usado quando a bomba congelada bloqueia a única rota de saída.
+function botNeveCommitEscape(ai, b, plan) {
+  ai.neveEscape = {
+    bombId: b.id, dir: plan.dir, dx: plan.dx, dy: plan.dy,
+    k: plan.k, F: { x: plan.F.x, y: plan.F.y },
+    startB: { x: plan.startB.x, y: plan.startB.y },
+    explodeAt: plan.explodeAt, safetyMs: plan.safetyMs,
+  };
+}
+
 // Executor do empurrão de fuga: chamado no ramo de perigo do botThink. Devolve
 // true quando assumiu o movimento (ir à casa de apoio e empurrar); false quando
 // não há plano (ex.: já existe fuga a pé) e o botThink deve seguir o fluxo
-// normal. Reavalia a cada decisão: assim que o empurrão abre caminho, para de
-// empurrar e deixa a fuga normal agir.
+// normal. Um plano escolhido fica COMPROMETIDO em ai.neveEscape: os ciclos
+// seguintes não sorteiam outro erro nem rejeitam o plano por revalidação
+// conservadora (o timing já foi validado na escolha). Só é abandonado se a
+// bomba sumir/mudar, se outra bomba bloquear o apoio ou se o prazo acabar;
+// assim que a bomba chega em F, para de empurrar e a fuga normal age.
 function botNeveEscapePush(room, p, now, lv) {
   const ai = p.ai;
   if (cleanChar(p.char) !== 'neve') return false;
@@ -4954,17 +5410,50 @@ function botNeveEscapePush(room, p, now, lv) {
     if (ai.mode === 'push') { ai.mode = 'idle'; ai.path.length = 0; }
     return false;
   };
+  if (ai.neveEscape) {
+    // Execução de plano comprometido (A2 ou decisão anterior).
+    const pg = ai.neveEscape;
+    const b = room.bombs.find((x) => x.id === pg.bombId && !x.exploding && x.frozenUntil > now);
+    if (!b || b.kind === 'nuke') return drop();
+    const pushedNow = (b.x - pg.startB.x) * pg.dx + (b.y - pg.startB.y) * pg.dy;
+    if (!Number.isInteger(pushedNow) || pushedNow < 0 || pushedNow > pg.k) return drop();
+    if (pushedNow >= pg.k) return drop(); // chegou em F: libera a fuga normal
+    const E = b.explodeAt;
+    if (!(E > now + 120)) return drop();
+    const sx = b.x - pg.dx, sy = b.y - pg.dy;
+    if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) return drop();
+    if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) return drop();
+    const safetyMs = pg.safetyMs != null ? pg.safetyMs : NEVE_SAFETY_MS;
+    const simAll = botSimBombs(room, new Map([[b.id, {
+      x: b.x, y: b.y, ex: (b.x + 0.5) * TILE, ey: (b.y + 0.5) * TILE, explodeAt: E,
+    }]]), now, p);
+    const walk = botTimedPath(room, p, simAll.danger, now, sx, sy, Math.min(safetyMs, 120));
+    if (!walk) return drop();
+    const stepMs = stepMsForPlayer(p, now);
+    const pushMs = CHARS.neve.pushMs;
+    const eta = botNevePushEta(p, sx, sy, walk, stepMs);
+    const t0 = Math.max(now + eta, b.nextPushAt || 0);
+    const tLast = t0 + (pg.k - pushedNow - 1) * pushMs;
+    if (tLast + 80 > E) return drop();
+    ai.pushGoal = { bomb: b.id, dir: pg.dir, bx: b.x, by: b.y, sx, sy };
+    ai.mode = 'push';
+    ai.fleeing = false;
+    ai.waitUntil = 0;
+    // Já na casa de apoio: caminha/encosta na bomba e espera pressionado a
+    // recarga do empurrão (o bump só dispara quando nextPushAt chega).
+    ai.path = walk.length === 0
+      ? [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }]
+      : walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+    ai.thinkAt = now + 110;
+    return true;
+  }
   const err = P >= 1 ? null : botNevePickError(lv);
   const cut = err && err.tier === 'margin' ? err.cut : 0;
   const safetyMs = Math.max(0, NEVE_SAFETY_MS - cut);
   const plans = botNevePushEscapePlans(room, p, now, safetyMs);
   if (!plans.length) return drop();
   if (err && (err.tier === 'skip' || err.tier === 'target' || err.tier === 'naive')) return drop();
-  let plan = null;
-  if (ai.neveEscape) {
-    plan = plans.find((pl) => pl.bombId === ai.neveEscape.bombId && pl.dir === ai.neveEscape.dir) || null;
-  }
-  if (!plan) plan = plans[0];
+  let plan = plans[0];
   if (err && err.tier === 'overpush') {
     const same = plans.filter((pl) => pl.bombId === plan.bombId && pl.dir === plan.dir);
     if (same.length) plan = same[same.length - 1];
@@ -4973,23 +5462,14 @@ function botNeveEscapePush(room, p, now, lv) {
   if (!b) return drop();
   const sx = b.x - plan.dx, sy = b.y - plan.dy;
   const walk = plan.walk || [];
-  ai.neveEscape = { bombId: b.id, dir: plan.dir, dx: plan.dx, dy: plan.dy };
+  botNeveCommitEscape(ai, b, plan);
   ai.pushGoal = { bomb: b.id, dir: plan.dir, bx: b.x, by: b.y, sx, sy };
   ai.mode = 'push';
   ai.fleeing = false;
   ai.waitUntil = 0;
-  if (walk.length === 0) {
-    const waitPush = b.nextPushAt && now < b.nextPushAt ? b.nextPushAt - now : 0;
-    if (waitPush > 0) {
-      ai.path.length = 0;
-      ai.waitUntil = now + waitPush + 10;
-      ai.thinkAt = now + waitPush + 20;
-      return true;
-    }
-    ai.path = [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }];
-  } else {
-    ai.path = walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
-  }
+  ai.path = walk.length === 0
+    ? [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }]
+    : walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
   ai.thinkAt = now + 110;
   return true;
 }
@@ -5270,10 +5750,187 @@ function botHuntPath(room, p, danger, now, tgt) {
   return best;
 }
 
+// ---- v1.9: Lançador (IA) ---------------------------------------------------
+// Células da explosão de uma bomba comum pousada em (tx, ty).
+function botLancadorBlastCells(room, tx, ty, range) {
+  const cells = [[tx, ty]];
+  for (let dir = 1; dir <= 4; dir++) {
+    const [dx, dy] = dirDelta(dir);
+    for (let i = 1; i <= range; i++) {
+      const x = tx + dx * i;
+      const y = ty + dy * i;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      const tile = room.map[y][x];
+      if (tile === T_WALL) break;
+      cells.push([x, y]);
+      if (tile === T_BRICK) break;
+    }
+  }
+  return cells;
+}
+function botLancadorBlastHitsBox(cells, x, y) {
+  const c = boxCells(x, y);
+  for (const [cx, cy] of cells) {
+    if (cx >= c.l && cx <= c.r && cy >= c.t && cy <= c.b) return true;
+  }
+  return false;
+}
+// Melhor casa de pouso (até 5 casas, 8 direções, com recuo/limite do servidor)
+// para uma bomba de alcance `bombRange` na mão do bot: a explosão precisa
+// atingir um adversário sem pegar o próprio bot. Devolve o alvo ou null.
+function botLancadorBestTarget(room, p, px, py, bombRange, enemies) {
+  const range = CHARS.lancador.range;
+  let best = null;
+  const seen = new Set();
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      for (let d = 1; d <= range; d++) {
+        const ix = px + dx * d;
+        const iy = py + dy * d;
+        if (ix < 0 || iy < 0 || ix >= COLS || iy >= ROWS) break;
+        const target = resolveThrowTarget(room, p, ix, iy);
+        if (!target) continue;
+        const k = target.x + ',' + target.y;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const blast = botLancadorBlastCells(room, target.x, target.y, bombRange || 1);
+        if (botLancadorBlastHitsBox(blast, p.x, p.y)) continue;
+        let hit = 0;
+        for (const q of enemies) {
+          if (botLancadorBlastHitsBox(blast, q.x, q.y)) hit += 1;
+        }
+        if (!hit) continue;
+        let bricks = 0;
+        for (const [cx, cy] of blast) {
+          if (room.map[cy][cx] === T_BRICK) bricks += 1;
+        }
+        const dist = Math.max(Math.abs(target.x - px), Math.abs(target.y - py));
+        const score = hit * 10 + bricks * 0.8 + dist * 0.15;
+        if (!best || score > best.score) {
+          best = { tx: target.x, ty: target.y, score, dir: dirFromVec(dx, dy) || p.dir || 2 };
+        }
+      }
+    }
+  }
+  return best;
+}
+// Procura uma bomba comum elegível perto do bot com um alvo válido (ver
+// botLancadorBestTarget). Devolve o plano ou null.
+function botLancadorThrowPlan(room, p, now, danger, lv) {
+  if (cleanChar(p.char) !== 'lancador') return null;
+  if (p.aimBombId) return null;
+  if (now < (p.abilityReadyAt || 0)) return null;
+  const P = botPrecisionOf(lv);
+  const [px, py] = nearestCell(p);
+  const enemies = [];
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    enemies.push(q);
+  }
+  if (!enemies.length) return null;
+  let best = null;
+  for (const b of room.bombs) {
+    if (!isThrowableBomb(room, p, b, now)) continue;
+    if (b.explodeAt <= now + 80) continue;
+    const tg = botLancadorBestTarget(room, p, px, py, b.range || 1, enemies);
+    if (tg && (!best || tg.score > best.score)) {
+      best = { bombId: b.id, tx: tg.tx, ty: tg.ty, dir: tg.dir, score: tg.score, why: 'lancar' };
+    }
+  }
+  if (!best) return null;
+  if (Math.random() > 0.45 + 0.55 * P) return null;
+  best.delay = Math.round(110 + (1 - P) * 260);
+  return best;
+}
+// Vale plantar uma bomba só para pegá-la e arremessá-la? (tem alvo que atinge
+// um adversário sem cobrir o bot, contando o alcance da bomba do próprio bot).
+function botLancadorThrowWorthPlanting(room, p, now, lv) {
+  if (cleanChar(p.char) !== 'lancador' || p.aimBombId) return false;
+  if (now < (p.abilityReadyAt || 0)) return false;
+  const [px, py] = nearestCell(p);
+  const enemies = [];
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    enemies.push(q);
+  }
+  if (!enemies.length) return false;
+  if (!botLancadorBestTarget(room, p, px, py, p.range || 1, enemies)) return false;
+  const P = botPrecisionOf(lv);
+  return Math.random() <= 0.45 + 0.55 * P;
+}
+// Inicia a mira do Lançador bot (pega a bomba e agenda a confirmação). Usado
+// tanto fora de perigo quanto em perigo (ex.: acabou de plantar a própria
+// bomba para arremessar antes que ela exploda).
+function botLancadorStartThrow(room, p, now, danger, lv) {
+  const ai = p.ai;
+  if (cleanChar(p.char) !== 'lancador' || p.aimBombId) return false;
+  const plan = botLancadorThrowPlan(room, p, now, danger, lv);
+  if (!plan) return false;
+  const res = botUseAbility(room, p, plan.dir, now, { why: plan.why, bombId: plan.bombId, tx: plan.tx, ty: plan.ty });
+  if (!res || !res.ok) return false;
+  ai.throwAim = { bombId: plan.bombId, tx: plan.tx, ty: plan.ty, at: now + plan.delay, startedAt: now };
+  ai.mode = 'throwAim';
+  ai.path.length = 0;
+  ai.waitUntil = 0;
+  p.inputDir = 0;
+  p.dir = plan.dir;
+  ai.thinkAt = now + Math.max(60, plan.delay + 40);
+  return true;
+}
+// Executa a mira do Lançador bot: fica imóvel, cancela se um perigo externo
+// chegar antes de confirmar (solta a bomba e foge) ou confirma no alvo e foge.
+function botUpdateThrowAim(room, p, now) {
+  const ai = p.ai;
+  p.inputDir = 0;
+  const plan = ai.throwAim;
+  const bomb = room.bombs.find((b) => b.id === p.aimBombId && b.heldBy === p.id && !b.exploding);
+  if (!bomb) {
+    if (ai.throwAim) ai.throwAim = null;
+    ai.mode = 'idle';
+    ai.thinkAt = now;
+    return;
+  }
+  if (!plan || plan.bombId !== bomb.id) {
+    const res = botUseAbility(room, p, p.dir || 2, now, { why: 'cancelar', bombId: bomb.id });
+    if (res && res.ok) ai.thinkAt = now;
+    return;
+  }
+  const ext = dangerAtBox(dangerMap(room, null, now, p, bomb.id), p.x, p.y);
+  const waitLeft = Math.max(0, plan.at - now);
+  if (ext <= now + waitLeft + 240) {
+    const res = botUseAbility(room, p, p.dir || 2, now, { why: 'cancelar-perigo', bombId: bomb.id });
+    ai.throwAim = null;
+    ai.mode = 'idle';
+    ai.thinkAt = now;
+    if (res && res.ok) botPlanFlee(room, p, now, dangerMap(room, null, now, p), true);
+    return;
+  }
+  // pavio quase acabando na mão: confirma já (o arremesso garante pavio mínimo)
+  if (bomb.explodeAt - now <= 420 && now < plan.at) plan.at = now;
+  if (now < plan.at) return;
+  const res = confirmThrow(room, p, { x: plan.tx, y: plan.ty }, now);
+  if (res && res.ok) {
+    traceBot(room, { t: 'throwConfirm', id: p.id, bomb: bomb.id, x: plan.tx, y: plan.ty, at: now });
+    ai.throwAim = null;
+    ai.mode = 'idle';
+    ai.path.length = 0;
+    const after = dangerMap(room, null, now, p);
+    botPlanFlee(room, p, now, after, true);
+    ai.thinkAt = now + Math.max(60, botLv(p).fleeReplanMs || 110);
+    return;
+  }
+  botUseAbility(room, p, p.dir || 2, now, { why: 'cancelar-sem-alvo', bombId: bomb.id });
+  ai.throwAim = null;
+  ai.mode = 'idle';
+  ai.thinkAt = now + 120;
+}
+
 function botThink(room, p, now) {
   const ai = p.ai;
   const lv = botLv(p);
   if (p.stunUntil && now < p.stunUntil) { p.inputDir = 0; return; }
+  if (p.aimBombId) { p.inputDir = 0; return; }
   if (ai.nukeHold) return;
   // já está indo para um ponto de lançamento: mantém o trajeto até a avaliação
   if (ai.mode === 'nukeGo' && ai.path.length && now < ai.nukeEvalAt) {
@@ -5307,6 +5964,9 @@ function botThink(room, p, now) {
   }
 
   if (inDanger || arenaThreat) {
+    // ---- v1.9: Lançador em perigo — arremessar a bomba para longe (ex.: a
+    // própria bomba recém-plantada) em vez de só fugir e deixá-la explodir.
+    if (char === 'lancador' && botLancadorStartThrow(room, p, now, danger, lv)) return;
     // ---- Fuga ----
     if (inDanger && char === 'neve') {
       // A) salva-vidas: só congela se a bomba bloqueia a fuga e congelá-la cria
@@ -5394,6 +6054,9 @@ function botThink(room, p, now) {
     }
   }
 
+  // ---- v1.9: Lançador — pegar bomba comum próxima, mirar e confirmar ----
+  if (char === 'lancador' && botLancadorStartThrow(room, p, now, danger, lv)) return;
+
   // ---- NUKE: avaliar lançamento / reposicionar para um pixel melhor ----
   if (!botArenaQuiet(room, p, now) && (p.nuke || 0) > 0 && (p.activeDefault || 0) < 1 && p.activeBombs < MAX_BOMBS &&
       (now >= ai.nukeEvalAt || ai.mode === 'nukeGo')) {
@@ -5430,12 +6093,16 @@ function botThink(room, p, now) {
   if ((p.nuke || 0) <= 0 || (p.activeDefault || 0) >= 1) ai.nukeArmedAt = 0;
 
   // ---- Bomba comum ----
+  // v1.9: Lançador pode plantar já pensando em arremessar (alvo que atinge um
+  // adversário a até 5 casas + alcance da bomba).
+  const lancadorThrowPlant = char === 'lancador' && canPlantBomb(p, now) &&
+    botLancadorThrowWorthPlanting(room, p, now, lv);
   if (
     !botArenaQuiet(room, p, now) &&
     now >= ai.bombCooldown &&
-    canPlantBomb(p) && p.activeBombs < MAX_BOMBS &&
-    botWantsBomb(room, p, now) &&
-    (superRobo || Math.random() < lv.bombChance)
+    canPlantBomb(p, now) && p.activeBombs < MAX_BOMBS &&
+    (botWantsBomb(room, p, now) || lancadorThrowPlant) &&
+    (superRobo || lancadorThrowPlant || Math.random() < lv.bombChance)
   ) {
     const info = botEscapeInfo(room, p, now, false);
     if (info.ok) {
@@ -5444,6 +6111,16 @@ function botThink(room, p, now) {
         ai.bombCooldown = superRobo
           ? now + 150 + Math.round((1 - botPrecisionOf(lv)) * 500)
           : now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
+        if (lancadorThrowPlant) {
+          // Fica na casa e reavalia em seguida: o próximo think pega a bomba
+          // para arremessar (ou foge, se o plano não valer mais).
+          ai.path.length = 0;
+          ai.mode = 'idle';
+          ai.waitUntil = 0;
+          ai.thinkAt = now + 40;
+          traceBot(room, { t: 'lancadorPlant', id: p.id, at: now });
+          return;
+        }
         const after = dangerMap(room, null, now, p);
         botPlanFlee(room, p, now, after, true);
         ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
@@ -5530,6 +6207,11 @@ function updateBotContinuous(room, p, now, dt) {
     p.inputDir = 0;
     if (ai.nukeHold) { ai.nukeHold = null; ai.nukeArmedAt = 0; }
     ai.shieldPending = 0;
+    return;
+  }
+  // v1.9: Lançador segurando bomba na mira — imóvel até confirmar/cancelar.
+  if (p.aimBombId) {
+    botUpdateThrowAim(room, p, now);
     return;
   }
   // Modo "buscar raio": segue até a casa alvo e espera parado o impacto.
@@ -6089,6 +6771,20 @@ function handleMessage(ws, msg, now) {
       return;
     }
 
+    case 'throw': {
+      // v1.9: confirma o arremesso do Lançador na casa alvo (x, y). O servidor
+      // valida/recua o alvo e só então inicia o voo e a recarga.
+      const req = Number.isInteger(msg.req) && msg.req > 0 ? msg.req : null;
+      if (room.phase !== 'playing' || !p.inRound || !p.alive) {
+        send(p.ws, { t: 'throwDenied', req, code: 'NOT_PLAYING', msg: 'Não dá para lançar agora.' });
+        return;
+      }
+      const res = confirmThrow(room, p, msg, now);
+      if (res && res.ok) broadcastState(room, now);
+      else send(p.ws, { t: 'throwDenied', req, code: (res && res.code) || 'NO_SPACE', msg: (res && res.msg) || 'Não foi possível lançar a bomba.' });
+      return;
+    }
+
     case 'bomb': {
       const req = Number.isInteger(msg.req) && msg.req > 0 ? msg.req : null;
       const deny = () => {
@@ -6383,6 +7079,17 @@ module.exports = {
   nukeTargetCell,
   spawnBomb,
   useAbility,
+  isThrowableBomb,
+  nearestThrowableBomb,
+  dropHeldBomb,
+  throwLineCells,
+  resolveThrowTarget,
+  confirmThrow,
+  updateFlyingBombs,
+  sweepLancadorState,
+  botLancadorThrowPlan,
+  botUpdateThrowAim,
+  canPlantBomb,
   tryPushFrozenBomb,
   updateArenaEvents,
   arenaEventInfo,

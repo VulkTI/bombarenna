@@ -2,7 +2,7 @@
    Edite docs/update-log-jogador.md e rode `npm run update-log` para regenerar. */
 window.BOMBARENA_UPDATE_LOG = {
   "source": "docs/update-log-jogador.md",
-  "title": "Update log do jogador — Bombarena (V1.1.0 → V1.8.1)",
+  "title": "Update log do jogador — Bombarena (V1.1.0 → V1.9.0)",
   "versions": [
     {
       "version": "V1.1.0",
@@ -682,15 +682,58 @@ window.BOMBARENA_UPDATE_LOG = {
           "sub": []
         },
         {
-          "text": "**🦋 Borboleta Ladra mais esperta no Normal:** a borboleta do modo Normal agora usa a mesma inteligência do Difícil para soltar a bomba roubada — prefere uma casa cuja explosão alcance um jogador (e fecha as saídas dele), com prioridade para quem está parado (moscando) ou não consegue escapar antes do pavio acabar — e pode largar antes do tempo. A quantidade de travessuras continua a do Normal: até 3 por rodada, com os mesmos intervalos de 13–22 s.",
+          "text": "**🦋 Borboleta Ladra mais esperta no Normal:** a borboleta do modo Normal agora usa a mesma inteligência do Difícil para soltar a bomba roubada: só arma a bomba quando a explosão pega um jogador sem fuga antes do pavio acabar (num beco, encurralado, atordoado ou lento demais), de preferência o alvo do roubo, e acelera o voo para fechar a armadilha; se o jogador conseguir escapar, ela revalida e não solta ali. Sem uma armadilha certeira, continua carregando a bomba (com o pavio pausado) rondando o alvo e, depois de um tempo, descarta longe dele numa casa que não acerte ninguém — nunca de volta na casa onde a bomba foi plantada. A quantidade de travessuras continua a do Normal: até 3 por rodada, com os mesmos intervalos de 13–22 s.",
           "sub": []
         },
         {
-          "text": "**🦋 Difícil com menos travessuras e mais certeiras:** no modo Difícil, a borboleta aparece menos vezes e com mais espaço entre uma travessura e outra (a primeira em 3,5–14,4 s em 1:30, depois de 7 a 11,5 s por lane, até 16 por lane), mas escolhe melhor o lugar da bomba: cobre quem está por perto, quem está parado e quem não tem tempo de escapar; depois de cada largada, sai de cena por 7 a 11,5 s antes de voltar.",
+          "text": "**🦋 Difícil com menos travessuras e mais certeiras:** no modo Difícil, a borboleta aparece menos vezes e com mais espaço entre uma travessura e outra (a primeira em 3,5–14,4 s em 1:30, depois de 7 a 11,5 s por lane, até 16 por lane), mas escolhe melhor o lugar da bomba: só arma quando a explosão pega alguém sem fuga antes do pavio acabar (de preferência o alvo do roubo) e, sem armadilha certeira, carrega e descarta longe do alvo — nunca de volta na casa onde a bomba foi plantada; depois de cada largada, sai de cena por 7 a 11,5 s antes de voltar.",
           "sub": []
         },
         {
           "text": "**✨ Ajustes e correções:** pequenos ajustes de desempenho e estabilidade para as partidas ficarem ainda mais gostosas de jogar.",
+          "sub": []
+        }
+      ]
+    },
+    {
+      "version": "V1.9.0",
+      "date": "29/12/2026",
+      "note": "",
+      "items": [
+        {
+          "text": "**🎯 Novo personagem: Lançador!** Ele pega uma **bomba comum** que esteja na sua casa ou ao lado (de qualquer jogador), fica parado mirando e **arremessa** a bomba para **qualquer casa até 5 casas de distância**, em qualquer direção. A bomba passa por cima de tijolos, paredes e outros personagens e cai numa casa livre; se você apontar para uma casa ocupada, ela cai na livre mais próxima. O pavio continua correndo enquanto você mira (se estiver quase no fim, ainda dá para lançar com pelo menos 1 s). Quanto mais longe o alvo, mais tempo a bomba leva para cair, e ela continua sendo **de quem plantou**.",
+          "sub": []
+        },
+        {
+          "text": "**🖱️ Mira no computador:** com uma bomba comum ao alcance, aperte **E** para pegar e mirar: você fica parado e uma **prévia vermelha** mostra o caminho e a área da explosão. O **mouse** escolhe a casa; se você parar o mouse por **0,3 s**, as **setas/WASD** também miram. **Espaço** ou **clique esquerdo** na arena lançam a bomba (não plantam); **E** de novo cancela e devolve a bomba para a sua casa, sem gastar a recarga. Você já volta a andar logo depois.",
+          "sub": []
+        },
+        {
+          "text": "**📱 Mira no celular:** o botão da habilidade vira um **joystick de mira**. Arraste para escolher a direção e a distância (de 1 a 5 casas) e solte para lançar. Um toque simples sem arrastar cancela.",
+          "sub": []
+        },
+        {
+          "text": "**⏱️ Recarga e botão de plantar:** depois de um arremesso, o Lançador espera **7 s** para usar a habilidade de novo. Enquanto a bomba está no ar, o botão de plantar fica **travado em 100%**; quando ela cai, o botão volta a encher no ritmo normal e só então você pode plantar de novo. Cancelar a mira não gasta a recarga. Se você morrer, for atingido pelo raio ou a rodada acabar enquanto mira, a bomba cai na sua casa.",
+          "sub": []
+        },
+        {
+          "text": "**🤖 Bots com Lançador:** o Lançador entrou no sorteio dos bots, com arte e ícone próprios em cada dificuldade. O bot pega uma bomba por perto, mira num lugar que não o atinja e desiste se o perigo aumentar; em apuros, também arremessa a própria bomba para longe.",
+          "sub": []
+        },
+        {
+          "text": "**🏷️ Apelidos na arena:** o nome de todos os jogadores — humanos e bots — aparece sobre o personagem durante a partida, com contorno para facilitar a leitura e nomes longos encurtados. A setinha continua indicando o seu personagem.",
+          "sub": []
+        },
+        {
+          "text": "**🦋 Borboleta Ladra mais justa:** no Campos Gramados, nos modos Normal e Difícil, a borboleta só solta a bomba roubada quando a explosão pega alguém sem fuga; se a pessoa consegue escapar, não larga ali. Sem uma armadilha certeira, ela continua voando com a bomba e, depois de um tempo, descarta longe do alvo — nunca de volta na casa onde a bomba foi plantada.",
+          "sub": []
+        },
+        {
+          "text": "**🤖 Bots mais espertos:** o Boneco de Neve bot agora escapa melhor quando uma bomba congelada atrapalha o caminho, e os bots não ficam mais indo e voltando quando não têm rota de fuga. O Robô só ignora bombas comuns enquanto o Supercharged ainda está valendo.",
+          "sub": []
+        },
+        {
+          "text": "**✨ Ajustes e correções:** a arte do Lançador foi refeita com os braços mais fechados, a mira e os botões do Lançador foram ajustados (o botão de plantar fica normal durante a mira e travado em 100% durante o voo da bomba) e a ajuda foi atualizada.",
           "sub": []
         }
       ]

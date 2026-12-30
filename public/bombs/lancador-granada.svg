@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Granada militar verde do Lançador">
+  <defs>
+    <radialGradient id="lg-body" cx="34%" cy="27%" r="82%">
+      <stop offset="0" stop-color="#8fd6a8"/>
+      <stop offset="0.26" stop-color="#3aa871"/>
+      <stop offset="0.58" stop-color="#1c7a4e"/>
+      <stop offset="0.86" stop-color="#0c4129"/>
+      <stop offset="1" stop-color="#07261a"/>
+    </radialGradient>
+    <radialGradient id="lg-inner-shade" cx="34%" cy="27%" r="82%">
+      <stop offset="0.5" stop-color="#03130c" stop-opacity="0"/>
+      <stop offset="0.82" stop-color="#03130c" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#02100a" stop-opacity="0.52"/>
+    </radialGradient>
+    <linearGradient id="lg-band" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff08f"/>
+      <stop offset="0.32" stop-color="#ffd23f"/>
+      <stop offset="0.72" stop-color="#ffb02e"/>
+      <stop offset="1" stop-color="#e58a1c"/>
+    </linearGradient>
+    <linearGradient id="lg-band-side" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3a2400" stop-opacity="0.34"/>
+      <stop offset="0.28" stop-color="#3a2400" stop-opacity="0"/>
+      <stop offset="0.68" stop-color="#fff8c8" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#5a3200" stop-opacity="0.34"/>
+    </linearGradient>
+    <radialGradient id="lg-shine" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#f2fff7" stop-opacity="0.88"/>
+      <stop offset="0.55" stop-color="#d6f5e0" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#d6f5e0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lg-collar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6faf8"/>
+      <stop offset="0.35" stop-color="#c8d4d4"/>
+      <stop offset="0.72" stop-color="#84969a"/>
+      <stop offset="1" stop-color="#4a5c63"/>
+    </linearGradient>
+    <linearGradient id="lg-flange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#edf4f2"/>
+      <stop offset="0.45" stop-color="#a9b8ba"/>
+      <stop offset="1" stop-color="#53666d"/>
+    </linearGradient>
+    <linearGradient id="lg-lever" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.3" stop-color="#dce6e7"/>
+      <stop offset="0.65" stop-color="#9cafb4"/>
+      <stop offset="1" stop-color="#5e7179"/>
+    </linearGradient>
+    <linearGradient id="lg-fuse" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7dfa4"/>
+      <stop offset="0.5" stop-color="#d5ab62"/>
+      <stop offset="1" stop-color="#9a703a"/>
+    </linearGradient>
+    <clipPath id="lg-body-clip">
+      <circle cx="64" cy="68" r="39.5"/>
+    </clipPath>
+    <clipPath id="lg-band-clip">
+      <path d="M 12 77 C 38 63 82 55 116 58 L 116 74 C 82 71 38 79 12 93 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- pavio enrolado saindo do topo, ponta em (96,16) -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 66.5 26 C 66.5 17 73 10.8 81.5 11.8 C 87.8 12.5 92 15.8 95.4 16" stroke="#161a12" stroke-width="8.6"/>
+    <path d="M 66.5 26 C 66.5 17 73 10.8 81.5 11.8 C 87.8 12.5 92 15.8 95.4 16" stroke="url(#lg-fuse)" stroke-width="4.4"/>
+    <path d="M 68.2 22 C 68.5 16.8 73.6 12.7 80.6 12.9" stroke="#fff2cf" stroke-width="1.35" opacity="0.85"/>
+    <path d="M 68.9 15.4 L 71.7 19 M 76.4 11.9 L 75.7 16.3 M 82.6 12.1 L 84.2 16.5 M 89 14.1 L 86.8 17.9" stroke="#7c5629" stroke-width="1.5" opacity="0.85"/>
+    <path d="M 92.2 15.6 L 96 16" stroke="#2a1c10" stroke-width="6.4"/>
+    <path d="M 93.2 15.8 L 95.8 16" stroke="#6c4826" stroke-width="2.4"/>
+  </g>
+  <circle cx="96" cy="16" r="2.1" fill="#ffd66b" stroke="#6d3607" stroke-width="1.4"/>
+
+  <!-- argola e pino metálicos -->
+  <g fill="none" stroke-linecap="round">
+    <circle cx="42" cy="32" r="7.5" stroke="#15272b" stroke-width="6.4"/>
+    <circle cx="42" cy="32" r="7.5" stroke="#cbd7da" stroke-width="3.1"/>
+    <path d="M 37.1 28.2 A 6.5 6.5 0 0 1 44.6 26" stroke="#ffffff" stroke-width="1.5" opacity="0.9"/>
+    <path d="M 48.5 29.5 L 56.6 28.5" stroke="#15272b" stroke-width="5.6"/>
+    <path d="M 48.5 29.5 L 56.6 28.5" stroke="#cbd7da" stroke-width="2.6"/>
+    <path d="M 49.6 28.6 L 55.3 27.9" stroke="#ffffff" stroke-width="0.9" opacity="0.85"/>
+  </g>
+
+  <!-- corpo esférico: centro (64,68), raio externo 42 (r 39.5 + contorno 5) -->
+  <g clip-path="url(#lg-body-clip)">
+    <circle cx="64" cy="68" r="39.5" fill="url(#lg-body)"/>
+    <circle cx="64" cy="68" r="39.5" fill="url(#lg-inner-shade)"/>
+
+    <!-- gomos discretos (sulcos verticais e paralelos) -->
+    <g fill="none" stroke="#b6efd0" stroke-width="1.4" stroke-linecap="round" opacity="0.2" transform="translate(1 1.3)">
+      <path d="M 64 29 C 61 48 61 88 64 107"/>
+      <path d="M 45 33 C 36 49 36 87 46 103"/>
+      <path d="M 83 33 C 92 49 92 87 82 103"/>
+      <path d="M 31 43 C 22 58 23 82 35 96"/>
+      <path d="M 97 43 C 106 58 105 82 93 96"/>
+      <path d="M 27 51 C 46 60 82 60 101 51"/>
+      <path d="M 25 86 C 46 97 82 97 103 86"/>
+    </g>
+    <g fill="none" stroke="#05271b" stroke-width="2.5" stroke-linecap="round" opacity="0.44">
+      <path d="M 64 29 C 61 48 61 88 64 107"/>
+      <path d="M 45 33 C 36 49 36 87 46 103"/>
+      <path d="M 83 33 C 92 49 92 87 82 103"/>
+      <path d="M 31 43 C 22 58 23 82 35 96"/>
+      <path d="M 97 43 C 106 58 105 82 93 96"/>
+      <path d="M 27 51 C 46 60 82 60 101 51"/>
+      <path d="M 25 86 C 46 97 82 97 103 86"/>
+    </g>
+
+    <!-- faixa de perigo amarela com listras diagonais -->
+    <g clip-path="url(#lg-band-clip)">
+      <path d="M 12 77 C 38 63 82 55 116 58 L 116 74 C 82 71 38 79 12 93 Z" fill="url(#lg-band)"/>
+      <path d="M 22 48 L 8 106 M 38 48 L 24 106 M 54 48 L 40 106 M 70 48 L 56 106 M 86 48 L 72 106 M 102 48 L 88 106 M 118 48 L 104 106" fill="none" stroke="#3f2a03" stroke-width="5" opacity="0.5"/>
+      <path d="M 12 77 C 38 63 82 55 116 58 L 116 74 C 82 71 38 79 12 93 Z" fill="url(#lg-band-side)"/>
+      <path d="M 19 76 C 42 64 80 57 112 59.5" fill="none" stroke="#fffbe0" stroke-width="2.4" stroke-linecap="round" opacity="0.75"/>
+      <path d="M 19 92.5 C 42 79 84 70.5 112 73" fill="none" stroke="#7a4000" stroke-width="2.2" stroke-linecap="round" opacity="0.3"/>
+    </g>
+    <path d="M 12 77 C 38 63 82 55 116 58 L 116 74 C 82 71 38 79 12 93 Z" fill="none" stroke="#2c1b02" stroke-width="3.6" stroke-linejoin="round"/>
+
+    <!-- brilho superior esquerdo e luz de recorte inferior direita -->
+    <ellipse cx="47" cy="45.5" rx="14.5" ry="7.4" transform="rotate(-30 47 45.5)" fill="url(#lg-shine)"/>
+    <path d="M 38 49.5 C 41.5 40 48.5 34.2 57 32" fill="none" stroke="#e8fff1" stroke-width="2.7" stroke-linecap="round" opacity="0.82"/>
+    <path d="M 98.5 78.5 A 36 36 0 0 1 73.5 103" fill="none" stroke="#6fd09d" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+  </g>
+  <circle cx="64" cy="68" r="39.5" fill="none" stroke="#052319" stroke-width="5"/>
+
+  <!-- castelo do estopim e base metálica -->
+  <rect x="53.2" y="19" width="21.6" height="16.5" rx="5" fill="url(#lg-collar)" stroke="#12262a" stroke-width="3.8"/>
+  <path d="M 56.2 24.2 C 61 23.4 67 23.4 71.8 24.2" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 55.8 29.4 C 61 30.4 67 30.4 72.2 29.4" fill="none" stroke="#2f4046" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+  <rect x="50" y="30" width="28" height="8.8" rx="4.4" fill="url(#lg-flange)" stroke="#12262a" stroke-width="3.6"/>
+  <path d="M 54.4 32.8 C 59 32.1 68 32.1 73 32.7" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- alavanca metálica (colher) contornando o lado direito -->
+  <path d="M 72.5 26.8 C 84 22.2 99.8 32.4 104.8 50.5 C 106.2 56 107 63 107 71 L 107.2 81.5 C 107.4 88.8 103.2 93.8 96.6 95 C 94.2 95.4 93 92.2 95 90.6 C 98.6 87.8 98.4 82 98.2 76 L 97.4 62 C 96.4 49.4 89.2 37.6 77.8 35.2 C 74.6 34.6 72.1 31.2 72.5 26.8 Z" fill="url(#lg-lever)" stroke="#15272d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M 78.5 29.5 C 87 29 96.2 36.4 100 46.8" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" opacity="0.82"/>
+  <path d="M 102.7 63 L 102.8 79.5" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.4"/>
+  <path d="M 101.8 83.5 C 101.2 88 99 91 95.2 92.6" fill="none" stroke="#33474f" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+  <circle cx="73.8" cy="31.6" r="3.9" fill="#eef4f4" stroke="#15272d" stroke-width="2.6"/>
+  <circle cx="73.2" cy="30.9" r="1.15" fill="#ffffff" opacity="0.9"/>
+  <circle cx="74.6" cy="32.6" r="0.9" fill="#4d6168" opacity="0.7"/>
+</svg>

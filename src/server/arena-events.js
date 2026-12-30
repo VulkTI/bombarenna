@@ -51,6 +51,7 @@ module.exports = function createArenaEvents(deps) {
     applyShock, applySupercharged, cutSupercharged,
     isRobotBoltLocked, killByBolt,
     sweepContinuous, commitContinuous,
+    isSupercharged,
   } = deps;
   // Dependências da Borboleta Ladra de Bombas (com padrões seguros para
   // testes unitários do módulo sem o server.js inteiro).
@@ -69,7 +70,7 @@ module.exports = function createArenaEvents(deps) {
     const sealed = new Set(cells.map(([x, y]) => key(x, y)));
     room.bombs = room.bombs.filter((b) => {
       if (!sealed.has(key(b.x, b.y))) return true;
-      if (b.owner) {
+      if (b.owner && !b.thiefDetached) {
         b.owner.activeBombs = Math.max(0, b.owner.activeBombs - 1);
         if (isDefaultSlot(b.kind)) b.owner.activeDefault = Math.max(0, (b.owner.activeDefault || 0) - 1);
       }
@@ -774,12 +775,15 @@ module.exports = function createArenaEvents(deps) {
   function targetBombsOf(room, targetId) {
     if (targetId == null) return [];
     const out = [];
-    for (const b of room.bombs) if (b && !b.exploding && b.ownerId === targetId) out.push(b);
+    // v1.9: bomba na mão do Lançador ou em voo não é alvo de roubo.
+    for (const b of room.bombs) if (b && !b.exploding && !b.heldBy && !b.flying && b.ownerId === targetId) out.push(b);
     return out;
   }
 
   function targetHasNuke(room, targetId) {
-    for (const b of room.bombs) if (b && !b.exploding && b.ownerId === targetId && b.kind === 'nuke') return true;
+    for (const b of room.bombs) {
+      if (b && !b.exploding && !b.heldBy && !b.flying && b.ownerId === targetId && b.kind === 'nuke') return true;
+    }
     return false;
   }
 
@@ -1072,6 +1076,8 @@ module.exports = function createArenaEvents(deps) {
     if (th.bomb) return false;
     const idx = room.bombs.indexOf(bomb);
     if (idx === -1) return false;
+    // v1.9: a borboleta não pega bomba na mão do Lançador nem em voo.
+    if (bomb.heldBy || bomb.flying) return false;
     if (bomb.kind === 'nuke' || (bomb.frozenUntil && bomb.frozenUntil > now)) return false;
     const left = bomb.explodeAt - now;
     if (!(left > 0)) return false;
@@ -1113,6 +1119,7 @@ module.exports = function createArenaEvents(deps) {
       carryMs,
       dropAt,
       grabbedAt: now,
+      stealCell: { x: bomb.x, y: bomb.y }, // casa do plantio: nunca devolver a bomba ali
       dropCell: null,   // casa-alvo da largada física (null = nenhuma válida ainda)
       dropPickAt: 0,    // próxima tentativa de escolher casa-alvo (throttle)
       trap: false,      // casa-alvo escolhida para armar armadilha (cobre alguém)
@@ -1312,14 +1319,16 @@ module.exports = function createArenaEvents(deps) {
   // Menor número de passos (casas T_EMPTY dentro dos limites atuais da
   // arena, sem bomba no caminho) da casa (sx,sy) do jogador até uma casa fora
   // da explosão `blastSet`; 0 se a casa atual já está fora; Infinity se não
-  // houver fuga alcançável.
-  function thiefEscapeSteps(room, ev, blastSet, sx, sy) {
+  // houver fuga alcançável. `blockKey` é a casa da bomba largada (obstáculo:
+  // o jogador não atravessa a própria bomba para fugir).
+  function thiefEscapeSteps(room, ev, blastSet, sx, sy, blockKey) {
     const startK = key(sx, sy);
     if (!blastSet.has(startK)) return 0;
     const b = ev && ev.bounds ? ev.bounds : { l: 0, r: COLS - 1, t: 0, b: ROWS - 1 };
     if (sx < b.l || sx > b.r || sy < b.t || sy > b.b) return 0;
     const blocked = new Set();
     for (const bomb of room.bombs) if (bomb) blocked.add(key(bomb.x, bomb.y));
+    if (blockKey && blockKey !== startK) blocked.add(blockKey);
     const seen = new Set([startK]);
     const qx = [sx], qy = [sy], qd = [0];
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -1339,29 +1348,50 @@ module.exports = function createArenaEvents(deps) {
     return Infinity;
   }
 
-  // Inteligência de armadilha (nos dois modos, normal e difícil): pontuação
-  // de soltar a bomba roubada na casa `cell`. Simula a explosão da bomba ali
-  // (mesma geometria de thiefBombBlast; a bomba roubada já saiu de
-  // room.bombs, então a casa de origem está livre) e soma, por jogador vivo
-  // na rodada coberto: THIEF_HARD_COVER_SCORE, + THIEF_HARD_TARGET_BONUS se
-  // for o alvo do roubo, + THIEF_HARD_EXIT_SCORE por saída ortogonal da casa
-  // do jogador bloqueada/tranca (4 - saídas livres fora do blast), +
-  // THIEF_TRAP_IDLE_BONUS se o jogador está "moscando" (parado no centro da
-  // casa há THIEF_TRAP_IDLE_MS) e + THIEF_TRAP_KILL_BONUS se ele não consegue
-  // sair da explosão antes do pavio acabar (passos de fuga × passo do
-  // jogador + THIEF_TRAP_REACT_MS > item.fuseLeft). 0 = a explosão não cobre
-  // ninguém.
-  function thiefTrapScore(room, ev, th, item, cell, now) {
-    if (!cell || !item) return 0;
-    const ref = item.ref || {};
+  // Explosão geométrica da bomba roubada se fosse largada na casa `cell`
+  // (mesma geometria de thiefBombBlast: range/ex da bomba original).
+  function thiefTestBlast(room, item, cell) {
+    const ref = (item && item.ref) || {};
     const cen = cellCenter(cell.x, cell.y);
     const testBomb = {
-      kind: item.kind || ref.kind || 'default',
+      kind: (item && item.kind) || ref.kind || 'default',
       x: cell.x, y: cell.y, ex: cen.x, ey: cen.y, range: ref.range,
     };
-    const blast = thiefBombBlast(room, testBomb);
+    return thiefBombBlast(room, testBomb);
+  }
+
+  // O jogador sobrevive à explosão da bomba roubada em `boomAt`? Robô
+  // Supercharged é imune a bomba comum e o Campo de Força ainda não usado
+  // absorve uma explosão: nesses casos a casa não conta como armadilha.
+  function thiefPlayerImmuneToDrop(p, item, boomAt) {
+    if (!p) return true;
+    const kind = (item && item.kind) || (item && item.ref && item.ref.kind) || 'default';
+    if (kind === 'nuke') return false;
+    if ((p.char || 'robo') === 'robo' && typeof isSupercharged === 'function' && isSupercharged(p, boomAt)) return true;
+    if (p.shieldUntil && p.shieldUntil > boomAt && !p.shieldUsed) return true;
+    return false;
+  }
+
+  // Inteligência de armadilha (nos dois modos, normal e difícil): pontuação
+  // de soltar a bomba roubada na casa `cell` como ARMADILHA LETAL. Simula a
+  // explosão da bomba ali (mesma geometria de thiefBombBlast; a bomba roubada
+  // já saiu de room.bombs, então a casa de origem está livre) e só pontua
+  // jogadores vivos que a explosão cobre E que não conseguem sair dela antes
+  // do pavio acabar: passos de fuga em BFS (paredes, tijolos, outras bombas,
+  // limites atuais e a própria bomba largada como obstáculo) × passo do
+  // jogador + THIEF_TRAP_REACT_MS + atordoamento restante > item.fuseLeft.
+  // Cobrir sem matar (ex.: quem está em campo aberto e pode dar um passo para
+  // fora da cruz) vale 0: não é armadilha. Por jogador morto soma
+  // THIEF_HARD_COVER_SCORE + THIEF_HARD_TARGET_BONUS se for o alvo do roubo +
+  // THIEF_HARD_EXIT_SCORE por saída ortogonal bloqueada/tranca (4 − saídas
+  // livres fora do blast) + THIEF_TRAP_IDLE_BONUS se está "moscando" (parado
+  // no centro da casa há THIEF_TRAP_IDLE_MS) + THIEF_TRAP_KILL_BONUS.
+  function thiefTrapScore(room, ev, th, item, cell, now) {
+    if (!cell || !item) return 0;
+    const blast = thiefTestBlast(room, item, cell);
     if (!blast.length) return 0;
     const blastSet = new Set(blast.map((c) => key(c[0], c[1])));
+    const blockKey = key(cell.x, cell.y);
     const cover = Number.isFinite(RULES.THIEF_HARD_COVER_SCORE) ? RULES.THIEF_HARD_COVER_SCORE : 100;
     const targetBonus = Number.isFinite(RULES.THIEF_HARD_TARGET_BONUS) ? RULES.THIEF_HARD_TARGET_BONUS : 60;
     const exitScore = Number.isFinite(RULES.THIEF_HARD_EXIT_SCORE) ? RULES.THIEF_HARD_EXIT_SCORE : 25;
@@ -1369,22 +1399,26 @@ module.exports = function createArenaEvents(deps) {
     const killBonus = Number.isFinite(RULES.THIEF_TRAP_KILL_BONUS) ? RULES.THIEF_TRAP_KILL_BONUS : 120;
     const reactMs = Number.isFinite(RULES.THIEF_TRAP_REACT_MS) ? RULES.THIEF_TRAP_REACT_MS : 260;
     const fuseLeft = Math.max(0, Number(item.fuseLeft) || 0);
+    const boomAt = now + fuseLeft;
     const targetId = th ? th.targetId : null;
     let score = 0;
     for (const p of room.players.values()) {
       if (!p || !p.inRound || !p.alive) continue;
       if (!thiefBlastHitsPlayer(blastSet, p)) continue;
-      score += cover;
-      if (targetId != null && p.id === targetId) score += targetBonus;
+      if (thiefPlayerImmuneToDrop(p, item, boomAt)) continue;
       const pos = playerPos(p);
       const pcx = Number.isFinite(p.cx) ? p.cx : Math.floor(pos.x / TILE);
       const pcy = Number.isFinite(p.cy) ? p.cy : Math.floor(pos.y / TILE);
+      const stepMs = Number.isFinite(p.stepMs) && p.stepMs > 0 ? p.stepMs : 300;
+      const stunMs = p.stunUntil && p.stunUntil > now ? p.stunUntil - now : 0;
+      const esc = thiefEscapeSteps(room, ev, blastSet, pcx, pcy, blockKey);
+      if (Number.isFinite(esc) && esc * stepMs + reactMs + stunMs <= fuseLeft) continue;
+      score += cover;
+      if (targetId != null && p.id === targetId) score += targetBonus;
       const exits = thiefTrapExits(room, ev, blastSet, pcx, pcy);
       score += exitScore * Math.max(0, 4 - exits);
       if (thiefPlayerIdle(p, now)) score += idleBonus;
-      const stepMs = Number.isFinite(p.stepMs) && p.stepMs > 0 ? p.stepMs : 300;
-      const esc = thiefEscapeSteps(room, ev, blastSet, pcx, pcy);
-      if (!Number.isFinite(esc) || esc * stepMs + reactMs > fuseLeft) score += killBonus;
+      score += killBonus;
     }
     return score;
   }
@@ -1393,7 +1427,7 @@ module.exports = function createArenaEvents(deps) {
   // tick do voo: dentro dos limites atuais, livre, sem perigo, com fuga segura
   // — exceto sob pressão de fim de rodada — e alcançável por rota segura a
   // partir da posição atual). Casa de armadilha (normal e difícil) perde a
-  // validade se a explosão deixar de cobrir algum jogador (fora do fim de
+  // validade se a explosão deixar de matar algum jogador (fora do fim de
   // rodada forçado), para ela reescolher.
   function thiefDropTargetValid(room, ev, th, now, item, cell, threats, cb) {
     if (!item || !cell) return false;
@@ -1408,15 +1442,17 @@ module.exports = function createArenaEvents(deps) {
 
   // Escolhe a casa-alvo da largada: livre/segura e alcançável por rota segura
   // dentro dos limites atuais. Inteligência de armadilha (normal e difícil):
-  // entre as casas cuja explosão cobre algum jogador (thiefTrapScore > 0),
-  // prefere a de maior pontuação (desempatando pela menor rota/ETA; sorteio
-  // só entre empates exatos) — e a casa-armadilha é atacada assim que a
-  // borboleta chega, sem esperar o dropAt. Sem casa-armadilha, só larga numa
-  // casa segura qualquer depois de dropAt + THIEF_TRAP_WINDOW_MS (ou no fim
-  // da rodada, force, que aceita qualquer casa livre alcançável e escolhe a
-  // mais próxima); antes disso retorna null e ela continua circulando em
-  // segurança e procurando uma casa que cubra alguém. null se não houver
-  // nenhuma casa livre/segura alcançável.
+  // entre as casas que MATAM algum jogador (thiefTrapScore > 0: ele não tem
+  // fuga antes do pavio), prefere a de maior pontuação (desempatando pela
+  // menor rota/ETA; sorteio só entre empates exatos) — e a casa-armadilha é
+  // atacada assim que a borboleta chega, sem esperar o dropAt. Sem armadilha
+  // letal, continua carregando (rondando o alvo) até dropAt +
+  // THIEF_TRAP_WINDOW_MS (ou o fim da rodada, force, que aceita qualquer casa
+  // livre alcançável e escolhe a mais próxima). No descarte, NUNCA devolve a
+  // bomba na casa onde ela foi roubada (item.stealCell) se houver outra opção
+  // e prefere uma casa cuja explosão não cobre ninguém, a mais longe possível
+  // do alvo — o roubo leva a bomba para longe em vez de entregá-la de volta.
+  // null se não houver nenhuma casa livre/segura alcançável.
   function thiefPickDropTarget(room, ev, th, now, item, threats, cb, rng) {
     const cells = thiefDropCells(room, ev, now, threats);
     if (!cells.length) return null;
@@ -1425,6 +1461,9 @@ module.exports = function createArenaEvents(deps) {
     const travel = Math.max(0.001, RULES.THIEF_SPEED);
     const windowMs = RULES.THIEF_TRAP_WINDOW_MS || 0;
     const trapDeadline = force || now >= item.dropAt + windowMs;
+    const stealKey = item.stealCell ? key(item.stealCell.x, item.stealCell.y) : null;
+    const target = th && th.targetId != null ? room.players.get(th.targetId) : null;
+    const tpos = target && target.inRound && target.alive ? playerPos(target) : null;
     const build = (allowUnsafeEscape) => {
       const out = [];
       for (let i = 0; i < cells.length; i++) {
@@ -1433,7 +1472,26 @@ module.exports = function createArenaEvents(deps) {
         const cen = cellCenter(cell.x, cell.y);
         const route = thiefRouteDist(threats, th.x, th.y, cen.x, cen.y, cb);
         if (!Number.isFinite(route)) continue;
-        out.push({ x: cell.x, y: cell.y, route, eta: route / travel, trap: thiefTrapScore(room, ev, th, item, cell, now) });
+        const ck = key(cell.x, cell.y);
+        const trap = thiefTrapScore(room, ev, th, item, cell, now);
+        let cover = 0, hitsTarget = false;
+        if (!trap) {
+          // Só para o descarte: quantos jogadores a explosão cobriria e se
+          // cobre o alvo (o descarte prefere uma casa que não acerta ninguém).
+          const blast = thiefTestBlast(room, item, cell);
+          const blastSet = new Set(blast.map((b) => key(b[0], b[1])));
+          for (const p of room.players.values()) {
+            if (!p || !p.inRound || !p.alive) continue;
+            if (!thiefBlastHitsPlayer(blastSet, p)) continue;
+            cover++;
+            if (target && p.id === target.id) hitsTarget = true;
+          }
+        }
+        const dT = tpos ? Math.hypot(cen.x - tpos.x, cen.y - tpos.y) : 0;
+        out.push({
+          x: cell.x, y: cell.y, route, eta: route / travel, trap, cover, hitsTarget, dT,
+          steal: stealKey != null && ck === stealKey,
+        });
       }
       return out;
     };
@@ -1441,8 +1499,11 @@ module.exports = function createArenaEvents(deps) {
     if (!cands.length && force) cands = build(true);
     if (!cands.length) return null;
     if (force) {
-      cands.sort((a, b) => a.route - b.route);
-      return { x: cands[0].x, y: cands[0].y, route: cands[0].route, trap: false };
+      // Fim de rodada: larga o mais perto possível, mas nunca de volta na
+      // casa onde a bomba foi roubada se houver outra casa livre.
+      const pool = cands.filter((c) => !c.steal);
+      const list = (pool.length ? pool : cands).sort((a, b) => a.route - b.route);
+      return { x: list[0].x, y: list[0].y, route: list[0].route, trap: false };
     }
     const traps = cands.filter((c) => c.trap > 0);
     if (traps.length) {
@@ -1456,8 +1517,21 @@ module.exports = function createArenaEvents(deps) {
       return { x: pick.x, y: pick.y, route: pick.route, trap: true };
     }
     if (!trapDeadline) return null;
-    const near = cands.slice().sort((a, b) => a.eta - b.eta)[0];
-    return { x: near.x, y: near.y, route: near.route, trap: false };
+    // Descarte sem armadilha letal: nunca a casa do plantio se houver outra;
+    // entre as casas que não cobrem ninguém (ou cobrem o mínimo), a mais
+    // distante do alvo (desempate: menor rota).
+    const noSteal = cands.filter((c) => !c.steal);
+    const pool0 = noSteal.length ? noSteal : cands;
+    const harmless = pool0.filter((c) => c.cover === 0);
+    let pool = harmless.length ? harmless : pool0.filter((c) => !c.hitsTarget);
+    if (!pool.length) pool = pool0;
+    const minCover = Math.min(...pool.map((c) => c.cover));
+    pool = pool.filter((c) => c.cover === minCover);
+    let pick = pool[0];
+    for (const c of pool) {
+      if (c.dT > pick.dT + 1e-6 || (Math.abs(c.dT - pick.dT) <= 1e-6 && c.route < pick.route)) pick = c;
+    }
+    return { x: pick.x, y: pick.y, route: pick.route, trap: false };
   }
 
   // Ponto de passeio lento ao redor da casa-alvo enquanto ainda é cedo para
@@ -1904,7 +1978,7 @@ module.exports = function createArenaEvents(deps) {
     if (now >= ev.limitAt - RULES.THIEF_ROUND_END_MARGIN_MS) { refundHardBote(ev, th); th.strikeId = null; startThiefLeave(room, ev, th, now, 'roundEnd'); return; }
     // Bomba sumiu (explodiu em cadeia etc.) ou congelou no meio do voo: aborta.
     const bomb = room.bombs.find((b) => b && b.id === th.strikeId && !b.exploding);
-    if (!bomb || bomb.kind === 'nuke' || (bomb.frozenUntil && bomb.frozenUntil > now)) {
+    if (!bomb || bomb.kind === 'nuke' || bomb.heldBy || bomb.flying || (bomb.frozenUntil && bomb.frozenUntil > now)) {
       refundHardBote(ev, th);
       th.strikeId = null;
       thiefClearNav(th);
@@ -2094,9 +2168,10 @@ module.exports = function createArenaEvents(deps) {
       const eta = Number.isFinite(route) ? route / RULES.THIEF_SPEED : Infinity;
       const remaining = item.dropAt - now;
       if (dropNow || remaining <= eta + RULES.THIEF_DROP_ETA_PAD_MS) {
-        // Voa para a casa-alvo por rota segura; atrasada ou no fim da rodada,
-        // acelera no passo de fuga (continua sendo voo físico, sem teleporte).
-        const spd = due ? RULES.THIEF_FLEE_SPEED : RULES.THIEF_SPEED;
+        // Voa para a casa-alvo por rota segura; na hora da largada (armadilha
+        // ou prazo vencido) acelera no passo de fuga para fechar a armadilha
+        // antes de o alvo escapar (continua sendo voo físico, sem teleporte).
+        const spd = dropNow ? RULES.THIEF_FLEE_SPEED : RULES.THIEF_SPEED;
         if (!thiefMove(th, cen.x, cen.y, dt, spd, threats, cb)) { th.vx = 0; th.vy = 0; }
         const nc = thiefCell(th.x, th.y);
         if (dropNow && nc && nc.x === cell.x && nc.y === cell.y && Math.hypot(cen.x - th.x, cen.y - th.y) <= RULES.THIEF_DROP_R) {
@@ -2118,8 +2193,30 @@ module.exports = function createArenaEvents(deps) {
       }
       return;
     }
-    // Sem casa-alvo válida agora: continua circulando com segurança dentro
-    // da arena (pavio pausado) e tenta de novo a cada THIEF_DROP_RETRY_MS.
+    // Sem casa-alvo válida agora (nenhuma armadilha letal): continua rondando
+    // o alvo com a bomba na mão (pavio pausado), de olho numa janela de
+    // armadilha, e tenta de novo a cada THIEF_DROP_RETRY_MS. Sem alvo vivo
+    // (ou com NUKE), passeia livre pela arena.
+    const orbitTarget = room.players.get(th.targetId);
+    if (orbitTarget && orbitTarget.inRound && orbitTarget.alive && !targetHasNuke(room, th.targetId)) {
+      const cfg = thiefTuning(ev);
+      if (dt > 0) th.orbitA += th.orbitDir * cfg.orbitW * dt;
+      const tp = playerPos(orbitTarget);
+      const clampX = (v) => Math.max(px.x0 + 2, Math.min(px.x1 - 2, v));
+      const clampY = (v) => Math.max(px.y0 + 2, Math.min(px.y1 - 2, v));
+      let gx = clampX(tp.x + Math.cos(th.orbitA) * cfg.orbitR);
+      let gy = clampY(tp.y + Math.sin(th.orbitA) * cfg.orbitR * RULES.THIEF_ORBIT_SQUASH);
+      if (thiefPointDanger(threats, gx, gy)) {
+        for (let k = 1; k <= 12; k++) {
+          const a = th.orbitA + th.orbitDir * k * (Math.PI / 12);
+          const sx = clampX(tp.x + Math.cos(a) * cfg.orbitR);
+          const sy = clampY(tp.y + Math.sin(a) * cfg.orbitR * RULES.THIEF_ORBIT_SQUASH);
+          if (!thiefPointDanger(threats, sx, sy)) { gx = sx; gy = sy; break; }
+        }
+      }
+      if (!thiefMove(th, gx, gy, dt, RULES.THIEF_SPEED, threats, cb)) { th.vx = 0; th.vy = 0; }
+      return;
+    }
     if (now < th.hoverUntil) {
       th.vx = 0; th.vy = 0;
     } else if (now >= th.hoverNextAt) {

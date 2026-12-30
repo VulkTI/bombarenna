@@ -1014,7 +1014,7 @@ main {
 }
 .char-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .char-opt {
@@ -1036,6 +1036,7 @@ main {
 .char-opt.char-robo { --char: #6ab8ff; }
 .char-opt.char-neve { --char: #b7ecff; }
 .char-opt.char-maga { --char: #c88cff; }
+.char-opt.char-lancador { --char: #5fe39a; }
 .char-opt:hover, .char-opt:focus-visible {
   border-color: rgba(255, 255, 255, 0.26);
   background: rgba(255, 255, 255, 0.075);
@@ -2595,6 +2596,10 @@ body.touch .bomb-dock { display: none !important; }
   align-items: center;
   gap: 4px;
   flex: none;
+  /* v1.9: largura fixa igual ao botão/base para o joystick de mira ocupar
+     exatamente o lugar do botão normal (rótulos maiores só transbordam
+     visualmente, centralizados). */
+  width: clamp(60px, 19.5vw, 86px);
 }
 .ability-btn.touch-ability {
   --ability-size: clamp(60px, 19.5vw, 86px);
@@ -2643,6 +2648,132 @@ body.touch .bomb-dock { display: none !important; }
   text-transform: uppercase;
   color: #9fd8ff;
   text-shadow: 0 1px 5px rgba(0, 0, 0, 0.7);
+}
+
+/* v1.9: joystick de mira do Lançador no celular — substitui o botão de
+   habilidade SÓ enquanto a mira está ativa (o botão normal fica escondido). */
+.aim-stick { display: none; }
+.touch-ability-wrap.aiming .touch-ability,
+.touch-ability-wrap.aiming .touch-ability-label { display: none; }
+.touch-ability-wrap.aiming .aim-stick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  /* Mesma largura do botão normal: a base fica exatamente onde o botão
+     estava e o rótulo (maior, centralizado) só transborda visualmente,
+     sem alargar o wrap nem empurrar a bomba em paisagem. */
+  position: relative;
+  width: clamp(60px, 19.5vw, 86px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.aim-stick-base {
+  --ax: 0px;
+  --ay: 0px;
+  --aim-mag: 0;
+  position: relative;
+  width: clamp(60px, 19.5vw, 86px);
+  height: clamp(60px, 19.5vw, 86px);
+  border-radius: var(--r-round);
+  background:
+    radial-gradient(circle at 50% 32%, rgba(255, 176, 64, 0.36), rgba(58, 30, 14, 0.95) 62%, rgba(20, 11, 6, 0.98) 100%);
+  border: 2px solid rgba(255, 196, 92, 0.62);
+  box-shadow:
+    inset 0 8px 20px rgba(0, 0, 0, 0.55),
+    0 8px 0 #2c1508,
+    0 14px 26px -10px rgba(255, 150, 40, 0.55);
+  touch-action: none;
+  transition: border-color var(--dur-120) var(--ease), box-shadow var(--dur-120) var(--ease);
+}
+.aim-stick-base::before {
+  content: '';
+  position: absolute;
+  inset: 12%;
+  border-radius: var(--r-round);
+  border: 1.5px dashed rgba(255, 210, 140, 0.34);
+  pointer-events: none;
+}
+.aim-stick-base.active {
+  border-color: #ffd166;
+  box-shadow:
+    inset 0 8px 20px rgba(0, 0, 0, 0.55),
+    0 0 0 4px rgba(255, 170, 50, 0.2),
+    0 14px 26px -10px rgba(255, 150, 40, 0.7);
+}
+.aim-stick-arrow {
+  position: absolute;
+  color: rgba(255, 224, 170, 0.55);
+  font-size: 0.62rem;
+  line-height: 1;
+  pointer-events: none;
+  transition: color var(--dur-80) var(--ease), transform var(--dur-80) var(--ease), text-shadow var(--dur-80) var(--ease);
+}
+.aim-stick-arrow.up { top: 7%; left: 50%; transform: translateX(-50%); }
+.aim-stick-arrow.down { bottom: 7%; left: 50%; transform: translateX(-50%); }
+.aim-stick-arrow.left { left: 7%; top: 50%; transform: translateY(-50%); }
+.aim-stick-arrow.right { right: 7%; top: 50%; transform: translateY(-50%); }
+.aim-stick-base.dir-up .aim-stick-arrow.up,
+.aim-stick-base.dir-down .aim-stick-arrow.down,
+.aim-stick-base.dir-left .aim-stick-arrow.left,
+.aim-stick-base.dir-right .aim-stick-arrow.right {
+  color: #ffe29a;
+  text-shadow: 0 0 10px rgba(255, 190, 80, 0.95);
+}
+.aim-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  display: grid;
+  place-items: center;
+  font-size: clamp(0.78rem, 3.2vw, 1rem);
+  line-height: 1;
+  border-radius: var(--r-round);
+  transform: translate(calc(-50% + var(--ax)), calc(-50% + var(--ay)));
+  background: radial-gradient(circle at 36% 30%, #ffe3a6, #ffb23e 42%, #e0582b 78%, #8c2610 100%);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 7px 14px -5px rgba(0, 0, 0, 0.8),
+    inset 0 -3px 7px rgba(120, 34, 0, 0.5),
+    0 0 20px -5px rgba(255, 138, 31, 0.85);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 0.12s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.touch-ability-wrap.aiming.dragging .aim-stick-knob { transition: none; }
+.aim-stick-label {
+  flex: none;
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.12;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.aim-stick-label b {
+  font-size: clamp(0.72rem, 3vw, 0.9rem);
+  font-weight: 900;
+  color: #ffe9bd;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+.aim-stick-label small {
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffc46a;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
 }
 
 .keys-hint {
@@ -2861,6 +2992,14 @@ body.touch .arena-shell {
 .bomb-btn.pressed .bomb-count { transform: translateY(2px) scale(0.95); }
 .bomb-btn.cooling .bomb-shade { opacity: 1; }
 .bomb-btn.cooling .bomb-ico { filter: saturate(0.86) brightness(0.94); }
+.ability-btn.aiming-btn {
+  border-color: rgba(255, 196, 92, 0.95);
+  box-shadow: 0 9px 0 #2c1508, 0 16px 30px -10px rgba(255, 150, 40, 0.85), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+}
+.ability-btn.aiming-btn .ability-ico {
+  background: radial-gradient(circle at 35% 28%, #ffe8b0, #ffb23e 56%, #c6541c 100%);
+  box-shadow: 0 5px 0 #7a2c08, 0 10px 20px -6px rgba(255, 150, 40, 0.8), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+}
 /* v1.6 (CPU): o pulso da bomba pronta anima só transform (compositor); o
    brilho (box-shadow) fica fixo em vez de ser recalculado a cada quadro. */
 .bomb-btn.has-ready .bomb-ico {
@@ -3791,6 +3930,11 @@ kbd {
   body.touch .ability-btn.touch-ability .ability-ico { font-size: 1.42rem; }
   body.touch .touch-ability-label b { font-size: 0.82rem; max-width: 112px; }
   body.touch .touch-ability-label small { font-size: 0.62rem; }
+  body.touch .touch-ability-wrap { width: 72px; }
+  body.touch .aim-stick { width: 72px; }
+  body.touch .aim-stick-base { width: 72px; height: 72px; }
+  body.touch .aim-stick-label b { font-size: 0.74rem; }
+  body.touch .aim-stick-label small { font-size: 0.54rem; letter-spacing: 0; }
   body.touch .bomb-count { min-width: 28px; height: 28px; font-size: 0.96rem; }
   .touch-controls { gap: 10px; }
   body.touch #screen-game.active #joystick { transform: translateY(18px); }

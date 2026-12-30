@@ -261,6 +261,13 @@ async function testRoomWithBots() {
   assert(ana.x === 72 && ana.y === 72, 'Ana nasce no centro da casa em px (72, 72)');
   assert(bia.cx === 13 && bia.cy === 11, 'Bia nasce em (13,11)');
   assert(bia.x === 648 && bia.y === 552, 'Bia nasce no centro da casa em px (648, 552)');
+  assert(
+    s0.players.every((p) => typeof p.name === 'string' && p.name.trim().length > 0) &&
+      ana.name === 'Ana' && bia.name === 'Bia' &&
+      s0.players.filter((p) => p.bot).length === 2 &&
+      s0.players.filter((p) => p.bot).every((p) => /^Bot /.test(p.name)),
+    'v1.8.1: snapshot traz name para todos os jogadores (humanos Ana/Bia e bots "Bot ...") — dado já existia; o cliente é que limitava o apelido a p.bot'
+  );
   assert(s0.map[1 * 15 + 2] === '0' && s0.map[2 * 15 + 1] === '0', 'saídas do spawn estão livres');
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
   assert(s0.event && s0.event.w === 13 && s0.event.h === 11, 'evento da arena começa com área 13x11');
@@ -414,8 +421,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.8.1',
-    'healthz informa a versão do jogo (v1.8.0)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.9.0',
+    'healthz informa a versão do jogo (v1.9.0)'
   );
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '90,120,150,180' &&
@@ -439,8 +446,8 @@ async function testRoomWithBots() {
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
   assert(
-    Array.isArray(health.chars) && health.chars.length === 3 && ['robo', 'neve', 'maga'].every((c) => health.chars.includes(c)),
-    'healthz (padrão) lista os 3 personagens da v1.4.0'
+    Array.isArray(health.chars) && health.chars.length === 4 && ['robo', 'neve', 'maga', 'lancador'].every((c) => health.chars.includes(c)),
+    'healthz (padrão) lista os 4 personagens (v1.9.0 inclui lancador)'
   );
   assert(
     health.rangeBuffMs === 10000 && health.speedBuffMs === 7000,
@@ -1468,7 +1475,7 @@ async function testLobbySwapAndChars() {
   a.send({ t: 'addBot', slot: 2, difficulty: 'hard' });
   const rBot = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.isBot && p.slot === 2), 3000, 'bot no slot 2');
   const bot = rBot.players.find((p) => p.isBot);
-  assert(bot && bot.botLevel === 'hard' && ['robo', 'neve', 'maga'].includes(bot.char), 'bot entra na vaga escolhida com dificuldade e personagem aleatório (v1.4.1)');
+  assert(bot && bot.botLevel === 'hard' && ['robo', 'neve', 'maga', 'lancador'].includes(bot.char), 'bot entra na vaga escolhida com dificuldade e personagem aleatório (v1.4.1; v1.9.0 inclui lancador)');
 
   // Troca com bot é instantânea
   const botColorBefore = bot.color;
@@ -1684,8 +1691,8 @@ async function testCharactersAndAbilities() {
     ARENA_SHRINK_START_MS: '120000',
   }, async ({ url, health }) => {
     assert(
-      Array.isArray(health.chars) && health.chars.length === 3 && ['robo', 'neve', 'maga'].every((c) => health.chars.includes(c)),
-      'healthz lista os 3 personagens (robo, neve, maga)'
+      Array.isArray(health.chars) && health.chars.length === 4 && ['robo', 'neve', 'maga', 'lancador'].every((c) => health.chars.includes(c)),
+      'healthz lista os 4 personagens (robo, neve, maga, lancador)'
     );
     assert(health.freezeMs === 1500 && health.pushMs === 600, 'healthz informa tempos de congelar/empurrar do Boneco de Neve');
     assert(health.shieldExplosions === 1, 'healthz informa que o Campo de Força absorve 1 explosão');
@@ -2046,7 +2053,7 @@ async function testBotRandomCharAndSwap() {
     const a = await TestClient.connect(url);
     a.send({ t: 'create', name: 'Host', pid: 'bothost12345', settings: { timeLimitSec: 180 } });
     const ja = await a.waitFor((m) => m.t === 'joined', 3000, 'joined host bots');
-    const CHARS = ['robo', 'neve', 'maga'];
+    const CHARS = ['robo', 'neve', 'maga', 'lancador'];
 
     // Vários bots seguidos no lobby: o personagem é sorteado a cada um (não é sempre robô)
     const seen = [];
@@ -2064,7 +2071,7 @@ async function testBotRandomCharAndSwap() {
       a.send({ t: 'removeBot', id: b.id });
       await a.waitFor((m) => m.t === 'room' && m.players.length === 1, 3000, 'removeBot ' + (i + 1));
     }
-    assert(seen.every((c) => CHARS.includes(c)), 'todo bot recebe um personagem válido (robo, neve ou maga)');
+    assert(seen.every((c) => CHARS.includes(c)), 'todo bot recebe um personagem válido (robo, neve, maga ou lancador)');
     assert(new Set(seen).size >= 2, 'bots entram com personagem aleatório (não sempre o mesmo)');
 
     // Bot final entra e joga a partida até o fim (o anfitrião se explode em cada rodada)
@@ -3271,7 +3278,7 @@ async function testV2BotlabHeadless() {
     `v2 botlab: partida headless (seed 5, 4 bots, até 600 s virtuais) roda em ${wallMs} ms reais, conclui ${s.roundsPlayed} rodada(s) e termina por ${s.stopReason === 'fim-de-partida' ? 'fim de partida' : 'tempo'} (${Math.round(s.virtualMs / 1000)} s virtuais)`
   );
   // A dificuldade pedida é respeitada; o personagem pode ter sido trocado ao fim da partida (regra do jogo).
-  const validChars = ['robo', 'neve', 'maga'];
+  const validChars = ['robo', 'neve', 'maga', 'lancador'];
   assert(
     s.players.length === 4 && s.players.map((p) => p.level).join(',') === 'hard,easy,medium,hard' &&
       s.players.every((p) => validChars.includes(p.char)),
@@ -3712,6 +3719,63 @@ async function testPrecisionNeveNuke() {
       `Neve A2: depois de congelar, o executor empurra a bomba 7,6→8,6→9,6 e o bot sobrevive (${pushes.length} empurrões)`);
   }
   {
+    // Regressão do bug relatado: corredor/beco com bomba inimiga de alcance 3.
+    // Congelar + empurrar 3 casas (7,6→8,6→9,6→10,6) é a única fuga; o executor
+    // não pode derrubar o plano na reavaliação por margem conservadora.
+    const { room, neve, enemy } = makeRoom('robo');
+    const now = NOW0 + 1000;
+    wall(room, 5, 6); wall(room, 6, 5); wall(room, 6, 7);
+    for (const x of [7, 8]) { wall(room, x, 5); wall(room, x, 7); }
+    wall(room, 11, 6);
+    enemy.range = 3; enemy.abilityReadyAt = now + 99999;
+    put(neve, 6, 6); put(enemy, 13, 11);
+    const b = addBomb(room, enemy, now - 1000, 'default', 7, 6);
+    b.explodeAt = now + 1500; b.range = 3;
+    put(neve, 6, 6);
+    S.BOT_LEVELS.testperfect = lvOf(1);
+    const origRandom = Math.random;
+    Math.random = () => 0.5;
+    try {
+      neve.botLevel = 'testperfect';
+      room.lastTick = now;
+      for (let t = now + 50; t <= now + 5000; t += 50) S.tickRoom(room, t);
+    } finally { Math.random = origRandom; delete S.BOT_LEVELS.testperfect; }
+    const ab = room.devTrace.filter((e) => e.t === 'ability' && e.char === 'neve' && e.ok);
+    const pushes = room.devTrace.filter((e) => e.t === 'push');
+    assert(ab.length === 1 && ab[0].why === 'salvar' && b.frozenUntil > 0 &&
+      pushes.length === 3 && pushes.map((e) => e.to.join(',')).join(' ') === '8,6 9,6 10,6' && b.x === 10 && b.y === 6 &&
+      neve.alive === true,
+      `Neve (regressão): corredor com bomba de alcance 3 → congela, empurra 3 casas (7,6→8,6→9,6→10,6) e sobrevive (${pushes.length} empurrões, alive=${neve.alive})`);
+  }
+  {
+    // A2 com precisão média: o acerto do congelamento é sorteado uma única vez.
+    // Depois de congelar, o executor NÃO pode sortear outro erro (skip/target/
+    // naive) e largar o plano comprometido — antes o RNG 0,99/0,10 virava skip
+    // logo no tick seguinte e o Neve ficava sem empurrar.
+    const { room, neve, b, now } = trapRoom({ enemyFresh: true });
+    const origRandom = Math.random;
+    const seq = [0.1, 0.99, 0.1];
+    let idx = 0;
+    Math.random = () => (idx < seq.length ? seq[idx++] : 0.5);
+    S.BOT_LEVELS.testweak = lvOf(0.6);
+    let esc = null;
+    try {
+      neve.botLevel = 'testweak';
+      const danger = S.dangerMap(room, null, now);
+      const froze = S.botNeveFreeze(room, neve, now, danger, lvOf(0.6), true);
+      esc = neve.ai.neveEscape;
+      assert(froze === true && esc && esc.bombId === b.id && esc.dir === 4 && esc.k === 2 && esc.F.x === 9 && esc.F.y === 6,
+        'Neve A2 (precision 0.6): ao congelar, o plano de empurrão já fica comprometido em ai.neveEscape (bomba, direção, k e F)');
+      room.lastTick = now;
+      for (let t = now + 50; t <= now + 3300; t += 50) S.tickRoom(room, t);
+    } finally { Math.random = origRandom; delete S.BOT_LEVELS.testweak; }
+    const ab = room.devTrace.filter((e) => e.t === 'ability' && e.char === 'neve');
+    const pushes = room.devTrace.filter((e) => e.t === 'push');
+    assert(ab.length === 1 && ab[0].ok === true && ab[0].why === 'salvar' && ab[0].err === null &&
+      pushes.length === 2 && pushes.map((e) => e.to.join(',')).join(' ') === '8,6 9,6' && neve.alive === true,
+      `Neve A2 (precision 0.6, RNG adversário 0,99/0,10): executa o plano comprometido sem re-sortear erro — 2 empurrões e sobrevive (${pushes.length} empurrões, alive=${neve.alive})`);
+  }
+  {
     // Segurança: empurrar para um beco que continua na explosão da congelada não salva → sem plano.
     const { room, neve, b, now } = trapRoom();
     wall(room, 9, 5); wall(room, 9, 4);
@@ -3990,6 +4054,87 @@ async function testPrecisionNeveNuke() {
     robo.x = 194.5; robo.cx = 4;
     move(4, 193, 264, 3, now + 90);
     assert(robo.x === 194.5, 'colisão: bomba congelada/Neve também não é atravessada quando a caixa só encosta na casa dela');
+  }
+
+  // --- Fuga sem rota 100% segura (fallback): sem oscilar nem parar na fronteira ---
+  {
+    const mk = () => {
+      const room = S.createRoom('FB' + (++seqRoom), {});
+      room.map = emptyMap();
+      room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+      room.devTrace = [];
+      return room;
+    };
+    const dgAll = (v) => Array.from({ length: S.ROWS }, () => new Float64Array(S.COLS).fill(v));
+    const CC = (c) => (c + 0.5) * T;
+    const pAt = (x, y, ox = 0, oy = 0) => ({ char: 'robo', cx: x, cy: y, x: CC(x) + ox, y: CC(y) + oy, speed: 0 });
+    const now = NOW0 + 1000;
+    // (1) Corredor de duas casas com o mesmo prazo e sem saída: fica parado nas duas.
+    {
+      const room = mk();
+      for (const [x, y] of [[9, 10], [10, 9], [10, 11], [11, 9], [11, 11], [12, 10]]) wall(room, x, y);
+      const dg = dgAll(now + 1500);
+      const fA = S.botFleePath(room, pAt(10, 10), now, dg);
+      const fB = S.botFleePath(room, pAt(11, 10), now, dg);
+      assert(fA.safe === false && fA.cells.length === 0 && fA.firstDir === 0 &&
+        fB.safe === false && fB.cells.length === 0 && fB.firstDir === 0,
+        'fuga (fallback): duas casas vizinhas com o mesmo prazo e sem saída → fica parado nas duas (não oscila A↔B)');
+    }
+    // (2) Curva do corredor: o primeiro passo tem o mesmo prazo da casa atual, mas
+    // abre numa casa melhor — continua andando até ela e para lá.
+    {
+      const room = mk();
+      for (const [x, y] of [[9, 10], [10, 9], [10, 11], [10, 12], [11, 11], [12, 10], [12, 9], [11, 8], [12, 11], [11, 12]]) wall(room, x, y);
+      const dg = dgAll(now + 1500);
+      dg[9][11] = now + 3300;
+      const fA = S.botFleePath(room, pAt(10, 10), now, dg);
+      const fB = S.botFleePath(room, pAt(11, 10), now, dg);
+      const fC = S.botFleePath(room, pAt(11, 9), now, dg);
+      assert(fA.safe === false && fA.firstDir === 4 && fA.cells.length === 1 && fA.cells[0].x === 11 && fA.cells[0].y === 10 &&
+        fB.safe === false && fB.firstDir === 1 && fB.cells.length === 1 && fB.cells[0].x === 11 && fB.cells[0].y === 9 &&
+        fC.safe === false && fC.cells.length === 0 && fC.firstDir === 0,
+        'fuga (fallback): corredor que faz curva rumo a uma casa melhor continua andando (A→B→C) e para em C, sem congelar no primeiro passo empatado');
+    }
+    // (3) Sem direção melhor, termina de centralizar em vez de parar atravessado
+    // na fronteira (a caixa invadindo a casa vizinha que vai queimar).
+    {
+      const room = mk();
+      for (const [x, y] of [[9, 10], [10, 9], [10, 11], [11, 9], [11, 11], [12, 10]]) wall(room, x, y);
+      const dg = dgAll(now + 1500);
+      const f = S.botFleePath(room, pAt(10, 10, 20, 0), now, dg);
+      assert(f.safe === false && f.cells.length === 1 && f.cells[0].x === 10 && f.cells[0].y === 10 && f.firstDir === 3,
+        `fuga (fallback): fora do centro e sem direção melhor, volta ao centro da própria casa (cells=${JSON.stringify(f.cells)}, dir=${f.firstDir})`);
+    }
+    // (4) Beco sem saída como último recurso: é a única casa fora da explosão.
+    {
+      const room = mk();
+      for (const [x, y] of [[10, 7], [12, 7], [10, 8], [12, 8], [10, 9], [12, 9], [10, 10], [12, 10]]) wall(room, x, y);
+      const dg = dgAll(now + 1900);
+      dg[10][11] = now + 3300;
+      const f = S.botFleePath(room, pAt(11, 9), now, dg);
+      assert(f.safe === false && f.firstDir === 2 && f.cells.length === 1 && f.cells[0].x === 11 && f.cells[0].y === 10,
+        `fuga (fallback): beco sem saída com mais prazo é aceito como último recurso quando nenhuma outra direção escapa (cells=${JSON.stringify(f.cells)}, dir=${f.firstDir})`);
+    }
+  }
+
+  // --- Robô Supercharged: imunidade a bombas comuns só até o efeito acabar ---
+  {
+    const { room, enemy } = makeRoom('robo');
+    const now = NOW0 + 1000;
+    put(enemy, 2, 2);
+    room.bombs = []; room.flames = [];
+    S.applySupercharged(room, enemy, 0.5, now);
+    const until = enemy.superchargedUntil;
+    const b1 = addBomb(room, enemy, now - 100, 'default', 5, 5);
+    b1.explodeAt = until - 200; b1.range = 1;
+    const b2 = addBomb(room, enemy, now - 100, 'default', 9, 9);
+    b2.explodeAt = until + 1000; b2.range = 1;
+    const b3 = addBomb(room, enemy, now - 100, 'default', 3, 3);
+    b3.explodeAt = until; b3.range = 1;
+    const dg = S.dangerMap(room, null, now, enemy);
+    assert(until > now + 500 && S.isSupercharged(enemy, until - 200) && !S.isSupercharged(enemy, until) &&
+      dg[5][5] === Infinity && dg[9][9] === until + 1000 && dg[3][3] === until,
+      `Robô Supercharged: bomba comum explodindo depois do fim do efeito (ou exatamente no fim) continua sendo perigo no dangerMap; só a que explode antes é ignorada (${dg[5][5]}, ${dg[9][9] - now}, ${dg[3][3] - now} vs until=${until - now})`);
   }
 
   // --- /healthz: precisão efetiva + override ARENA_BOT_PRECISION (clamp/inválido) ---
@@ -6278,9 +6423,9 @@ async function testV18ReleaseUnlock() {
   try {
     const health = await waitHealth(BASE3, 8000);
     assert(
-      health.version === '1.8.1' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
+      health.version === '1.9.0' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
         health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
-      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.8.1 e os dois mapas'
+      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.9.0 e os dois mapas'
     );
     const mapsRes = await fetch(BASE3 + '/api/maps');
     const mapsJson = await mapsRes.json();
@@ -6339,8 +6484,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=55/.test(htmlText) && /game\.js\?v=55/.test(htmlText), 'assets do HTML usam cache-busting ?v=55 (v1.8.1)');
-    assert(/id="versionTag"[^>]*>v1\.8\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.8.1');
+    assert(/style\.css\?v=63/.test(htmlText) && /game\.js\?v=63/.test(htmlText), 'assets do HTML usam cache-busting ?v=63 (v1.9.0)');
+    assert(/id="versionTag"[^>]*>v1\.9\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.9.0');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -6421,7 +6566,7 @@ async function main() {
       'v1.5.1.1: o rótulo abaixo do botão de habilidade mostra "E habilidade"'
     );
     assert(
-      /<span class="bomb-hint"><kbd>Espaço<\/kbd> plantar bomba<\/span>/.test(htmlText) &&
+      /<span class="bomb-hint"(?: id="bombHint")?><kbd>Espaço<\/kbd> plantar bomba<\/span>/.test(htmlText) &&
         !/class="bomb-hint"[^>]*>(?:(?!<\/span>)[\s\S])*<kbd>E<\/kbd>/.test(htmlText),
       'v1.5.1.1: a dica do botão de bomba não repete "E habilidade" (sem duplicata nos botões de ação)'
     );
@@ -6442,8 +6587,8 @@ async function main() {
     );
     assert(
       /Cada acúmulo é limitado a <b>3×<\/b>/.test(htmlText) && /o HUD não mostra mais indicadores de power-ups/.test(htmlText) &&
-        /O apelido do jogador local não flutua sobre o mapa/.test(htmlText) && /os bots aparecem com o próprio apelido/.test(htmlText),
-      'v1.5.0/v1.6.2: ajuda explica o teto de 3× nos acúmulos, o HUD sem indicadores de power-ups, o apelido do local oculto e o nick dos bots visível'
+        /O apelido de todos os jogadores \(humanos e bots\) aparece sobre a peça durante a partida/.test(htmlText) && /nomes longos truncados/.test(htmlText) && /seta acima indica o jogador local/.test(htmlText),
+      'v1.5.0/v1.6.2/v1.8.1: ajuda explica o teto de 3× nos acúmulos, o HUD sem indicadores de power-ups e o apelido de todos os jogadores (humanos e bots) visível sobre a peça, truncado e com seta do local'
     );
     assert(
       /engrenagem <b>⚙<\/b> no canto superior direito abre as configurações de áudio/.test(htmlText) &&
@@ -6467,18 +6612,18 @@ async function main() {
     }
     // v1.5.2: artes (128×128) e ícones (64×64) dos bots Boneco de Neve e Maga
     // em todas as dificuldades, além da arte PNG da bomba nuclear.
-    for (const ch of ['neve', 'maga']) {
+    for (const ch of ['neve', 'maga', 'lancador']) {
       for (const lv of ['facil', 'medio', 'dificil']) {
         const artRes = await fetch(BASE + `/bots/${ch}-${lv}.svg`);
         const artBody = await artRes.text();
         const artOk = artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') &&
-          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Boneco de Neve|Maga)"/.test(artBody) &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Boneco de Neve|Maga|Lançador)"/.test(artBody) &&
           !/<script|<image|href="http|xlink:href/.test(artBody);
         assert(artOk, `v1.5.2: arte do bot ${ch} ${lv} é SVG 128×128 autocontido e com aria-label`);
         const icoRes = await fetch(BASE + `/bots/icons/${ch}-${lv}.svg`);
         const icoBody = await icoRes.text();
         const icoOk = icoRes.ok && /image\/svg\+xml/.test(icoRes.headers.get('content-type') || '') &&
-          /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Boneco de Neve|da Maga) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
+          /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Boneco de Neve|da Maga|do Lançador) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
           !/<script|<image|href="http|xlink:href/.test(icoBody);
         assert(icoOk, `v1.5.2: ícone do bot ${ch} ${lv} é SVG 64×64 autocontido e com aria-label`);
       }
@@ -6490,7 +6635,28 @@ async function main() {
         nukeImgBody.slice(1, 4).toString() === 'PNG' && nukeImgBody.readUInt32BE(16) === 1254 && nukeImgBody.readUInt32BE(20) === 1254,
       'v1.5.2: arte da bomba nuclear (Bomba Atômica.png, 1254×1254) é servida em /bombs/bomba-atomica.png'
     );
-    for (const ch of ['robo', 'neve', 'maga']) {
+    // v1.9.0: granada personalizada do Lançador e spritesheet da explosão própria.
+    {
+      const grenadeRes = await fetch(BASE + '/bombs/lancador-granada.svg');
+      const grenadeBody = await grenadeRes.text();
+      assert(
+        grenadeRes.ok && /image\/svg\+xml/.test(grenadeRes.headers.get('content-type') || '') &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(grenadeBody) &&
+          /<svg[\s\S]*<\/svg>/.test(grenadeBody) &&
+          !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(grenadeBody),
+        'v1.9.0: granada do Lançador é servida como SVG 128×128 autocontido em /bombs/lancador-granada.svg'
+      );
+      const blastRes = await fetch(BASE + '/assets/fx/lancador-blast-sheet.svg');
+      const blastBody = await blastRes.text();
+      assert(
+        blastRes.ok && /image\/svg\+xml/.test(blastRes.headers.get('content-type') || '') &&
+          /<svg[^>]*width="1024"[^>]*height="128"[^>]*viewBox="0 0 1024 128"/.test(blastBody) &&
+          /<svg[\s\S]*<\/svg>/.test(blastBody) &&
+          !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(blastBody),
+        'v1.9.0: spritesheet da explosão do Lançador é servido como SVG 1024×128 (8 quadros 128×128) autocontido em /assets/fx/lancador-blast-sheet.svg'
+      );
+    }
+    for (const ch of ['robo', 'neve', 'maga', 'lancador']) {
       const artRes = await fetch(BASE + `/chars/${ch}.svg`);
       const body = await artRes.text();
       assert(
@@ -6767,7 +6933,7 @@ async function main() {
     assert(
       /if \(b\.kind === 'nuke'\) continue; \/\/ NUKE é imune ao congelamento/.test(serverSource) &&
         /code: 'NUKE_IMMUNE', msg: 'Não dá para congelar a bomba nuclear\.'/.test(serverSource) &&
-        /function botBombEligibleToFreeze\(b, now\) \{\s*\n\s*return !!b && !b\.exploding && !\(b\.frozenUntil > now\) && b\.kind !== 'nuke'/.test(serverSource) &&
+        /function botBombEligibleToFreeze\(b, now\) \{\s*\n\s*return !!b && !b\.exploding && !b\.heldBy && !b\.flying && !\(b\.frozenUntil > now\) && b\.kind !== 'nuke'/.test(serverSource) &&
         /abilityDenied/.test(gameJsText) && /msg && msg\.msg\) toast\(msg\.msg, 2200\)/.test(gameJsText),
       'nerfe NUKE: useAbility recusa NUKE_IMMUNE sem congelar/recarregar, nearbyBomb pula NUKE, a IA nunca seleciona NUKE e o cliente mostra o aviso existente'
     );
@@ -6867,18 +7033,18 @@ async function main() {
     // v1.5.2: arte/ícones próprios dos bots por personagem × dificuldade
     // v1.5.2.4: canvas usa sprites de arena sem fundo de card; lobby/HUD mantêm os ícones
     assert(
-      /const BOT_CHAR_IDS = \['robo', 'neve', 'maga'\]/.test(gameJsText) &&
-        /arts: \{\s*robo: 'bots\/arena\/robo-facil\.svg',\s*neve: 'bots\/arena\/neve-facil\.svg',\s*maga: 'bots\/arena\/maga-facil\.svg',?\s*\}/.test(gameJsText) &&
-        /arts: \{\s*robo: 'bots\/arena\/robo-medio\.svg',\s*neve: 'bots\/arena\/neve-medio\.svg',\s*maga: 'bots\/arena\/maga-medio\.svg',?\s*\}/.test(gameJsText) &&
-        /arts: \{\s*robo: 'bots\/arena\/robo-dificil\.svg',\s*neve: 'bots\/arena\/neve-dificil\.svg',\s*maga: 'bots\/arena\/maga-dificil\.svg',?\s*\}/.test(gameJsText) &&
-        /icons: \{ robo: 'bots\/bot-facil\.svg', neve: 'bots\/icons\/neve-facil\.svg', maga: 'bots\/icons\/maga-facil\.svg' \}/.test(gameJsText) &&
-        /icons: \{ robo: 'bots\/bot-medio\.svg', neve: 'bots\/icons\/neve-medio\.svg', maga: 'bots\/icons\/maga-medio\.svg' \}/.test(gameJsText) &&
-        /icons: \{ robo: 'bots\/bot-dificil\.svg', neve: 'bots\/icons\/neve-dificil\.svg', maga: 'bots\/icons\/maga-dificil\.svg' \}/.test(gameJsText) &&
+      /const BOT_CHAR_IDS = \['robo', 'neve', 'maga', 'lancador'\]/.test(gameJsText) &&
+        /arts: \{[\s\S]*?robo: 'bots\/arena\/robo-facil\.svg',[\s\S]*?neve: 'bots\/arena\/neve-facil\.svg',[\s\S]*?maga: 'bots\/arena\/maga-facil\.svg',[\s\S]*?lancador: 'bots\/arena\/lancador-facil\.svg',/.test(gameJsText) &&
+        /arts: \{[\s\S]*?robo: 'bots\/arena\/robo-medio\.svg',[\s\S]*?neve: 'bots\/arena\/neve-medio\.svg',[\s\S]*?maga: 'bots\/arena\/maga-medio\.svg',[\s\S]*?lancador: 'bots\/arena\/lancador-medio\.svg',/.test(gameJsText) &&
+        /arts: \{[\s\S]*?robo: 'bots\/arena\/robo-dificil\.svg',[\s\S]*?neve: 'bots\/arena\/neve-dificil\.svg',[\s\S]*?maga: 'bots\/arena\/maga-dificil\.svg',[\s\S]*?lancador: 'bots\/arena\/lancador-dificil\.svg',/.test(gameJsText) &&
+        /icons: \{[\s\S]*?robo: 'bots\/bot-facil\.svg', neve: 'bots\/icons\/neve-facil\.svg',[\s\S]*?maga: 'bots\/icons\/maga-facil\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-facil\.svg',/.test(gameJsText) &&
+        /icons: \{[\s\S]*?robo: 'bots\/bot-medio\.svg', neve: 'bots\/icons\/neve-medio\.svg',[\s\S]*?maga: 'bots\/icons\/maga-medio\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-medio\.svg',/.test(gameJsText) &&
+        /icons: \{[\s\S]*?robo: 'bots\/bot-dificil\.svg', neve: 'bots\/icons\/neve-dificil\.svg',[\s\S]*?maga: 'bots\/icons\/maga-dificil\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-dificil\.svg',/.test(gameJsText) &&
         /const botArtUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.arts\[botCharKey\(ch\)\]/.test(gameJsText) &&
         /const botIconUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.icons\[botCharKey\(ch\)\]/.test(gameJsText),
       'v1.5.2.4: BOT_LEVELS usa sprites sem fundo (bots/arena/*.svg) no canvas e mantém os ícones do lobby/HUD (bots/ e bots/icons/)'
     );
-    for (const ch of ['robo', 'neve', 'maga']) {
+    for (const ch of ['robo', 'neve', 'maga', 'lancador']) {
       for (const lv of ['facil', 'medio', 'dificil']) {
         const arenaRes = await fetch(BASE + `/bots/arena/${ch}-${lv}.svg`);
         const arenaBody = await arenaRes.text();
@@ -7340,8 +7506,8 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js\?v=55"><\/script>\s*<script src="\/shared\/maps\.js\?v=55"><\/script>\s*<script src="update-log\.js\?v=55"><\/script>\s*<script src="game\.js\?v=55">/.test(htmlText),
-      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=55) antes de game.js'
+        /<script src="\/shared\/rules\.js\?v=63"><\/script>\s*<script src="\/shared\/maps\.js\?v=63"><\/script>\s*<script src="update-log\.js\?v=63"><\/script>\s*<script src="game\.js\?v=63">/.test(htmlText),
+      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=63) antes de game.js'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
@@ -7590,9 +7756,54 @@ async function main() {
       /if \(shieldLeft > 0\) drawShieldBubble\(x, by, now, shieldLeft\)/.test(gameJsText) &&
         !/shieldLeft > 0 && !p\.bot/.test(gameJsText) &&
         /const BOT_ART_FIT = \{/.test(gameJsText) && !/ctx\.shadowBlur = 9/.test(gameJsText) &&
-        /p\.bot && p\.name/.test(gameJsText) && /strokeText\(String\(p\.name\), x, ny\)/.test(gameJsText),
-      'v1.6.2: escudo com bolha também para bots Robô; arte dos bots no porte do jogador (robo 48, neve 56, maga 66) sem shadowBlur/halo colorido; apelido dos bots desenhado sobre a peça'
+        !/p\.bot && p\.name/.test(gameJsText) && /if \(nameNy != null && nameX != null\)/.test(gameJsText) &&
+        /strokeText\(label\.text, nameX, nameNy\)/.test(gameJsText) && /fillText\(label\.text, nameX, nameNy\)/.test(gameJsText),
+      'v1.6.2/v1.8.1: escudo com bolha também para bots Robô; arte dos bots no porte do jogador (robo 48, neve 56, maga 66) sem shadowBlur/halo colorido; apelido de TODOS os jogadores (humanos e bots) desenhado sobre a peça (sem gate p.bot)'
     );
+    // v1.8.1: apelido de todos os jogadores na arena (humanos e bots), com
+    // fonte/estilo únicos, sanitização, truncamento com reticências cacheado,
+    // prioridade do jogador local e desvio/omissão em sobreposição.
+    {
+      const mCleanNick = gameJsText.match(/function cleanNick\(raw\) \{[\s\S]*?\n  \}/);
+      let cleanNickFn = null;
+      try { cleanNickFn = mCleanNick ? new Function('return (' + mCleanNick[0] + ')')() : null; } catch (_) { cleanNickFn = null; }
+      assert(
+        !!cleanNickFn &&
+          cleanNickFn('  A   B  ') === 'A B' &&
+          cleanNickFn('<b>Ana</b>\u0000\n Silva') === 'bAna/b Silva' &&
+          cleanNickFn(null) === '' &&
+          /const NICK_FONT = '800 10px Nunito, system-ui, sans-serif'/.test(gameJsText) &&
+          /const NICK_MAX_W = 82/.test(gameJsText) && /const NICK_LINE_H = 12/.test(gameJsText) &&
+          /const BOT_NAME_OFFSET = \{ robo: 34, neve: 37, maga: 47, lancador: 39 \}/.test(gameJsText) &&
+          /const nickCache = new Map\(\)/.test(gameJsText) &&
+          /function nickLabel\(raw\) \{/.test(gameJsText) &&
+          /const hit = nickCache\.get\(key\);/.test(gameJsText) && /if \(hit\) return hit;/.test(gameJsText) &&
+          /if \(w > NICK_MAX_W\) \{/.test(gameJsText) && /const ell = '…';/.test(gameJsText) &&
+          /text = clean\.slice\(0, lo\)\.trimEnd\(\) \+ ell;/.test(gameJsText) &&
+          /if \(nickCache\.size >= 64\) nickCache\.clear\(\);/.test(gameJsText) &&
+          /ctx\.font = NICK_FONT;/.test(gameJsText) &&
+          /function layoutNickPlates\(entries\) \{/.test(gameJsText) &&
+          /const order = entries\.slice\(\)\.sort\(\(a, b\) => \(Number\(b\.isMe\) - Number\(a\.isMe\)\) \|\| \(\(a\.p\.slot \|\| 0\) - \(b\.p\.slot \|\| 0\)\)\);/.test(gameJsText) &&
+          /function nickOverlaps\(placed, x, ny, w\) \{/.test(gameJsText) &&
+          /Math\.abs\(r\.ny - ny\) < NICK_LINE_H/.test(gameJsText) &&
+          /for \(let tries = 0; tries < 2; tries\+\+\) \{\s*if \(!nickOverlaps\(placed, nx, ny, label\.w\)\) \{ ok = true; break; \}\s*ny = Math\.max\(11, ny - NICK_LINE_H\);/.test(gameJsText) &&
+          /if \(!ok\) continue;/.test(gameJsText) &&
+          /const nx = Math\.max\(label\.w \/ 2 \+ 3, Math\.min\(W - label\.w \/ 2 - 3, e\.x\)\);/.test(gameJsText) &&
+          /if \(!p\.inRound \|\| !p\.alive\) \{/.test(gameJsText) &&
+          /entries\.push\(\{ p, x: L\.x, y: L\.y, moving: L\.moving, frac: L\.walk \/ TILE, dir: L\.dir \|\| p\.dir, isMe: true \}\);/.test(gameJsText) &&
+          /entries\.push\(\{ p, x: r\.x, y: r\.y, moving, frac: r\.walk \/ TILE, dir: undefined, isMe: false \}\);/.test(gameJsText) &&
+          /layoutNickPlates\(entries\);/.test(gameJsText) &&
+          /const nickBase = nameNy != null \? nameNy : Math\.max\(11, by - \(BOT_NAME_OFFSET\[pchar\] \|\| 34\)\);/.test(gameJsText) &&
+          /const ay = Math\.max\(4, nickBase - 20\) \+ Math\.sin\(now \* 0\.006\) \* 2;/.test(gameJsText),
+        'v1.8.1: apelido de todos os jogadores (humanos e bots) desenhado sobre a peça com fonte/contorno únicos (NICK_FONT), sanitização sem <>/controle, truncamento com reticências em NICK_MAX_W cacheado em nickCache (sem medir por quadro), prioridade do jogador local + desvio de 12 px/omissão em sobreposição (layoutNickPlates/nickOverlaps), clamp horizontal no canvas, somente vivos/em rodada (inRound/alive) e seta do local acima do apelido'
+      );
+      const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+      assert(
+        /name: p\.name,\s*color: p\.color,\s*char: p\.char \|\| 'robo',\s*bot: p\.isBot,/.test(serverSrc) &&
+          /const p = makePlayer\(room, \{ id, name: 'Bot ' \+ base, slot, isBot: true/.test(serverSrc),
+        'v1.8.1: snapshot do servidor já envia name para todos os jogadores (humanos e bots, incluindo "Bot " + base); a causa raiz era só o gate p.bot no cliente'
+      );
+    }
     // v1.8.0 (fix): a bolha do Campo de Força só aparece para o Robô com
     // escudo ativo e com elapsed >= 0; sem isso, now < S.snapAt (timestamp do
     // rAF anterior à chegada do snapshot) virava shieldLeft > 0 para todos e
@@ -7623,8 +7834,8 @@ async function main() {
       /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
         /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
         /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
-        /style\.css\?v=55/.test(htmlText) && /game\.js\?v=55/.test(htmlText) && /shared\/rules\.js\?v=55/.test(htmlText) && /shared\/maps\.js\?v=55/.test(htmlText),
-      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=55)'
+        /style\.css\?v=63/.test(htmlText) && /game\.js\?v=63/.test(htmlText) && /shared\/rules\.js\?v=63/.test(htmlText) && /shared\/maps\.js\?v=63/.test(htmlText),
+      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=63)'
     );
     assert(
       /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
@@ -7632,7 +7843,7 @@ async function main() {
       'v1.6.2 (organização): camadas fecháveis com Esc em uma única tabela (ESC_LAYERS + closeTopEscLayer), fechando só a camada do topo'
     );
     assert(
-      /id="helpModal"[\s\S]*?id="updateLog"[\s\S]*?Update log — V1\.8[\s\S]*?<\/ul>\s*<div class="update-log-history hidden" id="updateLogHistory">[\s\S]*?<\/div>\s*<\/div>\s*<div class="help-grid">/.test(htmlText) &&
+      /id="helpModal"[\s\S]*?id="updateLog"[\s\S]*?Update log — V1\.9[\s\S]*?<\/ul>\s*<div class="update-log-history hidden" id="updateLogHistory">[\s\S]*?<\/div>\s*<\/div>\s*<div class="help-grid">/.test(htmlText) &&
         /\.update-log\s*\{/.test(cssText) && /\.update-log-title\s*\{/.test(cssText) &&
         /\.map-opt\.locked,\s*\.map-opt\.locked:hover\s*\{/.test(cssText) &&
         /\.map-opt-thumb\.locked img\s*\{[\s\S]*?filter:\s*blur\(4px\)/.test(cssText) &&
@@ -8072,6 +8283,7 @@ async function main() {
       ['21', testV18VoltaicBolt],
       ['22', testV18ReleaseUnlock],
       ['23', testV2ThiefButterfly],
+      ['24', testV19Lancador],
     ];
     for (const [name, fn] of tests) {
       if (!only.length || only.includes(name)) await fn();
@@ -8327,7 +8539,12 @@ async function testV2ThiefButterfly() {
         /const dropNow = trapRun \|\| trapDeadline/.test(arenaEventsSrc) &&
         /item\.trap && !force && thiefTrapScore\(room, ev, th, item, cell, now\) <= 0/.test(arenaEventsSrc) &&
         /function thiefPlayerIdle\(p, now\)/.test(arenaEventsSrc) &&
-        /function thiefEscapeSteps\(room, ev, blastSet, sx, sy\)/.test(arenaEventsSrc) &&
+        /function thiefEscapeSteps\(room, ev, blastSet, sx, sy, blockKey\)/.test(arenaEventsSrc) &&
+        /if \(blockKey && blockKey !== startK\) blocked\.add\(blockKey\);/.test(arenaEventsSrc) &&
+        /function thiefPlayerImmuneToDrop\(p, item, boomAt\)/.test(arenaEventsSrc) &&
+        /stealCell: \{ x: bomb\.x, y: bomb\.y \}/.test(arenaEventsSrc) &&
+        /const noSteal = cands\.filter\(\(c\) => !c\.steal\);/.test(arenaEventsSrc) &&
+        /const harmless = pool0\.filter\(\(c\) => c\.cover === 0\);/.test(arenaEventsSrc) &&
         /THIEF_TRAP_IDLE_BONUS/.test(arenaEventsSrc) && /THIEF_TRAP_KILL_BONUS/.test(arenaEventsSrc) &&
         /function pickBoltTarget\(room\)/.test(arenaEventsSrc) && /if \(ev && ev\.hard && room\.map\)/.test(arenaEventsSrc) &&
         /difficulty: ev\.difficulty \|\| 'normal'/.test(arenaEventsSrc) && /hard,/.test(arenaEventsSrc),
@@ -9005,6 +9222,7 @@ async function testV2ThiefButterfly() {
       let diveAt = 0, stealAt = 0, dropAt = 0, fuseLeftAtSteal = 0, dropCell = null;
       let bombMissing = false, slotFreed = false, carrySnapOk = false, stealBeforeBang = false;
       let dropClean = false, blastOutAtEnd = false, diedAfterDrop = false, sawFleeAfterDrop = false;
+      let dropHitsH1 = true, dropIsStealCell = true;
       let dropPhysical = false, dropJump = Infinity, dropPrevDist = Infinity, dropSnapCarry = false;
       const carryPath = [];
       const phases = new Set();
@@ -9051,6 +9269,19 @@ async function testV2ThiefButterfly() {
         if (fxDrop && !dropClean) {
           dropClean = preDropFree && room.map[dropCell.y][dropCell.x] === S.T_EMPTY &&
             dropCell.x >= 1 && dropCell.x <= 13 && dropCell.y >= 1 && dropCell.y <= 11;
+          // Campo aberto: h1 fica parado em (7,6) a rodada toda; a explosão da
+          // largada não pode acertar h1 nem ser na casa onde ele plantou (7,6).
+          const b0 = new Set([dropCell.x + ',' + dropCell.y]);
+          for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const x = dropCell.x + d[0], y = dropCell.y + d[1];
+            if (x < 0 || y < 0 || x >= S.COLS || y >= S.ROWS) continue;
+            const tile = room.map[y][x];
+            if (tile === S.T_WALL) continue;
+            b0.add(x + ',' + y);
+            if (tile === S.T_BRICK) continue;
+          }
+          dropHitsH1 = b0.has(h1.cx + ',' + h1.cy);
+          dropIsStealCell = dropCell.x === 7 && dropCell.y === 6;
         }
         if (th.phase === 'carry') {
           if (!room.bombs.includes(bomb) && room.bombs.length === 0) bombMissing = true;
@@ -9095,8 +9326,10 @@ async function testV2ThiefButterfly() {
           bomb.ex === (dropCell.x + 0.5) * T && bomb.ey === (dropCell.y + 0.5) * T &&
           bomb.thiefDetached === true && ev.thief.steals === 1 && ev.thief.drops === 1 &&
           Math.abs((bomb.explodeAt - (NOW0 + dropAt)) - fuseLeftAtSteal) <= 60 &&
-          dropAt - stealAt >= 50 && dropAt - stealAt <= fxSteal.carryMs + 100 && fxSteal.carryMs <= 6500 + 1e-6,
-        'largada: casa T_EMPTY livre dentro dos limites atuais, fora de bomba/power-up/jogador; bomba volta ao tabuleiro com o dono original (slot não desconta de novo) e pavio pausado/retomado; com a IA de armadilha do normal a borboleta pode largar antes de esgotar o carregamento (4–9 s; rng 0,5 → 6500 ms), atacando a casa que cobre o jogador'
+          dropAt - stealAt >= fxSteal.carryMs + RULES.THIEF_TRAP_WINDOW_MS - 60 &&
+          dropAt - stealAt <= fxSteal.carryMs + RULES.THIEF_TRAP_WINDOW_MS + 6000 &&
+          fxSteal.carryMs <= 6500 + 1e-6 && !dropHitsH1 && !dropIsStealCell,
+        'largada: casa T_EMPTY livre dentro dos limites atuais, fora de bomba/power-up/jogador; bomba volta ao tabuleiro com o dono original (slot não desconta de novo) e pavio pausado/retomado; em campo aberto (jogador parado, mas com fuga possível) NÃO há armadilha letal: a borboleta espera o carregamento (4–9 s; rng 0,5 → 6500 ms) + janela de armadilha e leva a bomba para longe — nunca de volta na casa do plantio (7,6) e sem cobrir o jogador'
       );
       assert(
         dropPhysical && dropSnapCarry && carryPath.length >= 3,
@@ -9407,8 +9640,9 @@ async function testV2ThiefButterfly() {
           Math.abs(margin - RULES.THIEF_ROUND_END_MARGIN_MS) <= 60 &&
           dropT - stealT >= RULES.THIEF_MIN_CARRY_MS - 1 && dropT - stealT < RULES.THIEF_CARRY_MAX_MS &&
           ev.thief.drops === 1 && ev.thief.bomb === null &&
+          !(fxDrop.x === fxSteal.x && fxDrop.y === fxSteal.y) &&
           bomb.explodeAt > NOW0 + dropT + 100 && bomb.explodeAt - (NOW0 + dropT) <= fuseLeftAtSteal + 60,
-        'fim de rodada: antecipa a largada para T − margem (1,5 s), respeitando o carregamento mínimo (250 ms), zera o inventário e retoma o pavio restante'
+        'fim de rodada: antecipa a largada para T − margem (1,5 s), respeitando o carregamento mínimo (250 ms), zera o inventário, retoma o pavio restante e não devolve a bomba na casa do plantio (escolhe outra casa livre)'
       );
       assert(
         dropPhysical,
@@ -10130,10 +10364,16 @@ async function testV2ThiefButterfly() {
         }
         return set;
       };
+      // Armadilha LETAL nos dois modos: h1 num beco sem saída (casa (7,6) com
+      // paredes em (6,6), (8,6) e (7,5); única saída (7,7)). A única casa que
+      // mata é a saída (7,7): a explosão cobre h1 e a própria bomba bloqueia
+      // a fuga. A borboleta marca item.trap, voa em passo de fuga
+      // (THIEF_FLEE_SPEED) e solta fisicamente antes do dropAt sorteado.
       const runFlow = (difficulty) => {
         rngQ.length = 0;
         const { room, h1, h2 } = mkRoom({ difficulty, plan: [{ at: 1000 }], idx: 2 });
         place(h2, 1, 1);
+        room.map[6][6] = S.T_WALL; room.map[6][8] = S.T_WALL; room.map[5][7] = S.T_WALL;
         const ev = room.events;
         const th = ev.thief;
         const res = {
@@ -10189,29 +10429,33 @@ async function testV2ThiefButterfly() {
       const normEarly = normRes.dropNow != null && normRes.dropAtSteal != null && normRes.dropNow < normRes.dropAtSteal;
       assert(
         hardRes.hardFlag === true && hardRes.diff === 'hard' && hardRes.sawTrap && hardRes.trapCell && hardRes.dropFx &&
-          hardRes.dropCell.x === hardRes.trapCell.x && hardRes.dropCell.y === hardRes.trapCell.y &&
-          hardRes.dropCoverH1 && hardEarly && hardRes.dropPhys && hardRes.dropStep <= RULES.THIEF_SPEED * 50 + 0.6 &&
+          hardRes.trapCell.x === 7 && hardRes.trapCell.y === 7 &&
+          hardRes.dropCell.x === 7 && hardRes.dropCell.y === 7 &&
+          hardRes.dropCoverH1 && hardEarly && hardRes.dropPhys && hardRes.dropStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 &&
           hardRes.thiefSafeAfter,
-        'borboleta modo difícil: escolhe casa de armadilha (item.trap) cuja explosão cobre o alvo h1 em (7,6), voa em cruzeiro (THIEF_SPEED) e solta fisicamente (≤ THIEF_DROP_R, sem teleporte) antes do dropAt sorteado; depois escapa da própria bomba — ' +
+        'borboleta modo difícil (armadilha letal): com h1 num beco sem saída, marca item.trap na saída (7,7) — a explosão cobre h1 e a bomba bloqueia a única fuga —, voa em passo de fuga (≤ THIEF_FLEE_SPEED) e solta fisicamente (≤ THIEF_DROP_R, sem teleporte) antes do dropAt sorteado; depois escapa da própria bomba — ' +
           JSON.stringify({ dropCell: hardRes.dropCell, trapCell: hardRes.trapCell, dropEm: hardRes.dropAtSteal - hardRes.dropNow, step: hardRes.dropStep, cover: hardRes.dropCoverH1, phys: hardRes.dropPhys, safe: hardRes.thiefSafeAfter })
       );
       assert(
         normRes.hardFlag === false && normRes.diff === 'normal' && normRes.sawTrap && normRes.trapCell && normRes.dropFx &&
-          normRes.dropCell.x === normRes.trapCell.x && normRes.dropCell.y === normRes.trapCell.y &&
+          normRes.trapCell.x === 7 && normRes.trapCell.y === 7 &&
+          normRes.dropCell.x === 7 && normRes.dropCell.y === 7 &&
           normRes.dropCoverH1 && normEarly && normRes.dropPhys && normRes.dropStep <= RULES.THIEF_FLEE_SPEED * 50 + 0.6 &&
           normRes.thiefSafeAfter,
-        'v1.8.1 borboleta modo normal (mesmo cenário/RNG): usa a mesma inteligência de armadilha do difícil — marca item.trap numa casa cuja explosão cobre o alvo h1, voa e solta fisicamente (≤ THIEF_DROP_R, sem teleporte) antes do dropAt sorteado e escapa da própria bomba — ' +
+        'borboleta modo normal (mesma IA de armadilha letal do difícil): marca item.trap na saída (7,7) do beco, cuja explosão cobre h1 e bloqueia a fuga, solta fisicamente (≤ THIEF_DROP_R, sem teleporte) antes do dropAt sorteado e escapa da própria bomba — ' +
           JSON.stringify({ dropCell: normRes.dropCell, trapCell: normRes.trapCell, dropEm: normRes.dropAtSteal - normRes.dropNow, step: normRes.dropStep, cover: normRes.dropCoverH1, phys: normRes.dropPhys, safe: normRes.thiefSafeAfter })
       );
     }
 
-    // D6b) v1.8.1: IA de armadilha mais certeira (nos dois modos) — bônus para
-    // jogador "moscando" (parado há THIEF_TRAP_IDLE_MS) e para jogador sem
-    // fuga antes do pavio (passos de fuga × passo + reação > fuseLeft).
-    // Cenário: alvo h1 em (4,6) sempre "andando"; h2 em (11,6), longe:
-    //  · h2 parado → casa que cobre h2 (100+25+80=205) vence a do alvo h1 (100+60+25=185);
-    //  · h2 andando → a do alvo h1 (185) vence a de h2 (125);
-    //  · h2 andando e lento (passo alto, sem fuga) → casa que cobre h2 (125+120=245) volta a vencer.
+    // D6b) IA de armadilha LETAL (nos dois modos): só pontua/ataca cedo a casa
+    // que realmente mata (o jogador não tem fuga antes do pavio):
+    //  · alvo lento/atordoado em campo aberto: 1 passo + reação + atordoamento
+    //    > fuseLeft → armadilha letal numa casa vizinha que cobre h1;
+    //  · alvo imune (Robô Supercharged ou Campo de Força ativo): a explosão
+    //    não mata → não há armadilha (não devolve a bomba nos pés dele: o
+    //    descarte vai para longe, sem cobrir ninguém);
+    //  · vítima que não é o alvo (h2 atordoado, longe): a borboleta voa até a
+    //    casa que mata h2 e solta cedo mesmo assim.
     {
       const probeBlast = (room, x, y, range) => {
         const set = new Set([x + ',' + y]);
@@ -10227,37 +10471,49 @@ async function testV2ThiefButterfly() {
         }
         return set;
       };
-      const runSmart = (difficulty, mode) => {
+      // runLethal(difficulty, mode):
+      //  'stun'   → h1 em (7,6) atordoado (depois de plantar; qualquer casa
+      //             vizinha que cobre h1 vira armadilha letal);
+      //  'immune' → h1 (Robô Supercharged) num beco sem saída: imune a bomba
+      //             comum, então não há armadilha; descarte longe, sem cobrir;
+      //  'shield' → h1 com Campo de Força ativo num beco: idem;
+      //  'other'  → alvo h1 Robô Supercharged em (4,6) e h2 atordoado em
+      //             (10,6): a armadilha letal é na casa que mata h2.
+      const runLethal = (difficulty, mode) => {
         rngQ.length = 0;
         const { room, h1, h2 } = mkRoom({ difficulty, plan: [{ at: 1000 }], idx: 2 });
-        place(h1, 4, 6);
-        place(h2, 11, 6);
-        h1.lastMoveAt = NOW0;
-        h2.lastMoveAt = mode === 'idle' ? NOW0 - 2000 : NOW0;
+        place(h2, 1, 1);
         const ev = room.events;
         const th = ev.thief;
+        if (mode === 'immune' || mode === 'shield') {
+          // beco sem saída em volta de h1 (7,6): única saída (7,7)
+          room.map[6][6] = S.T_WALL; room.map[6][8] = S.T_WALL; room.map[5][7] = S.T_WALL;
+          if (mode === 'immune') { h1.char = 'robo'; h1.superchargedUntil = NOW0 + 200000; }
+          else { h1.shieldUntil = NOW0 + 200000; h1.shieldUsed = false; }
+        } else if (mode === 'other') {
+          place(h1, 4, 6);
+          h1.char = 'robo'; h1.superchargedUntil = NOW0 + 200000;
+          place(h2, 10, 6);
+        }
         const res = {
-          hardFlag: ev.hard, trapSeen: false, trapCell: null, dropCell: null, dropAtStolen: null, dropEm: null,
-          coverH1: false, coverH2: false, dropPhys: false, stepAtPick: null,
+          hardFlag: ev.hard, trapSeen: false, trapCell: null, dropCell: null, dropAtSteal: null, dropEm: null,
+          dropPhys: false, coverH1: false, coverH2: false, sawDrop: false,
         };
-        let bomb = null;
+        let bomb = null, stolen = false;
         for (let t = 0; t <= 60000; t += 50) {
           const now = NOW0 + t;
           if (t === 1000) rngQ.push(0); // alvo = h1
-          h1.lastMoveAt = now; // h1 sempre "andando" (não conta como moscando)
-          if (mode !== 'idle') h2.lastMoveAt = now; // h2 andando
-          if (mode === 'kill' && th.phase === 'carry' && th.bomb && h2.stepMs === 300) {
-            // passo alto o bastante para não sair da explosão antes do pavio acabar
-            h2.stepMs = Math.ceil(th.bomb.fuseLeft - RULES.THIEF_TRAP_REACT_MS + 60);
-            res.stepAtPick = h2.stepMs;
-          }
-          if (!bomb && th.phase === 'hunt' && th.targetId === 'h1' && Math.hypot(th.x - 4.5 * T, th.y - 6.5 * T) <= 150) {
+          const tx = mode === 'other' ? 4.5 * T : 7.5 * T;
+          const ty = 6.5 * T;
+          if (!bomb && th.phase === 'hunt' && th.targetId === 'h1' && Math.hypot(th.x - tx, th.y - ty) <= 150) {
             S.placeBomb(room, h1, now, 1);
             bomb = room.bombs[0];
             bomb.explodeAt = now + 2200;
+            if (mode === 'stun') h1.stunUntil = now + 200000;
+            if (mode === 'other') h2.stunUntil = now + 200000;
           }
           if (th.phase === 'carry' && th.bomb) {
-            if (res.dropAtStolen == null) res.dropAtStolen = th.bomb.dropAt;
+            if (res.dropAtSteal == null) res.dropAtSteal = th.bomb.dropAt;
             if (th.bomb.trap && th.bomb.dropCell) {
               res.trapSeen = true;
               if (!res.trapCell) res.trapCell = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
@@ -10267,54 +10523,68 @@ async function testV2ThiefButterfly() {
           S.updateArenaEvents(room, now);
           const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
           for (const f of room.fx) {
+            if (f.k === 'thiefSteal') stolen = true;
             if (f.k === 'thiefDrop' && !res.dropCell) {
               res.dropCell = { x: f.x, y: f.y };
-              res.dropEm = res.dropAtStolen != null ? res.dropAtStolen - now : null;
+              res.dropEm = res.dropAtSteal != null ? res.dropAtSteal - now : null;
               const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
               res.dropPhys = curCell === f.x + ',' + f.y && Math.hypot(th.x - dc.x, th.y - dc.y) <= RULES.THIEF_DROP_R + 1e-6 &&
                 Math.hypot(th.x - preX, th.y - preY) <= RULES.THIEF_FLEE_SPEED * 50 + 0.6;
               const blast = probeBlast(room, f.x, f.y, bomb ? bomb.range : 1);
-              res.coverH1 = blast.has('4,6');
-              res.coverH2 = blast.has('11,6');
+              res.coverH1 = blast.has(h1.cx + ',' + h1.cy);
+              res.coverH2 = blast.has(h2.cx + ',' + h2.cy);
+              res.sawDrop = true;
             }
           }
           if (res.dropCell) break;
           room.fx = [];
         }
-        return res;
+        return { res, stolen, h1, h2 };
       };
-      const normIdle = runSmart('normal', 'idle');
-      const normMove = runSmart('normal', 'move');
-      const normKill = runSmart('normal', 'kill');
-      const hardIdle = runSmart('hard', 'idle');
-      const trapMatch = (r) => r.trapSeen && r.trapCell && r.dropCell &&
-        r.dropCell.x === r.trapCell.x && r.dropCell.y === r.trapCell.y;
+      const normStun = runLethal('normal', 'stun');
+      const hardStun = runLethal('hard', 'stun');
+      const adj = (c, p) => !!c && Math.abs(c.x - p.cx) + Math.abs(c.y - p.cy) === 1;
+      const stunOk = (r) => r.res.trapSeen && r.res.trapCell && r.res.dropCell && r.res.dropPhys &&
+        adj(r.res.trapCell, r.h1) && r.res.dropCell.x === r.res.trapCell.x && r.res.dropCell.y === r.res.trapCell.y &&
+        r.res.coverH1 && r.res.dropEm > 0;
+      const normImm = runLethal('normal', 'immune');
+      const hardImm = runLethal('hard', 'immune');
+      const normShd = runLethal('normal', 'shield');
+      const immOk = (r) => r.stolen && r.res.sawDrop && r.res.dropCell && !r.res.trapSeen &&
+        !(r.res.dropCell.x === 7 && r.res.dropCell.y === 7) && !r.res.coverH1 && r.res.dropPhys &&
+        r.res.dropEm <= 0;
+      const normOther = runLethal('normal', 'other');
+      const hardOther = runLethal('hard', 'other');
+      const otherOk = (r) => r.res.trapSeen && r.res.trapCell && r.res.dropCell && r.res.dropPhys &&
+        adj(r.res.trapCell, r.h2) && !r.res.coverH1 && r.res.coverH2 && r.res.dropEm > 0;
       assert(
-        normIdle.hardFlag === false && trapMatch(normIdle) && normIdle.dropPhys &&
-          normIdle.coverH2 && !normIdle.coverH1 && normIdle.dropEm > 0 &&
-          normMove.hardFlag === false && trapMatch(normMove) && normMove.dropPhys &&
-          normMove.coverH1 && !normMove.coverH2 && normMove.dropEm > 0 &&
-          normKill.hardFlag === false && trapMatch(normKill) && normKill.dropPhys &&
-          normKill.coverH2 && !normKill.coverH1 && normKill.dropEm > 0 && normKill.stepAtPick > 0 &&
-          hardIdle.hardFlag === true && trapMatch(hardIdle) && hardIdle.dropPhys &&
-          hardIdle.coverH2 && !hardIdle.coverH1 && hardIdle.dropEm > 0,
-        'v1.8.1 (borboleta, IA de armadilha certeira nos dois modos): alvo h1 em (4,6) andando e h2 em (11,6) — com h2 parado (moscando), a casa-armadilha cobre h2 (bônus de +80 vence os +60 do alvo); com h2 andando, cobre o alvo h1; com h2 andando e lento (sem fuga antes do pavio, +120), volta a cobrir h2; no difícil, com h2 parado, também cobre h2 — todas as largadas são físicas e antes do dropAt sorteado — ' +
-          JSON.stringify({ normIdle, normMove, normKill, hardIdle })
+        normStun.res.hardFlag === false && stunOk(normStun) &&
+          hardStun.res.hardFlag === true && stunOk(hardStun) &&
+          normImm.res.hardFlag === false && immOk(normImm) &&
+          hardImm.res.hardFlag === true && immOk(hardImm) &&
+          normShd.res.hardFlag === false && immOk(normShd) &&
+          normOther.res.hardFlag === false && otherOk(normOther) &&
+          hardOther.res.hardFlag === true && otherOk(hardOther),
+        'IA de armadilha letal (normal e difícil): alvo atordoado em campo aberto é armadilha letal (casa vizinha que cobre h1, solta cedo fisicamente); alvo imune (Robô Supercharged ou Campo de Força ativo) em beco sem saída NÃO é armadilha — a bomba é descartada longe sem cobrir h1, nunca no beco (7,7); vítima que não é o alvo (h2 atordoado e distante) vira armadilha letal mesmo assim (casa vizinha de h2, cobre h2 e não h1) — ' +
+          JSON.stringify({ normStun: normStun.res, hardStun: hardStun.res, normImm: normImm.res, hardImm: hardImm.res, normShd: normShd.res, normOther: normOther.res, hardOther: hardOther.res })
       );
     }
 
-    // D7) Modo difícil: revalidação em voo — se o jogador sai da área da
-    // armadilha, a casa-alvo perde a validade (pontuação 0) e ela reescolhe
-    // outra casa de armadilha que cubra a nova posição do jogador.
+    // D7) Revalidação em voo da armadilha letal: o alvo começa num beco sem
+    // saída (armadilha letal na saída (7,7)), mas sai para o campo aberto
+    // antes de a borboleta chegar — a casa perde a validade (pontuação 0,
+    // item.trap desmarcado) e ela não solta ali; volta a rondar e, sem
+    // armadilha, descarta longe, sem cobrir o alvo e nunca no beco.
     {
       rngQ.length = 0;
       const { room, h1, h2 } = mkRoom({ difficulty: 'hard', plan: [{ at: 1000 }], idx: 2 });
       place(h2, 1, 1);
+      room.map[6][6] = S.T_WALL; room.map[6][8] = S.T_WALL; room.map[5][7] = S.T_WALL;
       const ev = room.events;
       const th = ev.thief;
       let bomb = null, firstTrap = null, dropFx = null, dropCell = null, dropNow = null, dropAtSteal = null;
       const seenCells = new Set();
-      let moved = false;
+      let moved = false, cleared = false, dropPhys = false;
       for (let t = 0; t <= 60000; t += 50) {
         const now = NOW0 + t;
         if (t === 1000) rngQ.push(0);
@@ -10328,13 +10598,23 @@ async function testV2ThiefButterfly() {
           if (th.bomb.dropCell) seenCells.add(th.bomb.dropCell.x + ',' + th.bomb.dropCell.y);
           if (!firstTrap && th.bomb.trap && th.bomb.dropCell) {
             firstTrap = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
-            place(h1, 12, 10); // jogador sai da área da armadilha
+            place(h1, 12, 10); // jogador escapa do beco para o campo aberto
             moved = true;
+          } else if (moved && !cleared && !th.bomb.trap &&
+                     (!th.bomb.dropCell || th.bomb.dropCell.x !== firstTrap.x || th.bomb.dropCell.y !== firstTrap.y)) {
+            cleared = true;
           }
         }
+        const preX = th.x, preY = th.y;
         S.updateArenaEvents(room, now);
         for (const f of room.fx) {
-          if (f.k === 'thiefDrop' && !dropFx) { dropFx = f; dropCell = { x: f.x, y: f.y }; dropNow = now; }
+          if (f.k === 'thiefDrop' && !dropFx) {
+            dropFx = f; dropCell = { x: f.x, y: f.y }; dropNow = now;
+            const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
+            const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+            dropPhys = curCell === f.x + ',' + f.y && Math.hypot(th.x - dc.x, th.y - dc.y) <= RULES.THIEF_DROP_R + 1e-6 &&
+              Math.hypot(th.x - preX, th.y - preY) <= RULES.THIEF_FLEE_SPEED * 50 + 0.6;
+          }
         }
         if (dropFx) break;
         room.fx = [];
@@ -10353,13 +10633,115 @@ async function testV2ThiefButterfly() {
         }
         return set;
       })() : new Set();
-      const coversNew = blast.has('12,10');
+      const coversPlayer = blast.has('12,10');
+      const coversTrap = blast.has('7,7');
       assert(
-        moved && firstTrap && dropFx && dropCell && dropNow != null && dropAtSteal != null &&
-          seenCells.size >= 2 && !(dropCell.x === firstTrap.x && dropCell.y === firstTrap.y) &&
-          coversNew && dropNow < dropAtSteal,
-        'borboleta modo difícil (revalidação em voo): quando o jogador sai da área da armadilha, thiefDropTargetValid invalida a casa (pontuação 0) e ela reescolhe outra casa de armadilha que cobre a nova posição do jogador, soltando antes do dropAt — ' +
-          JSON.stringify({ firstTrap, dropCell, seen: [...seenCells], coversNew })
+        moved && cleared && firstTrap && firstTrap.x === 7 && firstTrap.y === 7 &&
+          dropFx && dropCell && dropNow != null && dropAtSteal != null &&
+          dropPhys && !(dropCell.x === firstTrap.x && dropCell.y === firstTrap.y) &&
+          !coversPlayer && !coversTrap && dropNow > dropAtSteal,
+        'borboleta modo difícil (revalidação em voo): quando o jogador sai do beco para o campo aberto, a armadilha letal perde a validade (item.trap desmarcado, sem soltar em (7,7)) e ela volta a rondar; sem armadilha, descarta fisicamente depois do dropAt, longe do alvo — nunca no beco nem cobrindo o jogador — ' +
+          JSON.stringify({ firstTrap, dropCell, seen: [...seenCells], coversPlayer, coversTrap })
+      );
+    }
+
+    // D10) Tática do jogador contra a borboleta (regressão): planta a bomba
+    // na própria casa e sai andando. Em campo aberto, quem anda sempre tem
+    // fuga antes do pavio (1 passo para fora da cruz), então NÃO existe
+    // armadilha letal: a borboleta não larga cedo, NUNCA devolve a bomba na
+    // casa do plantio (7,6) nem na casa atrás do jogador; espera o
+    // carregamento + janela de armadilha e descarta fisicamente longe, sem
+    // cobrir ninguém (pavio pausado até a soltura).
+    {
+      const blastAt = (room, x, y, range) => {
+        const set = new Set([x + ',' + y]);
+        for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          for (let i = 1; i <= Math.max(1, range || 1); i++) {
+            const bx = x + d[0] * i, by = y + d[1] * i;
+            if (bx < 0 || by < 0 || bx >= S.COLS || by >= S.ROWS) break;
+            const tile = room.map[by][bx];
+            if (tile === S.T_WALL) break;
+            set.add(bx + ',' + by);
+            if (tile === S.T_BRICK) break;
+          }
+        }
+        return set;
+      };
+      const runExploit = (difficulty, path) => {
+        rngQ.length = 0;
+        const { room, h1, h2 } = mkRoom({ difficulty, plan: [{ at: 1000 }], idx: 2 });
+        place(h2, 1, 1);
+        const ev = room.events;
+        const th = ev.thief;
+        const res = {
+          hardFlag: ev.hard, stealAt: null, stealCell: null, carryMs: null, fuse: null,
+          dropAt: null, dropCell: null, sawTrap: false, earlyPick: null, dropCoversH1: null,
+          dropIsStealCell: null, dropPhys: false, dropEm: null,
+        };
+        // h1 só começa a andar depois de plantar em (7,6) (ao ser marcado).
+        let bomb = null, walkIdx = 0, nextMoveAt = Infinity;
+        for (let t = 0; t <= 60000; t += 50) {
+          const now = NOW0 + t;
+          if (t === 1000) rngQ.push(0); // alvo = h1
+          if (!bomb && th.phase === 'hunt' && Math.hypot(th.x - 7.5 * T, th.y - 6.5 * T) <= 150) {
+            S.placeBomb(room, h1, now, 1);
+            bomb = room.bombs[0];
+            bomb.explodeAt = now + 2200;
+            // o jogador planta e sai andando na hora (primeiro passo neste tick)
+            if (path.length) {
+              place(h1, path[0][0], path[0][1]);
+              walkIdx = 1; nextMoveAt = now + 300;
+            }
+          }
+          if (walkIdx < path.length && now >= nextMoveAt) {
+            place(h1, path[walkIdx][0], path[walkIdx][1]);
+            walkIdx++; nextMoveAt = now + 300;
+          }
+          if (th.phase === 'carry' && th.bomb) {
+            if (th.bomb.trap) res.sawTrap = true;
+            if (th.bomb.dropCell && res.earlyPick == null &&
+                now < th.bomb.dropAt + RULES.THIEF_TRAP_WINDOW_MS - 60) {
+              res.earlyPick = { x: th.bomb.dropCell.x, y: th.bomb.dropCell.y };
+            }
+          }
+          const preX = th.x, preY = th.y;
+          S.updateArenaEvents(room, now);
+          for (const f of room.fx) {
+            if (f.k === 'thiefSteal' && res.stealAt == null) {
+              res.stealAt = t; res.stealCell = { x: f.x, y: f.y };
+              res.carryMs = f.carryMs; res.fuse = f.fuseLeft;
+            }
+            if (f.k === 'thiefDrop' && res.dropAt == null) {
+              res.dropAt = t; res.dropCell = { x: f.x, y: f.y };
+              res.dropEm = t - (res.stealAt + res.carryMs);
+              const dc = { x: (f.x + 0.5) * T, y: (f.y + 0.5) * T };
+              const curCell = Math.floor(th.x / T) + ',' + Math.floor(th.y / T);
+              res.dropPhys = curCell === f.x + ',' + f.y && Math.hypot(th.x - dc.x, th.y - dc.y) <= RULES.THIEF_DROP_R + 1e-6 &&
+                Math.hypot(th.x - preX, th.y - preY) <= RULES.THIEF_FLEE_SPEED * 50 + 0.6;
+              const blast = blastAt(room, f.x, f.y, bomb ? bomb.range : 1);
+              res.dropCoversH1 = blast.has(h1.cx + ',' + h1.cy);
+              res.dropIsStealCell = !!res.stealCell && f.x === res.stealCell.x && f.y === res.stealCell.y;
+            }
+          }
+          if (res.dropCell) break;
+          room.fx = [];
+        }
+        return res;
+      };
+      const longPath = [[8, 6], [9, 6], [10, 6]];
+      const sidePath = [[7, 7], [7, 8], [7, 9]];
+      const otherPath = [[6, 6], [5, 6], [4, 6]];
+      const runs = [];
+      for (const diff of ['normal', 'hard']) {
+        for (const p of [[[8, 6]], longPath, sidePath, otherPath]) runs.push({ diff, r: runExploit(diff, p) });
+      }
+      const okAll = runs.every(({ diff, r }) => r.hardFlag === (diff === 'hard') && r.stealCell && r.stealCell.x === 7 && r.stealCell.y === 6 &&
+        r.fuse > 0 && r.carryMs > 0 && r.dropCell && !r.sawTrap && r.earlyPick == null &&
+        !r.dropIsStealCell && !r.dropCoversH1 && r.dropPhys && r.dropEm >= RULES.THIEF_TRAP_WINDOW_MS - 60 && r.dropEm <= RULES.THIEF_TRAP_WINDOW_MS + 6000);
+      assert(
+        okAll,
+        'anti-exploit (tática do jogador: planta em (7,6) e sai andando — 1 passo e para, corre em linha reta, perpendicular ou para o lado oposto, nos dois modos): em campo aberto não há armadilha letal — nunca larga cedo (trap falso, nenhuma casa escolhida antes do prazo), NUNCA devolve a bomba na casa do plantio (7,6) nem atrás do jogador, e descarta fisicamente depois de dropAt + janela, longe, sem cobrir o jogador — ' +
+          JSON.stringify(runs)
       );
     }
 
@@ -10459,6 +10841,1011 @@ async function testV2ThiefButterfly() {
         'borboleta modo normal (inalterado): com 2 botes no plano, ao largar a bomba volta a perseguir o mesmo alvo na hora (hunt, sem pausa/coolUntil e sem thiefEnd done) — ' +
           JSON.stringify({ dropAt, dropPhase, dropTarget, dropBotes, drops: th.drops, sessions: th.sessions })
       );
+    }
+  } finally {
+    Math.random = origRandom;
+    for (const code of work) S.rooms.delete(code);
+  }
+}
+
+// [24] v1.9.0: Lançador — elegibilidade (bomba comum de qualquer dono, não
+// NUKE/congelada/na mão/em voo/roubada), mira imóvel, alvo livre até 5 casas
+// em qualquer direção (casa inválida → mais próxima), voo/pouso, pavio mínimo de 1 s, cancelar sem CD, recarga
+// de 7 s, CD de plantar apagado em 100% durante o voo e CD normal no pouso (bomba própria mantém o slot até explodir), crédito e
+// contadores do dono original, stun/raio/morte/fim de rodada, IA dos bots e
+// fluxo WebSocket real.
+async function testV19Lancador() {
+  console.log('\n[24] v1.9.0: Lançador — elegibilidade, mira, arremesso, voo, cancelamento, CD, CD da bomba, dono original, bots e protocolo');
+  const S = require('../server.js');
+  const T = S.TILE;
+  const NOW0 = 1200000;
+  const root = path.join(__dirname, '..');
+  const openMap = () => Array.from({ length: S.ROWS }, (_, y) =>
+    Array.from({ length: S.COLS }, (_, x) =>
+      x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY));
+  let seq = 0;
+  const work = [];
+  const mkRoom = (mapId, timeLimitSec) => {
+    const room = S.createRoom('B19' + (++seq), {
+      visibility: 'private', allowSpectators: false,
+      mapId: mapId || 'arena-voltaica', timeLimitSec: timeLimitSec || 180,
+    });
+    work.push(room.code);
+    return room;
+  };
+  const human = (room, id, char) => {
+    const ws = {
+      roomCode: room.code, pid: id, role: 'player', readyState: 1, sent: [],
+      send(d) { this.sent.push(JSON.parse(d)); },
+      close() {},
+    };
+    return S.addHuman(room, id, id, ws, char);
+  };
+  const resetRoomScene = (room, now0) => {
+    room.map = openMap();
+    room.bombs = []; room.flames = []; room.powerups = []; room.fx = []; room.devTrace = [];
+    const ev = room.events;
+    if (ev) {
+      ev.plan = []; ev.idx = 0; ev.pending = []; ev.placed = 0;
+      ev.nextShrinkAt = now0 + 1e9;
+      ev.limitAt = now0 + 1e9;
+      if (ev.thief) ev.thief.active = false;
+      if (Array.isArray(ev.thieves)) for (const th of ev.thieves) th.active = false;
+    }
+  };
+  const startRoom = (room, now0, chars) => {
+    const ps = {};
+    for (const [id, ch] of chars) ps[id] = human(room, id, ch);
+    S.startMatch(room, now0);
+    resetRoomScene(room, now0);
+    return ps;
+  };
+  const place = (p, x, y) => {
+    p.cx = x; p.cy = y; p.nx = x; p.ny = y; p.prog = 0;
+    p.x = (x + 0.5) * T; p.y = (y + 0.5) * T;
+    p.dir = 0; p.inputDir = 0; p.tapDir = 0; p.tapUntil = 0;
+    p.moveSeq = 0; p.moveTokens = 1000; p.moveTokenAt = NOW0 - 10000; p.lastMoveAt = NOW0 - 10000;
+    p.stepMs = 300;
+  };
+  const fxOf = (room, k) => room.fx.filter((f) => f.k === k);
+  const snapAt = (room, now) => S.snapshot(room, now);
+  const snapP = (room, id, now) => snapAt(room, now).players.find((p) => p.id === id);
+  const resetBombs = (room, ps) => {
+    room.bombs = [];
+    for (const p of Object.values(ps)) {
+      p.activeBombs = 0; p.activeDefault = 0; p.aimBombId = 0; p.plantLockUntil = 0;
+      p.abilityReadyAt = 0; p.stunUntil = 0; p.shockUntil = 0; p.shockSlow = 0;
+      p.extraBombs = 0; p.nuke = 0; p.range = 1; p.alive = true; p.inRound = true;
+      p.dir = 0; p.inputDir = 0;
+    }
+  };
+  const spawn = (room, p, now, kind, x, y) => {
+    const ok = S.spawnBomb(room, p, now, kind, x, y, null);
+    return ok ? room.bombs[room.bombs.length - 1] : null;
+  };
+  const origRandom = Math.random;
+  try {
+    // -----------------------------------------------------------------------
+    // A) Constantes, assets, estáticos do cliente/servidor e ajuda.
+    // -----------------------------------------------------------------------
+    assert(
+      S.CHARS.lancador && S.CHARS.lancador.id === 'lancador' && S.CHARS.lancador.ability === 'throw' &&
+        S.CHARS.lancador.range === 5 && S.CHARS.lancador.minFuseMs === 1000 &&
+        S.CHARS.lancador.flightSpeed === 0.25 && S.CHARS.lancador.cooldownMs === 7000 &&
+        S.cleanChar('lancador') === 'lancador',
+      'v1.9.0: CHARS.lancador (throw, range 5, minFuseMs 1000, flightSpeed 0.25 px/ms, cooldownMs 7000) e cleanChar aceita lancador'
+    );
+    {
+      const charSvg = fs.readFileSync(path.join(root, 'public', 'chars', 'lancador.svg'), 'utf8');
+      assert(
+        /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(charSvg) &&
+          /aria-label="Lançador"/.test(charSvg) && !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(charSvg),
+        'v1.9.0: asset public/chars/lancador.svg (128×128, viewBox, sem script/imagem externa)'
+      );
+      for (const lv of ['facil', 'medio', 'dificil']) {
+        const botSvg = fs.readFileSync(path.join(root, 'public', 'bots', `lancador-${lv}.svg`), 'utf8');
+        const icoSvg = fs.readFileSync(path.join(root, 'public', 'bots', 'icons', `lancador-${lv}.svg`), 'utf8');
+        const arenaSvg = fs.readFileSync(path.join(root, 'public', 'bots', 'arena', `lancador-${lv}.svg`), 'utf8');
+        assert(
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(botSvg) &&
+            /aria-label="Bot (Fácil|Médio|Difícil) · Lançador"/.test(botSvg) &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(botSvg) &&
+            /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoSvg) &&
+            /aria-label="Ícone do Lançador — bot (Fácil|Médio|Difícil)"/.test(icoSvg) &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(icoSvg) &&
+            /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(arenaSvg) &&
+            /aria-label="Bot (Fácil|Médio|Difícil) · Lançador \(arena\)"/.test(arenaSvg) &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(arenaSvg) &&
+            !/<circle[^>]*\br="60"/.test(arenaSvg),
+          `v1.9.0: assets do Lançador ${lv} (bot 128×128, ícone 64×64, arena 128×128 sem fundo circular)`
+        );
+      }
+      const gameJs = fs.readFileSync(path.join(root, 'public', 'game.js'), 'utf8');
+      const htmlText = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+      const cssText = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
+      const arenaSrc = fs.readFileSync(path.join(root, 'src', 'server', 'arena-events.js'), 'utf8');
+      const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+      const botlabSrc = fs.readFileSync(path.join(root, 'scripts', 'botlab.js'), 'utf8');
+      const updLog = fs.readFileSync(path.join(root, 'public', 'update-log.js'), 'utf8');
+      {
+        const bombSvg = fs.readFileSync(path.join(root, 'public', 'bombs', 'lancador-granada.svg'), 'utf8');
+        const blastSvg = fs.readFileSync(path.join(root, 'public', 'assets', 'fx', 'lancador-blast-sheet.svg'), 'utf8');
+        assert(
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(bombSvg) &&
+            /<svg[\s\S]*<\/svg>/.test(bombSvg) &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(bombSvg),
+          'v1.9.0: asset public/bombs/lancador-granada.svg (granada 128×128, viewBox, sem script/imagem externa)'
+        );
+        assert(
+          /<svg[^>]*width="1024"[^>]*height="128"[^>]*viewBox="0 0 1024 128"/.test(blastSvg) &&
+            /<svg[\s\S]*<\/svg>/.test(blastSvg) &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(blastSvg),
+          'v1.9.0: asset public/assets/fx/lancador-blast-sheet.svg (spritesheet 1024×128, 8 quadros 128×128, sem script/imagem externa)'
+        );
+        assert(
+          /const LANC_BOMB_ART_URL = 'bombs\/lancador-granada\.svg'/.test(gameJs) &&
+            /const LANC_BLAST_SHEET_URL = 'assets\/fx\/lancador-blast-sheet\.svg'/.test(gameJs) &&
+            /const LANC_BLAST_FRAMES = 8;/.test(gameJs) &&
+            /const LANC_BLAST_FRAME_SIZE = 128;/.test(gameJs) &&
+            /function preloadLancadorFx\(\)/.test(gameJs) && /preloadLancadorFx\(\);/.test(gameJs) &&
+            /function lancadorFxReady\(key\)/.test(gameJs),
+          'v1.9.0 cliente: carrega a granada e o spritesheet da explosão do Lançador (preloadLancadorFx)'
+        );
+        assert(
+          /if \(ch === 'lancador'\) \{[\s\S]{0,500}?lancadorFxReady\('bomb'\)/.test(gameJs) &&
+            /if \(ch === 'lancador' && lancadorFxReady\('blast'\)\)/.test(gameJs) &&
+            /lancador: \{\s*core: \[/.test(gameJs) &&
+            /fi \* LANC_BLAST_FRAME_SIZE, 0, LANC_BLAST_FRAME_SIZE, LANC_BLAST_FRAME_SIZE/.test(gameJs) &&
+            /bcol === 'lancador' \? '255, 214, 72'/.test(gameJs) &&
+            /else if \(bcol === 'lancador'\) \{[\s\S]{0,300}?addParticles\(8, cx, cy, \['#ffe27a'/.test(gameJs) &&
+            /else if \(ch === 'lancador'\) \{[\s\S]{0,300}?estilhaços verdes da granada/.test(gameJs),
+          'v1.9.0 cliente: drawBombBody desenha a granada do Lançador, FLAME_PALETTES tem paleta lancador e drawFlames usa o sheet da explosão (com fallback procedural e partículas/anel amarelo-esverdeados)'
+        );
+      }
+      assert(
+        /const BOT_CHAR_IDS = \['robo', 'neve', 'maga', 'lancador'\]/.test(gameJs) &&
+          /const CHAR_ORDER = \['robo', 'neve', 'maga', 'lancador'\]/.test(gameJs),
+        'v1.9.0 cliente: BOT_CHAR_IDS e CHAR_ORDER incluem lancador (4 personagens no lobby)'
+      );
+      for (const lv of ['easy', 'medium', 'hard']) {
+        const lvName = lv === 'easy' ? 'facil' : lv === 'medium' ? 'medio' : 'dificil';
+        assert(
+          new RegExp(`lancador: 'bots/arena/lancador-${lvName}\\.svg'`).test(gameJs) &&
+            new RegExp(`lancador: 'bots/icons/lancador-${lvName}\\.svg'`).test(gameJs),
+          `v1.9.0 cliente: BOT_LEVELS.${lv} tem arts/icons do lancador`
+        );
+      }
+      assert(
+        /const LANCADOR_MOUSE_IDLE_MS = 300;/.test(gameJs) && /function computeAimTarget\(/.test(gameJs) &&
+          /function drawAimPreview\(/.test(gameJs) && /function drawHeldBomb\(/.test(gameJs) &&
+          /function setupAimStick\(/.test(gameJs) && /function handleThrowDenied\(/.test(gameJs) &&
+          /if \(isLocalAiming\(\)\) \{\s*confirmThrowAim\(\);\s*return;\s*\}/.test(gameJs) &&
+          /canvas\.addEventListener\('pointerdown', \(e\) => \{[\s\S]*?confirmThrowAim\(\)/.test(gameJs) &&
+          /Aim\.mouseX = lx;[\s\S]*?Aim\.mouseY = ly;/.test(gameJs) &&
+          /wantX = Math\.floor\(Aim\.mouseX \/ TILE\);/.test(gameJs) &&
+          /if \(me && me\.aimBombId\) \{/.test(gameJs) &&
+          /function localCellForAim\(me\) \{[\s\S]{0,260}me\.cx/.test(gameJs) &&
+          /Aim\.keyAimArmed/.test(gameJs) &&
+          /function preloadCharArt\(/.test(gameJs) && /function preloadBotArt\(/.test(gameJs) &&
+          /function resolveClientThrowTarget\(snap, px, py, wantX, wantY\) \{[\s\S]*?if \(tile !== 0\) return false;/.test(gameJs) &&
+          /const wantX = Math\.round\(px \+ t\.dirX \* \(t\.distCells \|\| 1\)\);/.test(gameJs) &&
+          /function resolveThrowTarget\(room, p, wantX, wantY\) \{[\s\S]*?room\.map\[y\]\[x\] === T_EMPTY && !bombAt\(room, x, y\)/.test(serverSrc) &&
+          /f\.k === 'throwLand'/.test(gameJs) && /f\.k === 'throw'\)/.test(gameJs) && /f\.k === 'throwCancel'/.test(gameJs),
+        'v1.9.0 cliente: mira mouse/teclado (0,3 s), clique esquerdo e Espaço confirmam, cursor cru (fora da arena usa máxima distância), mira livre dentro de 5 casas no cliente/servidor e joystick mobile, prévia, bomba na mão, movimento local bloqueado só na mira, sons/fx e preload'
+      );
+      assert(
+        /function localBombStatus\(snap, me, now\) \{[\s\S]*?const lockLeft = Math\.max\(0, \(Number\(me\.plantLockLeft\) \|\| 0\) - lockElapsed\);[\s\S]*?const locked = lockLeft > 0;[\s\S]*?const defaultReady = !locked && activeDefault < 1 \? 1 : 0;[\s\S]*?if \(locked\) \{\s*thrownLock = true;\s*remaining = lockLeft;\s*remainingFuseMs = FUSE_MS;\s*\}[\s\S]*?return \{ ready, cooling: ready === 0, remaining, remainingFuseMs, thrownLock/.test(gameJs) &&
+          /p = st\.remaining == null \? 0 : Math\.max\(0, Math\.min\(1, st\.remaining \/ fuseMs\)\);/.test(gameJs) &&
+          /CD de plantar travado pelo arremesso do Lançador/.test(gameJs) &&
+          /começa a andar do 100% ao 0% no pavio normal/.test(gameJs) &&
+          /plantLockUntil = now \+ dur \+ FUSE_MS;/.test(serverSrc) &&
+          /plantLockLeft: p\.plantLockUntil \? Math\.max\(0, p\.plantLockUntil - now\) : 0/.test(serverSrc) &&
+          /if \(now < \(p\.plantLockUntil \|\| 0\)\) return false;/.test(serverSrc) &&
+          /b\.el\.style\.setProperty\('--p', pQ\.toFixed\(3\)\)/.test(gameJs),
+        'v1.9.0 cliente/servidor: CD de plantar travado em 100% (--p = 1) durante o voo e começa a andar do 100% ao 0% quando a bomba cai (plantLockUntil = pouso + FUSE_MS), bloqueando plantar (comum, extra e NUKE) até zerar'
+      );
+      assert(
+        /flightSpeed: Math\.max\(0, envNumber\('ARENA_LANCADOR_FLIGHT_SPEED', 0\.25\)\)/.test(serverSrc) &&
+          /lancadorFlightSpeed: CHARS\.lancador\.flightSpeed/.test(serverSrc) &&
+          /const flightDist = Math\.hypot\(toX - fromX, toY - fromY\);[\s\S]{0,180}?const dur = speed > 0 \? flightDist \/ speed : 0;/.test(serverSrc) &&
+          /const dur = Math\.max\(1, Number\(fly\.dur\) \|\| 300\);/.test(gameJs) &&
+          /const lift = 22 \+ Math\.min\(52, Math\.hypot\(tx - sx, ty - sy\) \* 0\.28\);/.test(gameJs),
+        'v1.9.0 voo dinâmico: velocidade fixa (ARENA_LANCADOR_FLIGHT_SPEED = 0,25 px/ms) e duração = distância / velocidade no servidor; cliente interpola pelo dur recebido e o arco acompanha a distância'
+      );
+      assert(
+        /\.aim-stick \{ display: none; \}/.test(cssText) &&
+          /\.touch-ability-wrap\.aiming \.aim-stick \{/.test(cssText) &&
+          /\.touch-ability-wrap\.aiming \.touch-ability,/.test(cssText) &&
+          !/\.aim-locked/.test(cssText) && !/\.plant-locked/.test(cssText) && /\.ability-btn\.aiming-btn/.test(cssText),
+        'v1.9.0 CSS: joystick de mira só aparece em .aiming (some ao sair da mira), estilos de mira (sem botão de bomba travado)'
+      );
+      assert(
+        /id="aimStick"/.test(htmlText) && /id="bombHint"/.test(htmlText) && /id="touchAbilityWrap"/.test(htmlText) &&
+          /Update log — V1\.9\.0/.test(htmlText) && /id="versionTag"[^>]*>v1\.9\.0<\/span>/.test(htmlText) &&
+          /style\.css\?v=63/.test(htmlText) && /Lançador/.test(htmlText) &&
+          /const ownsCd = b\.mine && b\.kind !== 'extra';/.test(gameJs) && !/aimLocked/.test(gameJs),
+        'v1.9.0 HTML: markup do joystick/mira, hint, update log V1.9.0, fallback v1.9.0, assets ?v=63 e ajuda cita o Lançador'
+      );
+      assert(
+        /BOMBARENA_UPDATE_LOG/.test(updLog) && /V1\.9\.0/.test(updLog) && /Lançador/.test(updLog) &&
+          /V1\.9\.0/.test(fs.readFileSync(path.join(root, 'docs', 'update-log.md'), 'utf8')) &&
+          /V1\.9\.0/.test(fs.readFileSync(path.join(root, 'docs', 'update-log-jogador.md'), 'utf8')),
+        'v1.9.0 docs: update logs técnico, do jogador e public/update-log.js têm V1.9.0'
+      );
+      assert(
+        /if \(bomb\.heldBy \|\| bomb\.flying\) return false;/.test(arenaSrc) &&
+          /!b\.heldBy && !b\.flying/.test(arenaSrc) &&
+          /function botBombEligibleToFreeze\(b, now\) \{[\s\S]*?!b\.heldBy && !b\.flying/.test(serverSrc) &&
+          /function botSimBombs\(room, mods, now, p\) \{[\s\S]*?for \(const b of room\.bombs\) \{/.test(serverSrc),
+        'v1.9.0: borboleta e Neve ignoram bomba na mão/em voo; botSimBombs considera todas as bombas não explodindo'
+      );
+      assert(
+        /'lancador'/.test(botlabSrc) && /robo.*neve.*maga.*lancador|robo.*neve.*maga/.test(botlabSrc),
+        'v1.9.0 botlab: charList e ajuda aceitam lancador'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // B) Elegibilidade e seleção da bomba.
+    // -----------------------------------------------------------------------
+    {
+      const r1 = mkRoom();
+      const p1 = startRoom(r1, NOW0, [['hL', 'lancador'], ['hO', 'robo'], ['hV', 'robo']]);
+      const L = p1.hL, O = p1.hO;
+      place(L, 5, 5); place(O, 10, 5); place(p1.hV, 12, 5);
+      const b = spawn(r1, O, NOW0, 'default', 6, 5, null);
+      assert(S.isThrowableBomb(r1, L, b, NOW0) && S.nearestThrowableBomb(r1, L, NOW0) === b, 'bomba comum na casa vizinha é elegível');
+      const bd = spawn(r1, O, NOW0, 'default', 6, 6, null);
+      assert(!S.isThrowableBomb(r1, L, bd, NOW0), 'bomba na diagonal (Manhattan 2) não é elegível');
+      r1.bombs = r1.bombs.filter((x) => x !== bd);
+      const bn = spawn(r1, O, NOW0, 'nuke', 4, 5, null);
+      assert(!S.isThrowableBomb(r1, L, bn, NOW0) && S.nearestThrowableBomb(r1, L, NOW0) === b, 'NUKE é imune ao Lançador');
+      r1.bombs = r1.bombs.filter((x) => x !== bn);
+      b.frozenUntil = NOW0 + 500;
+      assert(!S.isThrowableBomb(r1, L, b, NOW0) && S.isThrowableBomb(r1, L, b, NOW0 + 500), 'bomba congelada (frozenUntil > now) não é elegível até descongelar');
+      b.frozenUntil = 0;
+      b.heldBy = 'hO';
+      assert(!S.isThrowableBomb(r1, L, b, NOW0), 'bomba na mão de outro não é elegível');
+      b.heldBy = 0;
+      b.flying = { fromX: 0, fromY: 0, toX: 1, toY: 1, startAt: NOW0, landAt: NOW0 + 300, dur: 300 };
+      assert(!S.isThrowableBomb(r1, L, b, NOW0), 'bomba em voo não é elegível');
+      b.flying = null;
+      b.exploding = true;
+      assert(!S.isThrowableBomb(r1, L, b, NOW0), 'bomba explodindo não é elegível');
+      b.exploding = false;
+
+      resetBombs(r1, p1);
+      const bOther = spawn(r1, O, NOW0, 'default', 4, 5, null);
+      const bOwn = spawn(r1, L, NOW0, 'default', 6, 5, null);
+      assert(S.nearestThrowableBomb(r1, L, NOW0) === bOwn && bOwn.id > bOther.id, 'empate de distância: bomba própria vence a de outro dono');
+      resetBombs(r1, p1);
+      const bLow = spawn(r1, L, NOW0, 'default', 4, 5, null);
+      const bHigh = spawn(r1, L, NOW0, 'default', 6, 5, null);
+      assert(bLow.id < bHigh.id && S.nearestThrowableBomb(r1, L, NOW0) === bLow, 'empate entre bombas próprias: menor id vence');
+      resetBombs(r1, p1);
+      const bLeft = spawn(r1, O, NOW0, 'default', 4, 5, null);
+      const bRight = spawn(r1, L, NOW0, 'default', 6, 5, null);
+      L.x = 5 * T + 8; // ainda na casa (5,5), mais perto da bomba da esquerda em px
+      assert(Math.floor(L.x / T) === 5 && S.nearestThrowableBomb(r1, L, NOW0) === bLeft, 'mais próxima do centro do jogador em px vence mesmo não sendo própria');
+      L.x = (5 + 0.5) * T;
+
+      resetBombs(r1, p1);
+      const bNuke2 = spawn(r1, O, NOW0, 'nuke', 4, 5, null);
+      const bCommon2 = spawn(r1, O, NOW0, 'default', 6, 5, null);
+      const resNuke = S.useAbility(r1, L, { bombId: bNuke2.id }, NOW0);
+      assert(!resNuke.ok && resNuke.code === 'NO_BOMB' && L.aimBombId === 0 && bCommon2.heldBy !== 'hL', 'bombId explícito é estrito: pedir NUKE devolve NO_BOMB e não troca pela comum');
+      const resBad = S.useAbility(r1, L, { bombId: 999999 }, NOW0);
+      assert(!resBad.ok && resBad.code === 'NO_BOMB', 'bombId inexistente devolve NO_BOMB');
+      const resOk = S.useAbility(r1, L, { bombId: bCommon2.id }, NOW0);
+      assert(resOk.ok && L.aimBombId === bCommon2.id && bCommon2.heldBy === 'hL' && bCommon2.ownerId === 'hO', 'bombId explícito pega exatamente a bomba pedida');
+      S.useAbility(r1, L, {}, NOW0 + 10);
+      resetBombs(r1, p1);
+    }
+
+    // -----------------------------------------------------------------------
+    // C) Pegar (E), imobilidade, bloqueio de plantio na mira, cancelar (E) sem
+    // CD com pavio preservado e movimento retomando na hora.
+    // -----------------------------------------------------------------------
+    {
+      const r2 = mkRoom();
+      const p2 = startRoom(r2, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = p2.hL, O = p2.hO;
+      place(L, 5, 5); place(O, 10, 5);
+      const noB = S.useAbility(r2, L, {}, NOW0);
+      assert(!noB.ok && noB.code === 'NO_BOMB', 'sem bomba elegível: NO_BOMB');
+      O.range = 2;
+      const b = spawn(r2, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 1500;
+      L.abilityReadyAt = NOW0 + 5000;
+      const cdRes = S.useAbility(r2, L, {}, NOW0);
+      assert(!cdRes.ok && cdRes.code === 'COOLDOWN', 'em recarga: COOLDOWN');
+      L.abilityReadyAt = 0;
+      L.stunUntil = NOW0 + 1000;
+      const stRes = S.useAbility(r2, L, {}, NOW0);
+      assert(!stRes.ok && stRes.code === 'STUNNED', 'atordoado: STUNNED');
+      L.stunUntil = 0;
+
+      L.ws.sent.length = 0;
+      S.handleMessage(L.ws, { t: 'ability' }, NOW0);
+      assert(
+        L.aimBombId === b.id && b.heldBy === 'hL' && b.x === 5 && b.y === 5 &&
+          b.ex === 5.5 * T && b.ey === 5.5 * T && b.explodeAt === NOW0 + 1500 && b.ownerId === 'hO',
+        'E/botão com bomba elegível entra em mira: bomba sai do chão e vai para a mão, pavio não reinicia'
+      );
+      assert(!S.canPlantBomb(L) && S.placeBomb(r2, L, NOW0, 1) === false, 'durante a mira não pode plantar bomba comum');
+      L.nuke = 1;
+      assert(S.placeNuke(r2, L, NOW0, { x: 5, y: 4 }, 1) === false, 'durante a mira não pode plantar NUKE');
+      L.nuke = 0;
+      const stGrab = L.ws.sent.filter((m) => m.t === 'state').pop();
+      const fg = ((stGrab && stGrab.fx) || []).filter((f) => f.k === 'throwGrab');
+      assert(
+        fg.length === 1 && fg[0].id === 'hL' && fg[0].bomb === b.id && fg[0].x === 5 && fg[0].y === 5 &&
+          fg[0].owner === 'hO' && fg[0].char === 'lancador',
+        'fx throwGrab (portador, bomba, casa, dono original)'
+      );
+      const snap0 = snapAt(r2, NOW0);
+      const sp0 = snap0.players.find((q) => q.id === 'hL');
+      const sb0 = snap0.bombs.find((q) => q.id === b.id);
+      assert(sp0.aimBombId === b.id && sp0.activeDefault === 0 && sb0 && sb0.held === 'hL' && !sb0.flying && sb0.thrower === 0, 'snapshot expõe aimBombId (CD da bomba só no arremesso) e bomba held');
+      const stMsg = L.ws.sent.filter((m) => m.t === 'state').pop();
+      assert(stMsg && stMsg.players.find((q) => q.id === 'hL').aimBombId === b.id && stMsg.bombs.find((q) => q.id === b.id).held === 'hL', 'estado enviado ao cliente após pegar a bomba');
+      const x0 = L.x, y0 = L.y;
+      S.handleMessage(L.ws, { t: 'move', seq: 1, x: x0 + 20, y: y0, dir: 4 }, NOW0 + 50);
+      assert(L.x === x0 && L.y === y0 && snapP(r2, 'hL', NOW0 + 50).x === sp0.x, 'durante a mira o servidor ignora movimento (imóvel)');
+      const tCancel = NOW0 + 200;
+      S.handleMessage(L.ws, { t: 'ability' }, tCancel);
+      assert(
+        L.aimBombId === 0 && b.heldBy === 0 && b.x === 5 && b.y === 5 && b.ex === 5.5 * T && b.ey === 5.5 * T &&
+          b.explodeAt === NOW0 + 1500 && L.abilityReadyAt === 0,
+        'E de novo cancela: solta a bomba na casa atual com o pavio restante (sem reset) e sem CD'
+      );
+      assert(L.activeDefault === 0 && S.canPlantBomb(L, tCancel), 'cancelar não gasta o CD da bomba');
+      const stCancelMsg = L.ws.sent.filter((m) => m.t === 'state').pop();
+      const fc = ((stCancelMsg && stCancelMsg.fx) || []).filter((f) => f.k === 'throwCancel');
+      assert(fc.length === 1 && fc[0].x === 5 && fc[0].y === 5 && fc[0].bomb === b.id && fc[0].id === 'hL' && fc[0].owner === 'hO', 'fx throwCancel');
+      assert(snapP(r2, 'hL', tCancel).aimBombId === 0 && snapAt(r2, tCancel).bombs.find((q) => q.id === b.id).held === 0, 'snapshot volta a aimBombId 0/held 0 após cancelar');
+      S.handleMessage(L.ws, { t: 'move', seq: 2, x: x0 + 6, y: y0, dir: 4 }, tCancel + 10);
+      assert(L.x === x0 + 6 && L.y === y0, 'movimento é aceito imediatamente após cancelar (sem precisar soltar/reapertar)');
+      const reGrab = S.useAbility(r2, L, { bombId: b.id }, tCancel + 20);
+      assert(reGrab.ok && L.aimBombId === b.id, 'cancelar não gera recarga: dá para pegar a bomba de novo na hora');
+      S.useAbility(r2, L, {}, tCancel + 30);
+      assert(L.aimBombId === 0 && b.heldBy === 0, 'segundo toque em E cancela de novo');
+    }
+
+    // -----------------------------------------------------------------------
+    // D) Confirmar arremesso: alvo, voo, pouso, pavio mínimo de 1 s, CD de
+    // 7 s, CD de plantar ocupado no voo (bomba de outro dono devolve ao pousar;
+    // bomba própria mantém o slot e segue no CD normal até explodir), contadores do dono original.
+    // -----------------------------------------------------------------------
+    {
+      const r3 = mkRoom();
+      const p3 = startRoom(r3, NOW0, [['hL', 'lancador'], ['hO', 'robo'], ['hL2', 'lancador']]);
+      const L = p3.hL, O = p3.hO, L2 = p3.hL2;
+      place(L, 5, 5); place(O, 10, 5); place(L2, 8, 5);
+      O.range = 2;
+      const b = spawn(r3, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 600;
+      assert(S.useAbility(r3, L, {}, NOW0).ok && L.aimBombId === b.id, 'pega bomba para arremessar');
+      const tC = NOW0 + 100;
+      L.ws.sent.length = 0;
+      S.handleMessage(L.ws, { t: 'throw', x: 8, y: 5, req: 7 }, tC);
+      assert(
+        L.aimBombId === 0 && b.heldBy === 0 && b.x === 8 && b.y === 5 && b.ex === 8.5 * T && b.ey === 5.5 * T,
+        'throw confirma e move a bomba para a casa alvo (8,5)'
+      );
+      assert(b.explodeAt === tC + 1000, 'pavio restante < 1 s é elevado para 1 s no arremesso');
+      assert(L.abilityReadyAt === tC + 7000 && b.thrownBy === 'hL' && L.activeDefault === 0 && L.activeBombs === 0, 'arremesso inicia CD de 7 s e bomba de outro dono não ocupa o slot do dono');
+      assert(L.plantLockUntil === tC + 576 + 2200, 'CD de plantar travado até o pouso + pavio normal (576 + 2200 ms)');
+      assert(
+        !!b.flying && b.flying.toX === 8 && b.flying.toY === 5 && b.flying.fromX === 5.5 * T && b.flying.fromY === 5.5 * T &&
+          b.flying.startAt === tC && b.flying.landAt === tC + 576 && b.flying.dur === 576,
+        'voo em arco: origem no centro da casa do jogador, alvo (8,5) a 3 casas, 576 ms (144 px / 0,25 px/ms)'
+      );
+      const stThrow = L.ws.sent.filter((m) => m.t === 'state').pop();
+      const ft = ((stThrow && stThrow.fx) || []).filter((f) => f.k === 'throw');
+      assert(
+        ft.length === 1 && ft[0].id === 'hL' && ft[0].bomb === b.id && ft[0].owner === 'hO' && ft[0].char === 'lancador' &&
+          ft[0].fx === 5.5 * T && ft[0].fy === 5.5 * T && ft[0].x === 8 && ft[0].y === 5 && ft[0].tx === 8 && ft[0].ty === 5 && ft[0].ms === 576,
+        'fx throw (origem/destino/duração proporcional à distância/dono original)'
+      );
+      const sbThrow = stThrow && stThrow.bombs.find((q) => q.id === b.id);
+      assert(
+        sbThrow && sbThrow.flying && sbThrow.flying.fx === 5.5 * T && sbThrow.flying.fy === 5.5 * T &&
+          sbThrow.flying.tx === 8 && sbThrow.flying.ty === 5 && sbThrow.flying.left === 576 && sbThrow.flying.dur === 576,
+        'snapshot em voo expõe flying {fx, fy, tx, ty, left, dur}'
+      );
+      const spC = snapP(r3, 'hL', tC);
+      assert(
+        spC.abilityCd === 7000 && spC.activeDefault === 0 && spC.plantLockLeft === 2776 && spC.aimBombId === 0 &&
+          sbThrow && sbThrow.thrower === 'hL',
+        'snapshot do jogador em recarga com plantLockLeft (voo + pavio) e bomba com thrower'
+      );
+      assert(!S.canPlantBomb(L, tC) && L.activeDefault === 0 && L.plantLockUntil === tC + 2776, 'CD de plantar travado em 100% bloqueia plantar após o arremesso');
+      place(L, 5, 6);
+      L.extraBombs = 0; L.nuke = 1;
+      assert(
+        S.placeBomb(r3, L, tC + 50, 1) === false && S.placeNuke(r3, L, tC + 50, { x: 5, y: 5 }, 2) === false,
+        'com o CD de plantar travado, bomba comum e NUKE ficam bloqueados'
+      );
+      L.extraBombs = 1;
+      assert(
+        !S.canPlantBomb(L, tC + 50) && S.placeBomb(r3, L, tC + 50, 1) === false &&
+          S.placeNuke(r3, L, tC + 50, { x: 5, y: 5 }, 2) === false,
+        'CD de plantar travado no voo bloqueia também bomba extra e NUKE'
+      );
+      L.extraBombs = 0; L.nuke = 0;
+      assert(O.activeBombs === 1 && O.activeDefault === 1 && L.activeBombs === 0, 'activeBombs/activeDefault ficam com o dono original');
+      assert(!S.isThrowableBomb(r3, L2, b, tC + 50) && S.nearestThrowableBomb(r3, L2, tC + 50) === null, 'bomba em voo não pode ser pega por outro Lançador');
+      S.updateFlyingBombs(r3, tC + 575);
+      assert(!!b.flying, 'antes de 576 ms continua em voo');
+      S.updateFlyingBombs(r3, tC + 576);
+      assert(b.flying === null && b.x === 8 && b.y === 5 && b.ex === 8.5 * T && b.ey === 5.5 * T, 'ao pousar vira bomba comum no chão na casa alvo');
+      assert(
+        L.activeDefault === 0 && L.plantLockUntil === tC + 2776 &&
+          snapP(r3, 'hL', tC + 576).plantLockLeft === 2200 && snapP(r3, 'hL', tC + 576 + 1100).plantLockLeft === 1100,
+        'CD de plantar NÃO destrava no pouso: começa a andar do 100% (2200 ms) ao 0%'
+      );
+      assert(
+        !S.canPlantBomb(L, tC + 576) && S.placeBomb(r3, L, tC + 576, 1) === false &&
+          !S.canPlantBomb(L, tC + 576 + 2199) && S.placeBomb(r3, L, tC + 576 + 2199, 1) === false,
+        'CD normal no pouso bloqueia plantar durante todo o pavio (não destrava direto)'
+      );
+      assert(O.activeBombs === 1 && O.activeDefault === 1, 'slot do dono original segue ocupado até a bomba explodir');
+      const fl = fxOf(r3, 'throwLand');
+      assert(
+        fl.length === 1 && fl[0].id === b.id && fl[0].owner === 'hO' && fl[0].x === 8 && fl[0].y === 5 &&
+          fl[0].ex === 8.5 * T && fl[0].ey === 5.5 * T,
+        'fx throwLand no pouso'
+      );
+      assert(S.isThrowableBomb(r3, L2, b, tC + 301), 'após pousar pode ser pega de novo (bomba comum no chão)');
+      place(L, 5, 5);
+      assert(S.placeBomb(r3, L, tC + 576, 99) === false && !S.canPlantBomb(L, tC + 576), 'CD normal bloqueia plantar depois do pouso');
+      S.processExplosions(r3, tC + 1000);
+      const resCd = S.useAbility(r3, L, {}, tC + 300);
+      // v1.9: velocidade fixa — durações diferentes conforme a distância (e a
+      // diagonal percorre mais px), mantendo distância/duração = flightSpeed.
+      {
+        const rFly = mkRoom();
+        const pFly = startRoom(rFly, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+        const LF = pFly.hL, OF = pFly.hO;
+        place(LF, 5, 5); place(OF, 12, 12);
+        const mkThrow = (tx, ty, at) => {
+          const fb = spawn(rFly, OF, at, 'default', 4, 5, null);
+          fb.explodeAt = at + 3000;
+          if (!S.useAbility(rFly, LF, { bombId: fb.id }, at).ok) return null;
+          if (!S.confirmThrow(rFly, LF, { x: tx, y: ty }, at + 10).ok) return null;
+          return { bomb: fb, dist: Math.hypot((tx - 5) * T, (ty - 5) * T) };
+        };
+        const f1 = mkThrow(6, 5, NOW0 + 10000);
+        assert(!!f1 && Math.abs(f1.bomb.flying.dur - 48 / 0.25) < 1e-9, 'voo de 1 casa (48 px): 192 ms');
+        LF.abilityReadyAt = 0;
+        const f3 = mkThrow(8, 5, NOW0 + 12000);
+        assert(!!f3 && Math.abs(f3.bomb.flying.dur - 144 / 0.25) < 1e-9 && f3.bomb.flying.dur > f1.bomb.flying.dur, 'voo de 3 casas (144 px): 576 ms, mais demorado que 1 casa');
+        LF.abilityReadyAt = 0;
+        const f5 = mkThrow(5, 10, NOW0 + 14000);
+        assert(!!f5 && Math.abs(f5.bomb.flying.dur - 240 / 0.25) < 1e-9 && f5.bomb.flying.dur > f3.bomb.flying.dur, 'voo de 5 casas (240 px): 960 ms, mais demorado que 3 casas');
+        LF.abilityReadyAt = 0;
+        const fDiag = mkThrow(8, 8, NOW0 + 16000);
+        assert(
+          !!fDiag && Math.abs(fDiag.bomb.flying.dur - Math.hypot(3 * T, 3 * T) / 0.25) < 1e-9 &&
+            Math.abs(fDiag.dist / fDiag.bomb.flying.dur - 0.25) < 1e-9,
+          'voo na diagonal (3,3) usa a distância real em px e mantém a velocidade fixa de 0,25 px/ms'
+        );
+        for (const ff of [f1, f3, f5, fDiag]) {
+          if (ff) assert(Math.abs(ff.dist / ff.bomb.flying.dur - 0.25) < 1e-9, 'velocidade do voo constante (0,25 px/ms)');
+        }
+      }
+      assert(!resCd.ok && resCd.code === 'COOLDOWN', 'em recarga logo após o arremesso: COOLDOWN');
+      const resCdEnd = S.useAbility(r3, L, {}, tC + 6999);
+      assert(!resCdEnd.ok && resCdEnd.code === 'COOLDOWN', 'ainda em recarga em 6,999 s');
+      assert(
+        !r3.bombs.some((q) => q.id === b.id),
+        'bomba arremessada explodiu no alvo'
+      );
+      assert(
+        L.activeDefault === 0 && !S.canPlantBomb(L, tC + 1500) && S.placeBomb(r3, L, tC + 1500, 97) === false,
+        'nem depois de a bomba explodir dá para plantar antes do CD de plantar zerar'
+      );
+      assert(
+        !S.canPlantBomb(L, tC + 2775) && S.placeBomb(r3, L, tC + 2775, 98) === false,
+        'CD de plantar ainda bloqueia 1 ms antes de zerar'
+      );
+      assert(
+        S.canPlantBomb(L, tC + 2776) && S.placeBomb(r3, L, tC + 2776, 99) === true && L.activeDefault === 1,
+        'CD de plantar zera em pouso + pavio normal e libera plantar a próxima bomba'
+      );
+      assert(S.placeBomb(r3, L, tC + 2777, 100) === false, 'depois de plantar a próxima bomba o CD normal bloqueia outra');
+      assert(O.activeBombs === 0 && O.activeDefault === 0 && L.activeBombs === 1 && L.activeDefault === 1, 'dono original zera ao explodir sem afetar a bomba nova do arremessador');
+      // Limpa a bomba nova do arremessador antes do resto do bloco.
+      S.processExplosions(r3, tC + 5000);
+      L.activeDefault = 0; L.activeBombs = 0;
+      const boomB = fxOf(r3, 'boom').find((f) => f.owner === 'hO');
+      assert(
+        boomB && boomB.char === 'robo' && boomB.range === 2 && boomB.x === 8 && boomB.y === 5 &&
+          r3.flames.some((f) => f.x === 8 && f.y === 5 && f.owner === 'hO' && f.char === 'robo'),
+        'estouro e chamas mantêm dono/visual/alcance originais'
+      );
+      place(L, 5, 5);
+      assert(S.placeBomb(r3, L, tC + 5100, 3) === true && L.activeBombs === 1, 'após a explosão, volta a poder plantar');
+      // Pavio acima de 1 s é mantido no arremesso e no voo.
+      resetBombs(r3, p3);
+      place(L, 5, 5); place(O, 10, 5); place(L2, 12, 5);
+      O.range = 2;
+      const b2 = spawn(r3, O, NOW0, 'default', 6, 5, null);
+      b2.explodeAt = NOW0 + 1800;
+      assert(S.useAbility(r3, L, {}, NOW0).ok, 'pega segunda bomba');
+      const resT2 = S.confirmThrow(r3, L, { x: 7, y: 5 }, NOW0 + 100);
+      assert(resT2.ok && b2.explodeAt === NOW0 + 1800, 'pavio restante > 1 s é mantido no arremesso');
+      S.updateFlyingBombs(r3, NOW0 + 500);
+      assert(b2.x === 7 && b2.y === 5 && b2.explodeAt === NOW0 + 1800 && !b2.flying, 'pavio continua correndo no voo e pousa com o restante');
+      assert(
+        L.activeDefault === 0 && L.plantLockUntil === NOW0 + 484 + 2200 &&
+          !S.canPlantBomb(L, NOW0 + 500) && S.placeBomb(r3, L, NOW0 + 500, 6) === false,
+        'segunda bomba (de outro dono): CD normal começa no pouso (96 px / 0,25 = 384 ms + 2200) e bloqueia plantar'
+      );
+      S.processExplosions(r3, NOW0 + 1800);
+      assert(
+        !r3.bombs.some((q) => q.id === b2.id) && L.activeDefault === 0 &&
+          !S.canPlantBomb(L, NOW0 + 1800) && S.placeBomb(r3, L, NOW0 + 1800, 7) === false,
+        'segunda bomba explodindo mantém o CD de plantar até zerar'
+      );
+      assert(
+        S.canPlantBomb(L, NOW0 + 2684) && S.placeBomb(r3, L, NOW0 + 2684, 8) === true,
+        'segunda bomba: CD de plantar zera em pouso + pavio normal e libera plantar'
+      );
+    }
+    {
+      // v1.9: bomba própria arremessada — o slot do dono NÃO sai no arremesso:
+      // durante o voo o botão fica apagado em CD 100% (slot ocupado) e, quando
+      // a bomba cai, entra no CD normal até explodir; só então libera para plantar.
+      const rOwn = mkRoom();
+      const pOwn = startRoom(rOwn, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = pOwn.hL, O = pOwn.hO;
+      place(L, 5, 5); place(O, 10, 5);
+      L.range = 2;
+      const b = spawn(rOwn, L, NOW0, 'default', 5, 5, null);
+      b.explodeAt = NOW0 + 1800;
+      assert(L.activeDefault === 1 && L.activeBombs === 1, 'bomba própria plantada ocupa o slot');
+      assert(S.useAbility(rOwn, L, {}, NOW0 + 10).ok, 'pega a própria bomba');
+      const c = S.confirmThrow(rOwn, L, { x: 8, y: 5 }, NOW0 + 20);
+      assert(c.ok && !!b.flying && L.activeDefault === 1 && L.activeBombs === 1 && !S.canPlantBomb(L, NOW0 + 20), 'bomba própria em voo mantém o CD de plantar travado em 100%');
+      assert(L.plantLockUntil === NOW0 + 20 + 576 + 2200, 'bomba própria: CD de plantar travado até pouso + pavio normal');
+      assert(!b.thiefDetached, 'bomba própria não sai do slot do dono no arremesso');
+      S.updateFlyingBombs(rOwn, NOW0 + 608);
+      assert(!b.flying && b.x === 8 && b.y === 5 && L.activeDefault === 1 && L.activeBombs === 1 && !S.canPlantBomb(L, NOW0 + 608), 'bomba própria pousou: CD normal começa a andar e continua ocupando o slot');
+      assert(snapP(rOwn, 'hL', NOW0 + 608).plantLockLeft === 2188, 'bomba própria: CD de plantar começa a andar no pouso (2200 - 12 ms)');
+      place(L, 5, 5);
+      assert(S.placeBomb(rOwn, L, NOW0 + 618, 5) === false, 'não planta enquanto a própria bomba arremessada está no chão (CD normal)');
+      S.processExplosions(rOwn, NOW0 + 1800);
+      assert(
+        !rOwn.bombs.some((q) => q.id === b.id) && L.activeDefault === 0 && L.activeBombs === 0 &&
+          !S.canPlantBomb(L, NOW0 + 1800) && S.placeBomb(rOwn, L, NOW0 + 1800, 5) === false,
+        'explosão da bomba arremessada libera o slot, mas o CD de plantar segue até zerar'
+      );
+      assert(!S.canPlantBomb(L, NOW0 + 2795) && S.placeBomb(rOwn, L, NOW0 + 2795, 5) === false, 'CD de plantar ainda bloqueia 1 ms antes de zerar');
+      assert(S.canPlantBomb(L, NOW0 + 2796), 'CD de plantar zera em pouso + pavio normal');
+      place(L, 5, 5);
+      assert(S.placeBomb(rOwn, L, NOW0 + 2796, 5) === true && L.activeDefault === 1 && L.activeBombs === 1, 'planta a próxima bomba quando o CD normal zera');
+    }
+
+    // -----------------------------------------------------------------------
+    // E) Resolução de alvo: mira livre até 5 casas em qualquer direção (arco
+    // passa por cima de tijolo/bomba/jogador/power-up/parede), pouso só em
+    // T_EMPTY sem bomba (alvo inválido → casa válida mais próxima), cursor
+    // fora do alcance/mapa segue a direção, borda, NO_SPACE e throwDenied.
+    // -----------------------------------------------------------------------
+    {
+      const r4 = mkRoom();
+      const p4 = startRoom(r4, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = p4.hL, O = p4.hO;
+      place(L, 7, 6); place(O, 10, 10);
+      const tgt = (x, y) => S.resolveThrowTarget(r4, L, x, y);
+      assert(tgt(7, 6) === null, 'alvo na própria casa é inválido');
+      for (const [x, y] of [[7, 4], [7, 8], [5, 6], [9, 6], [5, 4], [9, 4], [5, 8], [9, 8]]) {
+        const q = tgt(x, y);
+        assert(q && q.x === x && q.y === y, `mira em 8 direções: (${x},${y}) resolve exato`);
+      }
+      for (const [x, y] of [[8, 6], [8, 7], [9, 7], [10, 8], [11, 9], [12, 9], [12, 10], [11, 10], [9, 9], [6, 7]]) {
+        const q = tgt(x, y);
+        assert(q && q.x === x && q.y === y, `mira livre dentro do raio de 5 casas: (${x},${y}) pousa exato, não só nas 8 direções`);
+      }
+      const qCorner = tgt(12, 11);
+      assert(qCorner && qCorner.x === 12 && qCorner.y === 11, 'canto do raio (5,5 casas na diagonal) resolve exato');
+      const qOffAxis = tgt(12, 9);
+      assert(qOffAxis && qOffAxis.x === 12 && qOffAxis.y === 9, 'fora dos eixos (dx=5, dy=3) resolve exato');
+      place(L, 2, 6);
+      const q5 = tgt(13, 6);
+      assert(q5 && q5.x === 7 && q5.y === 6, 'limite de 5 casas: alvo distante é limitado a 5 casas na direção');
+      const qFarOut = tgt(99, 6);
+      assert(qFarOut && qFarOut.x === 7 && qFarOut.y === 6, 'cursor muito além da arena/do mapa (casa crua fora): usa a maior distância válida (5 casas) na direção apontada');
+      const qUpOut = tgt(2, -5);
+      const qUpBest = tgt(2, 1);
+      assert(qUpOut && qUpBest && qUpOut.x === qUpBest.x && qUpOut.y === qUpBest.y, 'cursor fora do mapa acima: usa a maior distância válida até a borda naquela direção');
+      const qDiagOut = tgt(20, 24);
+      assert(qDiagOut && qDiagOut.x === 7 && qDiagOut.y === 11, 'cursor fora na diagonal: mantém a direção e limita a 5 casas / borda');
+      const qOffOut = tgt(8, 9);
+      assert(qOffOut && Math.max(Math.abs(qOffOut.x - 2), Math.abs(qOffOut.y - 6)) <= 5 && qOffOut.x > 2 && qOffOut.y > 6, 'cursor além do alcance fora dos eixos: mantém o quadrante e para em até 5 casas');
+      r4.map[6][5] = S.T_WALL;
+      const qw = tgt(7, 6);
+      assert(qw && qw.x === 7 && qw.y === 6, 'parede no caminho é sobrevoada: pousa exatamente onde mirou');
+      const qw2 = tgt(5, 6);
+      assert(qw2 && qw2.x === 4 && qw2.y === 6, 'parede no alvo: escolhe a casa válida mais próxima (empate: mais perto de quem lança)');
+      r4.map[6][5] = S.T_EMPTY;
+      place(L, 2, 1);
+      assert(tgt(2, -2) === null, 'borda/parede do mapa sem casa válida: null');
+      place(L, 2, 6);
+      r4.map[6][4] = S.T_BRICK;
+      const qb = tgt(5, 6);
+      assert(qb && qb.x === 5 && qb.y === 6, 'tijolo no caminho é sobrevoado: pousa exatamente onde mirou');
+      const qb2 = tgt(4, 6);
+      assert(qb2 && qb2.x === 3 && qb2.y === 6, 'tijolo no alvo: pousa na casa válida mais próxima');
+      r4.map[6][4] = S.T_EMPTY;
+      const bg = spawn(r4, O, NOW0, 'default', 5, 6, null);
+      const qg = tgt(5, 6);
+      assert(qg && qg.x === 4 && qg.y === 6, 'bomba no chão no alvo: pousa na casa válida mais próxima');
+      const qg2 = tgt(7, 6);
+      assert(qg2 && qg2.x === 7 && qg2.y === 6, 'bomba no chão no caminho é sobrevoada');
+      r4.bombs = []; O.activeBombs = 0; O.activeDefault = 0;
+      r4.powerups.push({ x: 5, y: 6, k: 'f', created: NOW0 });
+      const qu = tgt(5, 6);
+      assert(qu && qu.x === 5 && qu.y === 6, 'power-up no alvo não bloqueia o pouso');
+      r4.powerups = [];
+      place(O, 5, 6);
+      const qp = tgt(5, 6);
+      assert(qp && qp.x === 5 && qp.y === 6, 'jogador no alvo não bloqueia o pouso');
+      place(O, 4, 6);
+      const qp2 = tgt(5, 6);
+      assert(qp2 && qp2.x === 5 && qp2.y === 6, 'jogador no caminho é sobrevoado');
+      place(O, 10, 10);
+      place(L, 2, 6);
+      const b4 = spawn(r4, O, NOW0, 'default', 2, 6, null);
+      assert(S.useAbility(r4, L, {}, NOW0).ok && L.aimBombId === b4.id, 'pega bomba para testar NO_SPACE');
+      place(L, 1, 1);
+      for (let yy = 1; yy <= 6; yy++) {
+        for (let xx = 1; xx <= 6; xx++) {
+          if (xx !== 1 || yy !== 1) r4.map[yy][xx] = S.T_WALL;
+        }
+      }
+      assert(tgt(6, 6) === null, 'sem nenhuma casa válida no raio/mapa: resolveThrowTarget devolve null');
+      const noSp = S.confirmThrow(r4, L, { x: 6, y: 6 }, NOW0 + 10);
+      assert(
+        !noSp.ok && noSp.code === 'NO_SPACE' && L.aimBombId === b4.id && b4.heldBy === 'hL' &&
+          L.abilityReadyAt === 0 && L.activeDefault === 0,
+        'sem casa válida: NO_SPACE mantém a mira, segura a bomba, não gera CD nem ocupa o CD da bomba'
+      );
+      L.ws.sent.length = 0;
+      S.handleMessage(L.ws, { t: 'throw', x: 6, y: 6, req: 42 }, NOW0 + 20);
+      const td = L.ws.sent.find((m) => m.t === 'throwDenied');
+      assert(td && td.code === 'NO_SPACE' && td.req === 42 && typeof td.msg === 'string', 'throwDenied {req, code NO_SPACE, msg} via handleMessage');
+      const own = S.confirmThrow(r4, L, { x: 1, y: 1 }, NOW0 + 30);
+      assert(!own.ok && own.code === 'NO_SPACE', 'confirmar na própria casa devolve NO_SPACE');
+      S.handleMessage(L.ws, { t: 'ability' }, NOW0 + 40);
+      L.ws.sent.length = 0;
+      S.handleMessage(L.ws, { t: 'throw', x: 2, y: 2, req: 43 }, NOW0 + 50);
+      const td2 = L.ws.sent.find((m) => m.t === 'throwDenied');
+      assert(td2 && td2.code === 'NOT_AIMING' && td2.req === 43, 'throwDenied NOT_AIMING quando não está mirando');
+    }
+
+    // -----------------------------------------------------------------------
+    // F) Explosão na mão e crédito do dono original.
+    // -----------------------------------------------------------------------
+    {
+      const r5 = mkRoom();
+      const p5 = startRoom(r5, NOW0, [['hL', 'lancador'], ['hO', 'robo'], ['hV', 'robo']]);
+      const L = p5.hL, O = p5.hO, V = p5.hV;
+      place(L, 5, 5); place(O, 10, 5); place(V, 7, 5);
+      O.range = 2;
+      const b = spawn(r5, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 500;
+      const g = S.useAbility(r5, L, {}, NOW0);
+      assert(g.ok && L.aimBombId === b.id, 'pega bomba para explodir na mão');
+      const sA = snapAt(r5, NOW0).bombs.find((q) => q.id === b.id);
+      const sB = snapAt(r5, NOW0 + 200).bombs.find((q) => q.id === b.id);
+      assert(
+        sA.held === 'hL' && sB.held === 'hL' && sB.left === sA.left - 200 && b.explodeAt === NOW0 + 500,
+        'pavio continua correndo na mão sem reiniciar'
+      );
+      r5.fx = []; r5.devTrace = [];
+      S.processExplosions(r5, NOW0 + 500);
+      assert(!r5.bombs.includes(b) && L.aimBombId === 0 && L.abilityReadyAt === 0, 'bomba na mão explode na casa do portador e solta a mira sem CD');
+      assert(r5.flames.some((f) => f.x === 5 && f.y === 5 && f.owner === 'hO' && f.char === 'robo'), 'explosão na mão nasce na casa do Lançador com dono/visual originais');
+      const boom5 = fxOf(r5, 'boom').find((f) => f.owner === 'hO');
+      assert(boom5 && boom5.x === 5 && boom5.y === 5 && boom5.range === 2 && boom5.char === 'robo', 'fx boom mantém dono/alcance/visual originais');
+      S.killCheck(r5, NOW0 + 500);
+      assert(L.alive === false && V.alive === false && O.alive === true, 'explosão na mão mata o Lançador e quem estiver no alcance; dono original sobrevive');
+      const dieL = r5.devTrace.find((e) => e.t === 'die' && e.id === 'hL');
+      const dieV = r5.devTrace.find((e) => e.t === 'die' && e.id === 'hV');
+      assert(dieL && dieL.by === 'hO' && dieV && dieV.by === 'hO' && dieV.self === false, 'crédito das mortes é do dono original (hO), não do Lançador');
+      assert(O.activeBombs === 0 && O.activeDefault === 0 && L.activeBombs === 0 && V.activeBombs === 0 && L.activeDefault === 0, 'contadores e CD da bomba pertencem/zeram corretamente');
+    }
+
+    // -----------------------------------------------------------------------
+    // G) Stun/raio/morte/fim de rodada durante a mira + borboleta/Neve.
+    // -----------------------------------------------------------------------
+    {
+      const r6 = mkRoom();
+      const p6 = startRoom(r6, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = p6.hL, O = p6.hO;
+      place(L, 5, 5); place(O, 10, 5);
+      const b = spawn(r6, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 1400;
+      assert(S.useAbility(r6, L, {}, NOW0).ok, 'pega bomba para testar Shock');
+      const tShock = NOW0 + 200;
+      S.applyShock(r6, L, 1, tShock);
+      assert(
+        L.aimBombId === 0 && b.heldBy === 0 && b.x === 5 && b.y === 5 && b.explodeAt === NOW0 + 1400 && L.abilityReadyAt === 0,
+        'Shock durante a mira solta a bomba na casa atual com o pavio restante, sem CD'
+      );
+      assert(fxOf(r6, 'throwCancel').some((f) => f.bomb === b.id), 'Shock emite fx throwCancel');
+      const stunRes = S.useAbility(r6, L, {}, tShock + 1);
+      assert(!stunRes.ok && stunRes.code === 'STUNNED', 'STUNNED enquanto atordoado');
+    }
+    {
+      const r6 = mkRoom();
+      const p6 = startRoom(r6, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = p6.hL, O = p6.hO;
+      place(L, 5, 5); place(O, 10, 5);
+      const b = spawn(r6, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 1400;
+      assert(S.useAbility(r6, L, {}, NOW0).ok, 'pega bomba para testar raio');
+      S.killByBolt(r6, L, NOW0 + 150);
+      assert(
+        L.alive === false && L.aimBombId === 0 && b.heldBy === 0 && b.x === 5 && b.y === 5 &&
+          b.explodeAt === NOW0 + 1400 && L.abilityReadyAt === 0 && L.activeDefault === 0,
+        'raio mata durante a mira: solta a bomba na casa atual, pavio preservado, sem CD'
+      );
+      assert(fxOf(r6, 'throwCancel').length === 1, 'raio emite fx throwCancel');
+    }
+    {
+      const r6 = mkRoom();
+      const p6 = startRoom(r6, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = p6.hL, O = p6.hO;
+      place(L, 5, 5); place(O, 10, 5);
+      const b = spawn(r6, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 1400;
+      assert(S.useAbility(r6, L, {}, NOW0).ok, 'pega bomba para testar sweep');
+      L.alive = false;
+      S.sweepLancadorState(r6, NOW0 + 50);
+      assert(L.aimBombId === 0 && b.heldBy === 0 && b.x === 5 && b.y === 5 && L.abilityReadyAt === 0, 'sweep solta a bomba de portador morto/fora da rodada');
+    }
+    {
+      const r6 = mkRoom();
+      const p6 = startRoom(r6, NOW0, [['hL', 'lancador'], ['hO', 'robo']]);
+      const L = p6.hL, O = p6.hO;
+      place(L, 5, 5); place(O, 10, 5);
+      const b = spawn(r6, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 1400;
+      assert(S.useAbility(r6, L, {}, NOW0).ok, 'pega bomba para testar fim de rodada');
+      O.alive = false;
+      r6.lastTick = NOW0;
+      S.tickRoom(r6, NOW0 + 50);
+      assert(r6.phase === 'roundEnd' || r6.phase === 'matchEnd', 'rodada termina com L vivo');
+      assert(
+        L.aimBombId === 0 && b.heldBy === 0 && b.x === 5 && b.y === 5 && b.explodeAt === NOW0 + 1400 &&
+          L.abilityReadyAt === 0 && L.activeDefault === 0,
+        'fim de rodada durante a mira solta a bomba na casa atual com pavio preservado, sem CD'
+      );
+    }
+    {
+      const r7 = mkRoom();
+      const p7 = startRoom(r7, NOW0, [['hL', 'lancador'], ['hO', 'robo'], ['hN', 'neve']]);
+      const L = p7.hL, O = p7.hO, N = p7.hN;
+      place(L, 5, 5); place(O, 10, 5); place(N, 6, 5);
+      O.range = 2;
+      const b = spawn(r7, O, NOW0, 'default', 6, 5, null);
+      b.explodeAt = NOW0 + 2000;
+      assert(S.useAbility(r7, L, {}, NOW0).ok, 'pega bomba para testar Neve/borboleta');
+      const neveHeld = S.useAbility(r7, N, {}, NOW0 + 10);
+      assert(!neveHeld.ok && neveHeld.code === 'NO_BOMB' && b.heldBy === 'hL' && !(b.frozenUntil > 0), 'Neve não congela bomba na mão do Lançador');
+      const tThrow = NOW0 + 50;
+      const cT = S.confirmThrow(r7, L, { x: 8, y: 5 }, tThrow);
+      assert(cT.ok && !!b.flying, 'arremessa para testar bomba em voo');
+      place(N, 8, 6);
+      const neveFly = S.useAbility(r7, N, {}, tThrow + 100);
+      assert(!neveFly.ok && neveFly.code === 'NO_BOMB' && !!b.flying, 'Neve não congela bomba em voo');
+      place(N, 6, 5);
+      S.updateFlyingBombs(r7, tThrow + 600);
+      assert(
+        b.flying === null && b.x === 8 && b.y === 5 && L.activeDefault === 0 &&
+          L.plantLockUntil === tThrow + 576 + 2200 && !S.canPlantBomb(L, tThrow + 600) &&
+          S.placeBomb(r7, L, tThrow + 600, 2) === false,
+        'bomba pousa e o CD normal começa no pouso, ainda bloqueando plantar (não destrava direto)'
+      );
+      r7.events.thieves = [{ bomb: { ref: b } }];
+      r7.bombs = r7.bombs.filter((q) => q !== b);
+      S.sweepLancadorState(r7, tThrow + 700);
+      assert(L.activeDefault === 0 && !S.canPlantBomb(L, tThrow + 700), 'borboleta carregando a bomba não destrava o CD de plantar antes de zerar');
+      L.alive = false;
+      S.sweepLancadorState(r7, tThrow + 750);
+      assert(L.activeDefault === 0, 'morte do arremessador não mexe no CD da bomba');
+      L.alive = true;
+      r7.events.thieves = [];
+      r7.bombs.push(b);
+      b.explodeAt = tThrow + 900;
+      S.processExplosions(r7, tThrow + 900);
+      assert(
+        !r7.bombs.includes(b) && L.activeDefault === 0 && !S.canPlantBomb(L, tThrow + 900) &&
+          S.placeBomb(r7, L, tThrow + 900, 3) === false,
+        'bomba explode e o CD de plantar ainda segue até zerar'
+      );
+      assert(
+        S.canPlantBomb(L, tThrow + 2776) && S.placeBomb(r7, L, tThrow + 2776, 4) === true,
+        'CD de plantar zera em pouso + pavio normal e libera plantar'
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // H) IA dos bots: planejar, pegar, mirar imóvel, confirmar; cancelar
+    // diante de perigo externo; botlab headless com Lancador.
+    // -----------------------------------------------------------------------
+    Math.random = () => 0;
+    {
+      const rb = mkRoom();
+      const botL = S.addBot(rb, { slot: 0, level: 'hard', char: 'lancador' });
+      const botE = S.addBot(rb, { slot: 1, level: 'hard', char: 'robo' });
+      S.startMatch(rb, NOW0);
+      resetRoomScene(rb, NOW0);
+      place(botL, 5, 5); place(botE, 9, 5);
+      botL.range = 2;
+      const bb = spawn(rb, botL, NOW0, 'default', 6, 5, null);
+      bb.explodeAt = NOW0 + 9000;
+      botL.ai.thinkAt = NOW0;
+      S.botThink(rb, botL, NOW0);
+      assert(
+        botL.aimBombId === bb.id && botL.ai.throwAim && botL.ai.throwAim.bombId === bb.id &&
+          botL.ai.mode === 'throwAim' && botL.x === 5.5 * T && botL.y === 5.5 * T,
+        'bot Lançador planeja (bomba elegível + alvo que atinge adversário sem o cobrir), pega a bomba e entra em mira imóvel'
+      );
+      const aimAt = botL.ai.throwAim.at;
+      const grabOk = rb.devTrace.some((e) => e.t === 'throwGrab' && e.id === botL.id && e.bomb === bb.id);
+      S.updateBotContinuous(rb, botL, NOW0 + 10, 50);
+      assert(botL.aimBombId === bb.id && botL.x === 5.5 * T && botL.y === 5.5 * T, 'bot permanece imóvel durante a mira');
+      const simB = S.botSimBombs(rb, null, NOW0 + 20, botL);
+      assert(simB.bombs.some((q) => q.id === bb.id && q.explodeAt === NOW0 + 9000), 'botSimBombs considera a bomba na mão com o pavio real');
+      S.updateBotContinuous(rb, botL, aimAt + 5, 50);
+      assert(
+        grabOk && bb.flying && botL.aimBombId === 0 && botL.activeDefault === 1 &&
+          botL.plantLockUntil > aimAt + 5 + 2200 && !S.canPlantBomb(botL, aimAt + 10) &&
+          botL.abilityReadyAt === aimAt + 5 + 7000,
+        'bot confirma o arremesso no alvo (voo + CD 7 s + CD de plantar travado em 100% no voo e andando após o pouso)'
+      );
+      assert(
+        rb.devTrace.some((e) => e.t === 'throw' && e.id === botL.id && e.bomb === bb.id) &&
+          rb.devTrace.some((e) => e.t === 'throwConfirm' && e.id === botL.id && e.bomb === bb.id),
+        'traceBot registra throw/throwConfirm do bot'
+      );
+    }
+    {
+      const rc = mkRoom();
+      const botC = S.addBot(rc, { slot: 0, level: 'hard', char: 'lancador' });
+      const botF = S.addBot(rc, { slot: 1, level: 'hard', char: 'robo' });
+      S.startMatch(rc, NOW0);
+      resetRoomScene(rc, NOW0);
+      place(botC, 5, 5); place(botF, 9, 5);
+      botC.range = 2;
+      const bc = spawn(rc, botC, NOW0, 'default', 6, 5, null);
+      bc.explodeAt = NOW0 + 9000;
+      botC.ai.thinkAt = NOW0;
+      S.botThink(rc, botC, NOW0);
+      assert(botC.aimBombId === bc.id && botC.ai.throwAim && botC.ai.throwAim.at > NOW0 + 50, 'bot entra em mira com plano');
+      const ext = spawn(rc, botF, NOW0, 'default', 5, 6, null);
+      ext.explodeAt = NOW0 + 100;
+      rc.devTrace = [];
+      S.updateBotContinuous(rc, botC, NOW0 + 10, 50);
+      assert(
+        botC.aimBombId === 0 && bc.heldBy === 0 && bc.x === 5 && bc.y === 5 && bc.explodeAt === NOW0 + 9000 &&
+          botC.abilityReadyAt === 0,
+        'bot cancela a mira e solta a bomba na casa atual diante de perigo externo, sem CD'
+      );
+      assert(rc.devTrace.some((e) => e.t === 'throwCancel' && e.id === botC.id && e.bomb === bc.id), 'traceBot registra throwCancel do bot');
+    }
+    {
+      // v1.9: em perigo (bomba própria recém-plantada), o bot Lançador a pega e
+      // arremessa para longe em vez de só fugir e deixá-la explodir nos pés.
+      const rd = mkRoom();
+      const botD = S.addBot(rd, { slot: 0, level: 'hard', char: 'lancador' });
+      const botG = S.addBot(rd, { slot: 1, level: 'hard', char: 'robo' });
+      S.startMatch(rd, NOW0);
+      resetRoomScene(rd, NOW0);
+      place(botD, 5, 5); place(botG, 9, 5);
+      botD.range = 2;
+      botD.ai.thinkAt = NOW0;
+      botD.ai.bombCooldown = 0;
+      S.botThink(rd, botD, NOW0);
+      const plantedD = rd.bombs.find((q) => q.ownerId === botD.id || q.owner === botD);
+      assert(!!plantedD && Math.floor(plantedD.ex / T) === 5 && Math.floor(plantedD.ey / T) === 5, 'bot Lançador planta a própria bomba quando há alvo de arremesso que atinge o inimigo sem o cobrir');
+      S.botThink(rd, botD, NOW0 + 50);
+      assert(botD.aimBombId === plantedD.id && botD.ai.mode === 'throwAim', 'próximo think em perigo: pega a própria bomba e entra em mira para arremessar');
+      const tBotD = botD.ai.throwAim.at + 5;
+      S.updateBotContinuous(rd, botD, tBotD, 50);
+      assert(
+        !!plantedD.flying && botD.activeDefault === 1 && botD.activeBombs === 1 &&
+          plantedD.thrownBy === botD.id && botD.plantLockUntil > tBotD + 2200 &&
+          !S.canPlantBomb(botD, tBotD + 10),
+        'bot confirma o arremesso da própria bomba em perigo (voo + CD de plantar travado em 100% até o pouso + pavio)'
+      );
+    }
+    Math.random = origRandom;
+    {
+      const { runBotlab } = require('../scripts/botlab.js');
+      const lab = await runBotlab({
+        bots: 3, difficulty: 'hard,hard,hard', chars: 'lancador,lancador,lancador',
+        maxTime: 120000, seed: 11, quiet: true,
+      });
+      assert(
+        lab.meta && lab.meta.tool === 'botlab (dev-only)' &&
+          lab.meta.bots.length === 3 && lab.meta.bots.every((b) => b.char === 'lancador' && b.level === 'hard') &&
+          lab.summary.virtualMs > 0 && lab.summary.players.length === 3 &&
+          lab.summary.players.every((p) => p.char === 'lancador') && lab.summary.roundsPlayed >= 1,
+        `v1.9.0 botlab: 3 bots Lançador rodam partidas reais headless (${lab.summary.roundsPlayed} rodada(s), ${lab.summary.stopReason})`
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // I) Fluxo WebSocket real (servidor de teste na porta 3999): criar sala
+    // com Lançador, bot, plantar, pegar com E, movimento ignorado, cancelar
+    // sem CD e soltar depois não planta.
+    // -----------------------------------------------------------------------
+    {
+      const a = await TestClient.connect();
+      try {
+        a.send({ t: 'create', name: 'Lanc', pid: 'lancws123456', char: 'lancador', settings: { timeLimitSec: 180, visibility: 'public', mapId: 'arena-voltaica' } });
+        const joined = await a.waitFor((m) => m.t === 'joined', 3000, 'joined Lancador');
+        assert(
+          joined.you && joined.you.id === 'lancws123456' &&
+            joined.players.find((p) => p.id === 'lancws123456').char === 'lancador',
+          'WS: humano entra com personagem lancador'
+        );
+        const code = joined.code;
+        a.send({ t: 'addBot', slot: 1, difficulty: 'hard' });
+        await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.isBot && p.slot === 1), 3000, 'bot no lobby');
+        a.send({ t: 'start' });
+        const st0 = await a.waitState((m) => m.phase === 'playing' && m.round === 1, 3000, 'round 1 Lancador WS');
+        const me = st0.players.find((p) => p.id === 'lancws123456');
+        assert(me && me.char === 'lancador' && me.alive && me.inRound, 'WS: partida começa com o Lançador vivo');
+        // Planta a bomba padrão (a menos que a casa tenha tijolo; spawn é livre).
+        a.send({ t: 'bomb', req: 1 });
+        const stBomb = await a.waitState((m) => m.phase === 'playing' && m.bombs.some((b) => b.owner === 'lancws123456' && b.held === 0 && !b.flying), 2500, 'bomba plantada');
+        const planted = stBomb.bombs.find((b) => b.owner === 'lancws123456');
+        const left0 = planted.left;
+        assert(planted && planted.kind !== 'nuke' && !planted.frozen, 'WS: bomba comum plantada no chão');
+        a.send({ t: 'ability' });
+        const stAim = await a.waitState(
+          (m) => m.phase === 'playing' && m.players.find((p) => p.id === 'lancws123456').aimBombId === planted.id,
+          2500, 'mira via WS'
+        );
+        const heldB = stAim.bombs.find((b) => b.id === planted.id);
+        assert(heldB && heldB.held === 'lancws123456' && heldB.left < left0 + 400 && heldB.x === me.cx && heldB.y === me.cy, 'WS: E pega a bomba na mão com pavio correndo');
+        const bx = me.x, by = me.y;
+        a.send({ t: 'move', seq: 1, x: bx + 20, y: by, dir: 4 });
+        await sleep(180);
+        const stMove = await a.waitState((m) => m.phase === 'playing' && m.players.some((p) => p.id === 'lancws123456'), 1500, 'estado após move');
+        const meMove = stMove.players.find((p) => p.id === 'lancws123456');
+        assert(Math.abs(meMove.x - bx) < 0.01 && Math.abs(meMove.y - by) < 0.01, 'WS: servidor ignora movimento durante a mira');
+        a.send({ t: 'throw', x: me.cx, y: me.cy, req: 9 });
+        const denied = await a.waitFor((m) => m.t === 'throwDenied' && m.req === 9, 2000, 'throwDenied WS');
+        assert(denied.code === 'NO_SPACE', 'WS: throw na própria casa devolve throwDenied NO_SPACE');
+        a.send({ t: 'ability' });
+        const stCancel = await a.waitState(
+          (m) => m.phase === 'playing' && m.players.find((p) => p.id === 'lancws123456').aimBombId === 0 &&
+            m.bombs.some((b) => b.id === planted.id && b.held === 0),
+          2500, 'cancelar via WS'
+        );
+        const meC = stCancel.players.find((p) => p.id === 'lancws123456');
+        const cancB = stCancel.bombs.find((b) => b.id === planted.id);
+        assert(
+          meC.abilityCd === 0 && cancB && cancB.x === me.cx && cancB.y === me.cy && cancB.left < left0,
+          'WS: E cancela sem CD e solta a bomba na casa atual com pavio restante'
+        );
+        a.send({ t: 'move', seq: 2, x: bx + 6, y: by, dir: 4 });
+        const stAfter = await a.waitState(
+          (m) => m.phase === 'playing' && Math.abs(m.players.find((p) => p.id === 'lancws123456').x - (bx + 6)) < 0.5,
+          2000, 'movimento após cancelar'
+        );
+        assert(stAfter.players.find((p) => p.id === 'lancws123456').x > bx + 1, 'WS: movimento volta a ser aceito logo após cancelar');
+      } finally {
+        a.close();
+      }
     }
   } finally {
     Math.random = origRandom;

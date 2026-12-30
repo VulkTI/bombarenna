@@ -73,6 +73,18 @@
   const NUKE_IMG_NOSE_LEN = 0.5491;
   const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
   const NUKE_BLAST_CACHE = new Map();
+  const LANCADOR_RANGE = 5; // v1.9: alcance máximo do arremesso do Lançador (igual ao servidor)
+  const LANCADOR_COOLDOWN_MS = 7000; // recarga exibida no botão (o servidor é a autoridade)
+  const LANCADOR_MOUSE_IDLE_MS = 300; // mouse parado por 0,3 s libera a mira por setas/WASD
+  // v1.9: bomba personalizada do Lançador (granada verde com faixa amarela) e
+  // VFX próprio da explosão (spritesheet de 8 quadros 128×128, ~480 ms).
+  const LANC_BOMB_ART_URL = 'bombs/lancador-granada.svg';
+  const LANC_BOMB_ART_CENTER = [64, 68]; // centro do corpo na arte (viewBox 128×128)
+  const LANC_BOMB_ART_RADIUS = 42; // raio do corpo na arte (o resto é pavio/margem)
+  const LANC_BOMB_FUSE_TIP = [96, 16]; // ponta do pavio na arte (faísca acesa em código)
+  const LANC_BLAST_SHEET_URL = 'assets/fx/lancador-blast-sheet.svg';
+  const LANC_BLAST_FRAMES = 8; // 8 quadros de 128×128 na horizontal (1024×128)
+  const LANC_BLAST_FRAME_SIZE = 128;
   // v2: cobertura do NUKE medida do centro exato (ex, ey em px — o ponto
   // capturado no início da carga de 0,45 s) até o centro de cada casa: a casa
   // entra se a distância for <= raio*TILE (+epsilon); paredes fixas ficam de
@@ -159,7 +171,7 @@
   // (public/bots/icons/*.svg). v1.5.2.4: a arte do canvas (arts) usa sprites
   // de arena SEM o fundo circular do card (public/bots/arena/*.svg); os cards
   // do lobby e o HUD continuam com os ícones (icons).
-  const BOT_CHAR_IDS = ['robo', 'neve', 'maga'];
+  const BOT_CHAR_IDS = ['robo', 'neve', 'maga', 'lancador'];
   const BOT_LEVELS = {
     easy: {
       label: 'Fácil',
@@ -167,8 +179,12 @@
         robo: 'bots/arena/robo-facil.svg',
         neve: 'bots/arena/neve-facil.svg',
         maga: 'bots/arena/maga-facil.svg',
+        lancador: 'bots/arena/lancador-facil.svg',
       },
-      icons: { robo: 'bots/bot-facil.svg', neve: 'bots/icons/neve-facil.svg', maga: 'bots/icons/maga-facil.svg' },
+      icons: {
+        robo: 'bots/bot-facil.svg', neve: 'bots/icons/neve-facil.svg',
+        maga: 'bots/icons/maga-facil.svg', lancador: 'bots/icons/lancador-facil.svg',
+      },
     },
     medium: {
       label: 'Médio',
@@ -176,8 +192,12 @@
         robo: 'bots/arena/robo-medio.svg',
         neve: 'bots/arena/neve-medio.svg',
         maga: 'bots/arena/maga-medio.svg',
+        lancador: 'bots/arena/lancador-medio.svg',
       },
-      icons: { robo: 'bots/bot-medio.svg', neve: 'bots/icons/neve-medio.svg', maga: 'bots/icons/maga-medio.svg' },
+      icons: {
+        robo: 'bots/bot-medio.svg', neve: 'bots/icons/neve-medio.svg',
+        maga: 'bots/icons/maga-medio.svg', lancador: 'bots/icons/lancador-medio.svg',
+      },
     },
     hard: {
       label: 'Difícil',
@@ -185,12 +205,16 @@
         robo: 'bots/arena/robo-dificil.svg',
         neve: 'bots/arena/neve-dificil.svg',
         maga: 'bots/arena/maga-dificil.svg',
+        lancador: 'bots/arena/lancador-dificil.svg',
       },
-      icons: { robo: 'bots/bot-dificil.svg', neve: 'bots/icons/neve-dificil.svg', maga: 'bots/icons/maga-dificil.svg' },
+      icons: {
+        robo: 'bots/bot-dificil.svg', neve: 'bots/icons/neve-dificil.svg',
+        maga: 'bots/icons/maga-dificil.svg', lancador: 'bots/icons/lancador-dificil.svg',
+      },
     },
   };
   const botLevelInfo = (lv) => BOT_LEVELS[lv] || BOT_LEVELS.medium;
-  const botCharKey = (ch) => (ch === 'neve' || ch === 'maga' ? ch : 'robo');
+  const botCharKey = (ch) => (ch === 'neve' || ch === 'maga' || ch === 'lancador' ? ch : 'robo');
   const botArtUrl = (lv, ch = 'robo') => botLevelInfo(lv).arts[botCharKey(ch)];
   const botIconUrl = (lv, ch = 'robo') => botLevelInfo(lv).icons[botCharKey(ch)];
 
@@ -218,8 +242,16 @@
       abilityDesc: 'Teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas. Recarga: 8 s.',
       cooldownMs: 8000, range: 3,
     },
+    lancador: {
+      id: 'lancador', name: 'Lançador', icon: '🎯', art: 'chars/lancador.svg',
+      canvasArt: 'bots/arena/lancador-medio.svg',
+      ability: 'throw', abilityName: 'Arremesso', abilityIcon: '🎯',
+      abilityShort: 'Pega uma bomba próxima e arremessa até 5 casas.',
+      abilityDesc: 'Pega uma bomba comum (sua ou de qualquer dono) na sua casa ou numa vizinha e entra em mira: você fica parado e o pavio continua correndo. Mire com o mouse (ou setas/WASD após 0,3 s sem mexer o mouse; até 5 casas) e confirme com Espaço; E cancela e solta a bomba na sua casa sem reiniciar o pavio e sem recarga. No celular, o botão vira joystick de mira (arraste direção/distância 1–5 casas; solte para lançar, toque sem arrastar cancela). A bomba voa em arco com velocidade fixa até a casa alvo (quanto mais longe, maior o tempo de voo) e mantém o dono original (crédito, alcance e visual). O pavio mínimo ao lançar é 1 s. Recarga: 7 s; depois de lançar, o CD de plantar fica apagado em 100% durante todo o voo da bomba e, quando ela cai no chão, começa a andar do 100% ao 0% no tempo normal (~2,2 s) — não dá para plantar nenhuma bomba até o CD zerar.',
+      cooldownMs: LANCADOR_COOLDOWN_MS, range: LANCADOR_RANGE,
+    },
   };
-  const CHAR_ORDER = ['robo', 'neve', 'maga'];
+  const CHAR_ORDER = ['robo', 'neve', 'maga', 'lancador'];
   const charInfo = (id) => CHARS[id] || CHARS.robo;
   const charArtUrl = (id) => charInfo(id).art;
   const DEFAULT_SETTINGS = {
@@ -3569,6 +3601,11 @@
           thiefSteal: [[740, 1240, 0.1, 'triangle', 0.11], [1240, 620, 0.13, 'sine', 0.07]],
           thiefDrop: [[360, 200, 0.12, 'sine', 0.11], [180, 120, 0.1, 'triangle', 0.06]],
           thiefDie: [[660, 150, 0.22, 'triangle', 0.12], [220, 90, 0.2, 'sine', 0.08]],
+          // v1.9: Lançador — pega a bomba, arremessa (whoosh), pousa e cancela.
+          throwGrab: [[420, 760, 0.09, 'triangle', 0.12], [900, 1300, 0.07, 'sine', 0.08]],
+          throwFly: [[240, 620, 0.26, 'sawtooth', 0.055], [520, 980, 0.22, 'triangle', 0.075]],
+          throwLand: [[180, 90, 0.12, 'sine', 0.14], [120, 70, 0.1, 'triangle', 0.08]],
+          throwCancel: [[520, 380, 0.09, 'sine', 0.1], [300, 220, 0.08, 'triangle', 0.06]],
         };
         const list = specs[kind] || specs.cast;
         for (let i = 0; i < list.length; i++) {
@@ -4980,6 +5017,7 @@
     S.touchPointers.clear();
     joyReset();
     bombCancelAll();
+    resetAimState();
     S.keys.length = 0;
     clearSwapState();
     hideOverlay();
@@ -5649,6 +5687,7 @@
     reconcileLocalBombs(snap, now);
     syncMatchAudio(snap);
     processFx(snap, now);
+    syncAimState(now);
     // renderHud só refaz o layout (fitArena) quando o HUD muda de verdade;
     // não forçamos leitura de layout a cada snapshot (20 Hz).
     renderHud(snap);
@@ -5674,6 +5713,7 @@
     } else if (msg.t === 'kicked') handleKicked(msg);
     else if (msg.t === 'bombDenied') handleBombDenied(msg);
     else if (msg.t === 'abilityDenied') handleAbilityDenied(msg);
+    else if (msg.t === 'throwDenied') handleThrowDenied(msg);
     else if (msg.t === 'swapRequest') {
       Sound.swapAlert();
       openSwapNotice(msg);
@@ -5709,6 +5749,20 @@
   function handleAbilityDenied(msg) {
     Sound.synth('deny');
     if (msg && msg.msg) toast(msg.msg, 2200);
+  }
+
+  // v1.9: o servidor recusou o arremesso (alvo inválido, bomba sumiu etc.).
+  // Mantém a mira se a bomba ainda estiver na mão; libera o botão para tentar
+  // de novo e avisa com som/texto.
+  function handleThrowDenied(msg) {
+    Aim.pending = false;
+    Aim.pendingAt = 0;
+    Sound.synth('deny');
+    if (msg && msg.msg) toast(msg.msg, 2200);
+    if (msg && (msg.code === 'NO_BOMB' || msg.code === 'NOT_AIMING' || msg.code === 'NOT_PLAYING' || msg.code === 'DEAD')) {
+      Aim.active = false;
+      resetTouchAim();
+    }
   }
 
   function handleBombDenied(msg) {
@@ -6366,6 +6420,330 @@
   const BOMB_KEYS = new Set(['Space', 'Enter', 'NumpadEnter']); // a tecla E não planta bomba
   const ABILITY_KEYS = new Set(['KeyE']); // E usa a habilidade ativa do personagem
 
+  // =========================================================================
+  // v1.9: Lançador — mira e arremesso (cliente)
+  // O alvo é sempre resolvido com as MESMAS regras do servidor (mira livre
+  // dentro de 5 casas em qualquer direção, sem bloqueio no caminho; pouso em
+  // casa T_EMPTY sem bomba no chão, ou na casa válida mais próxima do cursor;
+  // fora do alcance/arena segue a direção até a casa válida mais distante).
+  // =========================================================================
+  const Aim = {
+    active: false,
+    req: 0,
+    pending: false,
+    pendingAt: 0,
+    lastActionAt: 0,
+    lastAbilityAt: 0,
+    mouseX: W / 2,
+    mouseY: H / 2,
+    hasMouse: false,
+    lastMouseMoveAt: 0,
+    touch: null, // joystick de mira do celular: { pointerId, dragging, dirX, dirY, distCells, ... }
+    uiAiming: null,
+    ignoreClickUntil: 0,
+    target: null,
+    keyAimArmed: false, // tecla de direção pressionada DEPOIS de começar a mirar
+  };
+  function isLocalAiming() {
+    const me = localMe();
+    return !!(me && S.screen === 'game' && !S.spectator && charInfo(me.char).id === 'lancador' &&
+      me.alive && me.inRound && me.aimBombId);
+  }
+
+  // v1.9: a mira parte da casa autoritativa do snapshot (me.cx/me.cy) — a
+  // mesma que o servidor usa (nearestCell) ao resolver o arremesso. Usar a
+  // posição prevista local (S.local) fazia a prévia e o alvo enviado saírem
+  // de uma casa diferente da do servidor quando o jogador ainda estava
+  // terminando de andar ao apertar E, e a bomba pousava em outro lugar.
+  function localCellForAim(me) {
+    if (me && Number.isFinite(me.cx) && Number.isFinite(me.cy)) return [me.cx | 0, me.cy | 0];
+    const L = S.local;
+    if (L.active) return [Math.floor(L.x / TILE), Math.floor(L.y / TILE)];
+    const x = me && Number.isFinite(me.x) ? me.x : ((me && me.cx ? me.cx : 0) + 0.5) * TILE;
+    const y = me && Number.isFinite(me.y) ? me.y : ((me && me.cy ? me.cy : 0) + 0.5) * TILE;
+    return [Math.floor(x / TILE), Math.floor(y / TILE)];
+  }
+
+  function throwLineCells(px, py, tx, ty) {
+    const cells = [];
+    if (tx === px && ty === py) return cells;
+    let x = px;
+    let y = py;
+    const dx = Math.abs(tx - px);
+    const dy = Math.abs(ty - py);
+    const sx = px < tx ? 1 : -1;
+    const sy = py < ty ? 1 : -1;
+    let err = dx - dy;
+    for (let guard = 0; guard < 64; guard++) {
+      const e2 = 2 * err;
+      if (e2 > -dy) { err -= dy; x += sx; }
+      if (e2 < dx) { err += dx; y += sy; }
+      cells.push([x, y]);
+      if (x === tx && y === ty) break;
+    }
+    return cells;
+  }
+
+  // v1.9: mira livre dentro do alcance de 5 casas (Chebyshev), com a MESMA
+  // regra do servidor (resolveThrowTarget): qualquer casa T_EMPTY sem bomba no
+  // chão pode receber a bomba — o arco passa por cima de tijolo, bomba,
+  // jogador, power-up e parede. Cursor dentro do mapa/alcance numa casa válida
+  // pousa exatamente nela; em casa inválida (parede/tijolo/bomba) usa a casa
+  // válida mais próxima dentro do alcance; fora do alcance/mapa usa a casa
+  // válida mais distante na direção apontada.
+  function resolveClientThrowTarget(snap, px, py, wantX, wantY) {
+    if (!snap || !snap.map) return null;
+    const tx = Number(wantX);
+    const ty = Number(wantY);
+    if (!Number.isInteger(tx) || !Number.isInteger(ty)) return null;
+    if (tx === px && ty === py) return null;
+    const valid = (x, y) => {
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
+      if (x === px && y === py) return false;
+      const tile = snap.map.charCodeAt(y * COLS + x) - 48;
+      if (tile !== 0) return false;
+      return !bombAtLocal(snap, x, y);
+    };
+    const inMap = tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS;
+    const inRange = Math.max(Math.abs(tx - px), Math.abs(ty - py)) <= LANCADOR_RANGE;
+    if (!inMap || !inRange) {
+      const line = throwLineCells(px, py, tx, ty).slice(0, LANCADOR_RANGE);
+      let farthest = null;
+      for (let i = 0; i < line.length; i++) {
+        const x = line[i][0];
+        const y = line[i][1];
+        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+        if (valid(x, y)) farthest = { x, y };
+      }
+      return farthest;
+    }
+    if (valid(tx, ty)) return { x: tx, y: ty };
+    let best = null;
+    let bestDg = Infinity;
+    let bestDo = Infinity;
+    const y0 = Math.max(0, py - LANCADOR_RANGE);
+    const y1 = Math.min(ROWS - 1, py + LANCADOR_RANGE);
+    const x0 = Math.max(0, px - LANCADOR_RANGE);
+    const x1 = Math.min(COLS - 1, px + LANCADOR_RANGE);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (!valid(x, y)) continue;
+        const dg = (x - tx) * (x - tx) + (y - ty) * (y - ty);
+        const dorig = (x - px) * (x - px) + (y - py) * (y - py);
+        if (dg < bestDg || (dg === bestDg && dorig < bestDo) ||
+            (dg === bestDg && dorig === bestDo && (!best || y < best.y || (y === best.y && x < best.x)))) {
+          best = { x, y };
+          bestDg = dg;
+          bestDo = dorig;
+        }
+      }
+    }
+    return best;
+  }
+
+  function keyboardAimDir() {
+    let x = 0;
+    let y = 0;
+    for (let i = 0; i < S.keys.length; i++) {
+      const v = KEY_VEC[S.keys[i]];
+      if (!v) continue;
+      x += v[0];
+      y += v[1];
+    }
+    if (!x && !y) return null;
+    return { x: Math.sign(x), y: Math.sign(y) };
+  }
+
+  function computeAimTarget(now) {
+    const snap = S.snap;
+    if (!snap || !snap.map) return null;
+    const me = localMe();
+    if (!me || charInfo(me.char).id !== 'lancador' || !me.aimBombId) return null;
+    const [px, py] = localCellForAim(me);
+    // Joystick de mira do celular (arraste ativo): direção/distância definidas pelo dedo.
+    const t = Aim.touch;
+    if (t && t.dragging && t.distCells > 0) {
+      // Joystick aponta qualquer casa dentro do alcance (1–5 casas em qualquer
+      // direção): dirX/dirY normalizados pelo componente dominante e
+      // distCells (1 a 5), arredondando para a casa sob o dedo.
+      const wantX = Math.round(px + t.dirX * (t.distCells || 1));
+      const wantY = Math.round(py + t.dirY * (t.distCells || 1));
+      return resolveClientThrowTarget(snap, px, py, wantX, wantY);
+    }
+    const nowMs = now != null ? now : performance.now();
+    const keys = keyboardAimDir();
+    const mouseFresh = Aim.hasMouse && nowMs - Aim.lastMouseMoveAt < LANCADOR_MOUSE_IDLE_MS;
+    let wantX;
+    let wantY;
+    if (mouseFresh) {
+      // A casa sob o cursor pode estar fora do alcance ou até fora da arena
+      // (coordenadas cruas do ponteiro): o resolvedor usa a maior distância
+      // válida possível (até 5) naquela direção.
+      wantX = Math.floor(Aim.mouseX / TILE);
+      wantY = Math.floor(Aim.mouseY / TILE);
+    } else if (keys && (Aim.keyAimArmed || !Aim.hasMouse)) {
+      // Teclado: só a direção (8 direções); a distância vai até o máximo válido
+      // (5). Teclas de movimento seguradas desde antes da mira não sequestram a
+      // mira do mouse: é preciso pressionar uma direção já mirando.
+      wantX = px + keys.x * LANCADOR_RANGE;
+      wantY = py + keys.y * LANCADOR_RANGE;
+    } else if (Aim.hasMouse) {
+      wantX = Math.floor(Aim.mouseX / TILE);
+      wantY = Math.floor(Aim.mouseY / TILE);
+    } else {
+      const dir = me.dir >= 1 && me.dir <= 4 ? me.dir : 2;
+      const dx = dir === 3 ? -1 : dir === 4 ? 1 : 0;
+      const dy = dir === 1 ? -1 : dir === 2 ? 1 : 0;
+      wantX = px + dx * LANCADOR_RANGE;
+      wantY = py + dy * LANCADOR_RANGE;
+      if (wantX === px && wantY === py) {
+        wantX = px;
+        wantY = py + LANCADOR_RANGE;
+      }
+    }
+    return resolveClientThrowTarget(snap, px, py, wantX, wantY);
+  }
+
+  function throwBlastCells(snap, tx, ty, range) {
+    const out = [[tx, ty]];
+    if (!snap || !snap.map) return out;
+    const r = Math.max(1, Math.min(9, Number(range) || 1));
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let d = 0; d < dirs.length; d++) {
+      const dx = dirs[d][0];
+      const dy = dirs[d][1];
+      for (let i = 1; i <= r; i++) {
+        const x = tx + dx * i;
+        const y = ty + dy * i;
+        if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+        const tile = snap.map.charCodeAt(y * COLS + x) - 48;
+        if (tile === T_WALL) break;
+        out.push([x, y]);
+        if (tile === T_BRICK) break; // o tijolo entra na área e para as chamas
+      }
+    }
+    return out;
+  }
+
+  function arenaPointFromClient(clientX, clientY) {
+    if (!canvas || !canvas.getBoundingClientRect) return null;
+    const r = canvas.getBoundingClientRect();
+    if (!r || r.width <= 0 || r.height <= 0) return null;
+    return {
+      x: ((clientX - r.left) * W) / r.width,
+      y: ((clientY - r.top) * H) / r.height,
+    };
+  }
+
+  function confirmThrowAim(targetOverride) {
+    if (!isLocalAiming()) return false;
+    const now = performance.now();
+    if (Aim.pending && now - Aim.pendingAt < 600) return false;
+    if (localStunned(now)) {
+      Sound.synth('deny');
+      return false;
+    }
+    if (!S.snap || S.snap.phase !== 'playing' || !Net.ws || Net.ws.readyState !== 1) return false;
+    if (!$('overlay').classList.contains('hidden')) return false;
+    const target = targetOverride !== undefined ? targetOverride : computeAimTarget(now);
+    if (!target) {
+      Sound.synth('deny');
+      toast('Não há casa livre para a bomba cair.', 1900);
+      return false;
+    }
+    Aim.req += 1;
+    Aim.pending = true;
+    Aim.pendingAt = now;
+    Aim.lastActionAt = now;
+    S.local.moving = false;
+    sendMsg({ t: 'throw', x: target.x, y: target.y, req: Aim.req });
+    return true;
+  }
+
+  function resetAimState() {
+    Aim.active = false;
+    Aim.pending = false;
+    Aim.pendingAt = 0;
+    Aim.touch = null;
+    Aim.target = null;
+    syncAimUi(false);
+    resetAimStickVisual();
+  }
+
+  function syncAimUi(aiming) {
+    const on = !!aiming;
+    if (Aim.uiAiming === on) return;
+    Aim.uiAiming = on;
+    const wrap = $('touchAbilityWrap');
+    if (wrap) wrap.classList.toggle('aiming', on);
+    const hint = $('bombHint');
+    if (hint) {
+      hint.innerHTML = on
+        ? '<kbd>Espaço</kbd>/<kbd>clique</kbd> lançar · <kbd>E</kbd> cancelar'
+        : '<kbd>Espaço</kbd> plantar bomba';
+    }
+  }
+
+  function resetAimStickVisual() {
+    const wrap = $('touchAbilityWrap');
+    if (wrap) wrap.classList.remove('dragging');
+    const base = $('aimStickBase');
+    if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    const knob = $('aimStickKnob');
+    if (knob) {
+      knob.style.setProperty('--ax', '0px');
+      knob.style.setProperty('--ay', '0px');
+      knob.style.setProperty('--aim-mag', '0');
+    }
+    const hint = $('aimStickHint');
+    if (hint) hint.textContent = 'Arraste · toque cancela';
+  }
+
+  function resetTouchAim() {
+    const t = Aim.touch;
+    // Zera antes de soltar a captura: o lostpointercapture disparado pelo
+    // release não pode reentrar no reset (e não deve cancelar um lançamento).
+    Aim.touch = null;
+    if (t && t.pointerId != null) {
+      try {
+        const wrap = $('touchAbilityWrap');
+        if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(t.pointerId)) wrap.releasePointerCapture(t.pointerId);
+      } catch (_) { /* ignora */ }
+    }
+    resetAimStickVisual();
+  }
+
+  function syncAimState(now) {
+    const aiming = isLocalAiming();
+    const was = Aim.active;
+    const me = localMe();
+    if (aiming && !was) {
+      // Entrou na mira: solta qualquer botão de bomba/NUKE que estivesse sendo
+      // segurado (sem plantar) e impede movimento local imediato. As teclas de
+      // direção continuam em S.keys para retomar o movimento ao sair da mira.
+      Aim.keyAimArmed = false;
+      bombCancelAll();
+      resetTouchAim();
+      S.local.moving = false;
+      S.local.lastVecX = 0;
+      S.local.lastVecY = 0;
+      S.local.tapX = 0;
+      S.local.tapY = 0;
+      S.local.tapUntil = 0;
+      Aim.pending = false;
+    } else if (!aiming && was) {
+      resetTouchAim();
+      Aim.pending = false;
+      bombCancelAll();
+    }
+    if (!aiming) Aim.pending = false;
+    if (aiming) {
+      if (Aim.pending && now - Aim.pendingAt > 600) Aim.pending = false;
+    }
+    Aim.active = aiming;
+    syncAimUi(aiming);
+  }
+
   // Vetor de movimento normalizado: combina teclas (diagonal = soma dos eixos,
   // com o mesmo comprimento) ou o joystick analógico (até 8 direções).
   function heldVector() {
@@ -6478,6 +6856,8 @@
     const me = localMe();
     if (!me || !me.alive || !me.inRound || !S.local.active) return;
     if ((me.nuke || 0) <= 0) return;
+    // v1.9: Lançador não planta (nem carrega NUKE) enquanto mira.
+    if (me.aimBombId) return;
     const now = performance.now();
     if (localStunned(now)) return; // v1.8: stun do Shock bloqueia ações
     reconcileLocalBombs(S.snap, now);
@@ -6528,6 +6908,8 @@
   }
   function bombPress(source) {
     if (S.screen !== 'game') return false;
+    // v1.9: durante a mira do Lançador o botão de bomba não afunda nem planta.
+    if (isLocalAiming()) return false;
     if (BombInput.held.has(source)) return false;
     BombInput.held.add(source);
     syncBombPressedVisual();
@@ -6563,7 +6945,10 @@
     if (localStunned(performance.now())) return; // v1.8: stun do Shock bloqueia ações
     const v = heldVector();
     const dir = v ? facingFromVec(v) : (S.local.active && S.local.dir ? S.local.dir : (me.dir || 2));
-    Sound.synth('cast');
+    const isLancador = charInfo(me.char).id === 'lancador';
+    if (isLancador && S.local.active) sendLocalMove(true); // alinha a casa do servidor antes de pegar/soltar
+    // v1.9: o Lançador tem sons próprios nos fx de pegar/soltar/cancelar (throwGrab/throwCancel).
+    if (!isLancador) Sound.synth('cast');
     sendMsg({ t: 'ability', dir });
   }
 
@@ -6575,6 +6960,11 @@
     if (!me || !me.alive || !me.inRound) return;
     const now = performance.now();
     if (localStunned(now)) return; // v1.8: stun do Shock bloqueia ações
+    // v1.9: Lançador não planta enquanto mira (Espaço/clique confirmam o arremesso).
+    if (me.aimBombId) {
+      Sound.synth('deny');
+      return;
+    }
     reconcileLocalBombs(S.snap, now);
     const st = localBombStatus(S.snap, me, now);
     if (st.ready <= 0) return; // nenhuma bomba pronta (contando as previstas)
@@ -6636,6 +7026,8 @@
     if (!$('overlay').classList.contains('hidden')) return;
     const me = localMe();
     if (!me || !me.alive || !me.inRound || (me.nuke || 0) <= 0) return;
+    // v1.9: durante a mira do Lançador não dá para carregar/lançar NUKE.
+    if (me.aimBombId) { Sound.synth('deny'); return; }
     if (!Number.isFinite(ex) || !Number.isFinite(ey) || ex < 0 || ey < 0 || ex > W || ey > H) return;
     const tx = Math.floor(ex / TILE);
     const ty = Math.floor(ey / TILE);
@@ -6711,6 +7103,7 @@
   function releaseAllInputs() {
     S.keys.length = 0;
     S.touchPointers.clear();
+    resetTouchAim();
     joyReset();
     S.local.tapX = 0;
     S.local.tapY = 0;
@@ -6980,6 +7373,14 @@
           break;
         }
       }
+      // v1.9: bomba segurada na mira ou em voo é transitória e o instante do
+      // arremesso (pavio mínimo de 1 s) é do servidor — tira a previsão local
+      // e usa o snapshot como fonte única de tempo/posição.
+      if (sb && (sb.held || sb.flying)) {
+        L.bombs.splice(i, 1);
+        changed = true;
+        continue;
+      }
       if (lb.state === 'confirmed') {
         if (!sb) {
           // Explodiu (ou foi fechada pela arena): o snapshot manda.
@@ -7044,13 +7445,14 @@
       }
       if (lb) {
         used.add(lb);
+        const snapTimed = !!sb.frozen || !!sb.held || !!sb.flying;
         out.push({
           ...sb,
           owner: sb.owner, range: sb.range, mine: true,
-          // Bomba congelada segue o relógio do servidor (o prazo muda ao congelar).
-          left: sb.frozen ? frozenLeft : Math.max(0, (lb.explodeAt || 0) - now),
+          // Bomba congelada/segurada/em voo segue o relógio do servidor.
+          left: snapTimed ? Math.max(0, sb.left - elapsed) : Math.max(0, (lb.explodeAt || 0) - now),
           frozen: !!sb.frozen && frozenLeft > 0, frozenLeft,
-          predicted: true, pending: false,
+          predicted: !snapTimed, pending: false,
         });
       } else {
         out.push({
@@ -7104,38 +7506,71 @@
       }
     }
     const activeDefault = baseDefault + pendingDefault;
-    const extraLeft = Math.max(0, baseExtra - pendingExtra);
-    const defaultReady = activeDefault < 1 ? 1 : 0;
+    // v1.9: CD de plantar travado pelo arremesso do Lançador (servidor manda
+    // `plantLockLeft`): fica em 100% durante o voo e, quando a bomba cai no
+    // chão, começa a andar do 100% ao 0% no pavio normal — não dá para plantar
+    // nada (nem extra/NUKE) até zerar.
+    const lockElapsed = Math.max(0, now - (Number.isFinite(S.snapAt) ? S.snapAt : now));
+    const lockLeft = Math.max(0, (Number(me.plantLockLeft) || 0) - lockElapsed);
+    const locked = lockLeft > 0;
+    const extraLeft = locked ? 0 : Math.max(0, baseExtra - pendingExtra);
+    const defaultReady = !locked && activeDefault < 1 ? 1 : 0;
     const ready = defaultReady + extraLeft;
     let remaining = null;
     let remainingFuseMs = FUSE_MS;
-    if (ready === 0) {
+    let thrownLock = false;
+    if (locked) {
+      thrownLock = true;
+      remaining = lockLeft;
+      remainingFuseMs = FUSE_MS;
+    } else if (ready === 0) {
       // Sem nada pronto: a padrão está em campo e o estoque extra acabou.
       // A recarga termina quando a bomba PADRÃO explode (extras não contam).
       for (let i = 0; i < bombs.length; i++) {
         const b = bombs[i];
-        if (!b.mine || b.kind === 'extra') continue;
-        if (remaining == null || b.left < remaining) {
-          remaining = b.left;
-          remainingFuseMs = Number.isFinite(b.fuseMs) && b.fuseMs > 0 ? b.fuseMs : FUSE_MS;
+        const ownsCd = b.mine && b.kind !== 'extra';
+        if (!ownsCd) continue;
+        const fuseMs = Number.isFinite(b.fuseMs) && b.fuseMs > 0 ? b.fuseMs : FUSE_MS;
+        const leftMs = b.left;
+        if (remaining == null || leftMs < remaining) {
+          remaining = leftMs;
+          remainingFuseMs = fuseMs;
         }
       }
       if (remaining == null) remaining = 0;
     }
-    return { ready, cooling: ready === 0, remaining, remainingFuseMs, bombs, extraLeft, defaultReady, pendingNuke };
+    return { ready, cooling: ready === 0, remaining, remainingFuseMs, thrownLock, bombs, extraLeft, defaultReady, pendingNuke };
+  }
+
+  // v1.9: a bomba prevista localmente cujo snapshot já está na mão de um
+  // Lançador ou em voo não ocupa mais o chão (o servidor também a ignora).
+  function localBombIsHeldOrFlying(snap, lb) {
+    const list = (snap && snap.bombs) || [];
+    for (let i = 0; i < list.length; i++) {
+      const sb = list[i];
+      if (!sb.held && !sb.flying) continue;
+      if (lb.req != null && sb.req != null) {
+        if (lb.req === sb.req && sb.owner === S.local.id) return true;
+      } else if (sb.owner === S.local.id && sb.x === lb.x && sb.y === lb.y) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function bombAtLocal(snap, cx, cy) {
     const list = (snap && snap.bombs) || [];
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
+      // v1.9: bomba na mão do Lançador ou em voo não ocupa o chão.
+      if (b.held || b.flying) continue;
       if (b.x === cx && b.y === cy) return true;
     }
     const L = S.local;
     if (L.active) {
       for (let i = 0; i < L.bombs.length; i++) {
         const b = L.bombs[i];
-        if (b.x === cx && b.y === cy) return true;
+        if (b.x === cx && b.y === cy && !localBombIsHeldOrFlying(snap, b)) return true;
       }
     }
     return false;
@@ -7156,13 +7591,17 @@
     const out = new Set();
     const c = boxCells(x, y);
     const add = (b) => {
+      // v1.9: bomba na mão / em voo não bloqueia o chão.
+      if (b.held || b.flying) return;
       if (b.x >= c.l && b.x <= c.r && b.y >= c.t && b.y <= c.b) out.add(b.x + ',' + b.y);
     };
     const list = (snap && snap.bombs) || [];
     for (let i = 0; i < list.length; i++) add(list[i]);
     const L = S.local;
     if (L.active) {
-      for (let i = 0; i < L.bombs.length; i++) add(L.bombs[i]);
+      for (let i = 0; i < L.bombs.length; i++) {
+        if (!localBombIsHeldOrFlying(snap, L.bombs[i])) add(L.bombs[i]);
+      }
     }
     return out;
   }
@@ -7379,7 +7818,7 @@
     let bestOverlap = 0;
     for (let i = 0; i < snap.bombs.length; i++) {
       const b = snap.bombs[i];
-      if (!b.frozen) continue;
+      if (!b.frozen || b.held || b.flying) continue;
       const x0 = b.x * TILE;
       const x1 = x0 + TILE;
       const y0 = b.y * TILE;
@@ -7493,6 +7932,18 @@
     if (me) {
       // Previsão local de velocidade: base × Supercharged × (1 − Shock) × (1 − Atordoamento).
       L.stepMs = localStepMs(me, now);
+    }
+    // v1.9: Lançador mirando fica imóvel (servidor também ignora o movimento).
+    // As teclas/joystick segurados continuam em S.keys/S.touchPointers para o
+    // movimento retomar no instante em que a mira terminar (sem soltar/reapertar).
+    if (me && me.aimBombId) {
+      L.moving = false;
+      L.lastVecX = 0;
+      L.lastVecY = 0;
+      L.tapX = 0;
+      L.tapY = 0;
+      L.tapUntil = 0;
+      return;
     }
     // v1.5.2.2: ao segurar o botão para plantar o NUKE, o personagem fica parado.
     if (BombInput.nuke) {
@@ -7678,13 +8129,18 @@
           // Cada personagem tem sua própria explosão: laranja do robô, gelo do
           // boneco de neve e magia violeta da maga.
           const bcol = charInfo(f.char).id;
-          const ringCol = bcol === 'neve' ? '150, 224, 255' : bcol === 'maga' ? '208, 128, 255' : '255, 196, 92';
+          const ringCol =
+            bcol === 'neve' ? '150, 224, 255'
+              : bcol === 'maga' ? '208, 128, 255'
+                : bcol === 'lancador' ? '255, 214, 72' : '255, 196, 92';
           const sparkCols =
             bcol === 'neve'
               ? ['rgb(235, 252, 255)', 'rgb(160, 226, 255)', 'rgb(92, 170, 255)']
               : bcol === 'maga'
                 ? ['rgb(255, 220, 255)', 'rgb(218, 130, 255)', 'rgb(142, 74, 255)']
-                : ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'];
+                : bcol === 'lancador'
+                  ? ['rgb(255, 242, 165)', 'rgb(255, 184, 52)', 'rgb(156, 208, 92)']
+                  : ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'];
           S.rings.push({
             x: cx, y: cy, r: 10, maxR: TILE * (1.35 + (f.range || 1) * 0.5),
             life: 0, maxLife: 0.34, color: ringCol, width: 7,
@@ -7699,6 +8155,14 @@
           } else if (bcol === 'maga') {
             addParticles(7, cx, cy, ['#f5d0ff', '#c77dff', '#8e4aff'], {
               shape: 'circle', speedMin: 25, speedMax: 150, up: 60, gravity: -70, lifeMin: 0.35, lifeMax: 0.75, sizeMin: 2.5, sizeMax: 5, jitter: 8,
+            });
+          } else if (bcol === 'lancador') {
+            // Estilhaços/brasas verdes e amarelas + fumaça da granada.
+            addParticles(8, cx, cy, ['#ffe27a', '#ffb23f', '#9ccc65', '#4f7a34'], {
+              shape: 'spark', speedMin: 150, speedMax: 380, gravity: 240, lifeMin: 0.22, lifeMax: 0.55, sizeMin: 3, sizeMax: 5.5,
+            });
+            addParticles(5, cx, cy, ['rgba(92, 116, 68, 0.8)', 'rgba(60, 76, 48, 0.7)', 'rgba(214, 200, 146, 0.6)'], {
+              shape: 'circle', speedMin: 20, speedMax: 110, up: 55, gravity: -60, lifeMin: 0.4, lifeMax: 0.85, sizeMin: 4, sizeMax: 9, jitter: 12,
             });
           }
         }
@@ -7894,6 +8358,37 @@
             color: f.kind === 'nuke' ? '255, 170, 70' : '200, 210, 235', width: f.kind === 'nuke' ? 3 : 2.5,
           });
         }
+      } else if (f.k === 'throwGrab') {
+        // v1.9: Lançador pega a bomba do chão.
+        Sound.synth('throwGrab');
+        S.rings.push({ x: cx, y: cy, r: 10, maxR: 30, life: 0, maxLife: 0.3, color: '255, 206, 92', width: 3.5 });
+        addParticles(8, cx, cy, ['#ffd166', '#ff9a2e', '#ffe9b0'], {
+          shape: 'spark', speedMin: 40, speedMax: 150, up: 40, gravity: 220, lifeMin: 0.2, lifeMax: 0.4, sizeMin: 2, sizeMax: 4,
+        });
+      } else if (f.k === 'throw') {
+        // v1.9: arremesso confirmado — whoosh e riscos na origem; o corpo em voo
+        // é desenhado pelo próprio snapshot (bomb.flying).
+        Sound.synth('throwFly');
+        const ox = Number.isFinite(f.fx) ? f.fx : cx;
+        const oy = Number.isFinite(f.fy) ? f.fy : cy;
+        S.rings.push({ x: ox, y: oy, r: 8, maxR: 34, life: 0, maxLife: 0.26, color: '255, 190, 80', width: 3.2 });
+        S.rings.push({ x: cx, y: cy, r: 6, maxR: 26, life: 0, maxLife: 0.3, color: '255, 96, 70', width: 2.6 });
+        addParticles(10, ox, oy, ['#ffe29a', '#ffb347', '#ff7a45'], {
+          shape: 'spark', speedMin: 50, speedMax: 180, up: 30, gravity: 120, lifeMin: 0.18, lifeMax: 0.38, sizeMin: 2, sizeMax: 4,
+        });
+      } else if (f.k === 'throwLand') {
+        // v1.9: bomba arremessada pousa e vira bomba comum no chão.
+        Sound.synth('throwLand');
+        const lx = Number.isFinite(f.ex) ? f.ex : cx;
+        const ly = Number.isFinite(f.ey) ? f.ey : cy;
+        S.rings.push({ x: lx, y: ly + 8, r: 8, maxR: 28, life: 0, maxLife: 0.26, color: '210, 214, 226', width: 3 });
+        addParticles(8, lx, ly + 10, ['#e6e9f2', '#b9bfce', '#8f96aa'], {
+          shape: 'circle', speedMin: 20, speedMax: 90, up: 30, gravity: 380, lifeMin: 0.25, lifeMax: 0.5, sizeMin: 2.5, sizeMax: 5,
+        });
+      } else if (f.k === 'throwCancel') {
+        // v1.9: Lançador cancela a mira e solta a bomba na casa atual.
+        Sound.synth('throwCancel');
+        S.rings.push({ x: cx, y: cy, r: 8, maxR: 24, life: 0, maxLife: 0.24, color: '255, 214, 140', width: 2.6 });
       } else if (f.k === 'roundEnd') {
         if (snap.phase === 'matchEnd') {
           // jogo_vitoria uma vez para o campeão; os demais ouvem jogo_derrota.
@@ -8842,11 +9337,115 @@
     ctx.restore();
   }
 
-  function drawBombBody(cx, cy, r, ch, flashing, now) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 15, 14, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
+  function drawBombBody(cx, cy, r, ch, flashing, now, shadowY) {
+    if (shadowY !== null) {
+      const airborne = shadowY != null;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(cx, airborne ? shadowY : cy + 15, airborne ? 11 : 14, airborne ? 4 : 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (ch === 'lancador') {
+      // Bomba = granada militar verde com faixa amarela (arte própria) e pavio
+      // aceso; a piscada final vira um clarão amarelo por cima da arte.
+      if (lancadorFxReady('bomb')) {
+        const img = lancadorFxArt.bomb;
+        const scale = r / LANC_BOMB_ART_RADIUS;
+        const dx = cx - LANC_BOMB_ART_CENTER[0] * scale;
+        const dy = cy - LANC_BOMB_ART_CENTER[1] * scale;
+        ctx.drawImage(img, dx, dy, 128 * scale, 128 * scale);
+        const sx = dx + LANC_BOMB_FUSE_TIP[0] * scale;
+        const sy = dy + LANC_BOMB_FUSE_TIP[1] * scale;
+        const flick = 0.8 + Math.random() * 0.5;
+        if (flashing) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const fl = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 1.05);
+          fl.addColorStop(0, 'rgba(255, 252, 200, 0.85)');
+          fl.addColorStop(0.55, 'rgba(255, 214, 70, 0.45)');
+          fl.addColorStop(1, 'rgba(255, 160, 30, 0)');
+          ctx.fillStyle = fl;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = 'rgba(255, 190, 60, 0.45)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe28a';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.3 * flick, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+      // Fallback procedural até a arte carregar: esfera verde, faixa amarela,
+      // contorno escuro e pavio com faísca.
+      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
+      if (flashing) {
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.4, '#fff0a0');
+        g.addColorStop(0.8, '#ffc83d');
+        g.addColorStop(1, '#8a5a10');
+      } else {
+        g.addColorStop(0, '#c9ef9a');
+        g.addColorStop(0.35, '#5da24a');
+        g.addColorStop(0.8, '#214c22');
+        g.addColorStop(1, '#0b210f');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = flashing ? '#fff6c8' : '#ffd23f';
+      ctx.fillRect(cx - r, cy - r * 0.22, r * 2, r * 0.44);
+      ctx.fillStyle = 'rgba(20, 40, 18, 0.35)';
+      ctx.fillRect(cx - r, cy + r * 0.22, r * 2, r * 0.08);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(8, 24, 12, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.28, r * 0.15, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#b7b09a';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + r * 0.24, cy - r * 0.9);
+      ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      const fxp = cx + r * 1.08;
+      const fyp = cy - r * 1.05;
+      const flick = 0.8 + Math.random() * 0.5;
+      ctx.fillStyle = 'rgba(255, 200, 70, 0.48)';
+      ctx.beginPath();
+      ctx.arc(fxp, fyp, 7 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe98f';
+      ctx.beginPath();
+      ctx.arc(fxp, fyp, 3 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(fxp, fyp, 1.4 * flick, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
 
     if (ch === 'neve') {
       // Bomba = bola de neve com cordinha
@@ -9295,13 +9894,36 @@
   }
 
   function drawBombs(snap, now) {
+    const elapsed = Math.max(0, now - S.snapAt);
     // Inclui as bombas previstas localmente que o snapshot ainda não confirmou.
     for (const b of mergeBombsForLocal(snap, now)) {
+      // v1.9: bomba segurada pelo Lançador é desenhada junto ao personagem.
+      if (b.held) continue;
       // v2: centro exato em px — o NUKE guarda o ponto capturado no lançamento;
       // a bomba comum fica no meio da casa (ex/ey = (x+0,5)*TILE).
       const cen = bombCenterPx(b);
-      const cx = cen.ex;
-      const cy = cen.ey;
+      let cx = cen.ex;
+      let cy = cen.ey;
+      let shadowY;
+      if (b.flying) {
+        // v1.9: bomba arremessada em voo — arco até a casa de pouso; a sombra
+        // fica no chão ao longo da reta e o corpo sobe até o ápice.
+        const fly = b.flying;
+        const dur = Math.max(1, Number(fly.dur) || 300);
+        const remain = Math.max(0, Math.min(dur, (Number(fly.left) || 0) - elapsed));
+        const t = 1 - remain / dur;
+        const tx = (fly.tx + 0.5) * TILE;
+        const ty = (fly.ty + 0.5) * TILE;
+        const sx = Number.isFinite(Number(fly.fx)) ? Number(fly.fx) : tx;
+        const sy = Number.isFinite(Number(fly.fy)) ? Number(fly.fy) : ty;
+        const gx = sx + (tx - sx) * t;
+        const gy = sy + (ty - sy) * t;
+        // v1.9: altura do arco acompanha a distância (mesma curva da prévia).
+        const lift = 22 + Math.min(52, Math.hypot(tx - sx, ty - sy) * 0.28);
+        cx = gx;
+        cy = gy - Math.sin(Math.PI * t) * (lift / 2);
+        shadowY = gy + 12;
+      }
       const left = Math.max(0, b.left);
       const frozen = !!b.frozen && left > 0;
       const ch = charInfo(b.char).id;
@@ -9327,7 +9949,7 @@
       }
 
       const r = 15.5 * scale;
-      drawBombBody(cx, cy, r, ch, flashing, now);
+      drawBombBody(cx, cy, r, ch, flashing, now, shadowY);
 
       // Bomba extra (+bomba): aro dourado e marca “+”
       if (b.kind === 'extra') {
@@ -9356,11 +9978,88 @@
   // -------------------------------------------------------------------------
   // Personagens, chamas e partículas
   // -------------------------------------------------------------------------
+  // Apelido sobre o personagem — vale para TODOS os jogadores (humanos e
+  // bots), com a mesma fonte, contorno e posição relativa à arte. O texto é
+  // sanitizado (sem caracteres de controle nem < >) e truncado com reticências
+  // uma única vez por nome (cache), sem medir texto a cada quadro.
+  const NICK_FONT = '800 10px Nunito, system-ui, sans-serif';
+  const NICK_MAX_W = 82;
+  const NICK_LINE_H = 12;
+  const BOT_NAME_OFFSET = { robo: 34, neve: 37, maga: 47, lancador: 39 };
+  const nickCache = new Map();
+  function cleanNick(raw) {
+    return String(raw == null ? '' : raw)
+      .replace(/[\u0000-\u001f\u007f<>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function nickLabel(raw) {
+    const key = String(raw == null ? '' : raw);
+    const hit = nickCache.get(key);
+    if (hit) return hit;
+    const clean = cleanNick(key);
+    let label = { text: '', w: 0 };
+    if (clean) {
+      ctx.save();
+      ctx.font = NICK_FONT;
+      let text = clean;
+      let w = ctx.measureText(text).width;
+      if (w > NICK_MAX_W) {
+        const ell = '…';
+        let lo = 1;
+        let hi = clean.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (ctx.measureText(clean.slice(0, mid).trimEnd() + ell).width <= NICK_MAX_W) lo = mid;
+          else hi = mid - 1;
+        }
+        text = clean.slice(0, lo).trimEnd() + ell;
+        w = ctx.measureText(text).width;
+      }
+      ctx.restore();
+      label = { text, w };
+    }
+    if (nickCache.size >= 64) nickCache.clear();
+    nickCache.set(key, label);
+    return label;
+  }
+  function nickOverlaps(placed, x, ny, w) {
+    for (const r of placed) {
+      if (Math.abs(r.x - x) < (r.w + w) / 2 + 3 && Math.abs(r.ny - ny) < NICK_LINE_H) return true;
+    }
+    return false;
+  }
+  // Distribuição dos apelidos antes do desenho: prioridade para o jogador
+  // local e depois para o menor slot; em colisão o nome sobe uma linha (12 px)
+  // e, se ainda colidir, é omitido — tudo determinístico.
+  function layoutNickPlates(entries) {
+    const order = entries.slice().sort((a, b) => (Number(b.isMe) - Number(a.isMe)) || ((a.p.slot || 0) - (b.p.slot || 0)));
+    const placed = [];
+    for (const e of order) {
+      const label = nickLabel(e.p.name);
+      if (!label.text) continue;
+      const pchar = charInfo(e.p.char).id;
+      const baseNy = Math.max(11, e.by - (BOT_NAME_OFFSET[pchar] || 34));
+      const nx = Math.max(label.w / 2 + 3, Math.min(W - label.w / 2 - 3, e.x));
+      let ny = baseNy;
+      let ok = false;
+      for (let tries = 0; tries < 2; tries++) {
+        if (!nickOverlaps(placed, nx, ny, label.w)) { ok = true; break; }
+        ny = Math.max(11, ny - NICK_LINE_H);
+      }
+      if (!ok) continue;
+      e.nameX = nx;
+      e.nameNy = ny;
+      placed.push({ x: nx, ny, w: label.w });
+    }
+  }
+
   function drawPlayers(snap, now, dtMs) {
     const elapsed = now - S.snapAt;
     const L = S.local;
     const k = 1 - Math.exp(-Math.max(1, dtMs) / 38);
     const alive = new Set();
+    const entries = [];
     for (const p of snap.players) {
       if (!p.inRound || !p.alive) {
         S.remote.delete(p.id);
@@ -9369,7 +10068,7 @@
       alive.add(p.id);
       // Jogador controlado aqui: desenha direto da simulação local (sem esperar o servidor).
       if (L.active && S.you && p.id === S.you.id) {
-        drawPlayer(p, L.x, L.y, L.moving, L.walk / TILE, now, L.dir || p.dir);
+        entries.push({ p, x: L.x, y: L.y, moving: L.moving, frac: L.walk / TILE, dir: L.dir || p.dir, isMe: true });
         continue;
       }
       // Demais jogadores (outros humanos e bots): posição contínua x/y do
@@ -9397,10 +10096,22 @@
       if (moved > 0.05) r.walk += moved;
       const moving = moved > 0.05 || gridMoving;
       r.moving = moving;
-      drawPlayer(p, r.x, r.y, moving, r.walk / TILE, now);
+      entries.push({ p, x: r.x, y: r.y, moving, frac: r.walk / TILE, dir: undefined, isMe: false });
     }
     for (const id of [...S.remote.keys()]) {
       if (!alive.has(id)) S.remote.delete(id);
+    }
+    // Altura do balanço (mesma fórmula do desenho) para posicionar o apelido
+    // e resolver sobreposições antes de desenhar os personagens.
+    for (const e of entries) {
+      const bob = e.moving ? -Math.abs(Math.sin(e.frac * Math.PI)) * 2.4 : Math.sin(now * 0.004 + (e.p.slot || 0) * 1.7) * 1.1;
+      e.by = e.y + bob;
+      e.nameX = null;
+      e.nameNy = null;
+    }
+    layoutNickPlates(entries);
+    for (const e of entries) {
+      drawPlayer(e.p, e.x, e.y, e.moving, e.frac, now, e.dir, e.by, e.nameX, e.nameNy);
     }
   }
 
@@ -9422,6 +10133,25 @@
       for (const ch of BOT_CHAR_IDS) botArtImage(lv, ch);
     }
   }
+  // v1.9: arte de arena dos personagens que usam SVG transparente no canvas
+  // (Lançador). Carregada uma vez; os bots continuam com botArtImage.
+  const charArtCache = new Map();
+  function charCanvasArtImage(ch) {
+    const ci = charInfo(ch);
+    const url = ci.canvasArt || ci.art;
+    let img = charArtCache.get(url);
+    if (!img) {
+      img = new Image();
+      img.src = url;
+      charArtCache.set(url, img);
+    }
+    return img;
+  }
+  function preloadCharArt() {
+    for (const ch of CHAR_ORDER) {
+      if (charInfo(ch).canvasArt) charCanvasArtImage(ch);
+    }
+  }
 
   // v1.5.2: arte PNG da bomba nuclear (Bomba Atômica.png) usada na queda do NUKE.
   const nukeArt = { img: null };
@@ -9435,6 +10165,30 @@
   }
   function preloadNukeArt() {
     nukeArtImage();
+  }
+
+  // v1.9: arte da granada do Lançador e spritesheet da explosão própria. São
+  // carregadas uma vez no início; enquanto não chegam (ou se faltarem), o
+  // desenho procedural de drawBombBody/drawFlames continua cobrindo.
+  const lancadorFxArt = { bomb: null, blast: null };
+  function lancadorFxImage(key, url) {
+    let img = lancadorFxArt[key];
+    if (!img) {
+      img = new Image();
+      img.__failed = false;
+      img.onerror = () => { img.__failed = true; };
+      img.src = url;
+      lancadorFxArt[key] = img;
+    }
+    return img;
+  }
+  function lancadorFxReady(key) {
+    const img = lancadorFxArt[key];
+    return !!(img && !img.__failed && img.complete && img.naturalWidth > 0);
+  }
+  function preloadLancadorFx() {
+    lancadorFxImage('bomb', LANC_BOMB_ART_URL);
+    lancadorFxImage('blast', LANC_BLAST_SHEET_URL);
   }
 
   // -------------------------------------------------------------------------
@@ -10052,7 +10806,206 @@
     ctx.restore();
   }
 
-  function drawPlayer(p, x, y, moving, frac, now, dirOverride) {
+  // v1.9: bomba segurada pelo Lançador — desenhada na mão, com o pavio real
+  // (sem reiniciar) e uma aura âmbar enquanto está na mira.
+  function drawHeldBomb(p, x, by, facing, now) {
+    const snap = S.snap;
+    if (!snap || !Array.isArray(snap.bombs)) return;
+    let b = null;
+    for (let i = 0; i < snap.bombs.length; i++) {
+      if (snap.bombs[i].held === p.id) { b = snap.bombs[i]; break; }
+    }
+    if (!b) return;
+    const fv = DIR_VEC[facing] || DIR_VEC[2];
+    const hx = x + fv[0] * 14;
+    const hy = by - 4 + fv[1] * 9;
+    const elapsed = Math.max(0, now - S.snapAt);
+    const left = Math.max(0, (b.left || 0) - elapsed);
+    const fuseTotal = Number.isFinite(b.fuseMs) && b.fuseMs > 0 ? b.fuseMs : FUSE_MS;
+    const urgency = 1 - Math.min(1, left / fuseTotal);
+    const flashing = left < 520 && Math.sin(now * 0.04) > 0;
+    const r = 13.5 + 0.9 * Math.sin(now * (0.012 + Math.max(0, urgency) * 0.02));
+    ctx.save();
+    ctx.globalAlpha = 0.55 + 0.25 * Math.sin(now * 0.012);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([4, 4]);
+    ctx.lineDashOffset = -(now * 0.02) % 16;
+    ctx.beginPath();
+    ctx.arc(hx, hy, r + 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    drawBombBody(hx, hy, r, charInfo(b.char).id, flashing, now, null);
+    if (b.kind === 'extra') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 215, 110, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(hx, hy, r + 2.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // chama do pavio
+    const fx = hx + r * 0.72;
+    const fy = hy - r * 0.82;
+    const flick = 0.8 + Math.random() * 0.5;
+    ctx.fillStyle = 'rgba(255, 180, 60, 0.5)';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 5.5 * flick, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe28a';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 2.4 * flick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // v1.9: prévia da mira do Lançador — trajetória em arco tracejada vermelha
+  // até a casa de pouso + cruz da área de explosão (alcance da bomba, para em
+  // parede/borda, tijolo incluído e para as chamas), recortada ao mapa.
+  function drawAimPreview(snap, now) {
+    if (!isLocalAiming()) { Aim.target = null; return; }
+    const me = localMe();
+    if (!me) return;
+    const target = computeAimTarget(now);
+    Aim.target = target;
+    // Origem da prévia = casa autoritativa (mesma do alvo e do servidor).
+    const [ocx0, ocy0] = localCellForAim(me);
+    const ox = (ocx0 + 0.5) * TILE;
+    const oy = (ocy0 + 0.5) * TILE;
+    ctx.save();
+    if (!target) {
+      // Sem casa válida: não dá para confirmar (o servidor recusaria NO_SPACE).
+      ctx.strokeStyle = 'rgba(255, 82, 62, 0.92)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(ox, oy, TILE * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '900 11px Nunito, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(10, 12, 24, 0.85)';
+      ctx.strokeText('SEM ALVO', ox, Math.max(12, oy - TILE * 0.82));
+      ctx.fillStyle = 'rgba(255, 210, 140, 0.96)';
+      ctx.fillText('SEM ALVO', ox, Math.max(12, oy - TILE * 0.82));
+      ctx.restore();
+      return;
+    }
+    const tx = (target.x + 0.5) * TILE;
+    const ty = (target.y + 0.5) * TILE;
+    let range = Math.max(1, me.range || 1);
+    if (Array.isArray(snap.bombs)) {
+      for (let i = 0; i < snap.bombs.length; i++) {
+        const b = snap.bombs[i];
+        if (b.id === me.aimBombId || b.held === me.id) { range = Math.max(1, b.range || 1); break; }
+      }
+    }
+    const cells = throwBlastCells(snap, target.x, target.y, range);
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.012);
+    // Área de explosão em cruz: preenchimento vermelho + contorno tracejado.
+    for (let i = 0; i < cells.length; i++) {
+      const czx = cells[i][0] * TILE;
+      const czy = cells[i][1] * TILE;
+      const isLand = cells[i][0] === target.x && cells[i][1] === target.y;
+      ctx.fillStyle = isLand
+        ? `rgba(255, 102, 62, ${(0.30 + 0.08 * pulse).toFixed(3)})`
+        : `rgba(255, 60, 48, ${(0.16 + 0.05 * pulse).toFixed(3)})`;
+      ctx.fillRect(czx + 2.5, czy + 2.5, TILE - 5, TILE - 5);
+      ctx.strokeStyle = isLand ? 'rgba(255, 226, 154, 0.96)' : 'rgba(255, 96, 78, 0.86)';
+      ctx.lineWidth = isLand ? 2.6 : 1.8;
+      ctx.setLineDash(isLand ? [6, 4] : [4, 5]);
+      ctx.lineDashOffset = -(now * 0.02) % 20;
+      ctx.strokeRect(czx + 3.5, czy + 3.5, TILE - 7, TILE - 7);
+    }
+    ctx.setLineDash([]);
+    // Trajetória em arco até a casa de pouso.
+    const sx0 = ox;
+    const sy0 = oy - 4;
+    const dx = tx - sx0;
+    const dy = ty - sy0;
+    const dist = Math.hypot(dx, dy);
+    const lift = 22 + Math.min(52, dist * 0.28);
+    const cpx = (sx0 + tx) / 2;
+    const cpy = Math.max(8, (sy0 + ty) / 2 - lift);
+    ctx.lineCap = 'round';
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -(now * 0.018) % 18;
+    ctx.strokeStyle = 'rgba(16, 6, 8, 0.62)';
+    ctx.lineWidth = 7.5;
+    ctx.beginPath();
+    ctx.moveTo(sx0, sy0);
+    ctx.quadraticCurveTo(cpx, cpy, tx, ty);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff5a3c';
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(sx0, sy0);
+    ctx.quadraticCurveTo(cpx, cpy, tx, ty);
+    ctx.stroke();
+    ctx.setLineDash([3, 11]);
+    ctx.lineDashOffset = -(now * 0.03) % 14;
+    ctx.strokeStyle = '#ffe29a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(sx0, sy0);
+    ctx.quadraticCurveTo(cpx, cpy, tx, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Ponta da seta junto ao alvo.
+    const ang = Math.atan2(ty - cpy, tx - cpx);
+    const ax = tx - Math.cos(ang) * 12;
+    const ay = ty - Math.sin(ang) * 12;
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#ff5a3c';
+    ctx.strokeStyle = 'rgba(16, 6, 8, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-5, -7);
+    ctx.lineTo(-2, 0);
+    ctx.lineTo(-5, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    // Retículo na casa de pouso.
+    ctx.strokeStyle = 'rgba(255, 228, 160, 0.98)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -(now * 0.02) % 18;
+    ctx.beginPath();
+    ctx.arc(tx, ty, TILE * 0.3 + 1.5 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(tx - 9, ty);
+    ctx.lineTo(tx + 9, ty);
+    ctx.moveTo(tx, ty - 9);
+    ctx.lineTo(tx, ty + 9);
+    ctx.stroke();
+    // Distância em casas acima do alvo.
+    const ocx = Math.floor(ox / TILE);
+    const ocy = Math.floor(oy / TILE);
+    const distCells = Math.max(Math.abs(target.x - ocx), Math.abs(target.y - ocy));
+    const label = `${distCells} ${distCells > 1 ? 'casas' : 'casa'}`;
+    const ly = Math.max(11, ty - TILE * 0.62);
+    ctx.font = '900 10px Nunito, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(8, 10, 20, 0.88)';
+    ctx.strokeText(label, tx, ly);
+    ctx.fillStyle = '#ffe29a';
+    ctx.fillText(label, tx, ly);
+    ctx.restore();
+  }
+
+  function drawPlayer(p, x, y, moving, frac, now, dirOverride, byOverride, nameX, nameNy) {
     const isMe = S.you && p.id === S.you.id;
     const rgb = hexToRgb(p.color);
     const facing = dirOverride != null ? dirOverride : p.dir;
@@ -10072,7 +11025,7 @@
     ctx.fill();
 
     const bob = moving ? -Math.abs(Math.sin(frac * Math.PI)) * 2.4 : Math.sin(now * 0.004 + (p.slot || 0) * 1.7) * 1.1;
-    const by = y + bob;
+    const by = byOverride != null ? byOverride : y + bob;
     const swing = moving ? Math.sin(frac * Math.PI * 2) * 2.4 : 0;
 
     // v1.5: efeitos visuais de +velocidade / +alcance (atrás do personagem)
@@ -10092,12 +11045,21 @@
       robo: { size: 48, dx: -0.5, dy: -0.62 },
       neve: { size: 56, dx: -0.5, dy: -0.61 },
       maga: { size: 66, dx: -0.525, dy: -0.665 },
+      lancador: { size: 58, dx: -0.5, dy: -0.63 },
     };
-    const BOT_NAME_OFFSET = { robo: 34, neve: 37, maga: 47 };
     if (p.bot) {
       const art = botArtImage(p.botLevel, pchar);
       if (art && art.complete && art.naturalWidth > 0) {
         const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
+        ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
+        artDrawn = true;
+      }
+    }
+    // v1.9: Lançador humano usa a arte transparente de arena (mesmo porte dos bots).
+    if (!artDrawn && pchar === 'lancador') {
+      const art = charCanvasArtImage('lancador');
+      if (art && art.complete && art.naturalWidth > 0) {
+        const fit = BOT_ART_FIT.lancador;
         ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
         artDrawn = true;
       }
@@ -10217,28 +11179,33 @@
     // v1.8: auras do Raio (Supercharged branco; Shock/Atordoamento prateados).
     drawBoltAuras(p, x, by, now);
 
-    // Bots: apelido sempre visível sobre a peça durante a partida.
-    if (p.bot && p.name) {
-      // O nome fica logo acima da arte de cada personagem (a Maga tem o
-      // chapéu alto), sempre dentro da área segura do canvas.
-      const ny = Math.max(11, by - (BOT_NAME_OFFSET[pchar] || 34));
-      ctx.save();
-      ctx.font = '800 10px Nunito, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
-      ctx.strokeText(String(p.name), x, ny);
-      ctx.fillStyle = '#f4f7ff';
-      ctx.fillText(String(p.name), x, ny);
-      ctx.restore();
+    // v1.9: bomba na mão do Lançador (visível para todos, com pavio correndo).
+    drawHeldBomb(p, x, by, facing, now);
+
+    // Apelido de todos os jogadores (humanos e bots), logo acima da arte de
+    // cada personagem (a Maga tem o chapéu alto), sempre dentro da área segura
+    // do canvas; posição final e prioridade vêm de layoutNickPlates.
+    if (nameNy != null && nameX != null) {
+      const label = nickLabel(p.name);
+      if (label.text) {
+        ctx.save();
+        ctx.font = NICK_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
+        ctx.strokeText(label.text, nameX, nameNy);
+        ctx.fillStyle = '#f4f7ff';
+        ctx.fillText(label.text, nameX, nameNy);
+        ctx.restore();
+      }
     }
 
-    // O apelido do jogador local não flutua sobre o mapa (nome e vitórias
-    // ficam no HUD); só a seta indica o jogador local.
+    // A seta do jogador local fica acima do apelido para não cobrir o texto.
     if (isMe) {
-      const ay = by - 36 + Math.sin(now * 0.006) * 2;
+      const nickBase = nameNy != null ? nameNy : Math.max(11, by - (BOT_NAME_OFFSET[pchar] || 34));
+      const ay = Math.max(4, nickBase - 20) + Math.sin(now * 0.006) * 2;
       ctx.fillStyle = '#ffcf5c';
       ctx.strokeStyle = 'rgba(40, 22, 0, 0.7)';
       ctx.lineWidth = 1.5;
@@ -10267,6 +11234,10 @@
       core: ['rgba(255, 240, 255, ', 'rgba(228, 145, 255, ', 'rgba(156, 74, 255, ', 'rgba(100, 40, 220, 0)'],
       blob: ['rgba(255, 222, 255, ', 'rgba(194, 104, 255, ', 'rgba(112, 52, 232, 0)'],
     },
+    lancador: {
+      core: ['rgba(255, 252, 220, ', 'rgba(255, 214, 70, ', 'rgba(130, 196, 64, ', 'rgba(86, 140, 40, 0)'],
+      blob: ['rgba(255, 244, 170, ', 'rgba(255, 170, 50, ', 'rgba(96, 150, 54, 0)'],
+    },
   };
 
   function drawFlames(snap, now) {
@@ -10284,6 +11255,30 @@
       const cy = (f.y + 0.5) * TILE;
       const flick = Math.sin(now * 0.025 + f.x * 2.3 + f.y * 1.7);
       const rad = TILE * 0.56 * grow * (0.9 + 0.1 * flick) * (0.75 + 0.25 * fade);
+
+      if (ch === 'lancador' && lancadorFxReady('blast')) {
+        // v1.9: explosão própria do Lançador — spritesheet de 8 quadros
+        // (128×128, ~480 ms) em source-over (fogo + estilhaços + fumaça),
+        // girado em múltiplos de 90° conforme a casa para variar o estouro.
+        const img = lancadorFxArt.blast;
+        const t = Math.max(0, Math.min(1, 1 - left / FLAME_MS));
+        const fi = Math.min(LANC_BLAST_FRAMES - 1, Math.floor(t * LANC_BLAST_FRAMES));
+        const size = TILE * 1.18 * (0.86 + 0.14 * grow);
+        const rot = (Math.abs(f.x * 7 + f.y * 13) % 4) * (Math.PI / 2);
+        const alpha = Math.min(1, (FLAME_MS - left) / 30) * fade;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.globalAlpha = alpha;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(
+          img,
+          fi * LANC_BLAST_FRAME_SIZE, 0, LANC_BLAST_FRAME_SIZE, LANC_BLAST_FRAME_SIZE,
+          -size / 2, -size / 2, size, size
+        );
+        ctx.restore();
+        continue;
+      }
 
       const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad * 1.35);
       g.addColorStop(0, `${pal.core[0]}${0.95 * fade})`);
@@ -10363,6 +11358,22 @@
           starPath(sx, sy, 4, 3.4 * grow, 1.1 * grow, a);
         }
         ctx.restore();
+      } else if (ch === 'lancador') {
+        // Fallback sem o sheet: brasas amarelas e estilhaços verdes da granada.
+        ctx.fillStyle = `rgba(255, 236, 150, ${0.85 * fade})`;
+        for (let i = 0; i < 4; i++) {
+          const a = now * 0.012 + i * 1.7 + f.x * 1.1 + f.y * 0.6;
+          const sx = cx + Math.cos(a) * rad * 0.66;
+          const sy = cy + Math.sin(a * 1.3) * rad * 0.58;
+          ctx.fillRect(sx - 1.4, sy - 1.4, 2.8, 2.8);
+        }
+        ctx.fillStyle = `rgba(150, 200, 96, ${0.55 * fade})`;
+        for (let i = 0; i < 2; i++) {
+          const a = -now * 0.006 + i * 2.5 + f.x * 0.8 + f.y;
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(a) * rad * 0.5, cy + Math.sin(a) * rad * 0.45, 2.4 * grow, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
         // Faíscas metálicas do Robô
         ctx.fillStyle = `rgba(255, 240, 190, ${0.85 * fade})`;
@@ -10645,6 +11656,7 @@
     drawPowerups(snap, now);
     drawNukeChargePreview(snap, now);
     drawBombs(snap, now);
+    drawAimPreview(snap, now);
     drawBlinkGhosts(now);
     drawPlayers(snap, now, dtMs);
     drawFlames(snap, now);
@@ -10754,6 +11766,7 @@
         arenaVisible = isOnScreen(canvas);
         arenaVisibleAt = now;
       }
+      syncAimState(now);
       if (S.snap.phase === 'playing') {
         updateLocalMovement(dtMs, S.snap, now);
         sendLocalMove(false);
@@ -10802,6 +11815,11 @@
     let cooling = false;
     let nukeLeft = 0;
     if (canPlay) {
+      // v1.9: durante a mira o botão de bomba não planta (Espaço/clique
+      // confirmam o arremesso), mas continua com a aparência normal — sem
+      // cadeado/trava. Durante o voo da bomba arremessada o botão fica apagado
+      // em CD 100% (todo escurecido); quando a bomba pousa, o CD começa a
+      // andar do 100% ao 0% (plantLockLeft) e não planta nada até zerar.
       const st = localBombStatus(snap, me, now);
       ready = st.ready;
       nukeLeft = Math.max(0, (me.nuke || 0) - (st.pendingNuke || 0));
@@ -10869,9 +11887,131 @@
     for (const b of abilityUi.btns) {
       b.el.addEventListener('click', () => {
         soundUnlock();
+        // v1.9: no celular, durante a mira o toque é tratado pelo joystick de
+        // mira (arrastar lança, tocar sem arrastar cancela) — sem clique duplo.
+        if (b.touch && (isLocalAiming() || performance.now() < Aim.ignoreClickUntil)) return;
         sendAbility();
       });
     }
+    setupAimStick();
+  }
+
+  // v1.9: joystick de mira do Lançador no celular. Só existe visualmente
+  // enquanto o jogador local está mirando (o botão de habilidade vira o
+  // joystick via CSS); arrastar aponta qualquer casa dentro do alcance (1–5
+  // casas em qualquer direção), soltar fora da zona morta lança e tocar sem
+  // arrastar cancela.
+  function setupAimStick() {
+    const wrap = $('touchAbilityWrap');
+    const base = $('aimStickBase');
+    if (!wrap || !base) return;
+    const updateStick = (e) => {
+      const t = Aim.touch;
+      if (!t || t.pointerId !== e.pointerId) return;
+      const dx = e.clientX - t.startX;
+      const dy = e.clientY - t.startY;
+      const raw = Math.hypot(dx, dy);
+      const maxR = t.maxR;
+      let kx = dx;
+      let ky = dy;
+      if (raw > maxR && raw > 0.001) {
+        kx = (dx / raw) * maxR;
+        ky = (dy / raw) * maxR;
+      }
+      const knob = $('aimStickKnob');
+      if (knob) {
+        knob.style.setProperty('--ax', kx.toFixed(1) + 'px');
+        knob.style.setProperty('--ay', ky.toFixed(1) + 'px');
+        knob.style.setProperty('--aim-mag', Math.min(1, raw / maxR).toFixed(3));
+      }
+      if (raw > t.dead) {
+        // Direção livre: normaliza pelo componente dominante (|dir|∞ = 1) e usa
+        // a fração do curso do joystick (fora da zona morta) como distância
+        // inteira (1 a 5 casas); assim qualquer casa do quadrado de 5 casas é
+        // alcançável, não só as 8 retas.
+        const maxComp = Math.max(Math.abs(dx), Math.abs(dy));
+        const dirX = maxComp > 0.001 ? dx / maxComp : 0;
+        const dirY = maxComp > 0.001 ? dy / maxComp : 0;
+        const tt = Math.max(0, Math.min(1, (raw - t.dead) / Math.max(1, maxR - t.dead)));
+        t.dragging = true;
+        t.dirX = dirX;
+        t.dirY = dirY;
+        t.distCells = Math.max(1, Math.min(LANCADOR_RANGE, 1 + Math.floor(Math.min(0.9999, tt) * LANCADOR_RANGE)));
+        const hint = $('aimStickHint');
+        if (hint) hint.textContent = `${t.distCells} casa${t.distCells > 1 ? 's' : ''} · solte`;
+        base.classList.toggle('dir-up', t.dirY < 0);
+        base.classList.toggle('dir-down', t.dirY > 0);
+        base.classList.toggle('dir-left', t.dirX < 0);
+        base.classList.toggle('dir-right', t.dirX > 0);
+      } else {
+        t.dragging = false;
+        t.dirX = 0;
+        t.dirY = 0;
+        t.distCells = 0;
+        const hint = $('aimStickHint');
+        if (hint) hint.textContent = 'Arraste · toque cancela';
+        base.classList.remove('dir-up', 'dir-down', 'dir-left', 'dir-right');
+      }
+    };
+    const endStick = (e, release) => {
+      const t = Aim.touch;
+      if (!t || (e && e.pointerId != null && e.pointerId !== t.pointerId)) return;
+      if (e) e.preventDefault();
+      if (!release) {
+        // pointercancel/lostpointercapture: só solta o dedo, continua mirando.
+        resetTouchAim();
+        return;
+      }
+      const now = performance.now();
+      if (t.dragging && t.distCells > 0) {
+        const target = computeAimTarget(now);
+        resetTouchAim();
+        Aim.ignoreClickUntil = now + 450;
+        confirmThrowAim(target);
+      } else {
+        resetTouchAim();
+        Aim.ignoreClickUntil = now + 450;
+        sendAbility(); // toque simples sem arrastar = cancelar (sem recarga)
+      }
+    };
+    wrap.addEventListener('pointerdown', (e) => {
+      if (!isLocalAiming()) return;
+      if (Aim.touch && Aim.touch.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      soundUnlock();
+      const r = base.getBoundingClientRect();
+      const maxR = Math.max(24, r.width * 0.42);
+      Aim.touch = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        maxR,
+        dead: Math.max(8, maxR * 0.24),
+        dragging: false,
+        dirX: 0,
+        dirY: 0,
+        distCells: 0,
+      };
+      try {
+        wrap.setPointerCapture(e.pointerId);
+      } catch (_) { /* ignora */ }
+      wrap.classList.add('dragging');
+      base.classList.add('active');
+      updateStick(e);
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (!Aim.touch || Aim.touch.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      updateStick(e);
+    });
+    wrap.addEventListener('pointerup', (e) => endStick(e, true));
+    wrap.addEventListener('pointercancel', (e) => endStick(e, false));
+    wrap.addEventListener('lostpointercapture', (e) => {
+      // lostpointercapture depois de um pointerup normal não deve cancelar o
+      // lançamento já tratado; só limpa se o toque ainda estiver ativo.
+      if (Aim.touch && Aim.touch.pointerId === e.pointerId) resetTouchAim();
+    });
+    wrap.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   function updateAbilityUi(now) {
@@ -10900,28 +12040,36 @@
     const cooling = canPlay && cdLeft > 0 && !pushable;
     // v1.4.1: bomba congelada ainda no mapa (a recarga só começa quando ela explode).
     const freezing = canPlay && ci.id === 'neve' && !!me.freezing && !pushable && !cooling;
+    // v1.9: Lançador — mira ativa (Espaço/clique lança, E cancela); depois do
+    // arremesso vale a recarga normal de 7 s da habilidade.
+    const aiming = canPlay && ci.id === 'lancador' && !!me.aimBombId;
     const cdTotal = Math.max(1, ci.cooldownMs || 1);
     const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
     // v1.10: mesmo quantizador do botão de bomba (passos de 1/60 no anel).
     const pQ = Math.round(p * 60) / 60;
     const cdSec = cdLeft > 0 ? Math.ceil(cdLeft / 1000) : 0;
-    const sig = [canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, freezing ? 1 : 0, pQ.toFixed(3), shieldLeft > 0 ? 1 : 0, cdSec].join('|');
+    const sig = [
+      canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, freezing ? 1 : 0, pQ.toFixed(3),
+      shieldLeft > 0 ? 1 : 0, cdSec, aiming ? 1 : 0, pushable ? 1 : 0,
+    ].join('|');
     if (sig === abilityUi.lastSig) return;
     abilityUi.lastSig = sig;
     for (const b of abilityUi.btns) {
       b.el.classList.toggle('cooling', cooling);
-      b.el.classList.toggle('has-ready', canPlay && !cooling);
+      b.el.classList.toggle('has-ready', canPlay && !cooling && !aiming);
       b.el.classList.toggle('shield-up', shieldLeft > 0);
+      b.el.classList.toggle('aiming-btn', aiming);
       b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
       if (b.ico.textContent !== ci.abilityIcon) b.ico.textContent = ci.abilityIcon;
       let status = '';
       if (!canPlay) status = 'Habilidade';
+      else if (aiming) status = 'Mirando';
       else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
       else if (cooling) status = `${cdSec}s`;
       else if (freezing) status = 'Bomba congelada';
       else status = pushable ? 'Ande contra ❄' : 'Pronta';
-      if (b.name) b.name.textContent = ci.abilityName;
+      if (b.name) b.name.textContent = aiming ? 'Cancelar mira' : ci.abilityName;
       if (b.cd) {
         // Desktop: tecla "E habilidade" ou tempo restante. Toque: estado legível
         // (nome já fica no rótulo abaixo do botão; aqui vai o status/tempo).
@@ -10929,23 +12077,27 @@
           ? status || 'Pronta'
           : !canPlay
             ? 'E habilidade'
-            : cooling
-              ? `${cdSec}s`
-              : shieldLeft > 0
-                ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
-                : freezing
-                  ? '❄'
-                  : 'E habilidade';
+            : aiming
+              ? 'E cancelar'
+              : cooling
+                ? `${cdSec}s`
+                : shieldLeft > 0
+                  ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
+                  : freezing
+                    ? '❄'
+                    : 'E habilidade';
       }
-      const title = cooling
-        ? `${ci.abilityName} recarregando (${cdSec} s)`
-        : freezing
-          ? `${ci.abilityName} — aguarde a bomba congelada explodir`
-          : `${ci.abilityName} — ${ci.abilityDesc} (E)`;
+      const title = aiming
+        ? `${ci.abilityName} — mirando: Espaço ou clique lança, E cancela`
+        : cooling
+          ? `${ci.abilityName} recarregando (${cdSec} s)`
+          : freezing
+            ? `${ci.abilityName} — aguarde a bomba congelada explodir`
+            : `${ci.abilityName} — ${ci.abilityDesc} (E)`;
       b.el.title = title;
       b.el.setAttribute(
         'aria-label',
-        canPlay ? `${ci.abilityName}: ${status}` : `Habilidade de ${ci.name}`
+        canPlay ? (aiming ? `${ci.abilityName}: mirando — Espaço lança, E cancela` : `${ci.abilityName}: ${status}`) : `Habilidade de ${ci.name}`
       );
     }
   }
@@ -11090,6 +12242,9 @@
 
     if (KEY_VEC[e.code]) {
       e.preventDefault();
+      // v1.9: direção pressionada durante a mira arma a mira pelo teclado
+      // (teclas seguradas desde antes de mirar continuam só como movimento).
+      if (isLocalAiming() && !e.repeat) Aim.keyAimArmed = true;
       if (!S.keys.includes(e.code)) {
         S.keys.push(e.code);
         rememberTap(heldVector());
@@ -11108,6 +12263,12 @@
       if (!$('overlay').classList.contains('hidden')) return;
       e.preventDefault();
       if (e.repeat) return;
+      // v1.9: na mira do Lançador, Espaço/Enter confirma o arremesso e NÃO
+      // afunda o botão de bomba — soltar depois não planta nada.
+      if (isLocalAiming()) {
+        confirmThrowAim();
+        return;
+      }
       // afunda o botão agora; a bomba só sai no keyup (onKeyUp).
       bombPress('k:' + e.code);
     }
@@ -11249,7 +12410,9 @@
     updateSoundBtn();
     Sound.init();
     preloadBotArt();
+    preloadCharArt();
     preloadNukeArt();
+    preloadLancadorFx();
     updateNameChip();
     initBombUi();
     initAbilityUi();
@@ -11627,6 +12790,43 @@
       setTimeout(onViewportChange, 260);
     });
     $('inputName').addEventListener('blur', () => setTimeout(onViewportChange, 60));
+
+    // v1.9: mouse na arena define a mira do Lançador (prioridade sobre o
+    // teclado; parado por 0,3 s, setas/WASD assumem — ver computeAimTarget).
+    // Guarda as coordenadas cruas, inclusive fora da arena/do mapa: apontar
+    // além do alcance usa a maior distância válida naquela direção.
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (S.screen !== 'game' || S.spectator || !canvas) return;
+      const r = canvas.getBoundingClientRect();
+      if (!r || r.width <= 0 || r.height <= 0) return;
+      const lx = ((e.clientX - r.left) * W) / r.width;
+      const ly = ((e.clientY - r.top) * H) / r.height;
+      if (!Number.isFinite(lx) || !Number.isFinite(ly)) return;
+      Aim.mouseX = lx;
+      Aim.mouseY = ly;
+      Aim.hasMouse = true;
+      Aim.lastMouseMoveAt = performance.now();
+    }, { passive: true });
+    // v1.9: clique esquerdo do mouse na arena confirma o arremesso durante a
+    // mira do Lançador (mesmo alvo do cursor; sem plantar bomba).
+    if (canvas) {
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch' || e.button !== 0) return;
+        if (!isLocalAiming()) return;
+        const pt = arenaPointFromClient(e.clientX, e.clientY);
+        if (pt) {
+          Aim.mouseX = pt.x;
+          Aim.mouseY = pt.y;
+          Aim.hasMouse = true;
+          Aim.lastMouseMoveAt = performance.now();
+        }
+        if (confirmThrowAim()) e.preventDefault();
+      });
+      canvas.addEventListener('contextmenu', (e) => {
+        if (isLocalAiming()) e.preventDefault();
+      });
+    }
 
     // teclado e foco
     window.addEventListener('keydown', onKeyDown);

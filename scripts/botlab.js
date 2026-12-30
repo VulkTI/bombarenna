@@ -17,7 +17,7 @@
  * Opções:
  *   --bots N               quantidade de bots (2..4; padrão 3)
  *   --difficulty LISTA     easy|medium|hard (vírgula por bot) ou mixed; padrão medium
- *   --chars LISTA          robo|neve|maga (vírgula por bot) ou random (padrão random)
+ *   --chars LISTA          robo|neve|maga|lancador (vírgula por bot) ou random (padrão random)
  *   --rounds N             para após N rodadas concluídas (0 = joga a partida até alguém vencer)
  *   --max-time MS          limite de tempo virtual em ms (padrão 600000 = 10 min)
  *   --seed S               semente do PRNG (número ou texto; padrão 1)
@@ -129,7 +129,7 @@ async function runBotlab(rawOpts) {
   });
   for (let i = 0; i < nBots; i++) if (!levels[i]) levels[i] = 'medium';
   let charList = parseList(opts.chars === 'random' ? '' : opts.chars, nBots);
-  charList = charList.map((c) => (c === 'robo' || c === 'neve' || c === 'maga' ? c : undefined));
+  charList = charList.map((c) => (c === 'robo' || c === 'neve' || c === 'maga' || c === 'lancador' ? c : undefined));
 
   const realRandom = Math.random;
   // O PRNG é instalado antes do require: o sorteio de personagem do addBot e
