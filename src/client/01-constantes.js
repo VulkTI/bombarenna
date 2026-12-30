@@ -57,18 +57,6 @@
   const NUKE_IMG_NOSE_LEN = 0.5491;
   const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
   const NUKE_BLAST_CACHE = new Map();
-  const LANCADOR_RANGE = 3; // v1.9.1: alcance máximo (raio circular, distância euclidiana) do arremesso do Lançador (igual ao servidor)
-  const LANCADOR_COOLDOWN_MS = 7000; // recarga exibida no botão (o servidor é a autoridade)
-  const LANCADOR_MOUSE_IDLE_MS = 300; // mouse parado por 0,3 s libera a mira por setas/WASD
-  // v1.9: bomba personalizada do Lançador (granada verde com faixa amarela) e
-  // VFX próprio da explosão (spritesheet de 8 quadros 128×128, ~480 ms).
-  const LANC_BOMB_ART_URL = 'bombs/lancador-granada.svg';
-  const LANC_BOMB_ART_CENTER = [64, 68]; // centro do corpo na arte (viewBox 128×128)
-  const LANC_BOMB_ART_RADIUS = 42; // raio do corpo na arte (o resto é pavio/margem)
-  const LANC_BOMB_FUSE_TIP = [96, 16]; // ponta do pavio na arte (faísca acesa em código)
-  const LANC_BLAST_SHEET_URL = 'assets/fx/lancador-blast-sheet.svg';
-  const LANC_BLAST_FRAMES = 8; // 8 quadros de 128×128 na horizontal (1024×128)
-  const LANC_BLAST_FRAME_SIZE = 128;
   // v2: cobertura do NUKE medida do centro exato (ex, ey em px — o ponto
   // capturado no início da carga de 0,45 s) até o centro de cada casa: a casa
   // entra se a distância for <= raio*TILE (+epsilon); paredes fixas ficam de
@@ -149,95 +137,12 @@
     '<circle cx="3" cy="7" r="1.7" fill="currentColor"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/>' +
     '<circle cx="21" cy="7" r="1.7" fill="currentColor"/>' +
     '<rect x="5" y="19.4" width="14" height="2.2" rx="1.1" fill="currentColor"/></svg>';
-  // Dificuldades dos bots: rótulo e artes personalizadas de cada nível
-  // (public/bots). v1.5.2: além do robô (bot-*.svg), cada dificuldade tem arte
-  // própria de Boneco de Neve e Maga e um ícone compacto para cards/HUD
-  // (public/bots/icons/*.svg). v1.5.2.4: a arte do canvas (arts) usa sprites
-  // de arena SEM o fundo circular do card (public/bots/arena/*.svg); os cards
-  // do lobby e o HUD continuam com os ícones (icons).
-  const BOT_CHAR_IDS = ['robo', 'neve', 'maga', 'lancador'];
-  const BOT_LEVELS = {
-    easy: {
-      label: 'Fácil',
-      arts: {
-        robo: 'bots/arena/robo-facil.svg',
-        neve: 'bots/arena/neve-facil.svg',
-        maga: 'bots/arena/maga-facil.svg',
-        lancador: 'bots/arena/lancador-facil.svg',
-      },
-      icons: {
-        robo: 'bots/bot-facil.svg', neve: 'bots/icons/neve-facil.svg',
-        maga: 'bots/icons/maga-facil.svg', lancador: 'bots/icons/lancador-facil.svg',
-      },
-    },
-    medium: {
-      label: 'Médio',
-      arts: {
-        robo: 'bots/arena/robo-medio.svg',
-        neve: 'bots/arena/neve-medio.svg',
-        maga: 'bots/arena/maga-medio.svg',
-        lancador: 'bots/arena/lancador-medio.svg',
-      },
-      icons: {
-        robo: 'bots/bot-medio.svg', neve: 'bots/icons/neve-medio.svg',
-        maga: 'bots/icons/maga-medio.svg', lancador: 'bots/icons/lancador-medio.svg',
-      },
-    },
-    hard: {
-      label: 'Difícil',
-      arts: {
-        robo: 'bots/arena/robo-dificil.svg',
-        neve: 'bots/arena/neve-dificil.svg',
-        maga: 'bots/arena/maga-dificil.svg',
-        lancador: 'bots/arena/lancador-dificil.svg',
-      },
-      icons: {
-        robo: 'bots/bot-dificil.svg', neve: 'bots/icons/neve-dificil.svg',
-        maga: 'bots/icons/maga-dificil.svg', lancador: 'bots/icons/lancador-dificil.svg',
-      },
-    },
-  };
-  const botLevelInfo = (lv) => BOT_LEVELS[lv] || BOT_LEVELS.medium;
-  const botCharKey = (ch) => (ch === 'neve' || ch === 'maga' || ch === 'lancador' ? ch : 'robo');
-  const botArtUrl = (lv, ch = 'robo') => botLevelInfo(lv).arts[botCharKey(ch)];
-  const botIconUrl = (lv, ch = 'robo') => botLevelInfo(lv).icons[botCharKey(ch)];
+  // Tabelas de personagens e bots (CHARS, CHAR_ORDER, BOT_CHAR_IDS,
+  // BOT_LEVELS, CHAR_DIR_ARTS, CHAR_BOMB_FX e helpers charInfo/botArtUrl/...)
+  // são derivadas de shared/characters.js pelo build (scripts/build-client.js)
+  // e injetadas aqui — não há tabela duplicada à mão no cliente.
+  /*__CHARACTER_TABLES__*/
 
-  // Personagens jogáveis (v1.4.0): cada um tem habilidade ativa própria e
-  // visual próprio de bomba/explosão. O bot continua usando a arte de bot.
-  const CHARS = {
-    robo: {
-      id: 'robo', name: 'Robô', icon: '🤖', art: 'chars/robo.svg',
-      ability: 'shield', abilityName: 'Campo de Força', abilityIcon: '🛡',
-      abilityShort: 'Absorve 1 explosão (ou dura 2,5 s).',
-      abilityDesc: 'Ativa um campo de força que absorve 1 explosão e se estilhaça (ou expira em 2,5 s); não absorve NUKE (exceto com Supercharged, mantendo o efeito). Recarga: 5 s.',
-      cooldownMs: 5000, activeMs: 2500,
-    },
-    neve: {
-      id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg',
-      ability: 'freeze', abilityName: 'Toque Congelante', abilityIcon: '❄',
-      abilityShort: 'Congela uma bomba por 3 s; andando contra ela, empurra.',
-      abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Andando contra a bomba congelada, ela é empurrada 1 casa a cada 0,75 s (ficar parado ou só olhar não empurra); se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme você encosta. A recarga de 5 s só começa quando ela explode.',
-      cooldownMs: 5000, activeMs: 3000, pushMs: 750,
-    },
-    maga: {
-      id: 'maga', name: 'Maga', icon: '🧙', art: 'chars/maga.svg',
-      ability: 'blink', abilityName: 'Salto Arcano', abilityIcon: '✨',
-      abilityShort: 'Teleporta até 3 casas pelo cenário.',
-      abilityDesc: 'Teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas. Recarga: 8 s.',
-      cooldownMs: 8000, range: 3,
-    },
-    lancador: {
-      id: 'lancador', name: 'Lançador', icon: '🎯', art: 'chars/lancador.svg',
-      canvasArt: 'bots/arena/lancador-medio.svg',
-      ability: 'throw', abilityName: 'Arremesso', abilityIcon: '🎯',
-      abilityShort: 'Pega uma bomba próxima e arremessa até 3 casas em raio circular.',
-      abilityDesc: 'Pega uma bomba comum (sua ou de qualquer dono) na sua casa ou numa vizinha e entra em mira: você fica parado e o pavio continua correndo. Mire com o mouse (ou setas/WASD após 0,3 s sem mexer o mouse; raio circular de até 3 casas) e confirme com Espaço; E cancela e solta a bomba na sua casa sem reiniciar o pavio e sem recarga. No celular, o botão vira joystick de mira (arraste direção/distância 1–3 casas; solte para lançar, toque sem arrastar cancela). A bomba voa em arco com velocidade fixa até a casa alvo (quanto mais longe, maior o tempo de voo) e mantém o dono original (crédito, alcance e visual). O pavio mínimo ao lançar é 1 s. Recarga: 7 s; depois de lançar, o CD de plantar fica apagado em 100% durante todo o voo da bomba e, quando ela cai no chão, começa a andar do 100% ao 0% no tempo normal (~2,2 s) — não dá para plantar nenhuma bomba até o CD zerar.',
-      cooldownMs: LANCADOR_COOLDOWN_MS, range: LANCADOR_RANGE,
-    },
-  };
-  const CHAR_ORDER = ['robo', 'neve', 'maga', 'lancador'];
-  const charInfo = (id) => CHARS[id] || CHARS.robo;
-  const charArtUrl = (id) => charInfo(id).art;
   const DEFAULT_SETTINGS = {
     visibility: 'public', allowSpectators: true, allowJoin: true,
     mapId: DEFAULT_MAP_ID, timeLimitSec: DEFAULT_TIME_LIMIT_SEC,

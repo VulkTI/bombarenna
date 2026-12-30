@@ -94,86 +94,114 @@ for (const def of manifestMod.listCharacters()) {
 }
 
 // ---------------------------------------------------------------------------
-// 4) Cliente: tabelas de apresentação batem com o manifesto
+// 4) Cliente: tabelas GERADAS de shared/characters.js pelo build
+//    (scripts/build-client.js injeta no marcador /*__CHARACTER_TABLES__*/ de
+//    01-constantes.js; public/game.js precisa estar em dia)
 // ---------------------------------------------------------------------------
-function sliceBetween(src, startMarker, endMarker) {
-  const i = src.indexOf(startMarker);
-  if (i === -1) throw new Error('marcador inicial ausente: ' + startMarker);
-  const j = src.indexOf(endMarker, i + startMarker.length);
-  if (j === -1) throw new Error('marcador final ausente: ' + endMarker);
-  return src.slice(i, j);
-}
-function evalSnippet(code) {
-  return new Function(code)();
-}
 {
-  const c01 = fs.readFileSync(path.join(ROOT, 'src', 'client', '01-constantes.js'), 'utf8');
-  const c22 = fs.readFileSync(path.join(ROOT, 'src', 'client', '22-canvas.js'), 'utf8');
-  const lancRangeLine = (c01.match(/const LANCADOR_RANGE = \d+;/) || [''])[0];
-  const lancCdLine = (c01.match(/const LANCADOR_COOLDOWN_MS = \d+;/) || [''])[0];
-  const charsBlock = sliceBetween(c01, 'const CHARS = {', 'const CHAR_ORDER');
-  const botBlock = sliceBetween(c01, 'const BOT_LEVELS = {', 'const botLevelInfo');
-  const charOrderText = sliceBetween(c01, 'const CHAR_ORDER =', 'const charInfo');
-  const botCharIdsText = sliceBetween(c01, 'const BOT_CHAR_IDS =', 'const BOT_LEVELS');
-  const dirArtsText = sliceBetween(c22, 'const LANC_CHAR_DIR_ARTS = {', 'const charArtCache');
-  let clientChars, clientBotLevels, clientCharOrder, clientBotCharIds, clientDirArts;
+  const clientDir = path.join(ROOT, 'src', 'client');
+  let tables = null;
   try {
-    clientChars = evalSnippet(`${lancRangeLine}\n${lancCdLine}\n${charsBlock}; return CHARS;`);
-    clientBotLevels = evalSnippet(`${botBlock}; return BOT_LEVELS;`);
-    clientCharOrder = evalSnippet(`${charOrderText}; return CHAR_ORDER;`);
-    clientBotCharIds = evalSnippet(`${botCharIdsText}; return BOT_CHAR_IDS;`);
-    clientDirArts = evalSnippet(`${dirArtsText}; return LANC_CHAR_DIR_ARTS;`);
+    const build = require(path.join(ROOT, 'scripts', 'build-client.js'));
+    const gen = build.generateCharacterTablesSource();
+    tables = new Function(
+      gen + '\n; return { CHARS, CHAR_ORDER, BOT_CHAR_IDS, BOT_LEVELS, CHAR_DIR_ARTS, CHAR_BOMB_FX, charInfo, botArtUrl, botIconUrl };'
+    )();
+    const built = build.buildClientSource();
+    const outPath = path.join(ROOT, 'public', 'game.js');
+    const current = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : null;
+    check(current === built, 'cliente: public/game.js está desatualizado em relação a src/client/ (rode node scripts/build-client.js)');
+    // O marcador precisa existir exatamente em 01-constantes.js, e nenhum
+    // fragmento pode reintroduzir tabelas literais duplicadas à mão.
+    const marker = build.TABLE_MARKER;
+    let markerHits = 0;
+    for (const file of fs.readdirSync(clientDir).filter((f) => f.endsWith('.js'))) {
+      const text = fs.readFileSync(path.join(clientDir, file), 'utf8');
+      if (text.includes(marker)) markerHits += 1;
+      for (const forbidden of [/^  const CHARS = \{/m, /^  const BOT_LEVELS = \{/m, /^  const CHAR_ORDER = /m, /^  const BOT_CHAR_IDS = /m, /^  const CHAR_DIR_ARTS = \{/m, /^  const CHAR_BOMB_FX = \{/m, /LANCADOR_RANGE\b/, /\bLANC_CHAR_DIR_ARTS\b/]) {
+        if (forbidden.test(text)) fail(`cliente: ${file} contém tabela/constante literal duplicada (${forbidden})`);
+      }
+    }
+    check(markerHits === 1, `cliente: esperado 1 marcador ${marker} em src/client (achado ${markerHits})`);
   } catch (err) {
-    fail('cliente: não foi possível ler as tabelas de src/client (' + err.message + ')');
+    fail('cliente: não foi possível gerar/ler as tabelas (' + err.message + ')');
   }
-  if (clientChars && clientBotLevels && clientCharOrder && clientBotCharIds && clientDirArts) {
+  if (tables) {
+    const { CHARS: clientChars, BOT_LEVELS: clientBotLevels, CHAR_ORDER: clientCharOrder, BOT_CHAR_IDS: clientBotCharIds, CHAR_DIR_ARTS: clientDirArts, CHAR_BOMB_FX: clientBombFx } = tables;
     const ids = manifestMod.characterIds();
     check(clientCharOrder.join(',') === ids.join(','), `cliente: CHAR_ORDER (${clientCharOrder}) diverge do manifesto (${ids})`);
     check(clientBotCharIds.join(',') === ids.join(','), `cliente: BOT_CHAR_IDS (${clientBotCharIds}) diverge do manifesto (${ids})`);
     check(Object.keys(clientChars).join(',') === ids.join(','), 'cliente: ordem das chaves de CHARS diverge do manifesto');
+    const metaKeys = new Set(['id', 'name', 'icon', 'art', 'canvasArt', 'ability', 'abilityKind', 'abilityName', 'abilityIcon', 'abilityShort', 'abilityDesc']);
     for (const id of ids) {
       const def = CHARACTERS[id];
       const c = clientChars[id];
       if (!c) { fail(`cliente: CHARS.${id} ausente`); continue; }
       const expect = {
         id, name: def.name, icon: def.icon, art: def.art,
-        ability: def.ability.id, abilityName: def.ability.name, abilityIcon: def.ability.icon,
+        ability: def.ability.id, abilityKind: manifestMod.abilityKindOf(def),
+        abilityName: def.ability.name, abilityIcon: def.ability.icon,
         abilityShort: def.ability.short, abilityDesc: def.ability.desc,
-        cooldownMs: def.params.cooldownMs,
       };
       if (def.canvasArt != null) expect.canvasArt = def.canvasArt;
-      for (const k of ['activeMs', 'pushMs', 'range']) {
-        if (def.params[k] !== undefined) expect[k] = def.params[k];
-      }
       for (const k of Object.keys(expect)) {
         if (c[k] !== expect[k]) fail(`cliente: CHARS.${id}.${k} = ${JSON.stringify(c[k])} difere do manifesto (${JSON.stringify(expect[k])})`);
       }
-      for (const k of ['canvasArt', 'activeMs', 'pushMs', 'range']) {
-        if (expect[k] === undefined && c[k] !== undefined) fail(`cliente: CHARS.${id}.${k} existe no cliente mas não no manifesto`);
+      if (expect.canvasArt === undefined && c.canvasArt !== undefined) fail(`cliente: CHARS.${id}.canvasArt existe no cliente mas não no manifesto`);
+      for (const [k, v] of Object.entries(def.params || {})) {
+        if (c[k] !== v) fail(`cliente: CHARS.${id}.${k} = ${JSON.stringify(c[k])} difere do manifesto (${JSON.stringify(v)})`);
       }
-      // Artes direcionais: direções próprias (não-reuso) precisam estar no mapa
-      // de variantes do canvas e a frente (down) tem que ser a arte base/canvas.
+      for (const k of Object.keys(c)) {
+        if (!metaKeys.has(k) && !(k in (def.params || {}))) fail(`cliente: CHARS.${id}.${k} existe no cliente mas não no manifesto`);
+      }
+      check(clientChars[id] === tables.charInfo(id), `cliente: charInfo(${id}) não devolve CHARS.${id}`);
+      // Artes direcionais: direções próprias (não-reuso) ganham entrada em
+      // CHAR_DIR_ARTS (códigos 1=cima, 2=baixo, 3=esquerda, 4=direita); reuso
+      // single-sprite fica fora e usa a arte base nas 4 direções.
       if (!def.reuse || def.reuse.dirs !== 'single-sprite') {
         const base = c.canvasArt || c.art;
         check(def.dirArts.down === base, `cliente: ${id}: dirArts.down (${def.dirArts.down}) deveria ser a arte base do canvas (${base})`);
-        const wanted = [def.dirArts.up, def.dirArts.left, def.dirArts.right];
-        const have = Object.values(clientDirArts);
-        for (const w of wanted) {
-          check(have.includes(w), `cliente: ${id}: variante direcional ${w} sem entrada em LANC_CHAR_DIR_ARTS`);
+        const dirMap = clientDirArts[id];
+        if (!dirMap) { fail(`cliente: ${id}: CHAR_DIR_ARTS.${id} ausente`); }
+        else {
+          check(dirMap[1] === def.dirArts.up, `cliente: CHAR_DIR_ARTS.${id}[1] (cima) difere do manifesto`);
+          check(dirMap[2] === def.dirArts.down, `cliente: CHAR_DIR_ARTS.${id}[2] (baixo) difere do manifesto`);
+          check(dirMap[3] === def.dirArts.left, `cliente: CHAR_DIR_ARTS.${id}[3] (esquerda) difere do manifesto`);
+          check(dirMap[4] === def.dirArts.right, `cliente: CHAR_DIR_ARTS.${id}[4] (direita) difere do manifesto`);
         }
       } else {
         for (const dir of ART_DIRECTIONS) {
           check(def.dirArts[dir] === def.art, `cliente: ${id}: reuso single-sprite deveria apontar ${dir} para ${def.art}`);
         }
+        check(clientDirArts[id] === undefined, `cliente: ${id}: reuso single-sprite não deveria ter CHAR_DIR_ARTS.${id}`);
+      }
+      // Bomba própria (bomb.kind === 'custom') -> CHAR_BOMB_FX; bomba padrão
+      // fica fora e usa o desenho procedural padrão do canvas.
+      const bfx = clientBombFx[id];
+      if (def.bomb && def.bomb.kind === 'custom') {
+        if (!bfx) { fail(`cliente: CHAR_BOMB_FX.${id} ausente (bomb.kind custom)`); }
+        else {
+          for (const k of ['art', 'blastSheet', 'frames', 'frameSize', 'radius']) {
+            if (bfx[k] !== def.bomb[k]) fail(`cliente: CHAR_BOMB_FX.${id}.${k} difere do manifesto`);
+          }
+          if (JSON.stringify(bfx.center) !== JSON.stringify(def.bomb.center)) fail(`cliente: CHAR_BOMB_FX.${id}.center difere do manifesto`);
+          if (JSON.stringify(bfx.fuseTip) !== JSON.stringify(def.bomb.fuseTip)) fail(`cliente: CHAR_BOMB_FX.${id}.fuseTip difere do manifesto`);
+        }
+      } else {
+        check(bfx === undefined, `cliente: CHAR_BOMB_FX.${id} existe mas a bomba não é custom`);
       }
       for (const lv of BOT_LEVELS) {
         const lvInfo = clientBotLevels[lv];
         if (!lvInfo) { fail(`cliente: BOT_LEVELS.${lv} ausente`); continue; }
         check(lvInfo.arts && lvInfo.arts[id] === def.bot.arts[lv], `cliente: BOT_LEVELS.${lv}.arts.${id} difere do manifesto`);
         check(lvInfo.icons && lvInfo.icons[id] === def.bot.icons[lv], `cliente: BOT_LEVELS.${lv}.icons.${id} difere do manifesto`);
+        check(tables.botArtUrl(lv, id) === def.bot.arts[lv], `cliente: botArtUrl(${lv}, ${id}) difere do manifesto`);
+        check(tables.botIconUrl(lv, id) === def.bot.icons[lv], `cliente: botIconUrl(${lv}, ${id}) difere do manifesto`);
       }
     }
     check(Object.keys(clientBotLevels).join(',') === BOT_LEVELS.join(','), 'cliente: níveis de BOT_LEVELS diferem de easy,medium,hard');
+    check(tables.charInfo('__nao_existe__') === clientChars[ids[0]], 'cliente: charInfo sem fallback para o primeiro personagem');
+    check(tables.botArtUrl('hard', '__nao_existe__') === clientBotLevels.hard.arts[ids[0]], 'cliente: botArtUrl sem fallback para o primeiro personagem');
   }
 }
 

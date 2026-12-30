@@ -136,16 +136,17 @@
       }
       if (raw > t.dead) {
         // v1.9.1: direção livre em vetor unitário (raio circular) e a fração do
-        // curso do joystick (fora da zona morta) como distância inteira (1 a 3
-        // casas); o resolvedor limita ao círculo de 3 casas, então qualquer
-        // casa livre dentro do raio é alcançável, não só as 8 retas.
+        // curso do joystick (fora da zona morta) como distância inteira (1 a
+        // `range` casas); o resolvedor limita ao círculo do personagem, então
+        // qualquer casa livre dentro do raio é alcançável, não só as 8 retas.
         const dirX = raw > 0.001 ? dx / raw : 0;
         const dirY = raw > 0.001 ? dy / raw : 0;
         const tt = Math.max(0, Math.min(1, (raw - t.dead) / Math.max(1, maxR - t.dead)));
+        const range = Math.max(1, Math.floor(aimRangeOf(localMe())));
         t.dragging = true;
         t.dirX = dirX;
         t.dirY = dirY;
-        t.distCells = Math.max(1, Math.min(LANCADOR_RANGE, 1 + Math.floor(Math.min(0.9999, tt) * LANCADOR_RANGE)));
+        t.distCells = Math.max(1, Math.min(range, 1 + Math.floor(Math.min(0.9999, tt) * range)));
         const hint = $('aimStickHint');
         if (hint) hint.textContent = `${t.distCells} casa${t.distCells > 1 ? 's' : ''} · solte`;
         base.classList.toggle('dir-up', t.dirY < 0);
@@ -232,7 +233,7 @@
     const cdLeft = canPlay ? Math.max(0, (me.abilityCd || 0) - elapsed) : 0;
     const shieldLeft = canPlay ? Math.max(0, (me.shieldLeft || 0) - elapsed) : 0;
     let pushable = false;
-    if (canPlay && ci.id === 'neve') {
+    if (canPlay && ci.abilityKind === 'freeze') {
       const px = S.local.active ? S.local.x : (me.x != null ? me.x : (me.cx + 0.5) * TILE);
       const py = S.local.active ? S.local.y : (me.y != null ? me.y : (me.cy + 0.5) * TILE);
       for (const b of snap.bombs || []) {
@@ -248,10 +249,10 @@
     }
     const cooling = canPlay && cdLeft > 0 && !pushable;
     // v1.4.1: bomba congelada ainda no mapa (a recarga só começa quando ela explode).
-    const freezing = canPlay && ci.id === 'neve' && !!me.freezing && !pushable && !cooling;
-    // v1.9: Lançador — mira ativa (Espaço/clique lança, E cancela); depois do
-    // arremesso vale a recarga normal de 7 s da habilidade.
-    const aiming = canPlay && ci.id === 'lancador' && !!me.aimBombId;
+    const freezing = canPlay && ci.abilityKind === 'freeze' && !!me.freezing && !pushable && !cooling;
+    // v1.9: habilidade de arremesso — mira ativa (Espaço/clique lança, E
+    // cancela); depois do arremesso vale a recarga normal da habilidade.
+    const aiming = canPlay && ci.abilityKind === 'throw' && !!me.aimBombId;
     const cdTotal = Math.max(1, ci.cooldownMs || 1);
     const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
     // v1.9.1: mesma cadência de 20 fps fixos e quantizador do botão de bomba

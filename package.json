@@ -11,6 +11,7 @@
     "build:client": "node scripts/build-client.js",
     "check:client": "node scripts/build-client.js --check",
     "check:characters": "node scripts/check-characters.js",
+    "test:character": "node test/e2e-new-character.js",
     "botlab": "node scripts/botlab.js",
     "bump": "node scripts/bump-version.js",
     "update-log": "node scripts/build-update-log.js"

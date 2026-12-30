@@ -37,6 +37,47 @@
     }
   }
 
+  // Perfis de explosão por personagem (anel, faíscas e partículas extras).
+  // `default` cobre o Robô e qualquer personagem novo sem perfil próprio.
+  const BOOM_FX_PROFILE = {
+    default: {
+      ring: '255, 196, 92',
+      sparks: ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'],
+      extra: [],
+    },
+    neve: {
+      ring: '150, 224, 255',
+      sparks: ['rgb(235, 252, 255)', 'rgb(160, 226, 255)', 'rgb(92, 170, 255)'],
+      extra: [{
+        n: 8, colors: ['#ffffff', '#c9efff', '#7cc8ff'],
+        opts: { shape: 'rect', speedMin: 80, speedMax: 230, gravity: 420, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 3, sizeMax: 7, jitter: 14 },
+      }],
+    },
+    maga: {
+      ring: '208, 128, 255',
+      sparks: ['rgb(255, 220, 255)', 'rgb(218, 130, 255)', 'rgb(142, 74, 255)'],
+      extra: [{
+        n: 7, colors: ['#f5d0ff', '#c77dff', '#8e4aff'],
+        opts: { shape: 'circle', speedMin: 25, speedMax: 150, up: 60, gravity: -70, lifeMin: 0.35, lifeMax: 0.75, sizeMin: 2.5, sizeMax: 5, jitter: 8 },
+      }],
+    },
+    lancador: {
+      ring: '255, 214, 72',
+      sparks: ['rgb(255, 242, 165)', 'rgb(255, 184, 52)', 'rgb(156, 208, 92)'],
+      extra: [
+        // Estilhaços/brasas verdes e amarelas + fumaça da granada.
+        {
+          n: 8, colors: ['#ffe27a', '#ffb23f', '#9ccc65', '#4f7a34'],
+          opts: { shape: 'spark', speedMin: 150, speedMax: 380, gravity: 240, lifeMin: 0.22, lifeMax: 0.55, sizeMin: 3, sizeMax: 5.5 },
+        },
+        {
+          n: 5, colors: ['rgba(92, 116, 68, 0.8)', 'rgba(60, 76, 48, 0.7)', 'rgba(214, 200, 146, 0.6)'],
+          opts: { shape: 'circle', speedMin: 20, speedMax: 110, up: 55, gravity: -60, lifeMin: 0.4, lifeMax: 0.85, sizeMin: 4, sizeMax: 9, jitter: 12 },
+        },
+      ],
+    },
+  };
+
   function processFx(snap, now) {
     const fx = snap.fx;
     if (!fx || !fx.length) return;
@@ -70,45 +111,17 @@
           S.floaters.push({ x: cx, y: cy - 34, text: 'NUKED!', color: 'rgb(255, 210, 96)', life: 0, maxLife: 1.2 });
         } else {
           S.shake = Math.max(S.shake, 7);
-          // Cada personagem tem sua própria explosão: laranja do robô, gelo do
-          // boneco de neve e magia violeta da maga.
-          const bcol = charInfo(f.char).id;
-          const ringCol =
-            bcol === 'neve' ? '150, 224, 255'
-              : bcol === 'maga' ? '208, 128, 255'
-                : bcol === 'lancador' ? '255, 214, 72' : '255, 196, 92';
-          const sparkCols =
-            bcol === 'neve'
-              ? ['rgb(235, 252, 255)', 'rgb(160, 226, 255)', 'rgb(92, 170, 255)']
-              : bcol === 'maga'
-                ? ['rgb(255, 220, 255)', 'rgb(218, 130, 255)', 'rgb(142, 74, 255)']
-                : bcol === 'lancador'
-                  ? ['rgb(255, 242, 165)', 'rgb(255, 184, 52)', 'rgb(156, 208, 92)']
-                  : ['rgb(255, 226, 150)', 'rgb(255, 165, 60)', 'rgb(255, 110, 40)'];
+          // Cada personagem tem seu perfil de explosão (anel, faíscas e
+          // partículas extras); sem perfil próprio cai no laranja padrão.
+          const prof = BOOM_FX_PROFILE[charInfo(f.char).id] || BOOM_FX_PROFILE.default;
           S.rings.push({
             x: cx, y: cy, r: 10, maxR: TILE * (1.35 + (f.range || 1) * 0.5),
-            life: 0, maxLife: 0.34, color: ringCol, width: 7,
+            life: 0, maxLife: 0.34, color: prof.ring, width: 7,
           });
-          addParticles(14, cx, cy, sparkCols, {
+          addParticles(14, cx, cy, prof.sparks, {
             shape: 'spark', speedMin: 140, speedMax: 340, gravity: 180, lifeMin: 0.2, lifeMax: 0.45, sizeMin: 3, sizeMax: 5,
           });
-          if (bcol === 'neve') {
-            addParticles(8, cx, cy, ['#ffffff', '#c9efff', '#7cc8ff'], {
-              shape: 'rect', speedMin: 80, speedMax: 230, gravity: 420, lifeMin: 0.3, lifeMax: 0.65, sizeMin: 3, sizeMax: 7, jitter: 14,
-            });
-          } else if (bcol === 'maga') {
-            addParticles(7, cx, cy, ['#f5d0ff', '#c77dff', '#8e4aff'], {
-              shape: 'circle', speedMin: 25, speedMax: 150, up: 60, gravity: -70, lifeMin: 0.35, lifeMax: 0.75, sizeMin: 2.5, sizeMax: 5, jitter: 8,
-            });
-          } else if (bcol === 'lancador') {
-            // Estilhaços/brasas verdes e amarelas + fumaça da granada.
-            addParticles(8, cx, cy, ['#ffe27a', '#ffb23f', '#9ccc65', '#4f7a34'], {
-              shape: 'spark', speedMin: 150, speedMax: 380, gravity: 240, lifeMin: 0.22, lifeMax: 0.55, sizeMin: 3, sizeMax: 5.5,
-            });
-            addParticles(5, cx, cy, ['rgba(92, 116, 68, 0.8)', 'rgba(60, 76, 48, 0.7)', 'rgba(214, 200, 146, 0.6)'], {
-              shape: 'circle', speedMin: 20, speedMax: 110, up: 55, gravity: -60, lifeMin: 0.4, lifeMax: 0.85, sizeMin: 4, sizeMax: 9, jitter: 12,
-            });
-          }
+          for (const ex of prof.extra || []) addParticles(ex.n, cx, cy, ex.colors, ex.opts);
         }
       } else if (f.k === 'freeze') {
         Sound.synth('freeze');

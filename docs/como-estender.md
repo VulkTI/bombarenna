@@ -26,8 +26,8 @@ Crie os arquivos (SVG/PNG/WebP) nas pastas existentes:
 
 ### 1.2 Manifesto — `shared/characters.js`
 
-Adicione a entrada em `CHARACTERS` (na ordem em que o personagem deve aparecer
-em `CHAR_ORDER`/`BOT_CHAR_IDS`) e em `CHAR_ORDER`/`BOT_CHAR_IDS` do manifesto:
+Adicione a entrada em `CHARACTERS`; a ordem das chaves é a ordem exibida em
+`CHAR_ORDER`/`BOT_CHAR_IDS` (o manifesto não mantém listas paralelas):
 
 ```js
 novo: {
@@ -41,12 +41,30 @@ novo: {
   serverFields: ['range', 'cooldownMs'],       // subconjunto que vai para CHARS no servidor (ordem importa)
   env: { cooldownMs: { name: 'ARENA_NOVO_CD_MS', min: 0 } }, // override opcional de teste
   bot: {
-    strategy: 'novo',                          // id da estratégia em src/server/characters/strategies/
+    strategy: 'novo',                          // id da estratégia em src/server/characters/strategies/ (ou 'lancador' p/ reutilizar)
     icons: { easy: 'bots/icons/novo-facil.svg', medium: 'bots/icons/novo-medio.svg', hard: 'bots/icons/novo-dificil.svg' },
     arts: { easy: 'bots/arena/novo-facil.svg', medium: 'bots/arena/novo-medio.svg', hard: 'bots/arena/novo-dificil.svg' },
   },
 },
 ```
+
+`ability.id` é único por personagem. `ability.kind` é opcional e declara a
+**mecânica compartilhada** (`shield`, `freeze`, `blink`, `throw`; ausente =
+próprio `ability.id`). Para um personagem de **arremesso** que reutiliza a mira
+genérica do Lançador no servidor e no cliente, use:
+
+```js
+ability: { id: 'lancar', kind: 'throw', name: 'Arremesso', icon: '🐤', short: '...', desc: '...' },
+params: { cooldownMs: 4500, range: 2, minFuseMs: 1000, flightSpeed: 0.25 },
+serverFields: ['range', 'minFuseMs', 'flightSpeed', 'cooldownMs'],
+bot: { strategy: 'lancador', /* icons/arts próprios nas 3 dificuldades */ },
+```
+
+O cliente lê `abilityKind`/`params` das tabelas geradas: `isThrowChar` liga a
+mira/arremesso e `aimRangeOf` usa `params.range` como raio circular (o
+Lançador tem `range: 3`; o novo pode ter outro valor sem tocar no cliente).
+A bomba/explosão próprias (`bomb.kind: 'custom'`) e os 4 sprites direcionais
+(`dirArts` distintos) entram sozinhos em `CHAR_BOMB_FX`/`CHAR_DIR_ARTS`.
 
 `validateManifest()`/`validateCharacter(def, { strictNew: true })` rejeitam
 peça faltando, asset repetido entre personagens, habilidade/estratégia
@@ -70,6 +88,22 @@ module.exports = {
 };
 ```
 
+- O arquivo se chama `<charId>.js` (mesmo id do manifesto) e é descoberto
+  automaticamente por `characters/abilities/index.js` — não edite o índice.
+  O `id` exportado precisa bater com `ability.id`.
+- **Reutilizar mecânica compartilhada:** se `ability.kind === 'throw'`, o
+  handler do personagem pode ser só uma fachada para o arremesso genérico de
+  `src/server/abilities/throw.js` (mira, voo, pouso, recarga, CD de plantar,
+  dono original e `throwConfigFor`/`range` do manifesto):
+
+  ```js
+  'use strict';
+  const { throwAbilityUse } = require('../../abilities/throw.js');
+  module.exports = { id: 'lancar', use: throwAbilityUse };
+  ```
+
+  (é o que `characters/abilities/lancador.js` faz; congelamento tem
+  `src/server/abilities/freeze.js`).
 - As checagens comuns (vivo/em rodada, atordoado, buffs, direção) já ficam em
   `src/server/abilities.js` antes do despacho.
 - Se a habilidade precisar de algo novo de `abilities.js`, exponha no objeto
@@ -80,8 +114,13 @@ module.exports = {
 
 ### 1.4 Estratégia de bot — `src/server/characters/strategies/<id>.js`
 
-Crie o módulo exportando `{ id: 'novo', ...hooks }` e registre-o em
-`src/server/characters/strategies/index.js` (`defineStrategy(require('./novo.js'))`).
+Crie o módulo `src/server/characters/strategies/<id>.js` exportando
+`{ id: '<id>', ...hooks }` com o mesmo `<id>` de `bot.strategy` no manifesto.
+Os arquivos são descobertos automaticamente por `strategies/index.js` (não
+edite o índice). Para **reutilizar** uma estratégia existente, só aponte
+`bot.strategy` para ela no manifesto (ex.: `'lancador'` para um novo
+personagem de arremesso; a estratégia usa `isThrowCharacter`/`throwConfigFor`,
+não o id do personagem).
 Hooks disponíveis (todos opcionais; veja `STRATEGY_HOOKS` em `strategies/index.js`
 e o uso em `src/server/bots/think.js`):
 
@@ -112,27 +151,41 @@ comportamento dos 4 personagens atuais. Estratégias podem usar os módulos de
 
 ### 1.5 Cliente — `src/client/` e build
 
-O cliente **não carrega** `shared/characters.js`. Adicione o personagem nas
-tabelas literais:
+O cliente **não carrega** `shared/characters.js` em runtime e **não tem
+tabelas literais** para editar. O build injeta em `src/client/01-constantes.js`
+(no marcador `/*__CHARACTER_TABLES__*/`) as tabelas geradas do manifesto:
+`CHAR_ORDER`, `BOT_CHAR_IDS`, `CHARS` (com `abilityKind` e `params`),
+`CHAR_DIR_ARTS`, `CHAR_BOMB_FX`, `BOT_LEVELS` e os helpers `charInfo`,
+`charArtUrl`, `charBombFx`, `isThrowChar`, `isFreezeChar`, `botLevelInfo`,
+`botCharKey`, `botArtUrl`, `botIconUrl`. Para um personagem novo basta
+declarar tudo no manifesto e rodar `npm run build:client`: ícones/artes de bot,
+sprites direcionais, bomba/explosão e textos entram sozinhos.
 
-- `src/client/01-constantes.js`: `CHARS`, `CHAR_ORDER`, `BOT_CHAR_IDS`,
-  `BOT_LEVELS[lv].icons`/`BOT_LEVELS[lv].arts` (3 níveis); `abilityDesc` com a
-  descrição e `cooldownMs` etc.;
-- `src/client/22-canvas.js`: `LANC_CHAR_DIR_ARTS` (se as artes direcionais
-  forem próprias) e o desenho da bomba/FX se a bomba for custom;
-- `public/index.html` só se a habilidade precisar de UI nova (ex.: botão de
-  mira, como o Lançador em `19b-lancador-mira.js`).
+- **Mira/arremesso:** já é genérica para `ability.kind: 'throw'`
+  (`19a-mira-arremesso.js`/`19b-bomba-habilidade.js` usam `isThrowChar`,
+  `aimRangeOf(me)` = `params.range` e `resolveClientThrowTarget`); nenhuma
+  linha nova no cliente é necessária.
+- **Bomba/explosão custom:** `CHAR_BOMB_FX` + `charBombFx`/`charFxReady`
+  (`22e-canvas-efeitos.js`/`22f-canvas-fogo.js`) e o perfil de efeitos
+  `BOOM_FX_PROFILE` em `21-efeitos-visuais.js`; a arte alternativa desenhada
+  no canvas vem de `CUSTOM_BOMB_FALLBACK` (`22d-canvas-personagens.js`).
+- **Habilidade com mecânica nova** (fora de `throw`/`freeze`): adicione o
+  helper no bloco gerado por `scripts/build-client.js` e use-o no fragmento
+  adequado; `public/index.html` só muda se houver UI nova.
 
 Depois rode `npm run build:client` (gera `public/game.js`) e
-`npm run check:characters` (paridade manifesto × cliente × servidor × assets).
+`npm run check:characters` (paridade manifesto × assets × servidor × tabelas
+geradas; também proíbe tabelas literais duplicadas nos fragmentos).
 
 ### 1.6 Checklist final do personagem novo
 
 1. `node scripts/check-characters.js` → OK (inclui canário de peça obrigatória).
-2. `SMOKE_ONLY=__none__` no smoke → 229 ok.
-3. Oráculo idêntico à linha de base (se não mexeu nos legados).
-4. Smoke direcionado/in-game: criar sala, escolher o personagem, usar a
-   habilidade, ver um bot com ele nas 3 dificuldades, conferir console limpo.
+2. `npm run test:character` → E2E numa cópia temporária com um personagem novo
+   completo (build, cliente, servidor, bot/botlab, HTTP real e rejeições).
+3. `SMOKE_ONLY=__none__` no smoke → 229 ok.
+4. Oráculo idêntico à linha de base (se não mexeu nos legados).
+5. In-game: criar sala, escolher o personagem, usar a habilidade, ver um bot
+   com ele nas 3 dificuldades, conferir console limpo.
 
 ---
 
@@ -156,8 +209,8 @@ Depois rode `npm run build:client` (gera `public/game.js`) e
    dependências injetadas por `arena-bridge.js`.
 2. `shared/maps.js`: associe o `kind` ao mapa em `eventFor(mapId)`.
 3. Snapshot/HUD/cliente: `snapshot.js` já expõe `event`; o cliente desenha no
-   canvas (`src/client/22-canvas.js`, `21-efeitos-visuais.js`) e o HUD em
-   `17-hud.js`.
+   canvas (`src/client/22c-canvas-arena.js`, `05b-map-fx.js`–`05f-map-fx-frame.js`
+   para efeitos por mapa, `21-efeitos-visuais.js`) e o HUD em `17-hud.js`.
 4. `node scripts/build-client.js` e testes.
 
 ## 4. Adicionar/modificar UI do cliente
@@ -179,7 +232,8 @@ Depois rode `npm run build:client` (gera `public/game.js`) e
 | Estratégia de bot | `src/server/characters/strategies/<id>.js` + `bots/think.js` |
 | Bombas/explosões | `src/server/bombs.js`, `src/server/effects.js` |
 | Movimento/colisão (servidor) | `src/server/movement.js` |
-| Movimento/predição (cliente) | `src/client/20-movimento-local.js` |
+| Movimento/predição (cliente) | `src/client/20a-movimento-estado.js`, `20b-movimento-colisao.js`, `20c-movimento-update.js` |
+| Mira/arremesso genéricos (cliente) | `src/client/19a-mira-arremesso.js`, `19b-bomba-habilidade.js` |
 | Salas/lobby/protocolo | `src/server/rooms.js`, `lobby.js`, `protocol.js`, `lifecycle.js` |
 | HTTP/`/healthz` | `src/server/http.js` |
 
@@ -187,13 +241,14 @@ Depois rode `npm run build:client` (gera `public/game.js`) e
 
 - **Smoke:** `node test/smoke.js` (porta `3999` por padrão; `SMOKE_PORT=41xx`;
   `SMOKE_ONLY=22` roda só o bloco `[22]`; `SMOKE_ONLY=__none__` só estáticos).
-  O smoke lê o código do servidor via `readServerSource()` (em `test/smoke.js`):
-  se você criar um **novo arquivo** em `src/server/`, inclua-o na lista para
-  que as verificações estáticas o enxerguem.
+  O smoke lê o código do servidor via `readServerSource()` (em `test/smoke.js`),
+  que percorre `src/server/` automaticamente e inclui `shared/characters.js` e
+  `server.js`: novos arquivos/módulos já entram nas verificações estáticas.
 - **Oráculo:** `node test/refactor/oracle.js --out x.json` e depois
   `--compare x.json` (contratos/exports, botlab e mapas). Use uma linha de base
   gerada antes da sua mudança; para mudanças que não alteram comportamento, o
   resultado tem que ser `ORÁCULO IDÊNTICO À LINHA DE BASE`.
 - **Botlab:** `npm run botlab` (partidas só com bots, headless).
-- **Personagens:** `npm run check:characters`.
+- **Personagens:** `npm run check:characters` (contrato) e
+  `npm run test:character` (E2E de personagem novo numa cópia temporária).
 - **Cliente:** `npm run check:client` / `npm run build:client`.

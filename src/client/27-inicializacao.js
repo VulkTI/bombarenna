@@ -13,7 +13,7 @@
     preloadBotArt();
     preloadCharArt();
     preloadNukeArt();
-    preloadLancadorFx();
+    preloadCharFx();
     updateNameChip();
     initBombUi();
     initAbilityUi();

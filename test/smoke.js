@@ -6810,8 +6810,8 @@ async function main() {
     );
     assert(
       /frozenBombBlocking/.test(gameJsText) && /BUMP_SEND_MS/.test(gameJsText) && /msg\.bump = 1/.test(gameJsText) &&
-        /L\.char === 'neve'/.test(gameJsText) && /function sendLocalMove\(force, bump\)/.test(gameJsText),
-      'v1.4.2: cliente detecta andar contra bomba congelada e envia bump (só Boneco de Neve)'
+        /isFreezeChar\(L\.char\)/.test(gameJsText) && /function sendLocalMove\(force, bump\)/.test(gameJsText),
+      'v1.4.2: cliente detecta andar contra bomba congelada e envia bump (só personagem com habilidade de congelamento, ability.kind freeze)'
     );
     assert(
       /JOY_DEAD/.test(gameJsText) && /--joy-mag/.test(gameJsText) && /mag = t \* \(0\.35 \+ 0\.65 \* t\)/.test(gameJsText) &&
@@ -7789,10 +7789,10 @@ async function main() {
         /S\.boltFx\.push/.test(gameJsText) && /function drawBoltAuras/.test(gameJsText) && /function localStunned/.test(gameJsText) &&
         /function localStepMs/.test(gameJsText) && /function localBombFuseMs/.test(gameJsText) &&
         /id="mapFx"/.test(htmlText) &&
-        /const MapFx = \(\(\) => \{/.test(gameJsText) && /function drawAmbient/.test(gameJsText) && /prefers-reduced-motion/.test(gameJsText) &&
+        /function fxFrame\(now\)/.test(gameJsText) && /function drawAmbient/.test(gameJsText) && /prefers-reduced-motion/.test(gameJsText) &&
         /\.map-fx\s*\{/.test(cssText) && /drawAmbient\(now\)/.test(gameJsText) && /MapFx\.frame\(now\)/.test(gameJsText) &&
         /function drawGemBeams/.test(gameJsText) && /function strokeGemBolt/.test(gameJsText) && /drawGemBeams\(now, ev\)/.test(gameJsText) &&
-        /function beamPath/.test(gameJsText) && /function boltBeams/.test(gameJsText) && /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect \}/.test(gameJsText) &&
+        /function beamPath/.test(gameJsText) && /function boltBeams/.test(gameJsText) && /const MapFx = \{ configure, frame: fxFrame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect \};/.test(gameJsText) &&
         !/gemStrike|crystalWalls|crystalSig|Descarga da Gema|Gema carregando|event-badge\.violet/.test(gameJsText),
       'v1.8.0/v1.10: cliente lê ev.strikes (pending array), pinta a marcação branca pulsante (boltMark), traça o raio da gema até o bloco alvo (beamPath/boltBeams no MapFx + strokeGemBolt/drawGemBeams no canvas da arena, arco de carga na marcação e raio cheio no impacto), trata boltStrike (S.boltFx + drawBoltFx com sprites boltArrive/boltBurst sempre em cruz e fallback procedural; sem ramo fraco/boltBurstSingle), desenha auras (Supercharged/Shock/Atordoamento), prevê stun/velocidade/pavio, mantém a camada MapFx da gema e o ambiente do mapa — sem gemStrike/crystalWalls/Descarga'
     );
@@ -8107,7 +8107,7 @@ async function main() {
     // Otimização da Arena Voltaica (MapFx): drawOrbit em lotes, pacing por
     // estado da gema principal, camada de decoração a ~30 fps e tier leve.
     {
-      const giMatch = gameJsText.match(/function gemPaceInfo\(now, ev, snapAt, strikeMs\) \{[\s\S]*?\n    \}/);
+      const giMatch = gameJsText.match(/function gemPaceInfo\(now, ev, snapAt, strikeMs\) \{[\s\S]*?\n  \}/);
       let calcGemInfo = null;
       if (giMatch) {
         try {
@@ -8159,7 +8159,7 @@ async function main() {
           !/decoCv|drawDecoLayer|clearDeco|FX_DECO_BUDGET/.test(gameJsText) &&
           /let dt = lastNow > 0 \? now - lastNow : 16\.7;/.test(gameJsText) &&
           /if \(dt > 50\) dt = 50;/.test(gameJsText) &&
-          /return \{ configure, frame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect \};/.test(gameJsText),
+          /const MapFx = \{ configure, frame: fxFrame, strike, reduced, beamPath, boltBeams, invalidate, arenaRect \};/.test(gameJsText),
         'v1.11 (perf Arena): destroços e gemas secundárias desenhados direto no #mapFx (mesma resolução e ritmo da gema principal, dt limitado a 50 ms), sem canvas offscreen/recomposição; API pública do MapFx intacta'
       );
     }
@@ -8195,7 +8195,7 @@ async function main() {
     // cobria a gema superior. gemAnchor mantém a gema inteira no vão acima da
     // arena (reduzindo-a se preciso) sem mudar toque/retrato nem telas altas.
     {
-      const gemMatch = gameJsText.match(/function gemAnchor\(gem, cachedRect\) \{[\s\S]*?\n    \}/);
+      const gemMatch = gameJsText.match(/function gemAnchor\(gem, cachedRect\) \{[\s\S]*?\n  \}/);
       let calcGem = null;
       if (gemMatch) {
         try {
@@ -11027,28 +11027,26 @@ async function testV19Lancador() {
           'v1.9.1: asset public/assets/fx/lancador-blast-sheet.svg (spritesheet 1024×128, 8 quadros 128×128, sem script/imagem externa)'
         );
         assert(
-          /const LANC_BOMB_ART_URL = 'bombs\/lancador-granada\.svg'/.test(gameJs) &&
-            /const LANC_BLAST_SHEET_URL = 'assets\/fx\/lancador-blast-sheet\.svg'/.test(gameJs) &&
-            /const LANC_BLAST_FRAMES = 8;/.test(gameJs) &&
-            /const LANC_BLAST_FRAME_SIZE = 128;/.test(gameJs) &&
-            /function preloadLancadorFx\(\)/.test(gameJs) && /preloadLancadorFx\(\);/.test(gameJs) &&
-            /function lancadorFxReady\(key\)/.test(gameJs),
-          'v1.9.1 cliente: carrega a granada e o spritesheet da explosão do Lançador (preloadLancadorFx)'
+          /lancador: \{ art: 'bombs\/lancador-granada\.svg', blastSheet: 'assets\/fx\/lancador-blast-sheet\.svg', frames: 8, frameSize: 128,/.test(gameJs) &&
+            /const CHAR_BOMB_FX = \{/.test(gameJs) &&
+            /function preloadCharFx\(\)/.test(gameJs) && /preloadCharFx\(\);/.test(gameJs) &&
+            /function charFxReady\(ch, slot\)/.test(gameJs),
+          'v1.9.1 cliente: carrega a granada e o spritesheet da explosão do Lançador (CHAR_BOMB_FX gerado do manifesto + preloadCharFx genérico)'
         );
         assert(
-          /if \(ch === 'lancador'\) \{[\s\S]{0,500}?lancadorFxReady\('bomb'\)/.test(gameJs) &&
-            /if \(ch === 'lancador' && lancadorFxReady\('blast'\)\)/.test(gameJs) &&
+          /function drawCharBombArt\(cx, cy, r, ch, flashing\) \{[\s\S]{0,420}?charFxReady\(ch, 'bomb'\)/.test(gameJs) &&
+            /const bombFx = charBombFx\(ch\);[\s\S]{0,80}?if \(bombFx && charFxReady\(ch, 'blast'\)\)/.test(gameJs) &&
             /lancador: \{\s*core: \[/.test(gameJs) &&
-            /fi \* LANC_BLAST_FRAME_SIZE, 0, LANC_BLAST_FRAME_SIZE, LANC_BLAST_FRAME_SIZE/.test(gameJs) &&
-            /bcol === 'lancador' \? '255, 214, 72'/.test(gameJs) &&
-            /else if \(bcol === 'lancador'\) \{[\s\S]{0,300}?addParticles\(8, cx, cy, \['#ffe27a'/.test(gameJs) &&
+            /fi \* bombFx\.frameSize, 0, bombFx\.frameSize, bombFx\.frameSize/.test(gameJs) &&
+            /const BOOM_FX_PROFILE = \{[\s\S]{0,200}?default: \{\s*ring: '255, 196, 92'/.test(gameJs) &&
+            /lancador: \{\s*ring: '255, 214, 72'[\s\S]{0,260}?colors: \['#ffe27a', '#ffb23f', '#9ccc65', '#4f7a34'\]/.test(gameJs) &&
             /else if \(ch === 'lancador'\) \{[\s\S]{0,300}?estilhaços verdes da granada/.test(gameJs),
-          'v1.9.1 cliente: drawBombBody desenha a granada do Lançador, FLAME_PALETTES tem paleta lancador e drawFlames usa o sheet da explosão (com fallback procedural e partículas/anel amarelo-esverdeados)'
+          'v1.9.1 cliente: drawCharBombArt desenha a bomba própria do personagem (granada do Lançador), FLAME_PALETTES tem paleta lancador e drawFlames usa o sheet da explosão (com fallback procedural e perfil de explosão amarelo-esverdeado)'
         );
         assert(
-          /function lancadorFxRasterize\(img\)/.test(gameJs) &&
+          /function charFxRasterize\(img\)/.test(gameJs) &&
             /cv\.width = w;\s*cv\.height = h;[\s\S]{0,220}?c\.drawImage\(img, 0, 0, w, h\);/.test(gameJs) &&
-            /img\.onload = \(\) => \{\s*const cv = lancadorFxRasterize\(img\);\s*if \(cv\) lancadorFxArt\[key\] = cv;/.test(gameJs) &&
+            /img\.onload = \(\) => \{\s*const cv = charFxRasterize\(img\);\s*if \(cv\) charFxArt\.set\(key, cv\);/.test(gameJs) &&
             /if \(img && img\.tagName === 'CANVAS'\) return true;/.test(gameJs),
           'v1.9.1 cliente: granada e explosão do Lançador são pré-rasterizadas uma vez em canvas offscreen (sem re-rasterizar o SVG a cada quadro)'
         );
@@ -11090,15 +11088,15 @@ async function testV19Lancador() {
           );
         }
         assert(
-          /const LANC_CHAR_DIR_ARTS = \{\s*1: 'chars\/lancador-cima\.svg',\s*3: 'chars\/lancador-esquerda\.svg',\s*4: 'chars\/lancador-direita\.svg',\s*\}/.test(gameJs) &&
-            /function charCanvasArtImage\(ch, facing\) \{[\s\S]{0,260}?if \(ch === 'lancador' && LANC_CHAR_DIR_ARTS\[facing\]\) url = LANC_CHAR_DIR_ARTS\[facing\];/.test(gameJs) &&
-            /if \(ch === 'lancador'\) \{\s*for \(const dir of Object\.keys\(LANC_CHAR_DIR_ARTS\)\) charCanvasArtImage\(ch, Number\(dir\)\);/.test(gameJs) &&
-            /if \(!artDrawn && pchar === 'lancador'\) \{\s*const art = charCanvasArtImage\('lancador', facing\);\s*if \(art && art\.complete && art\.naturalWidth > 0\) \{\s*const fit = BOT_ART_FIT\.lancador;\s*ctx\.drawImage\(art, x \+ fit\.dx \* fit\.size, by \+ fit\.dy \* fit\.size, fit\.size, fit\.size\);\s*artDrawn = true;/.test(gameJs),
-          'v1.9.1 cliente: Lançador humano escolhe a variante da arte pela direção (cima/esquerda/direita; baixo = arte base) e pré-carrega as 3 variantes'
+          /const CHAR_DIR_ARTS = \{\s*lancador: \{ 1: 'chars\/lancador-cima\.svg', 2: 'bots\/arena\/lancador-medio\.svg', 3: 'chars\/lancador-esquerda\.svg', 4: 'chars\/lancador-direita\.svg' \},/.test(gameJs) &&
+            /function charCanvasArtImage\(ch, facing\) \{[\s\S]{0,260}?let url = \(dirs && dirs\[facing\]\) \|\| ci\.canvasArt \|\| ci\.art;/.test(gameJs) &&
+            /function preloadCharArt\(\) \{[\s\S]{0,260}?if \(dirs\) \{\s*for \(const dir of Object\.keys\(dirs\)\) charCanvasArtImage\(ch, Number\(dir\)\);/.test(gameJs) &&
+            /if \(!artDrawn && charInfo\(pchar\)\.canvasArt\) \{\s*const art = charCanvasArtImage\(pchar, facing\);\s*if \(art && art\.complete && art\.naturalWidth > 0\) \{\s*const fit = BOT_ART_FIT\[pchar\] \|\| BOT_ART_FIT\.robo;\s*ctx\.drawImage\(art, x \+ fit\.dx \* fit\.size, by \+ fit\.dy \* fit\.size, fit\.size, fit\.size\);\s*artDrawn = true;/.test(gameJs),
+          'v1.9.1 cliente: qualquer personagem com canvasArt/CHAR_DIR_ARTS (ex.: Lançador) escolhe a variante da arte pela direção (cima/esquerda/direita; baixo = arte base) e pré-carrega as 4 variantes'
         );
       }
       assert(
-        /const LANCADOR_MOUSE_IDLE_MS = 300;/.test(gameJs) && /function computeAimTarget\(/.test(gameJs) &&
+        /const AIM_MOUSE_IDLE_MS = 300;/.test(gameJs) && /function computeAimTarget\(/.test(gameJs) &&
           /function drawAimPreview\(/.test(gameJs) && /function drawHeldBomb\(/.test(gameJs) &&
           /function setupAimStick\(/.test(gameJs) && /function handleThrowDenied\(/.test(gameJs) &&
           /if \(isLocalAiming\(\)\) \{\s*confirmThrowAim\(\);\s*return;\s*\}/.test(gameJs) &&
@@ -11109,19 +11107,20 @@ async function testV19Lancador() {
           /function localCellForAim\(me\) \{[\s\S]{0,260}me\.cx/.test(gameJs) &&
           /Aim\.keyAimArmed/.test(gameJs) &&
           /function preloadCharArt\(/.test(gameJs) && /function preloadBotArt\(/.test(gameJs) &&
-          /function resolveClientThrowTarget\(snap, px, py, wantX, wantY\) \{[\s\S]*?if \(tile !== 0\) return false;/.test(gameJs) &&
+          /function resolveClientThrowTarget\(snap, px, py, wantX, wantY, range\) \{[\s\S]*?if \(tile !== 0\) return false;/.test(gameJs) &&
           /const wantX = Math\.round\(px \+ t\.dirX \* \(t\.distCells \|\| 1\)\);/.test(gameJs) &&
           /function resolveThrowTarget\(room, p, wantX, wantY\) \{[\s\S]*?room\.map\[y\]\[x\] === T_EMPTY && !bombAt\(room, x, y\)/.test(serverSrc) &&
           /f\.k === 'throwLand'/.test(gameJs) && /f\.k === 'throw'\)/.test(gameJs) && /f\.k === 'throwCancel'/.test(gameJs),
         'v1.9.1 cliente: mira mouse/teclado (0,3 s), clique esquerdo e Espaço confirmam, cursor cru (fora da arena usa máxima distância), mira livre dentro do raio circular de 3 casas no cliente/servidor e joystick mobile, prévia, bomba na mão, movimento local bloqueado só na mira, sons/fx e preload'
       );
       assert(
-        /const LANCADOR_RANGE = 3;/.test(gameJs) &&
-          /const inRange = \(tx - px\) \* \(tx - px\) \+ \(ty - py\) \* \(ty - py\) <= LANCADOR_RANGE \* LANCADOR_RANGE;/.test(gameJs) &&
-          /if \(ddx \* ddx \+ ddy \* ddy > LANCADOR_RANGE \* LANCADOR_RANGE\) continue;/.test(gameJs) &&
+        /const DEFAULT_THROW_RANGE = 3;/.test(gameJs) &&
+          /const range = aimRangeOf\(me\);/.test(gameJs) &&
+          /const inRange = \(tx - px\) \* \(tx - px\) \+ \(ty - py\) \* \(ty - py\) <= r \* r;/.test(gameJs) &&
+          /if \(ddx \* ddx \+ ddy \* ddy > r \* r\) continue;/.test(gameJs) &&
           /const dirX = raw > 0\.001 \? dx \/ raw : 0;/.test(gameJs) &&
           /const inRange = \(tx - px\) \* \(tx - px\) \+ \(ty - py\) \* \(ty - py\) <= range \* range;/.test(serverSrc) &&
-          /const range = CHARS\.lancador\.range;/.test(serverSrc) && /lancador: \{[\s\S]{0,120}?range: 3,/.test(serverSrc) &&
+          /const range = throwConfigFor\(p\.char\)\.range;/.test(serverSrc) && /lancador: \{[\s\S]{0,120}?range: 3,/.test(serverSrc) &&
           /const CD_UI_MIN_MS = 1000 \/ 20;/.test(gameJs) &&
           /if \(cdUiAt <= 0 \|\| now \+ FRAME_TOL_MS >= cdUiAt\) \{[\s\S]{0,260}?updateBombUi\(now\);\s*updateAbilityUi\(now\);/.test(gameJs) &&
           /if \(room\.map\) \{[\s\S]{0,340}?if \(row\[x\] === T_EMPTY\) free\.push\(\[x, y\]\);/.test(arenaSrc) &&
@@ -11176,8 +11175,8 @@ async function testV19Lancador() {
         'v1.9.1: borboleta e Neve ignoram bomba na mão/em voo; botSimBombs considera todas as bombas não explodindo'
       );
       assert(
-        /'lancador'/.test(botlabSrc) && /robo.*neve.*maga.*lancador|robo.*neve.*maga/.test(botlabSrc),
-        'v1.9.1 botlab: charList e ajuda aceitam lancador'
+        /isCharacterId\(c\)/.test(botlabSrc) && /lancador/.test(botlabSrc) && /shared.*characters\.js/.test(botlabSrc),
+        'v1.9.1 botlab: charList aceita qualquer personagem do manifesto (inclui lancador) e a ajuda cita shared/characters.js'
       );
     }
 
