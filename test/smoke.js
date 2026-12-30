@@ -11,6 +11,26 @@ const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
 
+// Código-fonte do servidor para as verificações estáticas: depois da divisão em
+// módulos (src/server/), lê o ponto de composição e os módulos na mesma ordem
+// lógica do arquivo original. As asserções continuam exatamente as mesmas.
+function readServerSource() {
+  const root = path.join(__dirname, '..');
+  const files = [
+    'src/server/config.js', 'src/server/nuke.js', 'src/server/characters.js', 'src/server/state.js',
+    'src/server/util.js', 'src/server/bots/traits.js', 'src/server/arena-bridge.js', 'src/server/rooms.js',
+    'src/server/lobby.js', 'src/server/lifecycle.js', 'src/server/movement.js', 'src/server/bombs.js',
+    'src/server/effects.js', 'src/server/abilities.js', 'src/server/snapshot.js', 'src/server/tick.js',
+    'src/server/bots/ai.js', 'src/server/bots/danger.js', 'src/server/bots/nuke.js', 'src/server/bots/neve.js',
+    'src/server/bots/lancador.js', 'src/server/bots/think.js', 'src/server/protocol.js', 'src/server/http.js',
+    'server.js',
+  ];
+  const extra = [];
+  const botsDir = path.join(root, 'src', 'server', 'bots');
+  for (const f of fs.readdirSync(botsDir)) if (f.endsWith('.js') && !files.includes('src/server/bots/' + f)) extra.push('src/server/bots/' + f);
+  return [...files, ...extra.sort()].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+}
+
 // SMOKE_PORT permite rodar a suíte em outra porta quando a 3999 está ocupada
 // (ex.: por outro worktree rodando os testes ao mesmo tempo).
 const PORT = Number(process.env.SMOKE_PORT) || 3999;
@@ -3493,8 +3513,8 @@ async function testPrecisionNeveNuke() {
       S.botTraits(NaN).precision === 0 && S.botTraits(-3).precision === 0 && S.botTraits(9).precision === 1,
     'botTraits: extremos p=0 (560–820 ms, 5% bomba, sem chase) e p=1 (160–260 ms, 100%, sem erros) + clamp seguro fora de [0,1]'
   );
-  assert(!/pushSkill/.test(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').match(/function botTraits[\s\S]*?function botPrecisionOf/)[0]) &&
-    /BOT_PRECISION_DEFAULTS = \{ easy: 0\.35, medium: 0\.60, hard: 0\.80 \}/.test(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')),
+  assert(!/pushSkill/.test(readServerSource().match(/function botTraits[\s\S]*?function botPrecisionOf/)[0]) &&
+    /BOT_PRECISION_DEFAULTS = \{ easy: 0\.35, medium: 0\.60, hard: 0\.80 \}/.test(readServerSource()),
     'precision é a fonte única: BOT_PRECISION_DEFAULTS + botTraits(p) sem pushSkill');
 
   // --- D) bomba fresca de inimigo sem plano: perfeito guarda; baixa precisão erra pela escada ---
@@ -6679,7 +6699,7 @@ async function main() {
       if (ch === 'neve') assert(/id="hat"/.test(body) && /url\(#hat\)/.test(body), 'arte do Boneco de Neve ganha cartola (v1.4.1)');
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
-    const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const serverSource = readServerSource();
     const arenaEventsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
     const mapsSrc0 = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
     assert(
@@ -7551,7 +7571,7 @@ async function main() {
     assert(
       /buildRoundSchedule\(room\.settings\.timeLimitSec \* 1000\)/.test(serverSource) &&
         /MAP_REGISTRY\.cleanMapId/.test(serverSource) && /RULES\.cleanTimeLimitSec/.test(serverSource) &&
-        /require\('\.\/shared'\)/.test(serverSource) && /require\('\.\/src\/server\/arena-events\.js'\)/.test(serverSource) &&
+        /require\('(?:\.\.\/\.\.\/shared|\.\/shared)'\)/.test(serverSource) && /require\('(?:\.\/src\/server\/arena-events\.js|\.\/arena-events\.js)'\)/.test(serverSource) &&
         !/ARENA_WALL_START_MS|ARENA_SHRINK_START_MS|SHRINK_STEP_MS/.test(serverSource),
       'v1.6: servidor usa shared/rules.js + shared/maps.js + src/server/arena-events.js e deriva o cronograma do tempo limite (sem envs antigas de paredes/anel)'
     );
@@ -7809,7 +7829,7 @@ async function main() {
           /const ay = Math\.max\(4, nickBase - 20\) \+ Math\.sin\(now \* 0\.006\) \* 2;/.test(gameJsText),
         'v1.8.1: apelido de todos os jogadores (humanos e bots) desenhado sobre a peça com fonte/contorno únicos (NICK_FONT), sanitização sem <>/controle, truncamento com reticências em NICK_MAX_W cacheado em nickCache (sem medir por quadro), prioridade do jogador local + desvio de 12 px/omissão em sobreposição (layoutNickPlates/nickOverlaps), clamp horizontal no canvas, somente vivos/em rodada (inRound/alive) e seta do local acima do apelido'
       );
-      const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+      const serverSrc = readServerSource();
       assert(
         /name: p\.name,\s*color: p\.color,\s*char: p\.char \|\| 'robo',\s*bot: p\.isBot,/.test(serverSrc) &&
           /const p = makePlayer\(room, \{ id, name: 'Bot ' \+ base, slot, isBot: true/.test(serverSrc),
@@ -8328,7 +8348,7 @@ async function testV2ThiefButterfly() {
   const RULES = require('../shared/rules.js');
   const MAPS = require('../shared/maps.js');
   const gameJsText = fs.readFileSync(path.join(__dirname, '..', 'public', 'game.js'), 'utf8');
-  const serverJsText = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const serverJsText = readServerSource();
   const arenaEventsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
   const rulesSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'rules.js'), 'utf8');
   const T = S.TILE;
@@ -10976,7 +10996,7 @@ async function testV19Lancador() {
       const htmlText = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
       const cssText = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
       const arenaSrc = fs.readFileSync(path.join(root, 'src', 'server', 'arena-events.js'), 'utf8');
-      const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+      const serverSrc = readServerSource();
       const botlabSrc = fs.readFileSync(path.join(root, 'scripts', 'botlab.js'), 'utf8');
       const updLog = fs.readFileSync(path.join(root, 'public', 'update-log.js'), 'utf8');
       {

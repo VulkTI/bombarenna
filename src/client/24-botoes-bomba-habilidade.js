@@ -1,0 +1,314 @@
+  // =========================================================================
+  // Botão de bomba (desktop + toque)
+  // Com bomba pronta o botão fica aceso; sem bombas prontas ele escurece e o
+  // escurecimento some em sentido anti-horário (--p vai de 1 a 0) até a próxima
+  // bomba ficar disponível. O número no canto inferior direito indica quantas
+  // bombas estão prontas (0 se nenhuma).
+  // =========================================================================
+  const bombUi = { btns: [], lastSig: '' };
+
+  function initBombUi() {
+    bombUi.btns = [
+      { el: $('bombBtn'), count: $('bombBtnCount') },
+      { el: $('touchBomb'), count: $('touchBombCount') },
+    ]
+      .filter((b) => b.el && b.count)
+      .map((b) => ({ ...b, ico: b.el.querySelector('.bomb-ico') }));
+  }
+
+  function updateBombUi(now) {
+    const snap = S.snap;
+    const me = S.you && !S.spectator && snap ? snap.players.find((p) => p.id === S.you.id) : null;
+    const canPlay = S.screen === 'game' && !!snap && snap.phase === 'playing' && !!me && me.inRound && !!me.alive;
+    let ready = 0;
+    let p = 1;
+    let cooling = false;
+    let nukeLeft = 0;
+    if (canPlay) {
+      // v1.9: durante a mira o botão de bomba não planta (Espaço/clique
+      // confirmam o arremesso), mas continua com a aparência normal — sem
+      // cadeado/trava. Durante o voo da bomba arremessada o botão fica apagado
+      // em CD 100% (todo escurecido); quando a bomba pousa, o CD começa a
+      // andar do 100% ao 0% (plantLockLeft) e não planta nada até zerar.
+      const st = localBombStatus(snap, me, now);
+      ready = st.ready;
+      nukeLeft = Math.max(0, (me.nuke || 0) - (st.pendingNuke || 0));
+      if (ready === 0) {
+        // Cooldown local: começa cheio no instante em que a bomba é solta e
+        // esvazia com o relógio local (não espera o snapshot de confirmação).
+        // v1.8: usa o pavio total daquela bomba (reduzido no Robô Supercharged).
+        const fuseMs = st.remainingFuseMs || FUSE_MS;
+        p = st.remaining == null ? 0 : Math.max(0, Math.min(1, st.remaining / fuseMs));
+        cooling = true;
+      }
+    }
+    // v1.9.1: o loop chama esta UI em 20 fps fixos; --p segue quantizado em
+    // passos de 1/60 (e a assinatura evita escritas quando nada mudou).
+    const pQ = Math.round(p * 60) / 60;
+    const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, pQ.toFixed(3), nukeLeft].join('|');
+    if (sig === bombUi.lastSig) return;
+    bombUi.lastSig = sig;
+    const dock = $('bombDock');
+    // dock-off (e não hidden): no desktop a coluna de 240 px continua
+    // reservada, então a arena não sai do centro quando o jogador morre.
+    if (dock) dock.classList.toggle('dock-off', !canPlay);
+    const touchControls = $('touchControls');
+    if (touchControls) touchControls.classList.toggle('no-bomb', !canPlay);
+    for (const b of bombUi.btns) {
+      // v1.5: com NUKE armado o ícone do botão vira o símbolo radioativo.
+      const armed = canPlay && nukeLeft > 0;
+      b.el.classList.toggle('cooling', cooling);
+      b.el.classList.toggle('has-ready', canPlay && ready > 0);
+      b.el.classList.toggle('nuke-armed', armed);
+      b.el.style.setProperty('--p', pQ.toFixed(3));
+      b.el.setAttribute('aria-disabled', !canPlay || ready === 0 ? 'true' : 'false');
+      if (b.ico) {
+        const glyph = armed ? '☢️' : '💣';
+        if (b.ico.textContent !== glyph) b.ico.textContent = glyph;
+      }
+      const plural = ready > 1 ? 's' : '';
+      b.el.title = canPlay
+        ? ready > 0
+          ? armed
+            ? `NUKE ×${nukeLeft}: segure 0,45 s para lançar · solte para plantar (${ready} pronta${plural})`
+            : `Plantar bomba (${ready} pronta${plural})`
+          : armed
+            ? `Recarregando… NUKE ×${nukeLeft} armado`
+            : 'Recarregando bomba…'
+        : 'Plantar bomba';
+      const txt = String(ready);
+      if (b.count.textContent !== txt) b.count.textContent = txt;
+    }
+  }
+
+  // =========================================================================
+  // Botão de habilidade ativa (desktop + toque)
+  // Mostra o ícone/nome do personagem, o anel de recarga (--p de 1 a 0) e o
+  // tempo restante. Para o Boneco de Neve, com uma bomba congelada ao alcance
+  // o botão avisa para andar contra ela (v1.4.2: o empurrão é manual).
+  // =========================================================================
+  const abilityUi = { btns: [], lastSig: '' };
+
+  function initAbilityUi() {
+    abilityUi.btns = [
+      { el: $('abilityBtn'), ico: $('abilityIcon'), name: $('abilityName'), cd: $('abilityCd'), touch: false },
+      { el: $('touchAbility'), ico: $('touchAbilityIcon'), name: $('touchAbilityName'), cd: $('touchAbilityCd'), touch: true },
+    ].filter((b) => b.el && b.ico);
+    for (const b of abilityUi.btns) {
+      b.el.addEventListener('click', () => {
+        soundUnlock();
+        // v1.9: no celular, durante a mira o toque é tratado pelo joystick de
+        // mira (arrastar lança, tocar sem arrastar cancela) — sem clique duplo.
+        if (b.touch && (isLocalAiming() || performance.now() < Aim.ignoreClickUntil)) return;
+        sendAbility();
+      });
+    }
+    setupAimStick();
+  }
+
+  // v1.9: joystick de mira do Lançador no celular. Só existe visualmente
+  // enquanto o jogador local está mirando (o botão de habilidade vira o
+  // joystick via CSS); arrastar aponta qualquer casa dentro do raio circular
+  // de 3 casas (1–3 casas em qualquer direção), soltar fora da zona morta
+  // lança e tocar sem arrastar cancela.
+  function setupAimStick() {
+    const wrap = $('touchAbilityWrap');
+    const base = $('aimStickBase');
+    if (!wrap || !base) return;
+    const updateStick = (e) => {
+      const t = Aim.touch;
+      if (!t || t.pointerId !== e.pointerId) return;
+      const dx = e.clientX - t.startX;
+      const dy = e.clientY - t.startY;
+      const raw = Math.hypot(dx, dy);
+      const maxR = t.maxR;
+      let kx = dx;
+      let ky = dy;
+      if (raw > maxR && raw > 0.001) {
+        kx = (dx / raw) * maxR;
+        ky = (dy / raw) * maxR;
+      }
+      const knob = $('aimStickKnob');
+      if (knob) {
+        knob.style.setProperty('--ax', kx.toFixed(1) + 'px');
+        knob.style.setProperty('--ay', ky.toFixed(1) + 'px');
+        knob.style.setProperty('--aim-mag', Math.min(1, raw / maxR).toFixed(3));
+      }
+      if (raw > t.dead) {
+        // v1.9.1: direção livre em vetor unitário (raio circular) e a fração do
+        // curso do joystick (fora da zona morta) como distância inteira (1 a 3
+        // casas); o resolvedor limita ao círculo de 3 casas, então qualquer
+        // casa livre dentro do raio é alcançável, não só as 8 retas.
+        const dirX = raw > 0.001 ? dx / raw : 0;
+        const dirY = raw > 0.001 ? dy / raw : 0;
+        const tt = Math.max(0, Math.min(1, (raw - t.dead) / Math.max(1, maxR - t.dead)));
+        t.dragging = true;
+        t.dirX = dirX;
+        t.dirY = dirY;
+        t.distCells = Math.max(1, Math.min(LANCADOR_RANGE, 1 + Math.floor(Math.min(0.9999, tt) * LANCADOR_RANGE)));
+        const hint = $('aimStickHint');
+        if (hint) hint.textContent = `${t.distCells} casa${t.distCells > 1 ? 's' : ''} · solte`;
+        base.classList.toggle('dir-up', t.dirY < 0);
+        base.classList.toggle('dir-down', t.dirY > 0);
+        base.classList.toggle('dir-left', t.dirX < 0);
+        base.classList.toggle('dir-right', t.dirX > 0);
+      } else {
+        t.dragging = false;
+        t.dirX = 0;
+        t.dirY = 0;
+        t.distCells = 0;
+        const hint = $('aimStickHint');
+        if (hint) hint.textContent = 'Arraste · toque cancela';
+        base.classList.remove('dir-up', 'dir-down', 'dir-left', 'dir-right');
+      }
+    };
+    const endStick = (e, release) => {
+      const t = Aim.touch;
+      if (!t || (e && e.pointerId != null && e.pointerId !== t.pointerId)) return;
+      if (e) e.preventDefault();
+      if (!release) {
+        // pointercancel/lostpointercapture: só solta o dedo, continua mirando.
+        resetTouchAim();
+        return;
+      }
+      const now = performance.now();
+      if (t.dragging && t.distCells > 0) {
+        const target = computeAimTarget(now);
+        resetTouchAim();
+        Aim.ignoreClickUntil = now + 450;
+        confirmThrowAim(target);
+      } else {
+        resetTouchAim();
+        Aim.ignoreClickUntil = now + 450;
+        sendAbility(); // toque simples sem arrastar = cancelar (sem recarga)
+      }
+    };
+    wrap.addEventListener('pointerdown', (e) => {
+      if (!isLocalAiming()) return;
+      if (Aim.touch && Aim.touch.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      soundUnlock();
+      const r = base.getBoundingClientRect();
+      const maxR = Math.max(24, r.width * 0.42);
+      Aim.touch = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        maxR,
+        dead: Math.max(8, maxR * 0.24),
+        dragging: false,
+        dirX: 0,
+        dirY: 0,
+        distCells: 0,
+      };
+      try {
+        wrap.setPointerCapture(e.pointerId);
+      } catch (_) { /* ignora */ }
+      wrap.classList.add('dragging');
+      base.classList.add('active');
+      updateStick(e);
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (!Aim.touch || Aim.touch.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      updateStick(e);
+    });
+    wrap.addEventListener('pointerup', (e) => endStick(e, true));
+    wrap.addEventListener('pointercancel', (e) => endStick(e, false));
+    wrap.addEventListener('lostpointercapture', (e) => {
+      // lostpointercapture depois de um pointerup normal não deve cancelar o
+      // lançamento já tratado; só limpa se o toque ainda estiver ativo.
+      if (Aim.touch && Aim.touch.pointerId === e.pointerId) resetTouchAim();
+    });
+    wrap.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  function updateAbilityUi(now) {
+    const snap = S.snap;
+    const me = S.you && !S.spectator && snap ? snap.players.find((p) => p.id === S.you.id) : null;
+    const canPlay = S.screen === 'game' && !!snap && snap.phase === 'playing' && !!me && me.inRound && me.alive;
+    const ci = charInfo(me ? me.char : 'robo');
+    const elapsed = Math.max(0, now - S.snapAt);
+    const cdLeft = canPlay ? Math.max(0, (me.abilityCd || 0) - elapsed) : 0;
+    const shieldLeft = canPlay ? Math.max(0, (me.shieldLeft || 0) - elapsed) : 0;
+    let pushable = false;
+    if (canPlay && ci.id === 'neve') {
+      const px = S.local.active ? S.local.x : (me.x != null ? me.x : (me.cx + 0.5) * TILE);
+      const py = S.local.active ? S.local.y : (me.y != null ? me.y : (me.cy + 0.5) * TILE);
+      for (const b of snap.bombs || []) {
+        const fl = Math.max(0, (b.frozenLeft != null ? b.frozenLeft : b.left || 0) - elapsed);
+        if (!b.frozen || fl <= 0) continue;
+        const bx = (b.x + 0.5) * TILE;
+        const by = (b.y + 0.5) * TILE;
+        if (Math.hypot(bx - px, by - py) <= TILE * 1.55) {
+          pushable = true;
+          break;
+        }
+      }
+    }
+    const cooling = canPlay && cdLeft > 0 && !pushable;
+    // v1.4.1: bomba congelada ainda no mapa (a recarga só começa quando ela explode).
+    const freezing = canPlay && ci.id === 'neve' && !!me.freezing && !pushable && !cooling;
+    // v1.9: Lançador — mira ativa (Espaço/clique lança, E cancela); depois do
+    // arremesso vale a recarga normal de 7 s da habilidade.
+    const aiming = canPlay && ci.id === 'lancador' && !!me.aimBombId;
+    const cdTotal = Math.max(1, ci.cooldownMs || 1);
+    const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
+    // v1.9.1: mesma cadência de 20 fps fixos e quantizador do botão de bomba
+    // (passos de 1/60 no anel).
+    const pQ = Math.round(p * 60) / 60;
+    const cdSec = cdLeft > 0 ? Math.ceil(cdLeft / 1000) : 0;
+    const sig = [
+      canPlay ? 1 : 0, ci.id, cooling ? 1 : 0, freezing ? 1 : 0, pQ.toFixed(3),
+      shieldLeft > 0 ? 1 : 0, cdSec, aiming ? 1 : 0, pushable ? 1 : 0,
+    ].join('|');
+    if (sig === abilityUi.lastSig) return;
+    abilityUi.lastSig = sig;
+    for (const b of abilityUi.btns) {
+      b.el.classList.toggle('cooling', cooling);
+      b.el.classList.toggle('has-ready', canPlay && !cooling && !aiming);
+      b.el.classList.toggle('shield-up', shieldLeft > 0);
+      b.el.classList.toggle('aiming-btn', aiming);
+      b.el.style.setProperty('--p', pQ.toFixed(3));
+      b.el.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
+      if (b.ico.textContent !== ci.abilityIcon) b.ico.textContent = ci.abilityIcon;
+      let status = '';
+      if (!canPlay) status = 'Habilidade';
+      else if (aiming) status = 'Mirando';
+      else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
+      else if (cooling) status = `${cdSec}s`;
+      else if (freezing) status = 'Bomba congelada';
+      else status = pushable ? 'Ande contra ❄' : 'Pronta';
+      if (b.name) b.name.textContent = aiming ? 'Cancelar mira' : ci.abilityName;
+      if (b.cd) {
+        // Desktop: tecla "E habilidade" ou tempo restante. Toque: estado legível
+        // (nome já fica no rótulo abaixo do botão; aqui vai o status/tempo).
+        b.cd.textContent = b.touch
+          ? status || 'Pronta'
+          : !canPlay
+            ? 'E habilidade'
+            : aiming
+              ? 'E cancelar'
+              : cooling
+                ? `${cdSec}s`
+                : shieldLeft > 0
+                  ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
+                  : freezing
+                    ? '❄'
+                    : 'E habilidade';
+      }
+      const title = aiming
+        ? `${ci.abilityName} — mirando: Espaço ou clique lança, E cancela`
+        : cooling
+          ? `${ci.abilityName} recarregando (${cdSec} s)`
+          : freezing
+            ? `${ci.abilityName} — aguarde a bomba congelada explodir`
+            : `${ci.abilityName} — ${ci.abilityDesc} (E)`;
+      b.el.title = title;
+      b.el.setAttribute(
+        'aria-label',
+        canPlay ? (aiming ? `${ci.abilityName}: mirando — Espaço lança, E cancela` : `${ci.abilityName}: ${status}`) : `Habilidade de ${ci.name}`
+      );
+    }
+  }
+
