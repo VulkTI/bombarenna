@@ -196,6 +196,14 @@
   function listCharacters() {
     return characterIds().map((id) => CHARACTERS[id]);
   }
+  // Mecânica compartilhável da habilidade (ex.: 'throw' = mira/arremesso).
+  // `ability.id` continua único por personagem (nome/textos/recarga próprios);
+  // dois personagens podem declarar o mesmo `ability.kind` para reutilizar a
+  // mecânica genérica (cliente + servidor) com parâmetros próprios.
+  function abilityKindOf(def) {
+    if (!def || !def.ability) return null;
+    return def.ability.kind || def.ability.id;
+  }
 
   function isNonEmptyString(v) {
     return typeof v === 'string' && v.trim().length > 0;
@@ -254,6 +262,7 @@
       for (const k of ['id', 'name', 'icon', 'short', 'desc']) {
         if (!isNonEmptyString(ab[k])) errors.push(`ability.${k} ausente`);
       }
+      if (ab.kind != null && !isNonEmptyString(ab.kind)) errors.push('ability.kind inválido');
     }
     if (!def.params || typeof def.params !== 'object') {
       errors.push('params ausente');
@@ -378,6 +387,7 @@
     getCharacter,
     cleanCharacterId,
     listCharacters,
+    abilityKindOf,
     assetPathsOf,
     validateCharacter,
     validateManifest,

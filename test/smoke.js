@@ -11,31 +11,36 @@ const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
 
-// Código-fonte do servidor para as verificações estáticas: depois da divisão em
-// módulos (src/server/), lê o ponto de composição e os módulos na mesma ordem
-// lógica do arquivo original. As asserções continuam exatamente as mesmas.
+// Código-fonte do servidor para as verificações estáticas: lê o manifesto
+// compartilhado, todos os módulos de src/server/ (descobertos automaticamente,
+// em ordem determinística) e o ponto de composição server.js. Novos módulos
+// entram sozinhos, sem lista manual para manter.
 function readServerSource() {
   const root = path.join(__dirname, '..');
-  const files = [
-    'shared/characters.js',
-    'src/server/config.js', 'src/server/nuke.js', 'src/server/characters.js', 'src/server/state.js',
-    'src/server/characters/registry.js', 'src/server/characters/index.js',
-    'src/server/characters/abilities/robo.js', 'src/server/characters/abilities/neve.js',
-    'src/server/characters/abilities/maga.js', 'src/server/characters/abilities/lancador.js',
-    'src/server/characters/strategies/index.js', 'src/server/characters/strategies/robo.js',
-    'src/server/characters/strategies/neve.js', 'src/server/characters/strategies/maga.js',
-    'src/server/characters/strategies/lancador.js',
-    'src/server/util.js', 'src/server/bots/traits.js', 'src/server/arena-bridge.js', 'src/server/rooms.js',
-    'src/server/lobby.js', 'src/server/lifecycle.js', 'src/server/movement.js', 'src/server/bombs.js',
-    'src/server/effects.js', 'src/server/abilities.js', 'src/server/snapshot.js', 'src/server/tick.js',
-    'src/server/bots/ai.js', 'src/server/bots/danger.js', 'src/server/bots/nuke.js', 'src/server/bots/neve.js',
-    'src/server/bots/lancador.js', 'src/server/bots/think.js', 'src/server/protocol.js', 'src/server/http.js',
-    'server.js',
+  const files = ['shared/characters.js'];
+  const walk = (rel) => {
+    const dir = path.join(root, rel);
+    for (const name of fs.readdirSync(dir).sort()) {
+      const childRel = rel + '/' + name;
+      const st = fs.statSync(path.join(root, childRel));
+      if (st.isDirectory()) walk(childRel);
+      else if (name.endsWith('.js')) files.push(childRel);
+    }
+  };
+  walk('src/server');
+  files.push('server.js');
+  return files.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+}
+
+// Código-fonte do subsistema de eventos da arena (eventos, projeção,
+// fechamento em anéis, motor da borboleta e ponte de injeção).
+function readArenaSource() {
+  const root = path.join(__dirname, '..');
+  const rels = [
+    'src/server/arena-events.js', 'src/server/arena-info.js', 'src/server/arena-bridge.js',
+    'src/server/arena/shrink.js', 'src/server/arena/thief.js',
   ];
-  const extra = [];
-  const botsDir = path.join(root, 'src', 'server', 'bots');
-  for (const f of fs.readdirSync(botsDir)) if (f.endsWith('.js') && !files.includes('src/server/bots/' + f)) extra.push('src/server/bots/' + f);
-  return [...files, ...extra.sort()].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+  return rels.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 }
 
 // SMOKE_PORT permite rodar a suíte em outra porta quando a 3999 está ocupada
@@ -6707,7 +6712,7 @@ async function main() {
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     const serverSource = readServerSource();
-    const arenaEventsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
+    const arenaEventsSource = readArenaSource();
     const mapsSrc0 = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
     assert(
       !/REAL_RENDER_SERVER/.test(serverSource) && /const LOCKED_MAP_IDS = \[\];/.test(serverSource) &&
@@ -11002,7 +11007,7 @@ async function testV19Lancador() {
       const gameJs = fs.readFileSync(path.join(root, 'public', 'game.js'), 'utf8');
       const htmlText = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
       const cssText = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
-      const arenaSrc = fs.readFileSync(path.join(root, 'src', 'server', 'arena-events.js'), 'utf8');
+      const arenaSrc = readArenaSource();
       const serverSrc = readServerSource();
       const botlabSrc = fs.readFileSync(path.join(root, 'scripts', 'botlab.js'), 'utf8');
       const updLog = fs.readFileSync(path.join(root, 'public', 'update-log.js'), 'utf8');

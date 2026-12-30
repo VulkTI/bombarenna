@@ -3,9 +3,12 @@
 const { COLS, HALF, MAP_H, MAP_W, MAX_EXTRAS, MAX_NUKE_STACKS, MAX_RANGE, MAX_SPEED, MOVE_ALLOW_MS, RANGE_BUFF_MS, ROWS, SPEED_BUFF_MS, TILE, T_EMPTY } = require('./config.js');
 const { CHARS, cleanChar } = require('./characters.js');
 const { dirDelta, isMoving, isSupercharged, key, playerPos, playerSpeedPxPerMs, stepMsForPlayer, traceBot, updateTemporaryBuffs } = require('./util.js');
-const { gustSpeedAt } = require('./arena-bridge.js');
+const { gustSpeedAt } = require('./arena-info.js');
 const { bombAt } = require('./bombs.js');
 const { broadcastState } = require('./snapshot.js');
+const registry = require('./characters/registry.js');
+// Garante que os hooks passivos (ex.: pushFrozenBomb) estão registrados.
+require('./characters/abilities/index.js');
 
 
 // Quantas bombas o jogador ainda consegue plantar agora: 1 se a padrão estiver
@@ -373,8 +376,7 @@ function frozenBombAhead(room, x, y, dir, now) {
 // Personagens sem o hook (ou qualquer outro personagem) não empurram.
 function tryPushFrozenBomb(room, p, dir, now) {
   const char = cleanChar(p.char);
-  // require tardio: characters/index -> strategies -> bots -> movement.
-  const def = require('./characters/index.js').getCharacter(char);
+  const def = registry.getCharacter(char);
   if (!def || typeof def.pushFrozenBomb !== 'function') return { ok: false, quiet: true };
   const cfg = CHARS[char];
   return def.pushFrozenBomb(

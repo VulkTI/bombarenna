@@ -1,12 +1,13 @@
 'use strict';
 
 const { COLS, ROWS, T_BRICK, T_WALL } = require('../config.js');
-const { CHARS, cleanChar } = require('../characters.js');
 const { dirDelta, traceBot } = require('../util.js');
 const { botPrecisionOf } = require('./traits.js');
 const { boxCells, dirFromVec } = require('../movement.js');
 const { nearestCell } = require('../bombs.js');
-const { confirmThrow, isThrowableBomb, resolveThrowTarget } = require('../abilities.js');
+const {
+  confirmThrow, isThrowableBomb, resolveThrowTarget, isThrowCharacter, throwConfigFor,
+} = require('../abilities.js');
 const { botLv } = require('./ai.js');
 const { botPlanFlee, dangerAtBox, dangerMap } = require('./danger.js');
 const { botUseAbility } = require('./nuke.js');
@@ -41,7 +42,7 @@ function botLancadorBlastHitsBox(cells, x, y) {
 // para uma bomba de alcance `bombRange` na mão do bot: a explosão precisa
 // atingir um adversário sem pegar o próprio bot. Devolve o alvo ou null.
 function botLancadorBestTarget(room, p, px, py, bombRange, enemies) {
-  const range = CHARS.lancador.range;
+  const range = throwConfigFor(p && p.char).range;
   let best = null;
   const seen = new Set();
   for (let dy = -1; dy <= 1; dy++) {
@@ -80,7 +81,7 @@ function botLancadorBestTarget(room, p, px, py, bombRange, enemies) {
 // Procura uma bomba comum elegível perto do bot com um alvo válido (ver
 // botLancadorBestTarget). Devolve o plano ou null.
 function botLancadorThrowPlan(room, p, now, danger, lv) {
-  if (cleanChar(p.char) !== 'lancador') return null;
+  if (!isThrowCharacter(p.char)) return null;
   if (p.aimBombId) return null;
   if (now < (p.abilityReadyAt || 0)) return null;
   const P = botPrecisionOf(lv);
@@ -108,7 +109,7 @@ function botLancadorThrowPlan(room, p, now, danger, lv) {
 // Vale plantar uma bomba só para pegá-la e arremessá-la? (tem alvo que atinge
 // um adversário sem cobrir o bot, contando o alcance da bomba do próprio bot).
 function botLancadorThrowWorthPlanting(room, p, now, lv) {
-  if (cleanChar(p.char) !== 'lancador' || p.aimBombId) return false;
+  if (!isThrowCharacter(p.char) || p.aimBombId) return false;
   if (now < (p.abilityReadyAt || 0)) return false;
   const [px, py] = nearestCell(p);
   const enemies = [];
@@ -126,7 +127,7 @@ function botLancadorThrowWorthPlanting(room, p, now, lv) {
 // bomba para arremessar antes que ela exploda).
 function botLancadorStartThrow(room, p, now, danger, lv) {
   const ai = p.ai;
-  if (cleanChar(p.char) !== 'lancador' || p.aimBombId) return false;
+  if (!isThrowCharacter(p.char) || p.aimBombId) return false;
   const plan = botLancadorThrowPlan(room, p, now, danger, lv);
   if (!plan) return false;
   const res = botUseAbility(room, p, plan.dir, now, { why: plan.why, bombId: plan.bombId, tx: plan.tx, ty: plan.ty });

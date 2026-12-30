@@ -1,7 +1,9 @@
 'use strict';
 
 const { MATCH_TARGET, ROUND_DELAY_MS, TICK_MS } = require('./config.js');
-const { randomOtherChar } = require('./characters.js');
+const { cleanChar, randomOtherChar } = require('./characters.js');
+const registry = require('./characters/registry.js');
+require('./characters/abilities/index.js');
 const { playerPos, updateTemporaryBuffs } = require('./util.js');
 const { BOT_CHAR_SWAP_CHANCE } = require('./bots/traits.js');
 const { updateArenaEvents } = require('./arena-bridge.js');
@@ -41,15 +43,11 @@ function tickRoom(room, now) {
     // 3) mortes e powerups queimados
     killCheck(room, now);
 
-    // 3.2) Campo de Força que esgotou o tempo limite (sem ser estilhaçado)
+    // 3.2) Efeitos temporários que esgotaram o tempo limite (ex.: Campo de
+    // Força do Robô sem ser estilhaçado) — hook `expireTimed` do personagem.
     for (const p of room.players.values()) {
-      if (p.shieldUntil && now >= p.shieldUntil) {
-        p.shieldUntil = 0;
-        if (p.inRound && p.alive) {
-          const pos = playerPos(p);
-          room.fx.push({ k: 'shieldEnd', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
-        }
-      }
+      const def = registry.getCharacter(cleanChar(p.char));
+      if (def && typeof def.expireTimed === 'function') def.expireTimed(room, p, now);
     }
 
     // 3.5) eventos da arena: fechamento em anéis e evento especial do mapa (com aviso)
@@ -96,12 +94,11 @@ function tickRoom(room, now) {
           if (Math.random() < BOT_CHAR_SWAP_CHANCE) {
             const next = randomOtherChar(p.char);
             if (next !== p.char) {
-              // O Campo de Força é exclusivo do Robô: ao trocar de personagem,
-              // descarta o escudo ativo para a Maga/Neve não herdar a bolha.
-              p.shieldUntil = 0;
-              p.shieldUsed = false;
-              p.shieldGraceBoom = 0;
-              p.shieldGraceUntil = 0;
+              // Efeitos transitórios são exclusivos de cada personagem (ex.:
+              // Campo de Força do Robô): o hook `clearTransient` descarta o que
+              // o próximo personagem não pode herdar.
+              const oldDef = registry.getCharacter(cleanChar(p.char));
+              if (oldDef && typeof oldDef.clearTransient === 'function') oldDef.clearTransient(p);
               p.char = next;
             }
           }

@@ -1,33 +1,30 @@
 'use strict';
 
-// Ponto de registro dos personagens do servidor: para cada personagem do
-// manifesto (shared/characters.js) liga o handler de habilidade
-// (abilities/<id>.js) e a estratégia de bot (strategies/). Se faltar qualquer
-// peça, defineCharacter lança erro já no carregamento (falha rápida).
+// Ponto de registro completo dos personagens do servidor: carrega os handlers
+// de habilidade (etapa 1, automática por arquivo em abilities/) e anexa a
+// estratégia de bot de cada personagem (etapa 2, automática por arquivo em
+// strategies/). Se faltar qualquer peça, o carregamento falha na hora.
 
 const manifest = require('../../../shared/characters.js');
+const abilities = require('./abilities/index.js');
 const strategies = require('./strategies/index.js');
 const registry = require('./registry.js');
 
-const ABILITY_MODULES = {
-  robo: require('./abilities/robo.js'),
-  neve: require('./abilities/neve.js'),
-  maga: require('./abilities/maga.js'),
-  lancador: require('./abilities/lancador.js'),
-};
-
 for (const entry of manifest.listCharacters()) {
-  const ability = ABILITY_MODULES[entry.id];
+  const ability = abilities.getAbilityModule(entry.id);
   if (!ability) {
-    throw new Error(`personagem "${entry.id}" sem handler de habilidade em src/server/characters/abilities/`);
+    throw new Error(`personagem "${entry.id}" sem handler de habilidade em src/server/characters/abilities/${entry.id}.js`);
   }
-  registry.defineCharacter({
-    id: entry.id,
-    abilityId: ability.id,
-    abilityHandler: ability.use,
-    pushFrozenBomb: ability.pushFrozenBomb || null,
-    strategy: strategies.strategyForCharacter(entry.id),
-  });
+  if (!registry.hasCharacter(entry.id)) {
+    throw new Error(`personagem "${entry.id}" não foi registrado em src/server/characters/abilities/index.js`);
+  }
+  if (!registry.getCharacter(entry.id).strategy) {
+    const strategy = strategies.strategyForCharacter(entry.id);
+    if (!strategy) {
+      throw new Error(`personagem "${entry.id}" sem estratégia de bot "${entry.bot.strategy}" em src/server/characters/strategies/`);
+    }
+    registry.attachStrategy(entry.id, strategy);
+  }
 }
 
-module.exports = Object.assign({}, registry, { strategies, manifest });
+module.exports = Object.assign({}, registry, { strategies, abilities, manifest });

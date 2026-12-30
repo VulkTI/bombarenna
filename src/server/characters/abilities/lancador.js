@@ -2,10 +2,13 @@
 
 // Lançador — Arremesso: pega uma bomba comum próxima e entra em mira; a mira,
 // o voo e a confirmação ficam em src/server/abilities.js.
+const { cleanChar } = require('../../characters.js');
+
 module.exports = {
   id: 'throw',
   use(api, { room, p, msg, now, dir }) {
     const { dropHeldBomb, traceBot, isThrowableBomb, nearestThrowableBomb, nearestCell, TILE, stopPlayer } = api;
+    const char = cleanChar(p.char);
     if (p.aimBombId) {
       // Cancela a mira: solta a bomba na casa atual, com o pavio que restava
       // (sem reset) e sem iniciar recarga.
@@ -43,7 +46,7 @@ module.exports = {
     p.dir = dir;
     stopPlayer(p);
     p.lastMoveAt = now;
-    room.fx.push({ k: 'throwGrab', id: p.id, bomb: target.id, x: cx, y: cy, owner: target.ownerId, char: 'lancador' });
+    room.fx.push({ k: 'throwGrab', id: p.id, bomb: target.id, x: cx, y: cy, owner: target.ownerId, char });
     traceBot(room, { t: 'throwGrab', id: p.id, bomb: target.id, owner: target.ownerId, at: now });
     return { ok: true, changed: true };
   },

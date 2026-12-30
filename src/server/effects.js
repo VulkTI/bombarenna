@@ -1,58 +1,32 @@
 'use strict';
 
+// Explosões, chamas, morte e efeitos do Raio. As regras específicas de cada
+// personagem (Robô: Campo de Força/Supercharged/Shock; Neve: recarga do Toque
+// Congelante) vivem nos handlers de src/server/characters/abilities/ e são
+// chamadas por hooks do registro — este módulo só conhece o fluxo genérico.
+
 const { FLAME_MS, TILE, T_BRICK, T_WALL } = require('./config.js');
 const { NUKE_RADIUS, bombCenter, nukeBlastCellsAt } = require('./nuke.js');
-const { CHARS } = require('./characters.js');
-const { dirDelta, isDefaultSlot, isRobotBoltLocked, isSupercharged, key, playerPos, traceBot, updateTemporaryBuffs } = require('./util.js');
+const { CHARS, cleanChar } = require('./characters.js');
+const { dirDelta, isDefaultSlot, key, playerPos, traceBot, updateTemporaryBuffs } = require('./util.js');
 const { boxCells, stopPlayer } = require('./movement.js');
 const { bombAt, destroyBrick } = require('./bombs.js');
-const { dropHeldBomb } = require('./abilities.js');
-const { rules: RULES, maps: MAP_REGISTRY } = require('../../shared');
+const { dropHeldBomb } = require('./abilities/throw.js');
+const { rules: RULES } = require('../../shared');
+const registry = require('./characters/registry.js');
+require('./characters/abilities/index.js');
 
-
-// ---------------------------------------------------------------------------
-// Eventos da arena (módulo em src/server/arena-events.js)
-// ---------------------------------------------------------------------------
-// O cronograma vem de shared/rules.js (tempo limite da rodada): fechamento em
-// anéis de T/3 a 2T/3 e evento especial do mapa (marcação com 2 s de aviso,
-// 1ª em T/4, impactos até T − 3 s). Mapas sem evento especial só têm os anéis.
-// Os eventos antigos de abertura de paredes fixas e de paredes azuis foram
-// removidos por completo.
-// v1.8: efeitos do Raio da Arena Voltaica usados pelo evento e pelas explosões.
-function endSupercharged(p) {
-  p.superchargedUntil = 0;
-  p.superchargedTotal = 0;
-  p.superchargedAt = 0;
-  p.superchargedPotency = 0;
-  // A graça das chamas (superCutBooms) permanece válida até expirar sozinha.
-}
-
-// v1.8: chamas da mesma explosão já absorvida pelo Supercharged (corte de 50%
-// ou Nuke) não ferem o Robô, mesmo nos ticks seguintes e mesmo depois de o
-// efeito acabar (ex.: Nuke que nega o dano e deixa o Robô atordoado).
-function superBoomGraceActive(p, boomId, now) {
-  const m = p.superCutBooms;
-  if (!(m instanceof Map)) return false;
-  const until = m.get(boomId);
-  if (until == null) return false;
-  if (now <= until) return true;
-  m.delete(boomId);
-  return false;
-}
-function superBoomGraceSet(p, boomId, now) {
-  if (!(p.superCutBooms instanceof Map)) p.superCutBooms = new Map();
-  p.superCutBooms.set(boomId, now + FLAME_MS + 150);
-}
+const flameApi = { traceBot, stopPlayer };
 
 // Shock (não-Robôs): stun sem ações + lentidão (× p) com multiplicador
 // 1 − 0,5p; ambos contados a partir do impacto e renovados por um novo raio
 // (não acumulam). Normal: stun 1 s × p e lentidão 3 s × p. Modo difícil
 // (`room.settings.difficulty === 'hard'`): stun 2 s × p e lentidão 5 s × p.
+// Personagens com hook `immuneToBolt` (Robô fora do CD) não levam Shock.
 function applyShock(room, p, potency, now) {
   if (!p || !p.inRound || !p.alive) return;
-  // Robôs são imunes ao Shock, exceto durante o CD para receber raio: nesse
-  // período o Robô é tratado como qualquer outro personagem (inclusive Shock).
-  if ((p.char || 'robo') === 'robo' && !isRobotBoltLocked(p, now)) return;
+  const def = registry.getCharacter(cleanChar(p.char));
+  if (def && typeof def.immuneToBolt === 'function' && def.immuneToBolt(p, now)) return;
   const hard = !!(room && room.settings && room.settings.difficulty === 'hard');
   const stunMs = hard ? RULES.BOLT_HARD_STUN_MS : RULES.BOLT_STUN_MS;
   const shockMs = hard ? RULES.BOLT_HARD_SHOCK_MS : RULES.BOLT_SHOCK_MS;
@@ -64,55 +38,13 @@ function applyShock(room, p, potency, now) {
   p.tapDir = 0;
   p.tapUntil = 0;
   p.bombPressed = false;
-  // v1.9: Shock no meio da mira do Lançador solta a bomba na casa atual, sem CD.
+  // v1.9: Shock no meio da mira solta a bomba na casa atual, sem CD.
   if (room && p.aimBombId) dropHeldBomb(room, p, now);
   if (p.isBot && p.ai) {
     p.ai.nukeHold = null;
     p.ai.nukeArmedAt = 0;
     p.ai.shieldPending = 0;
   }
-  updateTemporaryBuffs(room, p, now);
-}
-
-// Supercharged (Robô no alvo do raio): duração 6 s × p, velocidade 1 + 1,5p,
-// CD/pavio −30%·p, imune a explosões (anel continua matando). Renova com
-// duração cheia e potência do novo raio.
-function applySupercharged(room, p, potency, now) {
-  if (!p || !p.inRound || !p.alive) return;
-  const pot = Math.max(0, Math.min(1, Number(potency) || 0));
-  const total = RULES.BOLT_BASE_SUPERCHARGED_MS * pot;
-  // Recarga em andamento do Campo de Força: restante × (1 − 0,3p).
-  if (p.abilityReadyAt && p.abilityReadyAt > now) {
-    const rem = p.abilityReadyAt - now;
-    p.abilityReadyAt = now + rem * (1 - RULES.BOLT_CD_REDUCTION * pot);
-  }
-  p.superchargedUntil = now + total;
-  p.superchargedTotal = total;
-  p.superchargedAt = now;
-  p.superchargedPotency = pot;
-  // p.superCutBooms (graça das chamas já absorvidas) é preservado na renovação:
-  // o mesmo boomId ainda queimando não corta o efeito de novo.
-  p.stunUntil = 0;
-  p.shockUntil = 0;
-  p.shockSlow = 0;
-  updateTemporaryBuffs(room, p, now);
-}
-
-// Corte de 50% do Supercharged: novoTotal = total/2; restante = novoTotal −
-// decorrido; se ≤ 0 o efeito acaba na hora.
-function cutSupercharged(room, p, now) {
-  if (!p || !p.inRound || !p.alive) return;
-  if (!isSupercharged(p, now)) return;
-  const elapsed = Math.max(0, now - p.superchargedAt);
-  const newTotal = p.superchargedTotal / 2;
-  const remaining = newTotal - elapsed;
-  if (remaining <= 0) {
-    endSupercharged(p);
-    updateTemporaryBuffs(room, p, now);
-    return;
-  }
-  p.superchargedTotal = newTotal;
-  p.superchargedUntil = now + remaining;
   updateTemporaryBuffs(room, p, now);
 }
 
@@ -132,23 +64,6 @@ function killByBolt(room, p, now) {
   traceBot(room, { t: 'die', id: p.id, at: now, x: pos.x, y: pos.y, by: null, kind: 'bolt', boom: null, self: false });
 }
 
-// Nuke em Robô Supercharged: dano negado, perde o Supercharged e recebe
-// Atordoamento de 3 s (só velocidade): 1% + 19% × (1 − restante/total).
-// v1.9: se o Campo de Força estiver ativo junto com o Supercharged, é o
-// escudo que absorve o Nuke (ver killCheck): o Supercharged é preservado e
-// não há Atordoamento. O escudo sozinho não absorve Nuke (o Robô morre).
-function nukeHitSupercharged(room, p, now) {
-  const total = p.superchargedTotal || 0;
-  const elapsed = Math.max(0, now - p.superchargedAt);
-  const rem = Math.max(0, total - elapsed);
-  const frac = total > 0 ? Math.max(0, Math.min(1, rem / total)) : 0;
-  const slow = RULES.NUKE_DAZE_MIN + (RULES.NUKE_DAZE_MAX - RULES.NUKE_DAZE_MIN) * (1 - frac);
-  endSupercharged(p);
-  p.dazeUntil = now + RULES.NUKE_DAZE_MS;
-  p.dazeSlow = slow;
-  updateTemporaryBuffs(room, p, now);
-}
-
 function processExplosions(room, now) {
   const queue = room.bombs.filter((b) => b.explodeAt <= now);
   while (queue.length) {
@@ -158,7 +73,7 @@ function processExplosions(room, now) {
     if (bi === -1) continue;
     bomb.exploding = true;
     room.bombs.splice(bi, 1);
-    // v1.9: bomba na mão do Lançador que explode solta a mira do portador.
+    // v1.9: bomba na mão de quem mira que explode solta a mira do portador.
     if (bomb.heldBy) {
       const hp = room.players.get(bomb.heldBy);
       if (hp && hp.aimBombId === bomb.id) hp.aimBombId = 0;
@@ -169,12 +84,18 @@ function processExplosions(room, now) {
       bomb.owner.activeBombs = Math.max(0, bomb.owner.activeBombs - 1);
       if (isDefaultSlot(bomb.kind)) bomb.owner.activeDefault = Math.max(0, (bomb.owner.activeDefault || 0) - 1);
     }
-    // v1.4.1: a recarga do Toque Congelante só começa quando a bomba congelada explode.
+    // v1.4.1: a recarga do Toque Congelante só começa quando a bomba congelada
+    // explode (hook do personagem que congelou; fallback histórico do Neve).
     if (bomb.frozenBy) {
       const fowner = room.players.get(bomb.frozenBy);
       if (fowner && fowner.frozenBombId === bomb.id) {
-        fowner.frozenBombId = 0;
-        fowner.abilityReadyAt = now + CHARS.neve.cooldownMs;
+        const fdef = registry.getCharacter(cleanChar(fowner.char));
+        if (fdef && typeof fdef.onOwnBombExploded === 'function') {
+          fdef.onOwnBombExploded(room, fowner, bomb, now);
+        } else {
+          fowner.frozenBombId = 0;
+          fowner.abilityReadyAt = now + CHARS.neve.cooldownMs;
+        }
       }
     }
     const bchar = bomb.char || (bomb.owner && bomb.owner.char) || 'robo';
@@ -278,56 +199,20 @@ function killCheck(room, now) {
       effective = effective.filter((f) => !superBoomGraceActive(p, f.boom != null ? f.boom : -1, now));
       if (!effective.length) continue;
       const dx = Math.floor(pos.x / TILE), dy = Math.floor(pos.y / TILE);
-      const isRobo = (p.char || 'robo') === 'robo';
-      // v1.8: se o Robô está Supercharged neste instante, TODAS as explosões
-      // presentes são absorvidas (cada uma corta 50%; Nuke aplica Atordoamento).
+      const def = registry.getCharacter(cleanChar(p.char));
+      // Estado inicial do personagem para este tick (ex.: Robô captura se está
+      // Supercharged no instante do impacto).
+      const guard = def && typeof def.flameGuard === 'function' ? def.flameGuard(p, now) : null;
       // Cada explosão é contada UMA vez por jogador, mesmo com vários focos.
-      const superAtStart = isRobo && isSupercharged(p, now);
       const seenBooms = new Set();
       for (const f of effective) {
         if (!p.alive) break;
         const boomId = f.boom != null ? f.boom : -1;
         if (seenBooms.has(boomId)) continue;
         seenBooms.add(boomId);
-        if (superAtStart) {
-          // Grava a graça das chamas desta explosão (sobrevive ao fim do efeito).
-          superBoomGraceSet(p, boomId, now);
-          if (f.kind === 'nuke') {
-            // v1.9: Supercharged + Campo de Força ativo: o escudo absorve o
-            // Nuke e se estilhaça; o Supercharged é preservado e não há
-            // Atordoamento (nega também os efeitos negativos do Nuke).
-            if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed) {
-              p.shieldUntil = 0;
-              p.shieldUsed = true;
-              p.shieldGraceBoom = boomId;
-              p.shieldGraceUntil = now + FLAME_MS + 150;
-              room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
-              traceBot(room, { t: 'shieldBreak', id: p.id, at: now, boom: boomId });
-            } else if (isSupercharged(p, now)) {
-              // Nuke: dano negado, perde Supercharged e recebe Atordoamento.
-              nukeHitSupercharged(room, p, now);
-              traceBot(room, { t: 'nukeDaze', id: p.id, at: now, boom: boomId, dazeSlow: p.dazeSlow, dazeUntil: p.dazeUntil });
-            }
-            continue; // dano negado
-          }
-          // Explosão de bomba (própria/alheia): nega o dano e corta o total
-          // pela metade (1× por explosão).
-          if (isSupercharged(p, now)) {
-            cutSupercharged(room, p, now);
-            traceBot(room, { t: 'superCut', id: p.id, at: now, boom: boomId, total: p.superchargedTotal, until: p.superchargedUntil });
-          }
-          continue;
-        }
-        if (p.shieldUntil && now < p.shieldUntil && !p.shieldUsed && f.kind !== 'nuke') {
-          // O Campo de Força absorve UMA explosão (exceto Nuke: escudo sozinho
-          // não salva da Nuke) e se estilhaça; as demais explosões (inclusive
-          // no mesmo instante) atingem o Robô.
-          p.shieldUntil = 0;
-          p.shieldUsed = true;
-          p.shieldGraceBoom = boomId;
-          p.shieldGraceUntil = now + FLAME_MS + 150;
-          room.fx.push({ k: 'shieldBreak', x: p.cx, y: p.cy, px: pos.x, py: pos.y, id: p.id, char: 'robo' });
-          traceBot(room, { t: 'shieldBreak', id: p.id, at: now, boom: boomId });
+        // Hook do personagem: absorve/nega o dano desta explosão (Robô).
+        if (def && typeof def.onFlameHit === 'function' &&
+            def.onFlameHit(flameApi, guard, { room, p, now, flame: f, boomId, pos })) {
           continue;
         }
         p.alive = false;
@@ -352,15 +237,28 @@ function killCheck(room, now) {
   }
 }
 
+// A graça das chamas já absorvidas pelo Supercharged (superCutBooms) continua
+// sendo um estado genérico de explosão: qualquer personagem que absorva uma
+// chama pode registrá-la via `superBoomGraceSet`.
+function superBoomGraceActive(p, boomId, now) {
+  const m = p.superCutBooms;
+  if (!(m instanceof Map)) return false;
+  const until = m.get(boomId);
+  if (until == null) return false;
+  if (now <= until) return true;
+  m.delete(boomId);
+  return false;
+}
+function superBoomGraceSet(p, boomId, now) {
+  if (!(p.superCutBooms instanceof Map)) p.superCutBooms = new Map();
+  p.superCutBooms.set(boomId, now + FLAME_MS + 150);
+}
+
 module.exports = {
-  endSupercharged,
   superBoomGraceActive,
   superBoomGraceSet,
   applyShock,
-  applySupercharged,
-  cutSupercharged,
   killByBolt,
-  nukeHitSupercharged,
   processExplosions,
   killCheck,
 };

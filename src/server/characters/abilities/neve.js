@@ -2,6 +2,8 @@
 
 // Boneco de Neve — Toque Congelante (congela uma bomba próxima) e o empurrão
 // manual da bomba congelada ao andar contra ela.
+const { CHARS, cleanChar } = require('../../characters.js');
+
 module.exports = {
   id: 'freeze',
   use(api, { room, p, msg, now, dir, cfg }) {
@@ -96,5 +98,12 @@ module.exports = {
     room.fx.push({ k: 'push', x: bx, y: by, tx, ty, id: bomb.id, owner: p.id, char: 'neve' });
     traceBot(room, { t: 'push', id: p.id, bomb: bomb.id, from: [bx, by], to: [tx, ty], at: now });
     return { ok: true, changed: true };
+  },
+
+  // A recarga do Toque Congelante só começa quando a bomba congelada explode.
+  onOwnBombExploded(room, p, bomb, now) {
+    const cfg = CHARS[cleanChar(p.char)] || CHARS.neve;
+    p.frozenBombId = 0;
+    p.abilityReadyAt = now + cfg.cooldownMs;
   },
 };

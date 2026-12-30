@@ -3,7 +3,7 @@
 const { MATCH_TARGET, getFuseMs } = require('./config.js');
 const { bombCenter } = require('./nuke.js');
 const { isSupercharged, playerPos, send, sortedPlayers, updateTemporaryBuffs } = require('./util.js');
-const { arenaEventInfo } = require('./arena-bridge.js');
+const { arenaEventInfo } = require('./arena-info.js');
 
 
 // ---------------------------------------------------------------------------

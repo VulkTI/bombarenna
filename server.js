@@ -53,9 +53,12 @@ const { startMatch, startRound, abortToLobby } = lifecycle;
 const { tickRoom } = tickMod;
 const { snapshot, broadcastState } = snapshotMod;
 const { placeBomb, placeNuke, nukeTargetCell, spawnBomb } = bombs;
+const { applyShock, killByBolt, killCheck, processExplosions } = effectsMod;
+// Regras de Raio/Supercharged do Robô: vivem no módulo do personagem e são
+// reexportadas aqui só para manter a API interna de testes (server.js).
 const {
-  applyShock, applySupercharged, endSupercharged, cutSupercharged, nukeHitSupercharged, killByBolt, killCheck, processExplosions,
-} = effectsMod;
+  applySupercharged, endSupercharged, cutSupercharged, nukeHitSupercharged,
+} = require('./src/server/characters/abilities/robo.js');
 const { useAbility, isThrowableBomb, nearestThrowableBomb, dropHeldBomb, throwLineCells, resolveThrowTarget, confirmThrow } = abilities;
 const { updateFlyingBombs, sweepLancadorState } = abilities;
 const {
