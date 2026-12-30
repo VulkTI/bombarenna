@@ -34,7 +34,7 @@ Nada está concluído só porque `npm test` passou. Antes de finalizar, a mudan�
 
 ## Ambiente local
 
-- Projeto em `bomberman/` (Node + WebSocket + Canvas, sem build step).
+- Projeto em `bomberman/` (Node + WebSocket + Canvas; roda direto com `node server.js`). O cliente é fonte em `src/client/*.js` e `public/game.js` é **gerado** por `npm run build:client` — nunca edite `public/game.js` à mão. Servidor em módulos `src/server/` com `server.js` de fachada; personagens em `shared/characters.js` + `src/server/characters/` (veja `docs/arquitetura.md` e `docs/como-estender.md`).
 - `node`/`npm` fora do `PATH`? Usar o caminho completo: `C:\Users\Usuario\AppData\Local\Programs\nodejs\node.exe`.
 - Portas: testes `3999`, jogo `3000`.
 - Navegador: usar as ferramentas de navegador disponíveis na sessão para abrir, interagir, ler console e tirar screenshots. Se não houver nenhuma, aplicar a regra 7 e dizer isso no relato.

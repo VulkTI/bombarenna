@@ -8,6 +8,9 @@
     "start": "node server.js",
     "dev": "node server.js",
     "test": "node test/smoke.js",
+    "build:client": "node scripts/build-client.js",
+    "check:client": "node scripts/build-client.js --check",
+    "check:characters": "node scripts/check-characters.js",
     "botlab": "node scripts/botlab.js",
     "bump": "node scripts/bump-version.js",
     "update-log": "node scripts/build-update-log.js"
