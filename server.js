@@ -209,11 +209,12 @@ const CHARS = {
     range: 3,
     cooldownMs: Math.max(0, envNumber('ARENA_MAGA_CD_MS', 8000)),
   },
-  // v1.9: Lançador — pega uma bomba comum próxima, mira e arremessa até 5 casas.
+  // v1.9: Lançador — pega uma bomba comum próxima, mira e arremessa.
+  // v1.9.1: alcance em raio circular (distância euclidiana) de até 3 casas.
   lancador: {
     id: 'lancador',
     ability: 'throw',
-    range: 5,
+    range: 3,
     minFuseMs: Math.max(0, envNumber('ARENA_LANCADOR_MIN_FUSE_MS', 1000)),
     // v1.9: velocidade fixa do voo em px/ms — a duração cresce com a distância.
     flightSpeed: Math.max(0, envNumber('ARENA_LANCADOR_FLIGHT_SPEED', 0.25)),
@@ -2556,7 +2557,7 @@ function dropHeldBomb(room, p, now) {
 
 // Células de uma linha reta (Bresenham) da casa do jogador até o alvo,
 // excluindo a origem. Usada para seguir a direção do cursor quando ele aponta
-// além do alcance de 5 casas ou fora do mapa.
+// além do alcance de 3 casas ou fora do mapa.
 function throwLineCells(px, py, tx, ty) {
   const cells = [];
   if (tx === px && ty === py) return cells;
@@ -2577,16 +2578,17 @@ function throwLineCells(px, py, tx, ty) {
   return cells;
 }
 
-// Alvo efetivo do arremesso (mira livre dentro do alcance de 5 casas em
-// Chebyshev): o arco passa por cima de tijolo/bomba/jogador/power-up E de
-// paredes, então qualquer casa T_EMPTY sem bomba no chão e diferente da casa
-// do jogador pode receber a bomba.
-//  - Cursor dentro do mapa e do alcance numa casa válida: pousa exatamente ali.
-//  - Cursor dentro do mapa e do alcance numa casa inválida (parede/tijolo/bomba):
-//    escolhe a casa válida mais próxima dela dentro do alcance (empate: mais
+// Alvo efetivo do arremesso (mira livre dentro do raio circular de 3 casas,
+// distância euclidiana): o arco passa por cima de tijolo/bomba/jogador/power-up
+// E de paredes, então qualquer casa T_EMPTY sem bomba no chão e diferente da
+// casa do jogador pode receber a bomba.
+//  - Cursor dentro do mapa e do raio numa casa válida: pousa exatamente ali.
+//  - Cursor dentro do mapa e do raio numa casa inválida (parede/tijolo/bomba):
+//    escolhe a casa válida mais próxima dela dentro do raio (empate: mais
 //    perto de quem arremessa; depois y/x para ser determinístico).
-//  - Cursor além do alcance ou fora do mapa/arena: percorre a reta na direção
-//    apontada até 5 casas e usa a casa válida mais distante nessa direção.
+//  - Cursor além do raio ou fora do mapa/arena: percorre a reta na direção
+//    apontada enquanto a casa estiver dentro do raio circular de 3 casas e usa a
+//    casa válida mais distante nessa direção.
 // Sem casa válida devolve null (NO_SPACE).
 function resolveThrowTarget(room, p, wantX, wantY) {
   if (!room || !room.map || !p) return null;
@@ -2601,13 +2603,17 @@ function resolveThrowTarget(room, p, wantX, wantY) {
     !(x === px && y === py) &&
     room.map[y][x] === T_EMPTY && !bombAt(room, x, y);
   const inMap = tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS;
-  const inRange = Math.max(Math.abs(tx - px), Math.abs(ty - py)) <= range;
+  const inRange = (tx - px) * (tx - px) + (ty - py) * (ty - py) <= range * range;
   if (!inMap || !inRange) {
-    // Fora do alcance/mapa: maior distância válida (até 5) na direção do cursor.
-    const line = throwLineCells(px, py, tx, ty).slice(0, range);
+    // Fora do raio/mapa: maior distância válida (até 3 casas, dentro do
+    // círculo) na direção do cursor.
+    const line = throwLineCells(px, py, tx, ty);
     let farthest = null;
     for (const [x, y] of line) {
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      const ddx = x - px;
+      const ddy = y - py;
+      if (ddx * ddx + ddy * ddy > range * range) break;
       if (valid(x, y)) farthest = { x, y };
     }
     return farthest;
@@ -2625,6 +2631,9 @@ function resolveThrowTarget(room, p, wantX, wantY) {
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       if (!valid(x, y)) continue;
+      const ddx = x - px;
+      const ddy = y - py;
+      if (ddx * ddx + ddy * ddy > range * range) continue; // fora do raio circular
       const dg = (x - gx) * (x - gx) + (y - gy) * (y - gy);
       const dorig = (x - px) * (x - px) + (y - py) * (y - py);
       if (dg < bestDg || (dg === bestDg && dorig < bestDo) ||
@@ -5775,7 +5784,7 @@ function botLancadorBlastHitsBox(cells, x, y) {
   }
   return false;
 }
-// Melhor casa de pouso (até 5 casas, 8 direções, com recuo/limite do servidor)
+// Melhor casa de pouso (raio circular de até 3 casas, 8 direções, com recuo/limite do servidor)
 // para uma bomba de alcance `bombRange` na mão do bot: a explosão precisa
 // atingir um adversário sem pegar o próprio bot. Devolve o alvo ou null.
 function botLancadorBestTarget(room, p, px, py, bombRange, enemies) {

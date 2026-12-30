@@ -2,7 +2,7 @@
    Edite docs/update-log-jogador.md e rode `npm run update-log` para regenerar. */
 window.BOMBARENA_UPDATE_LOG = {
   "source": "docs/update-log-jogador.md",
-  "title": "Update log do jogador — Bombarena (V1.1.0 → V1.9.0)",
+  "title": "Update log do jogador — Bombarena (V1.1.0 → V1.9.1)",
   "versions": [
     {
       "version": "V1.1.0",
@@ -691,6 +691,29 @@ window.BOMBARENA_UPDATE_LOG = {
         },
         {
           "text": "**✨ Ajustes e correções:** pequenos ajustes de desempenho e estabilidade para as partidas ficarem ainda mais gostosas de jogar.",
+          "sub": []
+        }
+      ]
+    },
+    {
+      "version": "V1.9.1",
+      "date": "30/12/2026",
+      "note": "",
+      "items": [
+        {
+          "text": "**🎯 Lançador com alcance justo:** o arremesso agora vai até **3 casas em linha reta** e forma um **círculo** em volta do personagem — na diagonal, o máximo é 2 casas na diagonal (cerca de 2,8 casas de distância). A regra vale para o mouse, para as setas/WASD e para o joystick de mira no celular; a prévia e os bots usam o mesmo limite.",
+          "sub": []
+        },
+        {
+          "text": "**⚡ Raio sempre em áreas livres:** o Raio da Arena Voltaica agora só cai em casas livres do miolo, no Normal e no Difícil — nunca em paredes nem tijolos. Bombas, power-ups ou personagens em cima de uma casa livre continuam podendo ser atingidos. No Difícil, o raio continua mais frequente e com atordoamento e lentidão mais fortes.",
+          "sub": []
+        },
+        {
+          "text": "**⏱️ Recargas mais leves:** os anéis e contadores de recarga do botão de bomba e de habilidade agora são atualizados em ritmo fixo de 20 vezes por segundo, gastando menos processamento sem perder a leitura do tempo restante.",
+          "sub": []
+        },
+        {
+          "text": "**✨ Ajustes e correções:** a granada e a explosão do Lançador são preparadas uma única vez ao carregar a página, deixando o efeito mais leve durante a partida; o visual do Lançador também ganhou rostos voltados para cima, esquerda e direita.",
           "sub": []
         }
       ]

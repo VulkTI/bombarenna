@@ -167,17 +167,16 @@ module.exports = function createArenaEvents(deps) {
   // Registro de eventos especiais por `kind`
   // -------------------------------------------------------------------------
 
-  // Alvo do raio: no modo normal, sorteio uniforme entre TODAS as casas do
-  // miolo atual (inclusive parede fixa, tijolo, bomba, power-up ou
-  // personagem). No modo difícil (`room.events.hard`), o raio só cai em
-  // blocos livres — casas T_EMPTY dentro dos limites atuais do miolo (sem
-  // parede fixa nem tijolo; bomba, power-up ou personagem em cima de uma casa
-  // livre continuam podendo ser atingidos). Sem nenhuma casa livre no miolo,
-  // cai no sorteio uniforme do miolo como fallback.
+  // v1.9.1: alvo do raio sempre em áreas livres — sorteio uniforme entre as
+  // casas T_EMPTY dentro dos limites atuais do miolo, em qualquer modo
+  // (Normal ou Difícil): nunca parede fixa nem tijolo (bomba, power-up ou
+  // personagem em cima de uma casa livre continuam podendo ser atingidos).
+  // Sem nenhuma casa livre no miolo, cai no sorteio uniforme do miolo como
+  // fallback para não travar o evento.
   function pickBoltTarget(room) {
     const ev = room.events;
     const b = ev.bounds;
-    if (ev && ev.hard && room.map) {
+    if (room.map) {
       const free = [];
       for (let y = b.t; y <= b.b; y++) {
         const row = room.map[y];

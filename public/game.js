@@ -73,7 +73,7 @@
   const NUKE_IMG_NOSE_LEN = 0.5491;
   const NUKE_TARGET_MAX_DIST = 6; // distância máx. (Manhattan) jogador→alvo, igual ao servidor
   const NUKE_BLAST_CACHE = new Map();
-  const LANCADOR_RANGE = 5; // v1.9: alcance máximo do arremesso do Lançador (igual ao servidor)
+  const LANCADOR_RANGE = 3; // v1.9.1: alcance máximo (raio circular, distância euclidiana) do arremesso do Lançador (igual ao servidor)
   const LANCADOR_COOLDOWN_MS = 7000; // recarga exibida no botão (o servidor é a autoridade)
   const LANCADOR_MOUSE_IDLE_MS = 300; // mouse parado por 0,3 s libera a mira por setas/WASD
   // v1.9: bomba personalizada do Lançador (granada verde com faixa amarela) e
@@ -246,8 +246,8 @@
       id: 'lancador', name: 'Lançador', icon: '🎯', art: 'chars/lancador.svg',
       canvasArt: 'bots/arena/lancador-medio.svg',
       ability: 'throw', abilityName: 'Arremesso', abilityIcon: '🎯',
-      abilityShort: 'Pega uma bomba próxima e arremessa até 5 casas.',
-      abilityDesc: 'Pega uma bomba comum (sua ou de qualquer dono) na sua casa ou numa vizinha e entra em mira: você fica parado e o pavio continua correndo. Mire com o mouse (ou setas/WASD após 0,3 s sem mexer o mouse; até 5 casas) e confirme com Espaço; E cancela e solta a bomba na sua casa sem reiniciar o pavio e sem recarga. No celular, o botão vira joystick de mira (arraste direção/distância 1–5 casas; solte para lançar, toque sem arrastar cancela). A bomba voa em arco com velocidade fixa até a casa alvo (quanto mais longe, maior o tempo de voo) e mantém o dono original (crédito, alcance e visual). O pavio mínimo ao lançar é 1 s. Recarga: 7 s; depois de lançar, o CD de plantar fica apagado em 100% durante todo o voo da bomba e, quando ela cai no chão, começa a andar do 100% ao 0% no tempo normal (~2,2 s) — não dá para plantar nenhuma bomba até o CD zerar.',
+      abilityShort: 'Pega uma bomba próxima e arremessa até 3 casas em raio circular.',
+      abilityDesc: 'Pega uma bomba comum (sua ou de qualquer dono) na sua casa ou numa vizinha e entra em mira: você fica parado e o pavio continua correndo. Mire com o mouse (ou setas/WASD após 0,3 s sem mexer o mouse; raio circular de até 3 casas) e confirme com Espaço; E cancela e solta a bomba na sua casa sem reiniciar o pavio e sem recarga. No celular, o botão vira joystick de mira (arraste direção/distância 1–3 casas; solte para lançar, toque sem arrastar cancela). A bomba voa em arco com velocidade fixa até a casa alvo (quanto mais longe, maior o tempo de voo) e mantém o dono original (crédito, alcance e visual). O pavio mínimo ao lançar é 1 s. Recarga: 7 s; depois de lançar, o CD de plantar fica apagado em 100% durante todo o voo da bomba e, quando ela cai no chão, começa a andar do 100% ao 0% no tempo normal (~2,2 s) — não dá para plantar nenhuma bomba até o CD zerar.',
       cooldownMs: LANCADOR_COOLDOWN_MS, range: LANCADOR_RANGE,
     },
   };
@@ -6422,10 +6422,11 @@
 
   // =========================================================================
   // v1.9: Lançador — mira e arremesso (cliente)
-  // O alvo é sempre resolvido com as MESMAS regras do servidor (mira livre
-  // dentro de 5 casas em qualquer direção, sem bloqueio no caminho; pouso em
-  // casa T_EMPTY sem bomba no chão, ou na casa válida mais próxima do cursor;
-  // fora do alcance/arena segue a direção até a casa válida mais distante).
+  // O alvo é sempre resolvido com as MESMAS regras do servidor (v1.9.1: mira
+  // livre dentro de um raio circular de 3 casas em qualquer direção, distância
+  // euclidiana, sem bloqueio no caminho; pouso em casa T_EMPTY sem bomba no
+  // chão, ou na casa válida mais próxima do cursor dentro do círculo; fora do
+  // raio/arena segue a direção até a casa válida mais distante no círculo).
   // =========================================================================
   const Aim = {
     active: false,
@@ -6484,13 +6485,13 @@
     return cells;
   }
 
-  // v1.9: mira livre dentro do alcance de 5 casas (Chebyshev), com a MESMA
-  // regra do servidor (resolveThrowTarget): qualquer casa T_EMPTY sem bomba no
-  // chão pode receber a bomba — o arco passa por cima de tijolo, bomba,
-  // jogador, power-up e parede. Cursor dentro do mapa/alcance numa casa válida
-  // pousa exatamente nela; em casa inválida (parede/tijolo/bomba) usa a casa
-  // válida mais próxima dentro do alcance; fora do alcance/mapa usa a casa
-  // válida mais distante na direção apontada.
+  // v1.9.1: mira livre dentro do raio circular de 3 casas (distância
+  // euclidiana), com a MESMA regra do servidor (resolveThrowTarget): qualquer
+  // casa T_EMPTY sem bomba no chão pode receber a bomba — o arco passa por cima
+  // de tijolo, bomba, jogador, power-up e parede. Cursor dentro do mapa/raio
+  // numa casa válida pousa exatamente nela; em casa inválida
+  // (parede/tijolo/bomba) usa a casa válida mais próxima dentro do raio; fora
+  // do raio/mapa usa a casa válida mais distante na direção apontada.
   function resolveClientThrowTarget(snap, px, py, wantX, wantY) {
     if (!snap || !snap.map) return null;
     const tx = Number(wantX);
@@ -6505,14 +6506,17 @@
       return !bombAtLocal(snap, x, y);
     };
     const inMap = tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS;
-    const inRange = Math.max(Math.abs(tx - px), Math.abs(ty - py)) <= LANCADOR_RANGE;
+    const inRange = (tx - px) * (tx - px) + (ty - py) * (ty - py) <= LANCADOR_RANGE * LANCADOR_RANGE;
     if (!inMap || !inRange) {
-      const line = throwLineCells(px, py, tx, ty).slice(0, LANCADOR_RANGE);
+      const line = throwLineCells(px, py, tx, ty);
       let farthest = null;
       for (let i = 0; i < line.length; i++) {
         const x = line[i][0];
         const y = line[i][1];
         if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+        const ddx = x - px;
+        const ddy = y - py;
+        if (ddx * ddx + ddy * ddy > LANCADOR_RANGE * LANCADOR_RANGE) break;
         if (valid(x, y)) farthest = { x, y };
       }
       return farthest;
@@ -6528,6 +6532,9 @@
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         if (!valid(x, y)) continue;
+        const ddx = x - px;
+        const ddy = y - py;
+        if (ddx * ddx + ddy * ddy > LANCADOR_RANGE * LANCADOR_RANGE) continue; // fora do raio circular
         const dg = (x - tx) * (x - tx) + (y - ty) * (y - ty);
         const dorig = (x - px) * (x - px) + (y - py) * (y - py);
         if (dg < bestDg || (dg === bestDg && dorig < bestDo) ||
@@ -6563,9 +6570,9 @@
     // Joystick de mira do celular (arraste ativo): direção/distância definidas pelo dedo.
     const t = Aim.touch;
     if (t && t.dragging && t.distCells > 0) {
-      // Joystick aponta qualquer casa dentro do alcance (1–5 casas em qualquer
-      // direção): dirX/dirY normalizados pelo componente dominante e
-      // distCells (1 a 5), arredondando para a casa sob o dedo.
+      // v1.9.1: joystick aponta qualquer casa dentro do raio circular de 3
+      // casas: dirX/dirY é o vetor unitário (direção livre) e distCells
+      // (1 a 3) a distância em casas, arredondando para a casa sob o dedo.
       const wantX = Math.round(px + t.dirX * (t.distCells || 1));
       const wantY = Math.round(py + t.dirY * (t.distCells || 1));
       return resolveClientThrowTarget(snap, px, py, wantX, wantY);
@@ -6576,15 +6583,16 @@
     let wantX;
     let wantY;
     if (mouseFresh) {
-      // A casa sob o cursor pode estar fora do alcance ou até fora da arena
+      // A casa sob o cursor pode estar fora do raio ou até fora da arena
       // (coordenadas cruas do ponteiro): o resolvedor usa a maior distância
-      // válida possível (até 5) naquela direção.
+      // válida possível (dentro do raio circular de 3 casas) naquela direção.
       wantX = Math.floor(Aim.mouseX / TILE);
       wantY = Math.floor(Aim.mouseY / TILE);
     } else if (keys && (Aim.keyAimArmed || !Aim.hasMouse)) {
       // Teclado: só a direção (8 direções); a distância vai até o máximo válido
-      // (5). Teclas de movimento seguradas desde antes da mira não sequestram a
-      // mira do mouse: é preciso pressionar uma direção já mirando.
+      // dentro do raio circular de 3 casas. Teclas de movimento seguradas desde
+      // antes da mira não sequestram a mira do mouse: é preciso pressionar uma
+      // direção já mirando.
       wantX = px + keys.x * LANCADOR_RANGE;
       wantY = py + keys.y * LANCADOR_RANGE;
     } else if (Aim.hasMouse) {
@@ -10135,10 +10143,19 @@
   }
   // v1.9: arte de arena dos personagens que usam SVG transparente no canvas
   // (Lançador). Carregada uma vez; os bots continuam com botArtImage.
+  // O humano usa a mesma arte base de frente e variantes com o rosto deslocado
+  // para o olhar acompanhar a direção (1=cima, 3=esquerda, 4=direita), do
+  // mesmo jeito que Robô, Neve e Maga viram.
+  const LANC_CHAR_DIR_ARTS = {
+    1: 'chars/lancador-cima.svg',
+    3: 'chars/lancador-esquerda.svg',
+    4: 'chars/lancador-direita.svg',
+  };
   const charArtCache = new Map();
-  function charCanvasArtImage(ch) {
+  function charCanvasArtImage(ch, facing) {
     const ci = charInfo(ch);
-    const url = ci.canvasArt || ci.art;
+    let url = ci.canvasArt || ci.art;
+    if (ch === 'lancador' && LANC_CHAR_DIR_ARTS[facing]) url = LANC_CHAR_DIR_ARTS[facing];
     let img = charArtCache.get(url);
     if (!img) {
       img = new Image();
@@ -10149,7 +10166,12 @@
   }
   function preloadCharArt() {
     for (const ch of CHAR_ORDER) {
-      if (charInfo(ch).canvasArt) charCanvasArtImage(ch);
+      if (charInfo(ch).canvasArt) {
+        charCanvasArtImage(ch);
+        if (ch === 'lancador') {
+          for (const dir of Object.keys(LANC_CHAR_DIR_ARTS)) charCanvasArtImage(ch, Number(dir));
+        }
+      }
     }
   }
 
@@ -10171,11 +10193,33 @@
   // carregadas uma vez no início; enquanto não chegam (ou se faltarem), o
   // desenho procedural de drawBombBody/drawFlames continua cobrindo.
   const lancadorFxArt = { bomb: null, blast: null };
+  // O SVG é rasterizado uma única vez num canvas offscreen: desenhar o SVG
+  // direto com drawImage a cada quadro re-rasteriza a arte inteira (até ~50×
+  // mais caro que copiar um bitmap) e derrubava o FPS com a granada/explosão.
+  function lancadorFxRasterize(img) {
+    try {
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!(w > 0 && h > 0) || typeof document === 'undefined' || !document.createElement) return null;
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const c = cv.getContext('2d');
+      if (!c) return null;
+      c.drawImage(img, 0, 0, w, h);
+      return cv;
+    } catch (_) {
+      return null;
+    }
+  }
   function lancadorFxImage(key, url) {
     let img = lancadorFxArt[key];
     if (!img) {
       img = new Image();
       img.__failed = false;
+      img.onload = () => {
+        const cv = lancadorFxRasterize(img);
+        if (cv) lancadorFxArt[key] = cv;
+      };
       img.onerror = () => { img.__failed = true; };
       img.src = url;
       lancadorFxArt[key] = img;
@@ -10184,6 +10228,7 @@
   }
   function lancadorFxReady(key) {
     const img = lancadorFxArt[key];
+    if (img && img.tagName === 'CANVAS') return true;
     return !!(img && !img.__failed && img.complete && img.naturalWidth > 0);
   }
   function preloadLancadorFx() {
@@ -11055,9 +11100,11 @@
         artDrawn = true;
       }
     }
-    // v1.9: Lançador humano usa a arte transparente de arena (mesmo porte dos bots).
+    // v1.9: Lançador humano usa a arte transparente de arena (mesmo porte dos
+    // bots) e as variantes direcionais da arte, para o olhar acompanhar a
+    // direção (1=cima, 3=esquerda, 4=direita; baixo/frente = arte base).
     if (!artDrawn && pchar === 'lancador') {
-      const art = charCanvasArtImage('lancador');
+      const art = charCanvasArtImage('lancador', facing);
       if (art && art.complete && art.naturalWidth > 0) {
         const fit = BOT_ART_FIT.lancador;
         ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
@@ -11681,9 +11728,11 @@
   // entrar/retomar é imediato.
   const FRAME_MIN_MS = 1000 / 60;
   const FRAME_TOL_MS = 1.5;
+  const CD_UI_MIN_MS = 1000 / 20; // v1.9.1: UI de recarga (bomba/habilidade) em 20 fps fixos
   let rafId = 0;
   let loopOn = false;
   let nextTickAt = 0; // instante ideal do próximo tick (lógica + desenho)
+  let cdUiAt = 0; // instante ideal da próxima atualização da UI de CD
   let arenaFrozen = false; // só overlay de fim de rodada/partida (modal não pausa)
   let frameBlocked = false;
   let arenaVisible = true, arenaVisibleAt = 0; // isOnScreen(canvas) com throttle
@@ -11699,6 +11748,7 @@
     loopOn = true;
     lastFrame = performance.now();
     nextTickAt = 0; // garante um tick/desenho imediato ao entrar/retomar
+    cdUiAt = 0; // garante UI de CD imediata ao entrar/retomar
     arenaVisibleAt = 0;
     rafId = window.requestAnimationFrame(frame);
   }
@@ -11783,8 +11833,16 @@
     }
     MapFx.frame(now);
     updateNukeHold(now);
-    updateBombUi(now);
-    updateAbilityUi(now);
+    // v1.9.1: a UI de recarga (botão de bomba e de habilidade: anel --p,
+    // segundos e estados de CD) atualiza em 20 fps fixos (a cada 50 ms), com
+    // deadline acumulado e tolerância; o resto do loop segue limitado a 60 Hz.
+    if (cdUiAt <= 0 || now + FRAME_TOL_MS >= cdUiAt) {
+      if (cdUiAt <= 0 || now - cdUiAt > 250) cdUiAt = now + CD_UI_MIN_MS;
+      else cdUiAt += CD_UI_MIN_MS;
+      if (cdUiAt <= now) cdUiAt = now + CD_UI_MIN_MS;
+      updateBombUi(now);
+      updateAbilityUi(now);
+    }
     rafId = window.requestAnimationFrame(frame);
   }
 
@@ -11832,8 +11890,8 @@
         cooling = true;
       }
     }
-    // v1.10: --p quantizado em passos de 1/60 (≈27 escritas/s na recarga de
-    // 2,2 s, em vez de style/classes/title/aria a cada quadro do monitor).
+    // v1.9.1: o loop chama esta UI em 20 fps fixos; --p segue quantizado em
+    // passos de 1/60 (e a assinatura evita escritas quando nada mudou).
     const pQ = Math.round(p * 60) / 60;
     const sig = [canPlay ? 1 : 0, ready, cooling ? 1 : 0, pQ.toFixed(3), nukeLeft].join('|');
     if (sig === bombUi.lastSig) return;
@@ -11898,9 +11956,9 @@
 
   // v1.9: joystick de mira do Lançador no celular. Só existe visualmente
   // enquanto o jogador local está mirando (o botão de habilidade vira o
-  // joystick via CSS); arrastar aponta qualquer casa dentro do alcance (1–5
-  // casas em qualquer direção), soltar fora da zona morta lança e tocar sem
-  // arrastar cancela.
+  // joystick via CSS); arrastar aponta qualquer casa dentro do raio circular
+  // de 3 casas (1–3 casas em qualquer direção), soltar fora da zona morta
+  // lança e tocar sem arrastar cancela.
   function setupAimStick() {
     const wrap = $('touchAbilityWrap');
     const base = $('aimStickBase');
@@ -11925,13 +11983,12 @@
         knob.style.setProperty('--aim-mag', Math.min(1, raw / maxR).toFixed(3));
       }
       if (raw > t.dead) {
-        // Direção livre: normaliza pelo componente dominante (|dir|∞ = 1) e usa
-        // a fração do curso do joystick (fora da zona morta) como distância
-        // inteira (1 a 5 casas); assim qualquer casa do quadrado de 5 casas é
-        // alcançável, não só as 8 retas.
-        const maxComp = Math.max(Math.abs(dx), Math.abs(dy));
-        const dirX = maxComp > 0.001 ? dx / maxComp : 0;
-        const dirY = maxComp > 0.001 ? dy / maxComp : 0;
+        // v1.9.1: direção livre em vetor unitário (raio circular) e a fração do
+        // curso do joystick (fora da zona morta) como distância inteira (1 a 3
+        // casas); o resolvedor limita ao círculo de 3 casas, então qualquer
+        // casa livre dentro do raio é alcançável, não só as 8 retas.
+        const dirX = raw > 0.001 ? dx / raw : 0;
+        const dirY = raw > 0.001 ? dy / raw : 0;
         const tt = Math.max(0, Math.min(1, (raw - t.dead) / Math.max(1, maxR - t.dead)));
         t.dragging = true;
         t.dirX = dirX;
@@ -12045,7 +12102,8 @@
     const aiming = canPlay && ci.id === 'lancador' && !!me.aimBombId;
     const cdTotal = Math.max(1, ci.cooldownMs || 1);
     const p = cooling ? Math.min(1, Math.max(0, cdLeft / cdTotal)) : 0;
-    // v1.10: mesmo quantizador do botão de bomba (passos de 1/60 no anel).
+    // v1.9.1: mesma cadência de 20 fps fixos e quantizador do botão de bomba
+    // (passos de 1/60 no anel).
     const pQ = Math.round(p * 60) / 60;
     const cdSec = cdLeft > 0 ? Math.ceil(cdLeft / 1000) : 0;
     const sig = [

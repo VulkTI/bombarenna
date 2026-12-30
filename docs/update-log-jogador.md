@@ -1,4 +1,4 @@
-# Update log do jogador — Bombarena (V1.1.0 → V1.9.0)
+# Update log do jogador — Bombarena (V1.1.0 → V1.9.1)
 
 Versão para os jogadores do histórico de atualizações. Só entram recursos que dá para usar no jogo, com linguagem simples e sem detalhes internos. O registro técnico para desenvolvedores continua em `docs/update-log.md`.
 
@@ -216,6 +216,13 @@ Versão para os jogadores do histórico de atualizações. Só entram recursos q
 - **🦋 Borboleta Ladra mais esperta no Normal:** a borboleta do modo Normal agora usa a mesma inteligência do Difícil para soltar a bomba roubada: só arma a bomba quando a explosão pega um jogador sem fuga antes do pavio acabar (num beco, encurralado, atordoado ou lento demais), de preferência o alvo do roubo, e acelera o voo para fechar a armadilha; se o jogador conseguir escapar, ela revalida e não solta ali. Sem uma armadilha certeira, continua carregando a bomba (com o pavio pausado) rondando o alvo e, depois de um tempo, descarta longe dele numa casa que não acerte ninguém — nunca de volta na casa onde a bomba foi plantada. A quantidade de travessuras continua a do Normal: até 3 por rodada, com os mesmos intervalos de 13–22 s.
 - **🦋 Difícil com menos travessuras e mais certeiras:** no modo Difícil, a borboleta aparece menos vezes e com mais espaço entre uma travessura e outra (a primeira em 3,5–14,4 s em 1:30, depois de 7 a 11,5 s por lane, até 16 por lane), mas escolhe melhor o lugar da bomba: só arma quando a explosão pega alguém sem fuga antes do pavio acabar (de preferência o alvo do roubo) e, sem armadilha certeira, carrega e descarta longe do alvo — nunca de volta na casa onde a bomba foi plantada; depois de cada largada, sai de cena por 7 a 11,5 s antes de voltar.
 - **✨ Ajustes e correções:** pequenos ajustes de desempenho e estabilidade para as partidas ficarem ainda mais gostosas de jogar.
+
+## V1.9.1 — 30/12/2026
+
+- **🎯 Lançador com alcance justo:** o arremesso agora vai até **3 casas em linha reta** e forma um **círculo** em volta do personagem — na diagonal, o máximo é 2 casas na diagonal (cerca de 2,8 casas de distância). A regra vale para o mouse, para as setas/WASD e para o joystick de mira no celular; a prévia e os bots usam o mesmo limite.
+- **⚡ Raio sempre em áreas livres:** o Raio da Arena Voltaica agora só cai em casas livres do miolo, no Normal e no Difícil — nunca em paredes nem tijolos. Bombas, power-ups ou personagens em cima de uma casa livre continuam podendo ser atingidos. No Difícil, o raio continua mais frequente e com atordoamento e lentidão mais fortes.
+- **⏱️ Recargas mais leves:** os anéis e contadores de recarga do botão de bomba e de habilidade agora são atualizados em ritmo fixo de 20 vezes por segundo, gastando menos processamento sem perder a leitura do tempo restante.
+- **✨ Ajustes e correções:** a granada e a explosão do Lançador são preparadas uma única vez ao carregar a página, deixando o efeito mais leve durante a partida; o visual do Lançador também ganhou rostos voltados para cima, esquerda e direita.
 
 ## V1.9.0 — 29/12/2026
 

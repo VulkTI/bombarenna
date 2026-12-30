@@ -421,8 +421,8 @@ async function testRoomWithBots() {
   const health = await waitHealth();
   assert(health.ok === true, 'healthz continua ok');
   assert(
-    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.9.0',
-    'healthz informa a versão do jogo (v1.9.0)'
+    typeof health.version === 'string' && /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(health.version) && health.version === '1.9.1',
+    'healthz informa a versão do jogo (v1.9.1)'
   );
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '90,120,150,180' &&
@@ -447,7 +447,7 @@ async function testRoomWithBots() {
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
   assert(
     Array.isArray(health.chars) && health.chars.length === 4 && ['robo', 'neve', 'maga', 'lancador'].every((c) => health.chars.includes(c)),
-    'healthz (padrão) lista os 4 personagens (v1.9.0 inclui lancador)'
+    'healthz (padrão) lista os 4 personagens (v1.9.1 inclui lancador)'
   );
   assert(
     health.rangeBuffMs === 10000 && health.speedBuffMs === 7000,
@@ -1475,7 +1475,7 @@ async function testLobbySwapAndChars() {
   a.send({ t: 'addBot', slot: 2, difficulty: 'hard' });
   const rBot = await a.waitFor((m) => m.t === 'room' && m.players.some((p) => p.isBot && p.slot === 2), 3000, 'bot no slot 2');
   const bot = rBot.players.find((p) => p.isBot);
-  assert(bot && bot.botLevel === 'hard' && ['robo', 'neve', 'maga', 'lancador'].includes(bot.char), 'bot entra na vaga escolhida com dificuldade e personagem aleatório (v1.4.1; v1.9.0 inclui lancador)');
+  assert(bot && bot.botLevel === 'hard' && ['robo', 'neve', 'maga', 'lancador'].includes(bot.char), 'bot entra na vaga escolhida com dificuldade e personagem aleatório (v1.4.1; v1.9.1 inclui lancador)');
 
   // Troca com bot é instantânea
   const botColorBefore = bot.color;
@@ -5148,24 +5148,22 @@ async function testV18VoltaicBolt() {
         'v1.8: após o fechamento o sorteio usa os bounds atuais (miolo 11×9: (2,2) a (12,10))'
       );
       let allInside = true;
-      let hitsBrick = false;
+      let hitsBlocked = false;
       room.map[7][8] = S.T_BRICK;
       room.map[7][9] = S.T_WALL;
       for (let i = 0; i < 36; i++) {
         const s = pickWith(i / 36, { l: 1, r: 13, t: 1, b: 11 });
         if (!s || s.x < 1 || s.x > 13 || s.y < 1 || s.y > 11) allInside = false;
-        if (s && s.x === 8 && s.y === 7) hitsBrick = true;
+        if (s && ((s.x === 8 && s.y === 7) || (s.x === 9 && s.y === 7))) hitsBlocked = true;
       }
       assert(
-        allInside && hitsBrick,
-        'v1.8: 36 sorteios uniformes ficam todos em 1..13 × 1..11 e podem cair em casa com tijolo (alvo aceita qualquer casa do miolo)'
+        allInside && !hitsBlocked,
+        'v1.9.1: 36 sorteios do raio ficam em 1..13 × 1..11 e nunca caem em tijolo (8,7) nem parede (9,7) — alvo só em casas livres'
       );
 
-      // v1.8.1: no modo difícil o alvo do raio só cai em blocos livres (casas
-      // T_EMPTY) dentro dos limites atuais do miolo; sem nenhuma casa livre,
-      // cai no sorteio uniforme do miolo (fallback). No normal o MESMO mapa
-      // continua com o sorteio uniforme por todas as casas (inclusive
-      // parede/tijolo).
+      // v1.9.1: em QUALQUER modo (Normal ou Difícil) o alvo do raio só cai em
+      // blocos livres (casas T_EMPTY) dentro dos limites atuais do miolo; sem
+      // nenhuma casa livre, cai no sorteio uniforme do miolo (fallback).
       const hb = { l: 1, r: 13, t: 1, b: 11 };
       const freeMap = new Map();
       for (let y = hb.t; y <= hb.b; y++) {
@@ -5175,33 +5173,35 @@ async function testV18VoltaicBolt() {
           if (m === 0) freeMap.set(x + ',' + y, [x, y]);
         }
       }
-      ev.hard = true; ev.difficulty = 'hard';
-      const seenHard = new Set();
-      let allFreeHard = true;
-      for (let i = 0; i < 120; i++) {
-        const s = pickWith(i / 120, hb);
-        if (!s || s.x < hb.l || s.x > hb.r || s.y < hb.t || s.y > hb.b || !freeMap.has(s.x + ',' + s.y)) allFreeHard = false;
-        else seenHard.add(s.x + ',' + s.y);
-      }
-      const loHard = pickWith(0, hb);
-      const hiHard = pickWith(0.999999, hb);
-      ev.hard = false; ev.difficulty = 'normal';
-      let hitsBlockedNorm = false;
-      for (let i = 0; i < 60; i++) {
-        const s = pickWith(i / 60, hb);
-        if (s && !freeMap.has(s.x + ',' + s.y)) hitsBlockedNorm = true;
-      }
+      const drawsFree = (hard) => {
+        ev.hard = hard; ev.difficulty = hard ? 'hard' : 'normal';
+        const seen = new Set();
+        let allFree = true;
+        for (let i = 0; i < 120; i++) {
+          const s = pickWith(i / 120, hb);
+          if (!s || s.x < hb.l || s.x > hb.r || s.y < hb.t || s.y > hb.b || !freeMap.has(s.x + ',' + s.y)) allFree = false;
+          else seen.add(s.x + ',' + s.y);
+        }
+        const lo = pickWith(0, hb);
+        const hi = pickWith(0.999999, hb);
+        return { allFree, seen, lo, hi };
+      };
+      const normal = drawsFree(false);
+      const hard = drawsFree(true);
       // Fallback: miolo 3×3 todo fechado com paredes → nenhuma casa T_EMPTY.
       for (let y = 5; y <= 7; y++) for (let x = 7; x <= 9; x++) room.map[y][x] = S.T_WALL;
-      ev.hard = true;
+      ev.hard = false; ev.difficulty = 'normal';
+      const fbNorm = pickWith(0.5, { l: 7, r: 9, t: 5, b: 7 });
+      ev.hard = true; ev.difficulty = 'hard';
       const fbHard = pickWith(0.5, { l: 7, r: 9, t: 5, b: 7 });
+      const inFallback = (s) => !!s && s.x >= 7 && s.x <= 9 && s.y >= 5 && s.y <= 7;
       assert(
-        allFreeHard && seenHard.size === freeMap.size &&
-          loHard && loHard.x === 2 && loHard.y === 1 && freeMap.has('2,1') &&
-          hiHard && hiHard.x === 13 && hiHard.y === 11 && freeMap.has('13,11') &&
-          hitsBlockedNorm &&
-          fbHard && fbHard.x >= 7 && fbHard.x <= 9 && fbHard.y >= 5 && fbHard.y <= 7,
-        'v1.8.1 (raio, hard): miolo 13×11 misto (' + freeMap.size + ' casas T_EMPTY entre paredes/tijolos) — 120 sorteios do difícil caem TODOS em T_EMPTY dentro dos bounds, percorrendo as ' + freeMap.size + ' livres (extremos: ' + (loHard ? loHard.x + ',' + loHard.y : '?') + ' e ' + (hiHard ? hiHard.x + ',' + hiHard.y : '?') + '); no normal o MESMO mapa continua podendo cair em parede/tijolo (' + hitsBlockedNorm + '); sem nenhuma casa livre no miolo o difícil não trava e usa o fallback uniforme dentro dos bounds (' + (fbHard ? fbHard.x + ',' + fbHard.y : '?') + ')'
+        normal.allFree && normal.seen.size === freeMap.size &&
+          hard.allFree && hard.seen.size === freeMap.size &&
+          normal.lo && normal.lo.x === 2 && normal.lo.y === 1 && normal.hi && normal.hi.x === 13 && normal.hi.y === 11 &&
+          hard.lo && hard.lo.x === 2 && hard.lo.y === 1 && hard.hi && hard.hi.x === 13 && hard.hi.y === 11 &&
+          inFallback(fbNorm) && inFallback(fbHard),
+        'v1.9.1 (raio): miolo 13×11 misto (' + freeMap.size + ' casas T_EMPTY entre paredes/tijolos) — no Normal E no Difícil os 120 sorteios caem TODOS em T_EMPTY dentro dos bounds, percorrendo as ' + freeMap.size + ' livres (extremos: ' + (normal.lo ? normal.lo.x + ',' + normal.lo.y : '?') + ' e ' + (normal.hi ? normal.hi.x + ',' + normal.hi.y : '?') + '); sem nenhuma casa livre no miolo o evento não trava e usa o fallback uniforme dentro dos bounds (' + (fbNorm ? fbNorm.x + ',' + fbNorm.y : '?') + ')'
       );
 
       // Impacto sempre em cruz de 5 casas em qualquer tamanho de miolo
@@ -6423,9 +6423,9 @@ async function testV18ReleaseUnlock() {
   try {
     const health = await waitHealth(BASE3, 8000);
     assert(
-      health.version === '1.9.0' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
+      health.version === '1.9.1' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
         health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
-      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.9.0 e os dois mapas'
+      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.9.1 e os dois mapas'
     );
     const mapsRes = await fetch(BASE3 + '/api/maps');
     const mapsJson = await mapsRes.json();
@@ -6484,8 +6484,8 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=63/.test(htmlText) && /game\.js\?v=63/.test(htmlText), 'assets do HTML usam cache-busting ?v=63 (v1.9.0)');
-    assert(/id="versionTag"[^>]*>v1\.9\.0<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.9.0');
+    assert(/style\.css\?v=64/.test(htmlText) && /game\.js\?v=64/.test(htmlText), 'assets do HTML usam cache-busting ?v=64 (v1.9.1)');
+    assert(/id="versionTag"[^>]*>v1\.9\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.9.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
     assert(
@@ -6635,7 +6635,7 @@ async function main() {
         nukeImgBody.slice(1, 4).toString() === 'PNG' && nukeImgBody.readUInt32BE(16) === 1254 && nukeImgBody.readUInt32BE(20) === 1254,
       'v1.5.2: arte da bomba nuclear (Bomba Atômica.png, 1254×1254) é servida em /bombs/bomba-atomica.png'
     );
-    // v1.9.0: granada personalizada do Lançador e spritesheet da explosão própria.
+    // v1.9.1: granada personalizada do Lançador e spritesheet da explosão própria.
     {
       const grenadeRes = await fetch(BASE + '/bombs/lancador-granada.svg');
       const grenadeBody = await grenadeRes.text();
@@ -6644,7 +6644,7 @@ async function main() {
           /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(grenadeBody) &&
           /<svg[\s\S]*<\/svg>/.test(grenadeBody) &&
           !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(grenadeBody),
-        'v1.9.0: granada do Lançador é servida como SVG 128×128 autocontido em /bombs/lancador-granada.svg'
+        'v1.9.1: granada do Lançador é servida como SVG 128×128 autocontido em /bombs/lancador-granada.svg'
       );
       const blastRes = await fetch(BASE + '/assets/fx/lancador-blast-sheet.svg');
       const blastBody = await blastRes.text();
@@ -6653,8 +6653,20 @@ async function main() {
           /<svg[^>]*width="1024"[^>]*height="128"[^>]*viewBox="0 0 1024 128"/.test(blastBody) &&
           /<svg[\s\S]*<\/svg>/.test(blastBody) &&
           !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(blastBody),
-        'v1.9.0: spritesheet da explosão do Lançador é servido como SVG 1024×128 (8 quadros 128×128) autocontido em /assets/fx/lancador-blast-sheet.svg'
+        'v1.9.1: spritesheet da explosão do Lançador é servido como SVG 1024×128 (8 quadros 128×128) autocontido em /assets/fx/lancador-blast-sheet.svg'
       );
+      for (const slug of ['cima', 'esquerda', 'direita']) {
+        const dirRes = await fetch(BASE + `/chars/lancador-${slug}.svg`);
+        const dirBody = await dirRes.text();
+        assert(
+          dirRes.ok && /image\/svg\+xml/.test(dirRes.headers.get('content-type') || '') &&
+            /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(dirBody) &&
+            dirBody.includes(`aria-label="Lançador (${slug})"`) &&
+            /<g transform="translate\(/.test(dirBody) &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(dirBody),
+          `v1.9.1: variante direcional do Lançador (${slug}) é servida como SVG 128×128 autocontido em /chars/lancador-${slug}.svg`
+        );
+      }
     }
     for (const ch of ['robo', 'neve', 'maga', 'lancador']) {
       const artRes = await fetch(BASE + `/chars/${ch}.svg`);
@@ -7506,8 +7518,8 @@ async function main() {
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
         /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js\?v=63"><\/script>\s*<script src="\/shared\/maps\.js\?v=63"><\/script>\s*<script src="update-log\.js\?v=63"><\/script>\s*<script src="game\.js\?v=63">/.test(htmlText),
-      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=63) antes de game.js'
+        /<script src="\/shared\/rules\.js\?v=64"><\/script>\s*<script src="\/shared\/maps\.js\?v=64"><\/script>\s*<script src="update-log\.js\?v=64"><\/script>\s*<script src="game\.js\?v=64">/.test(htmlText),
+      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=64) antes de game.js'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
@@ -7834,8 +7846,8 @@ async function main() {
       /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
         /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
         /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
-        /style\.css\?v=63/.test(htmlText) && /game\.js\?v=63/.test(htmlText) && /shared\/rules\.js\?v=63/.test(htmlText) && /shared\/maps\.js\?v=63/.test(htmlText),
-      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=63)'
+        /style\.css\?v=64/.test(htmlText) && /game\.js\?v=64/.test(htmlText) && /shared\/rules\.js\?v=64/.test(htmlText) && /shared\/maps\.js\?v=64/.test(htmlText),
+      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=64)'
     );
     assert(
       /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
@@ -10848,14 +10860,14 @@ async function testV2ThiefButterfly() {
   }
 }
 
-// [24] v1.9.0: Lançador — elegibilidade (bomba comum de qualquer dono, não
-// NUKE/congelada/na mão/em voo/roubada), mira imóvel, alvo livre até 5 casas
+// [24] v1.9.1: Lançador — elegibilidade (bomba comum de qualquer dono, não
+// NUKE/congelada/na mão/em voo/roubada), mira imóvel, alvo livre no raio circular de 3 casas
 // em qualquer direção (casa inválida → mais próxima), voo/pouso, pavio mínimo de 1 s, cancelar sem CD, recarga
 // de 7 s, CD de plantar apagado em 100% durante o voo e CD normal no pouso (bomba própria mantém o slot até explodir), crédito e
 // contadores do dono original, stun/raio/morte/fim de rodada, IA dos bots e
 // fluxo WebSocket real.
 async function testV19Lancador() {
-  console.log('\n[24] v1.9.0: Lançador — elegibilidade, mira, arremesso, voo, cancelamento, CD, CD da bomba, dono original, bots e protocolo');
+  console.log('\n[24] v1.9.1: Lançador — elegibilidade, mira, arremesso, voo, cancelamento, CD, CD da bomba, dono original, bots e protocolo');
   const S = require('../server.js');
   const T = S.TILE;
   const NOW0 = 1200000;
@@ -10930,17 +10942,17 @@ async function testV19Lancador() {
     // -----------------------------------------------------------------------
     assert(
       S.CHARS.lancador && S.CHARS.lancador.id === 'lancador' && S.CHARS.lancador.ability === 'throw' &&
-        S.CHARS.lancador.range === 5 && S.CHARS.lancador.minFuseMs === 1000 &&
+        S.CHARS.lancador.range === 3 && S.CHARS.lancador.minFuseMs === 1000 &&
         S.CHARS.lancador.flightSpeed === 0.25 && S.CHARS.lancador.cooldownMs === 7000 &&
         S.cleanChar('lancador') === 'lancador',
-      'v1.9.0: CHARS.lancador (throw, range 5, minFuseMs 1000, flightSpeed 0.25 px/ms, cooldownMs 7000) e cleanChar aceita lancador'
+      'v1.9.1: CHARS.lancador (throw, range 3 circular, minFuseMs 1000, flightSpeed 0.25 px/ms, cooldownMs 7000) e cleanChar aceita lancador'
     );
     {
       const charSvg = fs.readFileSync(path.join(root, 'public', 'chars', 'lancador.svg'), 'utf8');
       assert(
         /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(charSvg) &&
           /aria-label="Lançador"/.test(charSvg) && !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(charSvg),
-        'v1.9.0: asset public/chars/lancador.svg (128×128, viewBox, sem script/imagem externa)'
+        'v1.9.1: asset public/chars/lancador.svg (128×128, viewBox, sem script/imagem externa)'
       );
       for (const lv of ['facil', 'medio', 'dificil']) {
         const botSvg = fs.readFileSync(path.join(root, 'public', 'bots', `lancador-${lv}.svg`), 'utf8');
@@ -10957,7 +10969,7 @@ async function testV19Lancador() {
             /aria-label="Bot (Fácil|Médio|Difícil) · Lançador \(arena\)"/.test(arenaSvg) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(arenaSvg) &&
             !/<circle[^>]*\br="60"/.test(arenaSvg),
-          `v1.9.0: assets do Lançador ${lv} (bot 128×128, ícone 64×64, arena 128×128 sem fundo circular)`
+          `v1.9.1: assets do Lançador ${lv} (bot 128×128, ícone 64×64, arena 128×128 sem fundo circular)`
         );
       }
       const gameJs = fs.readFileSync(path.join(root, 'public', 'game.js'), 'utf8');
@@ -10974,13 +10986,13 @@ async function testV19Lancador() {
           /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(bombSvg) &&
             /<svg[\s\S]*<\/svg>/.test(bombSvg) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(bombSvg),
-          'v1.9.0: asset public/bombs/lancador-granada.svg (granada 128×128, viewBox, sem script/imagem externa)'
+          'v1.9.1: asset public/bombs/lancador-granada.svg (granada 128×128, viewBox, sem script/imagem externa)'
         );
         assert(
           /<svg[^>]*width="1024"[^>]*height="128"[^>]*viewBox="0 0 1024 128"/.test(blastSvg) &&
             /<svg[\s\S]*<\/svg>/.test(blastSvg) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(blastSvg),
-          'v1.9.0: asset public/assets/fx/lancador-blast-sheet.svg (spritesheet 1024×128, 8 quadros 128×128, sem script/imagem externa)'
+          'v1.9.1: asset public/assets/fx/lancador-blast-sheet.svg (spritesheet 1024×128, 8 quadros 128×128, sem script/imagem externa)'
         );
         assert(
           /const LANC_BOMB_ART_URL = 'bombs\/lancador-granada\.svg'/.test(gameJs) &&
@@ -10989,7 +11001,7 @@ async function testV19Lancador() {
             /const LANC_BLAST_FRAME_SIZE = 128;/.test(gameJs) &&
             /function preloadLancadorFx\(\)/.test(gameJs) && /preloadLancadorFx\(\);/.test(gameJs) &&
             /function lancadorFxReady\(key\)/.test(gameJs),
-          'v1.9.0 cliente: carrega a granada e o spritesheet da explosão do Lançador (preloadLancadorFx)'
+          'v1.9.1 cliente: carrega a granada e o spritesheet da explosão do Lançador (preloadLancadorFx)'
         );
         assert(
           /if \(ch === 'lancador'\) \{[\s\S]{0,500}?lancadorFxReady\('bomb'\)/.test(gameJs) &&
@@ -10999,20 +11011,58 @@ async function testV19Lancador() {
             /bcol === 'lancador' \? '255, 214, 72'/.test(gameJs) &&
             /else if \(bcol === 'lancador'\) \{[\s\S]{0,300}?addParticles\(8, cx, cy, \['#ffe27a'/.test(gameJs) &&
             /else if \(ch === 'lancador'\) \{[\s\S]{0,300}?estilhaços verdes da granada/.test(gameJs),
-          'v1.9.0 cliente: drawBombBody desenha a granada do Lançador, FLAME_PALETTES tem paleta lancador e drawFlames usa o sheet da explosão (com fallback procedural e partículas/anel amarelo-esverdeados)'
+          'v1.9.1 cliente: drawBombBody desenha a granada do Lançador, FLAME_PALETTES tem paleta lancador e drawFlames usa o sheet da explosão (com fallback procedural e partículas/anel amarelo-esverdeados)'
+        );
+        assert(
+          /function lancadorFxRasterize\(img\)/.test(gameJs) &&
+            /cv\.width = w;\s*cv\.height = h;[\s\S]{0,220}?c\.drawImage\(img, 0, 0, w, h\);/.test(gameJs) &&
+            /img\.onload = \(\) => \{\s*const cv = lancadorFxRasterize\(img\);\s*if \(cv\) lancadorFxArt\[key\] = cv;/.test(gameJs) &&
+            /if \(img && img\.tagName === 'CANVAS'\) return true;/.test(gameJs),
+          'v1.9.1 cliente: granada e explosão do Lançador são pré-rasterizadas uma vez em canvas offscreen (sem re-rasterizar o SVG a cada quadro)'
         );
       }
       assert(
         /const BOT_CHAR_IDS = \['robo', 'neve', 'maga', 'lancador'\]/.test(gameJs) &&
           /const CHAR_ORDER = \['robo', 'neve', 'maga', 'lancador'\]/.test(gameJs),
-        'v1.9.0 cliente: BOT_CHAR_IDS e CHAR_ORDER incluem lancador (4 personagens no lobby)'
+        'v1.9.1 cliente: BOT_CHAR_IDS e CHAR_ORDER incluem lancador (4 personagens no lobby)'
       );
       for (const lv of ['easy', 'medium', 'hard']) {
         const lvName = lv === 'easy' ? 'facil' : lv === 'medium' ? 'medio' : 'dificil';
         assert(
           new RegExp(`lancador: 'bots/arena/lancador-${lvName}\\.svg'`).test(gameJs) &&
             new RegExp(`lancador: 'bots/icons/lancador-${lvName}\\.svg'`).test(gameJs),
-          `v1.9.0 cliente: BOT_LEVELS.${lv} tem arts/icons do lancador`
+          `v1.9.1 cliente: BOT_LEVELS.${lv} tem arts/icons do lancador`
+        );
+      }
+      {
+        const faceRe = /<!-- sobrancelhas determinadas e sorriso confiante[\s\S]*?(?=  <!-- boné verde com aba laranja)/;
+        const baseSvg = fs.readFileSync(path.join(root, 'public', 'bots', 'arena', 'lancador-medio.svg'), 'utf8').replace(/\r\n/g, '\n');
+        const baseBody = baseSvg.replace(faceRe, '').replace(/aria-label="[^"]*"/, '');
+        const dirs = [
+          ['cima', 'translate(0 -3.6)'],
+          ['esquerda', 'translate(-5 0)'],
+          ['direita', 'translate(5 0)'],
+        ];
+        for (const [slug, tr] of dirs) {
+          const file = path.join(root, 'public', 'chars', `lancador-${slug}.svg`);
+          const svg = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : '';
+          const clean = svg.replace(faceRe, '').replace(/aria-label="[^"]*"/, '');
+          assert(
+            svg &&
+              /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(svg) &&
+              svg.includes(`aria-label="Lançador (${slug})"`) &&
+              svg.includes(`<g transform="${tr}">`) &&
+              clean === baseBody &&
+              !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(svg),
+            `v1.9.1: variante direcional ${slug} do Lançador é a mesma arte base (corpo/boné iguais) com o rosto deslocado em ${tr}`
+          );
+        }
+        assert(
+          /const LANC_CHAR_DIR_ARTS = \{\s*1: 'chars\/lancador-cima\.svg',\s*3: 'chars\/lancador-esquerda\.svg',\s*4: 'chars\/lancador-direita\.svg',\s*\}/.test(gameJs) &&
+            /function charCanvasArtImage\(ch, facing\) \{[\s\S]{0,260}?if \(ch === 'lancador' && LANC_CHAR_DIR_ARTS\[facing\]\) url = LANC_CHAR_DIR_ARTS\[facing\];/.test(gameJs) &&
+            /if \(ch === 'lancador'\) \{\s*for \(const dir of Object\.keys\(LANC_CHAR_DIR_ARTS\)\) charCanvasArtImage\(ch, Number\(dir\)\);/.test(gameJs) &&
+            /if \(!artDrawn && pchar === 'lancador'\) \{\s*const art = charCanvasArtImage\('lancador', facing\);\s*if \(art && art\.complete && art\.naturalWidth > 0\) \{\s*const fit = BOT_ART_FIT\.lancador;\s*ctx\.drawImage\(art, x \+ fit\.dx \* fit\.size, by \+ fit\.dy \* fit\.size, fit\.size, fit\.size\);\s*artDrawn = true;/.test(gameJs),
+          'v1.9.1 cliente: Lançador humano escolhe a variante da arte pela direção (cima/esquerda/direita; baixo = arte base) e pré-carrega as 3 variantes'
         );
       }
       assert(
@@ -11031,7 +11081,20 @@ async function testV19Lancador() {
           /const wantX = Math\.round\(px \+ t\.dirX \* \(t\.distCells \|\| 1\)\);/.test(gameJs) &&
           /function resolveThrowTarget\(room, p, wantX, wantY\) \{[\s\S]*?room\.map\[y\]\[x\] === T_EMPTY && !bombAt\(room, x, y\)/.test(serverSrc) &&
           /f\.k === 'throwLand'/.test(gameJs) && /f\.k === 'throw'\)/.test(gameJs) && /f\.k === 'throwCancel'/.test(gameJs),
-        'v1.9.0 cliente: mira mouse/teclado (0,3 s), clique esquerdo e Espaço confirmam, cursor cru (fora da arena usa máxima distância), mira livre dentro de 5 casas no cliente/servidor e joystick mobile, prévia, bomba na mão, movimento local bloqueado só na mira, sons/fx e preload'
+        'v1.9.1 cliente: mira mouse/teclado (0,3 s), clique esquerdo e Espaço confirmam, cursor cru (fora da arena usa máxima distância), mira livre dentro do raio circular de 3 casas no cliente/servidor e joystick mobile, prévia, bomba na mão, movimento local bloqueado só na mira, sons/fx e preload'
+      );
+      assert(
+        /const LANCADOR_RANGE = 3;/.test(gameJs) &&
+          /const inRange = \(tx - px\) \* \(tx - px\) \+ \(ty - py\) \* \(ty - py\) <= LANCADOR_RANGE \* LANCADOR_RANGE;/.test(gameJs) &&
+          /if \(ddx \* ddx \+ ddy \* ddy > LANCADOR_RANGE \* LANCADOR_RANGE\) continue;/.test(gameJs) &&
+          /const dirX = raw > 0\.001 \? dx \/ raw : 0;/.test(gameJs) &&
+          /const inRange = \(tx - px\) \* \(tx - px\) \+ \(ty - py\) \* \(ty - py\) <= range \* range;/.test(serverSrc) &&
+          /const range = CHARS\.lancador\.range;/.test(serverSrc) && /lancador: \{[\s\S]{0,120}?range: 3,/.test(serverSrc) &&
+          /const CD_UI_MIN_MS = 1000 \/ 20;/.test(gameJs) &&
+          /if \(cdUiAt <= 0 \|\| now \+ FRAME_TOL_MS >= cdUiAt\) \{[\s\S]{0,260}?updateBombUi\(now\);\s*updateAbilityUi\(now\);/.test(gameJs) &&
+          /if \(room\.map\) \{[\s\S]{0,340}?if \(row\[x\] === T_EMPTY\) free\.push\(\[x, y\]\);/.test(arenaSrc) &&
+          !/ev\.hard && room\.map/.test(arenaSrc),
+        'v1.9.1: Lançador com raio circular de 3 casas (dx²+dy² <= 9) no cliente e no servidor, joystick com vetor unitário, Raio só em T_EMPTY nos dois modos e UI de CD (bomba + habilidade) chamada pelo loop a 20 fps fixos (CD_UI_MIN_MS = 1000 / 20)'
       );
       assert(
         /function localBombStatus\(snap, me, now\) \{[\s\S]*?const lockLeft = Math\.max\(0, \(Number\(me\.plantLockLeft\) \|\| 0\) - lockElapsed\);[\s\S]*?const locked = lockLeft > 0;[\s\S]*?const defaultReady = !locked && activeDefault < 1 \? 1 : 0;[\s\S]*?if \(locked\) \{\s*thrownLock = true;\s*remaining = lockLeft;\s*remainingFuseMs = FUSE_MS;\s*\}[\s\S]*?return \{ ready, cooling: ready === 0, remaining, remainingFuseMs, thrownLock/.test(gameJs) &&
@@ -11042,7 +11105,7 @@ async function testV19Lancador() {
           /plantLockLeft: p\.plantLockUntil \? Math\.max\(0, p\.plantLockUntil - now\) : 0/.test(serverSrc) &&
           /if \(now < \(p\.plantLockUntil \|\| 0\)\) return false;/.test(serverSrc) &&
           /b\.el\.style\.setProperty\('--p', pQ\.toFixed\(3\)\)/.test(gameJs),
-        'v1.9.0 cliente/servidor: CD de plantar travado em 100% (--p = 1) durante o voo e começa a andar do 100% ao 0% quando a bomba cai (plantLockUntil = pouso + FUSE_MS), bloqueando plantar (comum, extra e NUKE) até zerar'
+        'v1.9.1 cliente/servidor: CD de plantar travado em 100% (--p = 1) durante o voo e começa a andar do 100% ao 0% quando a bomba cai (plantLockUntil = pouso + FUSE_MS), bloqueando plantar (comum, extra e NUKE) até zerar'
       );
       assert(
         /flightSpeed: Math\.max\(0, envNumber\('ARENA_LANCADOR_FLIGHT_SPEED', 0\.25\)\)/.test(serverSrc) &&
@@ -11050,38 +11113,38 @@ async function testV19Lancador() {
           /const flightDist = Math\.hypot\(toX - fromX, toY - fromY\);[\s\S]{0,180}?const dur = speed > 0 \? flightDist \/ speed : 0;/.test(serverSrc) &&
           /const dur = Math\.max\(1, Number\(fly\.dur\) \|\| 300\);/.test(gameJs) &&
           /const lift = 22 \+ Math\.min\(52, Math\.hypot\(tx - sx, ty - sy\) \* 0\.28\);/.test(gameJs),
-        'v1.9.0 voo dinâmico: velocidade fixa (ARENA_LANCADOR_FLIGHT_SPEED = 0,25 px/ms) e duração = distância / velocidade no servidor; cliente interpola pelo dur recebido e o arco acompanha a distância'
+        'v1.9.1 voo dinâmico: velocidade fixa (ARENA_LANCADOR_FLIGHT_SPEED = 0,25 px/ms) e duração = distância / velocidade no servidor; cliente interpola pelo dur recebido e o arco acompanha a distância'
       );
       assert(
         /\.aim-stick \{ display: none; \}/.test(cssText) &&
           /\.touch-ability-wrap\.aiming \.aim-stick \{/.test(cssText) &&
           /\.touch-ability-wrap\.aiming \.touch-ability,/.test(cssText) &&
           !/\.aim-locked/.test(cssText) && !/\.plant-locked/.test(cssText) && /\.ability-btn\.aiming-btn/.test(cssText),
-        'v1.9.0 CSS: joystick de mira só aparece em .aiming (some ao sair da mira), estilos de mira (sem botão de bomba travado)'
+        'v1.9.1 CSS: joystick de mira só aparece em .aiming (some ao sair da mira), estilos de mira (sem botão de bomba travado)'
       );
       assert(
         /id="aimStick"/.test(htmlText) && /id="bombHint"/.test(htmlText) && /id="touchAbilityWrap"/.test(htmlText) &&
-          /Update log — V1\.9\.0/.test(htmlText) && /id="versionTag"[^>]*>v1\.9\.0<\/span>/.test(htmlText) &&
-          /style\.css\?v=63/.test(htmlText) && /Lançador/.test(htmlText) &&
+          /Update log — V1\.9\.1/.test(htmlText) && /id="versionTag"[^>]*>v1\.9\.1<\/span>/.test(htmlText) &&
+          /style\.css\?v=64/.test(htmlText) && /Lançador/.test(htmlText) &&
           /const ownsCd = b\.mine && b\.kind !== 'extra';/.test(gameJs) && !/aimLocked/.test(gameJs),
-        'v1.9.0 HTML: markup do joystick/mira, hint, update log V1.9.0, fallback v1.9.0, assets ?v=63 e ajuda cita o Lançador'
+        'v1.9.1 HTML: markup do joystick/mira, hint, update log V1.9.1, fallback v1.9.1, assets ?v=64 e ajuda cita o Lançador'
       );
       assert(
-        /BOMBARENA_UPDATE_LOG/.test(updLog) && /V1\.9\.0/.test(updLog) && /Lançador/.test(updLog) &&
-          /V1\.9\.0/.test(fs.readFileSync(path.join(root, 'docs', 'update-log.md'), 'utf8')) &&
-          /V1\.9\.0/.test(fs.readFileSync(path.join(root, 'docs', 'update-log-jogador.md'), 'utf8')),
-        'v1.9.0 docs: update logs técnico, do jogador e public/update-log.js têm V1.9.0'
+        /BOMBARENA_UPDATE_LOG/.test(updLog) && /V1\.9\.1/.test(updLog) && /Lançador/.test(updLog) &&
+          /V1\.9\.1/.test(fs.readFileSync(path.join(root, 'docs', 'update-log.md'), 'utf8')) &&
+          /V1\.9\.1/.test(fs.readFileSync(path.join(root, 'docs', 'update-log-jogador.md'), 'utf8')),
+        'v1.9.1 docs: update logs técnico, do jogador e public/update-log.js têm V1.9.1'
       );
       assert(
         /if \(bomb\.heldBy \|\| bomb\.flying\) return false;/.test(arenaSrc) &&
           /!b\.heldBy && !b\.flying/.test(arenaSrc) &&
           /function botBombEligibleToFreeze\(b, now\) \{[\s\S]*?!b\.heldBy && !b\.flying/.test(serverSrc) &&
           /function botSimBombs\(room, mods, now, p\) \{[\s\S]*?for \(const b of room\.bombs\) \{/.test(serverSrc),
-        'v1.9.0: borboleta e Neve ignoram bomba na mão/em voo; botSimBombs considera todas as bombas não explodindo'
+        'v1.9.1: borboleta e Neve ignoram bomba na mão/em voo; botSimBombs considera todas as bombas não explodindo'
       );
       assert(
         /'lancador'/.test(botlabSrc) && /robo.*neve.*maga.*lancador|robo.*neve.*maga/.test(botlabSrc),
-        'v1.9.0 botlab: charList e ajuda aceitam lancador'
+        'v1.9.1 botlab: charList e ajuda aceitam lancador'
       );
     }
 
@@ -11322,16 +11385,19 @@ async function testV19Lancador() {
         const f3 = mkThrow(8, 5, NOW0 + 12000);
         assert(!!f3 && Math.abs(f3.bomb.flying.dur - 144 / 0.25) < 1e-9 && f3.bomb.flying.dur > f1.bomb.flying.dur, 'voo de 3 casas (144 px): 576 ms, mais demorado que 1 casa');
         LF.abilityReadyAt = 0;
-        const f5 = mkThrow(5, 10, NOW0 + 14000);
-        assert(!!f5 && Math.abs(f5.bomb.flying.dur - 240 / 0.25) < 1e-9 && f5.bomb.flying.dur > f3.bomb.flying.dur, 'voo de 5 casas (240 px): 960 ms, mais demorado que 3 casas');
-        LF.abilityReadyAt = 0;
-        const fDiag = mkThrow(8, 8, NOW0 + 16000);
+        const fOut = mkThrow(11, 5, NOW0 + 14000);
         assert(
-          !!fDiag && Math.abs(fDiag.bomb.flying.dur - Math.hypot(3 * T, 3 * T) / 0.25) < 1e-9 &&
-            Math.abs(fDiag.dist / fDiag.bomb.flying.dur - 0.25) < 1e-9,
-          'voo na diagonal (3,3) usa a distância real em px e mantém a velocidade fixa de 0,25 px/ms'
+          !!fOut && Math.abs(fOut.bomb.flying.dur - 144 / 0.25) < 1e-9 && fOut.bomb.x === 8 && fOut.bomb.y === 5,
+          'v1.9.1: alvo a 6 casas (fora do raio circular de 3) é limitado a 3 casas na direção (8,5), 576 ms'
         );
-        for (const ff of [f1, f3, f5, fDiag]) {
+        LF.abilityReadyAt = 0;
+        const fDiag = mkThrow(7, 7, NOW0 + 16000);
+        assert(
+          !!fDiag && Math.abs(fDiag.bomb.flying.dur - Math.hypot(2 * T, 2 * T) / 0.25) < 1e-9 &&
+            Math.abs(fDiag.dist / fDiag.bomb.flying.dur - 0.25) < 1e-9,
+          'voo na diagonal (2,2) dentro do círculo de 3 casas usa a distância real em px e mantém a velocidade fixa de 0,25 px/ms'
+        );
+        for (const ff of [f1, f3, fOut, fDiag]) {
           if (ff) assert(Math.abs(ff.dist / ff.bomb.flying.dur - 0.25) < 1e-9, 'velocidade do voo constante (0,25 px/ms)');
         }
       }
@@ -11429,10 +11495,11 @@ async function testV19Lancador() {
     }
 
     // -----------------------------------------------------------------------
-    // E) Resolução de alvo: mira livre até 5 casas em qualquer direção (arco
-    // passa por cima de tijolo/bomba/jogador/power-up/parede), pouso só em
-    // T_EMPTY sem bomba (alvo inválido → casa válida mais próxima), cursor
-    // fora do alcance/mapa segue a direção, borda, NO_SPACE e throwDenied.
+    // E) Resolução de alvo (v1.9.1): mira livre dentro de um raio circular de
+    // até 3 casas (distância euclidiana); o arco passa por cima de
+    // tijolo/bomba/jogador/power-up/parede, pouso só em T_EMPTY sem bomba
+    // (alvo inválido → casa válida mais próxima dentro do círculo), cursor fora
+    // do raio/mapa segue a direção, borda, NO_SPACE e throwDenied.
     // -----------------------------------------------------------------------
     {
       const r4 = mkRoom();
@@ -11440,37 +11507,40 @@ async function testV19Lancador() {
       const L = p4.hL, O = p4.hO;
       place(L, 7, 6); place(O, 10, 10);
       const tgt = (x, y) => S.resolveThrowTarget(r4, L, x, y);
+      const inCircle = (q) => !!q && (q.x - 7) * (q.x - 7) + (q.y - 6) * (q.y - 6) <= 9;
       assert(tgt(7, 6) === null, 'alvo na própria casa é inválido');
       for (const [x, y] of [[7, 4], [7, 8], [5, 6], [9, 6], [5, 4], [9, 4], [5, 8], [9, 8]]) {
         const q = tgt(x, y);
         assert(q && q.x === x && q.y === y, `mira em 8 direções: (${x},${y}) resolve exato`);
       }
-      for (const [x, y] of [[8, 6], [8, 7], [9, 7], [10, 8], [11, 9], [12, 9], [12, 10], [11, 10], [9, 9], [6, 7]]) {
+      for (const [x, y] of [[8, 6], [8, 7], [9, 7], [9, 8], [8, 8], [6, 7], [5, 7], [5, 5], [9, 5], [10, 7], [7, 9], [4, 6], [8, 5]]) {
         const q = tgt(x, y);
-        assert(q && q.x === x && q.y === y, `mira livre dentro do raio de 5 casas: (${x},${y}) pousa exato, não só nas 8 direções`);
+        assert(q && q.x === x && q.y === y, `mira livre dentro do raio circular de 3 casas: (${x},${y}) pousa exato, não só nas 8 direções`);
       }
-      const qCorner = tgt(12, 11);
-      assert(qCorner && qCorner.x === 12 && qCorner.y === 11, 'canto do raio (5,5 casas na diagonal) resolve exato');
+      const qCorner = tgt(9, 8);
+      assert(qCorner && qCorner.x === 9 && qCorner.y === 8, 'canto do círculo (2,2 casas na diagonal, distância 2,83) resolve exato');
+      const qEdgeOut = tgt(10, 8);
+      assert(qEdgeOut && qEdgeOut.x === 9 && qEdgeOut.y === 8, 'célula fora do círculo (3,2; distância 3,61) é limitada ao último passo válido na direção (9,8)');
       const qOffAxis = tgt(12, 9);
-      assert(qOffAxis && qOffAxis.x === 12 && qOffAxis.y === 9, 'fora dos eixos (dx=5, dy=3) resolve exato');
+      assert(qOffAxis && qOffAxis.x === 9 && qOffAxis.y === 7 && inCircle(qOffAxis), 'fora dos eixos e além do raio (5,3) mantém a direção e para dentro do círculo em (9,7)');
       place(L, 2, 6);
-      const q5 = tgt(13, 6);
-      assert(q5 && q5.x === 7 && q5.y === 6, 'limite de 5 casas: alvo distante é limitado a 5 casas na direção');
+      const q3 = tgt(13, 6);
+      assert(q3 && q3.x === 5 && q3.y === 6, 'limite de 3 casas: alvo distante é limitado a 3 casas na direção');
       const qFarOut = tgt(99, 6);
-      assert(qFarOut && qFarOut.x === 7 && qFarOut.y === 6, 'cursor muito além da arena/do mapa (casa crua fora): usa a maior distância válida (5 casas) na direção apontada');
+      assert(qFarOut && qFarOut.x === 5 && qFarOut.y === 6, 'cursor muito além da arena/do mapa (casa crua fora): usa a maior distância válida (3 casas) na direção apontada');
       const qUpOut = tgt(2, -5);
       const qUpBest = tgt(2, 1);
-      assert(qUpOut && qUpBest && qUpOut.x === qUpBest.x && qUpOut.y === qUpBest.y, 'cursor fora do mapa acima: usa a maior distância válida até a borda naquela direção');
+      assert(qUpOut && qUpBest && qUpOut.x === qUpBest.x && qUpOut.y === qUpBest.y && qUpOut.y >= 3, 'cursor fora do mapa acima: usa a maior distância válida até a borda/raio naquela direção');
       const qDiagOut = tgt(20, 24);
-      assert(qDiagOut && qDiagOut.x === 7 && qDiagOut.y === 11, 'cursor fora na diagonal: mantém a direção e limita a 5 casas / borda');
+      assert(qDiagOut && qDiagOut.x === 4 && qDiagOut.y === 8 && inCircle(qDiagOut), 'cursor fora na diagonal: mantém a direção e para em (4,8) (2,2 casas, dentro do círculo)');
       const qOffOut = tgt(8, 9);
-      assert(qOffOut && Math.max(Math.abs(qOffOut.x - 2), Math.abs(qOffOut.y - 6)) <= 5 && qOffOut.x > 2 && qOffOut.y > 6, 'cursor além do alcance fora dos eixos: mantém o quadrante e para em até 5 casas');
-      r4.map[6][5] = S.T_WALL;
-      const qw = tgt(7, 6);
-      assert(qw && qw.x === 7 && qw.y === 6, 'parede no caminho é sobrevoada: pousa exatamente onde mirou');
-      const qw2 = tgt(5, 6);
-      assert(qw2 && qw2.x === 4 && qw2.y === 6, 'parede no alvo: escolhe a casa válida mais próxima (empate: mais perto de quem lança)');
-      r4.map[6][5] = S.T_EMPTY;
+      assert(qOffOut && qOffOut.x === 4 && qOffOut.y === 7 && inCircle(qOffOut) && qOffOut.x > 2 && qOffOut.y > 6, 'cursor além do raio fora dos eixos: mantém o quadrante e para em (4,7), dentro do círculo');
+      r4.map[6][4] = S.T_WALL;
+      const qw = tgt(5, 6);
+      assert(qw && qw.x === 5 && qw.y === 6, 'parede no caminho é sobrevoada: pousa exatamente onde mirou');
+      const qw2 = tgt(4, 6);
+      assert(qw2 && qw2.x === 3 && qw2.y === 6, 'parede no alvo: escolhe a casa válida mais próxima (empate: mais perto de quem lança)');
+      r4.map[6][4] = S.T_EMPTY;
       place(L, 2, 1);
       assert(tgt(2, -2) === null, 'borda/parede do mapa sem casa válida: null');
       place(L, 2, 6);
@@ -11480,11 +11550,11 @@ async function testV19Lancador() {
       const qb2 = tgt(4, 6);
       assert(qb2 && qb2.x === 3 && qb2.y === 6, 'tijolo no alvo: pousa na casa válida mais próxima');
       r4.map[6][4] = S.T_EMPTY;
-      const bg = spawn(r4, O, NOW0, 'default', 5, 6, null);
+      const bg = spawn(r4, O, NOW0, 'default', 4, 6, null);
       const qg = tgt(5, 6);
-      assert(qg && qg.x === 4 && qg.y === 6, 'bomba no chão no alvo: pousa na casa válida mais próxima');
-      const qg2 = tgt(7, 6);
-      assert(qg2 && qg2.x === 7 && qg2.y === 6, 'bomba no chão no caminho é sobrevoada');
+      assert(qg && qg.x === 5 && qg.y === 6, 'bomba no chão no caminho é sobrevoada: pousa exatamente onde mirou');
+      const qg2 = tgt(4, 6);
+      assert(qg2 && qg2.x === 3 && qg2.y === 6, 'bomba no chão no alvo: pousa na casa válida mais próxima');
       r4.bombs = []; O.activeBombs = 0; O.activeDefault = 0;
       r4.powerups.push({ x: 5, y: 6, k: 'f', created: NOW0 });
       const qu = tgt(5, 6);
@@ -11777,7 +11847,7 @@ async function testV19Lancador() {
           lab.meta.bots.length === 3 && lab.meta.bots.every((b) => b.char === 'lancador' && b.level === 'hard') &&
           lab.summary.virtualMs > 0 && lab.summary.players.length === 3 &&
           lab.summary.players.every((p) => p.char === 'lancador') && lab.summary.roundsPlayed >= 1,
-        `v1.9.0 botlab: 3 bots Lançador rodam partidas reais headless (${lab.summary.roundsPlayed} rodada(s), ${lab.summary.stopReason})`
+        `v1.9.1 botlab: 3 bots Lançador rodam partidas reais headless (${lab.summary.roundsPlayed} rodada(s), ${lab.summary.stopReason})`
       );
     }
 
