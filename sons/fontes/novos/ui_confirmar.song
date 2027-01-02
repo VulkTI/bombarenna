@@ -1,0 +1,85 @@
+# ============================================================================
+# BombArena - UI Confirmar (ui_confirmar.ogg)
+# 0,40 s | OGG Vorbis 44,1 kHz estereo | pico -6,0 dBFS
+# Confirmacao positiva generica: confirmar mapa, criar/entrar na sala, aplicar
+# acao, botoes primarios. Mais afirmativo e um pouco mais longo que os toggles.
+#
+# Construcao (score do motor da skill procedural-audio):
+#   - Motivo ascendente resolvido em Re: D5 -> A5 -> D6 (tônica - quinta - oitava).
+#     D5 e A5 sao plucks de madeira (marimba/kalimba aditiva) e D6 e um sino FM doce.
+#   - O sino tem duas camadas na mesma nota: "sino" (golpe brilhante, decay 120 ms) +
+#     "sino_cauda" (indice menor, decay 300 ms). A soma dos dois da um decaimento
+#     convexo, bem mais natural que uma rampa linear unica.
+#   - Brilho arcade leve: pulso 12,5% curto e abafado em F#6 -> A6 -> D7 (terca maior
+#     de Re maior, o que da o carater positivo) entrando junto com o sino, mais um eco
+#     discreto de D7 a esquerda.
+#   - Corpo: senoides D5 (uma oitava abaixo do sino) e D4 (bem discreta) para peso.
+#   - Reverb curto (0,45-0,60 s) e fade de saida de 70 ms (330-400 ms): cauda curta e limpa.
+#   - Sem agudos perfurantes: todos os instrumentos e trilhas tem passa-baixas
+#     (cutoff <= 5 kHz, lowpass de trilha <= 5,6 kHz); nada relevante acima de 6 kHz.
+#   - A motivacao D-A-D' e aberta (sem terca) e combina com o centro tonal em Re do jogo;
+#     a terca maior aparece so no brilho arcade.
+#
+# Tempo: 300 BPM => 1 beat = 0,2 s = 200 ms.
+#   0 ms            D5 (MIDI 74)  pluck toc (50 ms)
+#   60 ms           A5 (MIDI 81)  pluck toc (50 ms)
+#   120 ms          D6 (MIDI 86)  sino (golpe + cauda) + halo + corpo D5 + raiz D4
+#   120/146/172 ms  blip arcade F#6 (90) -> A6 (93) -> D7 (98), 26 ms cada
+#   210 ms          eco de D7 (98) a esquerda
+#   ~312 ms         fim do sustain do sino; release/cauda e reverb decaem ate ~390 ms;
+#                   fade de saida 330-400 ms
+# ============================================================================
+title: BombArena - UI Confirmar
+bpm: 300
+sample_rate: 44100
+time_signature: 4/4
+key: D major
+fade_in: 0.002
+fade_out: 0.07
+normalize: true
+peak_db: -6.0
+duration_seconds: 0.40
+
+# toc: pluck de madeira (aditiva, harmonics 1..5) - ataque 1,5 ms, decay 100 ms
+instrument toc wave=additive harmonics=1,0.45,0.18,0.08,0.03 attack=0.0015 decay=0.10 sustain=0 release=0.065 cutoff=4600 noise=0.02
+# sino (golpe): FM 2:1 brilhante de ataque curto (indice cai em 75 ms)
+instrument sino wave=fm fm_ratio=2.0 fm_index=2.4 fm_decay=0.075 attack=0.002 decay=0.12 sustain=0 release=0.05 cutoff=5000
+# sino_cauda: mesma nota com indice menor e decay longo; somada ao golpe, da o decaimento convexo
+instrument sino_cauda wave=fm fm_ratio=2.0 fm_index=1.35 fm_decay=0.12 attack=0.004 decay=0.30 sustain=0 release=0.07 cutoff=4600
+# sino_halo: parciais inarmonicos (razao 3,5:1) discretos, panned a esquerda (largura estereo)
+instrument sino_halo wave=fm fm_ratio=3.5 fm_index=1.25 fm_decay=0.05 attack=0.002 decay=0.13 sustain=0 release=0.06 cutoff=4600
+# corpo: senoide uma oitava abaixo do sino (D5)
+instrument corpo preset=sine attack=0.004 decay=0.14 sustain=0 release=0.08 cutoff=2400
+# raiz: senoide grave bem discreta (D4) para peso
+instrument raiz preset=sine attack=0.006 decay=0.14 sustain=0 release=0.07 cutoff=900
+# blip: pulso arcade fino (duty 12,5%) e curto, abafado pelo cutoff e pelo lowpass da trilha
+instrument blip preset=chip_arp duty=0.125 attack=0.001 decay=0.035 sustain=0.12 release=0.04 cutoff=4200 resonance=1.0
+
+# ---- trilhas (MIDI: D4=62, D5=74, A5=81, D6=86, F#6=90, A6=93, D7=98) ----
+# D5 e A5: plucks em lados levemente opostos; D6 e a resolucao (sino + halo + corpo + raiz)
+track toc_a instrument=toc gain_db=1.4 pan=-0.14 reverb=0.10 reverb_decay=0.45 lowpass=5200
+notes: 74:0.25:0.92
+
+track toc_b instrument=toc gain_db=1.1 pan=0.15 reverb=0.10 reverb_decay=0.45 lowpass=5200
+notes: r:0.3 81:0.25
+
+track sino instrument=sino gain_db=-3.2 pan=0.165 reverb=0.18 reverb_decay=0.60 lowpass=5200
+notes: r:0.6 86:0.6
+
+track sino_cauda instrument=sino_cauda gain_db=-8.3 pan=0.10 reverb=0.18 reverb_decay=0.60 lowpass=5000
+notes: r:0.6 86:1.0
+
+track sino_halo instrument=sino_halo gain_db=-7.6 pan=-0.22 reverb=0.20 reverb_decay=0.55 highpass=1200 lowpass=5200
+notes: r:0.6 86:0.45
+
+track corpo instrument=corpo gain_db=-8.0 pan=0.05 reverb=0.06 reverb_decay=0.45 lowpass=2400
+notes: r:0.6 74:0.9
+
+track raiz instrument=raiz gain_db=-13.5 pan=-0.02 reverb=0.05 reverb_decay=0.45 lowpass=1000
+notes: r:0.6 62:0.85
+
+track blip instrument=blip gain_db=-8.0 pan=0.29 reverb=0.20 reverb_decay=0.50 highpass=1000 lowpass=5600
+notes: r:0.6 90:0.13 93:0.13 98:0.3
+
+track eco instrument=blip gain_db=-13.5 pan=-0.32 reverb=0.22 reverb_decay=0.55 highpass=1200 lowpass=5200
+notes: r:1.05 98:0.24

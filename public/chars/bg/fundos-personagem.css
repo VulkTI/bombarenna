@@ -1,0 +1,102 @@
+/* ==========================================================================
+   Fundos de personagem — padrão obrigatório (ver docs/fundos-personagem.md)
+   --------------------------------------------------------------------------
+   Cada personagem declara 3 SVGs em shared/characters.js (`backgrounds`):
+     - selecao: card de seleção de personagem (#charPickGrid .char-pick-opt);
+     - lobby:   card "Seu personagem / Trocar personagem" (#charPicker);
+     - jogador: card do jogador no lobby (.slot.filled).
+   O cliente injeta --char-bg (url do SVG do personagem) a partir do
+   manifesto gerado (charBgUrl), então estas regras valem para todos os
+   personagens — atuais e futuros — sem CSS por personagem.
+   O SVG é a camada de fundo completa (base escura + arte); o conteúdo do
+   componente fica acima. Carregado depois de style.css em index.html.
+   ========================================================================== */
+
+/* ---- 1) Card de seleção de personagem (modal) ---- */
+#charPickGrid .char-pick-opt {
+  isolation: isolate;
+}
+#charPickGrid .char-pick-opt::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 15px;
+  background: var(--char-bg, none) center / cover no-repeat;
+  pointer-events: none;
+  transition: opacity var(--dur-150) var(--ease), filter var(--dur-150) var(--ease);
+}
+#charPickGrid .char-pick-opt > * {
+  z-index: 1;
+}
+#charPickGrid .char-pick-opt:not(.active):not(.locked)::before {
+  opacity: 0.86;
+}
+#charPickGrid .char-pick-opt:hover:not(.locked):not(:disabled)::before,
+#charPickGrid .char-pick-opt.active::before {
+  opacity: 1;
+}
+#charPickGrid .char-pick-opt:hover:not(.locked):not(:disabled)::before {
+  filter: brightness(1.07);
+}
+#charPickGrid .char-pick-opt.active::before {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--char) 42%, transparent),
+    inset 0 -28px 36px -20px color-mix(in srgb, var(--char) 34%, transparent);
+}
+#charPickGrid .char-pick-opt.locked::before {
+  opacity: 0.32;
+  filter: grayscale(0.85) brightness(0.72);
+}
+
+/* ---- 2) Card "Seu personagem / Trocar personagem" no lobby ---- */
+#screen-lobby .char-current {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+#screen-lobby .char-current::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--char-bg, none) center / cover no-repeat;
+  pointer-events: none;
+  transition: opacity var(--dur-150) var(--ease), filter var(--dur-150) var(--ease);
+}
+#screen-lobby .char-current > * {
+  position: relative;
+  z-index: 1;
+}
+#screen-lobby .char-current:hover::before {
+  filter: brightness(1.07);
+}
+#screen-lobby .char-current.is-locked::before {
+  opacity: 0.38;
+  filter: grayscale(0.85) brightness(0.72);
+}
+
+/* ---- 3) Card do jogador no lobby ---- */
+#screen-lobby .slot.filled {
+  isolation: isolate;
+}
+#screen-lobby .slot.filled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--char-bg, none) center / cover no-repeat;
+  pointer-events: none;
+  transition: opacity var(--dur-150) var(--ease), filter var(--dur-150) var(--ease);
+}
+#screen-lobby .slot.filled > * {
+  z-index: 1;
+}
+#screen-lobby .slot.filled::before {
+  z-index: 2;
+}
+#screen-lobby .slot.filled.drag-source::after {
+  opacity: 0.35;
+}

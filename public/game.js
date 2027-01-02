@@ -139,14 +139,14 @@
   const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
-  const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
+  const VIS_ICON = { public: 'globe', code: 'link', private: 'lock' };
   // v1.4.2.5: ordem visual dos cards do lobby no grid 2×2, espelhando os cantos
   // do mapa (SPAWNS no servidor): 0 = sup. esquerdo (1,1), 1 = inf. direito
   // (13,11), 2 = sup. direito (13,1), 3 = inf. esquerdo (1,11). Sem isso a
   // vaga 2 aparecia em cima e a vaga 3 embaixo trocadas em relação ao spawn.
   const LOBBY_SLOT_ORDER = [0, 2, 3, 1];
   // v1.4.2.6: ícone de coroa do anfitrião (SVG inline; substitui o texto
-  // "Anfitrião" e o emoji 👑 nos cards do lobby e no HUD da partida).
+  // "Anfitrião" e o símbolo de coroa nos cards do lobby e no HUD da partida).
   const CROWN_SVG =
     '<svg class="crown-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
     '<path d="M3 8.5l4.6 3.4L12 5l4.4 6.9L21 8.5l-1.9 10.2H4.9L3 8.5z" fill="currentColor"/>' +
@@ -163,48 +163,60 @@
   // testes). Não edite public/game.js à mão: altere o manifesto e rode
   // `node scripts/build-client.js`.
   // =========================================================================
-  const CHAR_ORDER = ['robo', 'neve', 'maga', 'lancador'];
-  const BOT_CHAR_IDS = ['robo', 'neve', 'maga', 'lancador'];
+  const CHAR_ORDER = ['robo', 'neve', 'maga', 'lancador', 'revenante'];
+  const BOT_CHAR_IDS = ['robo', 'neve', 'maga', 'lancador', 'revenante'];
   // Personagens jogáveis: identidade, textos, arte, habilidade (id único e
   // `abilityKind` = mecânica compartilhável: shield/freeze/blink/throw) e os
   // params do manifesto (cooldownMs, range, activeMs, pushMs, ...).
   const CHARS = {
     robo: {
-      id: 'robo', name: 'Robô', icon: '🤖', art: 'chars/robo.svg', ability: 'shield', abilityKind: 'shield', abilityName: 'Campo de Força', abilityIcon: '🛡',
+      id: 'robo', name: 'Robô', icon: 'robo', art: 'chars/robo.svg', backgrounds: { selecao: 'chars/bg/robo-selecao.svg', lobby: 'chars/bg/robo-lobby.svg', jogador: 'chars/bg/robo-jogador.svg' }, ability: 'shield', abilityKind: 'shield', abilityName: 'Campo de Força', abilityIcon: 'shield',
       abilityShort: 'Absorve 1 explosão (ou dura 2,5 s).',
       abilityDesc: 'Ativa um campo de força que absorve 1 explosão e se estilhaça (ou expira em 2,5 s); não absorve NUKE (exceto com Supercharged, mantendo o efeito). Recarga: 5 s.',
       cooldownMs: 5000, activeMs: 2500, shieldMs: 2500,
     },
     neve: {
-      id: 'neve', name: 'Boneco de Neve', icon: '⛄', art: 'chars/neve.svg', ability: 'freeze', abilityKind: 'freeze', abilityName: 'Toque Congelante', abilityIcon: '❄',
+      id: 'neve', name: 'Boneco de Neve', icon: 'neve', art: 'chars/neve.svg', backgrounds: { selecao: 'chars/bg/neve-selecao.svg', lobby: 'chars/bg/neve-lobby.svg', jogador: 'chars/bg/neve-jogador.svg' }, ability: 'freeze', abilityKind: 'freeze', abilityName: 'Toque Congelante', abilityIcon: 'snow',
       abilityShort: 'Congela uma bomba por 3 s; andando contra ela, empurra.',
       abilityDesc: 'Congela uma bomba próxima por 3 s (ela explode ao fim do prazo). Andando contra a bomba congelada, ela é empurrada 1 casa a cada 0,75 s (ficar parado ou só olhar não empurra); se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme você encosta. A recarga de 5 s só começa quando ela explode.',
       cooldownMs: 5000, activeMs: 3000, freezeMs: 3000, pushMs: 750,
     },
     maga: {
-      id: 'maga', name: 'Maga', icon: '🧙', art: 'chars/maga.svg', ability: 'blink', abilityKind: 'blink', abilityName: 'Salto Arcano', abilityIcon: '✨',
+      id: 'maga', name: 'Maga', icon: 'maga', art: 'chars/maga.svg', backgrounds: { selecao: 'chars/bg/maga-selecao.svg', lobby: 'chars/bg/maga-lobby.svg', jogador: 'chars/bg/maga-jogador.svg' }, ability: 'blink', abilityKind: 'blink', abilityName: 'Salto Arcano', abilityIcon: 'sparkle',
       abilityShort: 'Teleporta até 3 casas pelo cenário.',
       abilityDesc: 'Teleporta até 3 casas na direção do olhar, atravessando paredes, tijolos e bombas. Recarga: 8 s.',
       cooldownMs: 8000, range: 3,
     },
     lancador: {
-      id: 'lancador', name: 'Lançador', icon: '🎯', art: 'chars/lancador.svg', canvasArt: 'bots/arena/lancador-medio.svg', ability: 'throw', abilityKind: 'throw', abilityName: 'Arremesso', abilityIcon: '🎯',
+      id: 'lancador', name: 'Lançador', icon: 'lancador', art: 'chars/lancador.svg', backgrounds: { selecao: 'chars/bg/lancador-selecao.svg', lobby: 'chars/bg/lancador-lobby.svg', jogador: 'chars/bg/lancador-jogador.svg' }, ability: 'throw', abilityKind: 'throw', abilityName: 'Arremesso', abilityIcon: 'target',
       abilityShort: 'Pega uma bomba próxima e arremessa até 3 casas em raio circular.',
       abilityDesc: 'Pega uma bomba comum (sua ou de qualquer dono) na sua casa ou numa vizinha e entra em mira: você fica parado e o pavio continua correndo. Mire com o mouse (ou setas/WASD após 0,3 s sem mexer o mouse; raio circular de até 3 casas) e confirme com Espaço; E cancela e solta a bomba na sua casa sem reiniciar o pavio e sem recarga. No celular, o botão vira joystick de mira (arraste direção/distância 1–3 casas; solte para lançar, toque sem arrastar cancela). A bomba voa em arco com velocidade fixa até a casa alvo (quanto mais longe, maior o tempo de voo) e mantém o dono original (crédito, alcance e visual). O pavio mínimo ao lançar é 1 s. Recarga: 7 s; depois de lançar, o CD de plantar fica apagado em 100% durante todo o voo da bomba e, quando ela cai no chão, começa a andar do 100% ao 0% no tempo normal (~2,2 s) — não dá para plantar nenhuma bomba até o CD zerar.',
       cooldownMs: 7000, range: 3, minFuseMs: 1000, flightSpeed: 0.25,
     },
+    revenante: {
+      id: 'revenante', name: 'Revenante', icon: 'revenante', art: 'chars/revenante.svg', backgrounds: { selecao: 'chars/bg/revenante-selecao.svg', lobby: 'chars/bg/revenante-lobby.svg', jogador: 'chars/bg/revenante-jogador.svg' }, ability: 'railshot', abilityKind: 'railshot', abilityName: 'Tiro Desintegrador', abilityIcon: 'burst',
+      abilityShort: 'Dispara um projétil ciano que desintegra tijolos e bombas e atordoa personagens por 1 s.',
+      abilityDesc: 'Dispara um projétil de plasma ciano na direção apontada: desintegra o primeiro alvo que atingir (tijolo, bomba comum ou bomba congelada); personagem atingido fica atordoado por 1 s, com a animação de desintegração; a NUKE não tem caixa de colisão (personagens passam por cima e o projétil a atravessa sem impacto); bombas extras são imunes (só recebem impacto), assim como paredes e bordas. Alcance: 9 casas. Recarga: 9 s.',
+      cooldownMs: 9000, range: 9, speed: 0.25844,
+    },
   };
-  // Sprites direcionais próprios (código do jogo: 1=cima, 2=baixo,
-  // 3=esquerda, 4=direita). Personagens com reuse.dirs = single-sprite não
-  // entram aqui: usam canvasArt || art nas 4 direções.
+  // Sprites direcionais próprios de TODOS os personagens (código do jogo:
+  // 1=cima, 2=baixo, 3=esquerda, 4=direita), gerados do manifesto.
   const CHAR_DIR_ARTS = {
-    lancador: { 1: 'chars/lancador-cima.svg', 2: 'bots/arena/lancador-medio.svg', 3: 'chars/lancador-esquerda.svg', 4: 'chars/lancador-direita.svg' },
+    robo: { 1: 'chars/robo-cima.svg', 2: 'chars/robo-baixo.svg', 3: 'chars/robo-esquerda.svg', 4: 'chars/robo-direita.svg' },
+    neve: { 1: 'chars/neve-cima.svg', 2: 'chars/neve-baixo.svg', 3: 'chars/neve-esquerda.svg', 4: 'chars/neve-direita.svg' },
+    maga: { 1: 'chars/maga-cima.svg', 2: 'chars/maga-baixo.svg', 3: 'chars/maga-esquerda.svg', 4: 'chars/maga-direita.svg' },
+    lancador: { 1: 'chars/lancador-cima.svg', 2: 'chars/lancador-baixo.svg', 3: 'chars/lancador-esquerda.svg', 4: 'chars/lancador-direita.svg' },
+    revenante: { 1: 'chars/revenante-cima.svg', 2: 'chars/revenante-baixo.svg', 3: 'chars/revenante-esquerda.svg', 4: 'chars/revenante-direita.svg' },
   };
-  // Bomba e explosão próprias (bomb.kind = custom): arte, spritesheet e
-  // geometria declaradas no manifesto; personagens com bomba padrão ficam
-  // de fora e usam o desenho padrão do canvas.
+  // Bomba e explosão próprias de TODOS os personagens: arte, spritesheet
+  // e geometria declaradas no manifesto.
   const CHAR_BOMB_FX = {
-    lancador: { art: 'bombs/lancador-granada.svg', blastSheet: 'assets/fx/lancador-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
+    robo: { art: 'bombs/robo-bomba.svg', blastSheet: 'assets/fx/robo-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
+    neve: { art: 'bombs/neve-bomba.svg', blastSheet: 'assets/fx/neve-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
+    maga: { art: 'bombs/maga-bomba.svg', blastSheet: 'assets/fx/maga-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
+    lancador: { art: 'bombs/lancador-bomba.svg', blastSheet: 'assets/fx/lancador-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
+    revenante: { art: 'bombs/revenante-bomba.svg', blastSheet: 'assets/fx/revenante-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
   };
   // Dificuldades dos bots: rótulo + artes de arena (canvas) e ícones
   // (lobby/HUD) por personagem × nível, tudo do manifesto.
@@ -216,10 +228,12 @@
         neve: 'bots/arena/neve-facil.svg',
         maga: 'bots/arena/maga-facil.svg',
         lancador: 'bots/arena/lancador-facil.svg',
+        revenante: 'bots/arena/revenante-facil.svg',
       },
       icons: {
-        robo: 'bots/bot-facil.svg', neve: 'bots/icons/neve-facil.svg',
+        robo: 'bots/icons/robo-facil.svg', neve: 'bots/icons/neve-facil.svg',
         maga: 'bots/icons/maga-facil.svg', lancador: 'bots/icons/lancador-facil.svg',
+        revenante: 'bots/icons/revenante-facil.svg',
       },
     },
     medium: {
@@ -229,10 +243,12 @@
         neve: 'bots/arena/neve-medio.svg',
         maga: 'bots/arena/maga-medio.svg',
         lancador: 'bots/arena/lancador-medio.svg',
+        revenante: 'bots/arena/revenante-medio.svg',
       },
       icons: {
-        robo: 'bots/bot-medio.svg', neve: 'bots/icons/neve-medio.svg',
+        robo: 'bots/icons/robo-medio.svg', neve: 'bots/icons/neve-medio.svg',
         maga: 'bots/icons/maga-medio.svg', lancador: 'bots/icons/lancador-medio.svg',
+        revenante: 'bots/icons/revenante-medio.svg',
       },
     },
     hard: {
@@ -242,10 +258,12 @@
         neve: 'bots/arena/neve-dificil.svg',
         maga: 'bots/arena/maga-dificil.svg',
         lancador: 'bots/arena/lancador-dificil.svg',
+        revenante: 'bots/arena/revenante-dificil.svg',
       },
       icons: {
-        robo: 'bots/bot-dificil.svg', neve: 'bots/icons/neve-dificil.svg',
+        robo: 'bots/icons/robo-dificil.svg', neve: 'bots/icons/neve-dificil.svg',
         maga: 'bots/icons/maga-dificil.svg', lancador: 'bots/icons/lancador-dificil.svg',
+        revenante: 'bots/icons/revenante-dificil.svg',
       },
     },
   };
@@ -255,6 +273,7 @@
   const botIconUrl = (lv, ch = 'robo') => botLevelInfo(lv).icons[botCharKey(ch)];
   const charInfo = (id) => CHARS[id] || CHARS[CHAR_ORDER[0]];
   const charArtUrl = (id) => charInfo(id).art;
+  const charBgUrl = (id, slot) => { const b = charInfo(id).backgrounds; return (b && b[slot]) || ''; };
   const charBombFx = (ch) => CHAR_BOMB_FX[charInfo(ch).id] || null;
   const isThrowChar = (ch) => charInfo(ch).abilityKind === 'throw';
   const isFreezeChar = (ch) => charInfo(ch).abilityKind === 'freeze';
@@ -355,6 +374,8 @@
     hudSig: '',
     reqSig: '',
     roomsData: null,
+    roomsTab: 'rooms',
+    roomsTabPicked: false,
     roomsAt: 0,
     roomsLoading: false,
     roomsFetchId: 0,
@@ -367,12 +388,26 @@
     floaters: [],
     boltFx: [], // v1.8: impactos do Raio da Arena Voltaica em animação (chegada 3 quadros + explosão)
     blinkGhosts: [], // vultos da Maga que ficam para trás no Salto Arcano
+    // Revenante — Tiro Desintegrador: projéteis visíveis (âncora fixa por id),
+    // clarões de disparo, impactos, alvos em desintegração e instante local
+    // até quando a arma de cada jogador está em modo "atirando".
+    revProjs: [],
+    revMuzzles: [],
+    revImpacts: [],
+    revDisints: [],
+    revFire: new Map(),
     shake: 0,
     themeMapId: '',
     // Mapas bloqueados: na v1.8.0 nenhum mapa fica bloqueado (Campos Gramados
     // foi liberado para todos). O /healthz ainda informa `lockedMapIds`; o
     // cliente continua respeitando a lista caso algum mapa volte a ser bloqueado.
     lockedMaps: {},
+    // Personagens bloqueados ("Em breve") informados pelo /healthz.
+    lockedChars: {},
+    // Servidor rodando no Render (envs da plataforma -> `renderHost` no /healthz).
+    // HOTFIX: mapas e personagens não ficam mais bloqueados no servidor
+    // (Render) — `renderHost` permanece false e os modais abrem liberados.
+    renderHost: false,
   };
   function isMapLocked(id) {
     return !!(S.lockedMaps && S.lockedMaps[id]);
@@ -380,6 +415,15 @@
   function allowedMapId(id) {
     const clean = cleanMapId(id);
     return isMapLocked(clean) ? DEFAULT_MAP_ID : clean;
+  }
+  function isCharLocked(id) {
+    return !!(S.lockedChars && S.lockedChars[id]);
+  }
+  // Mapa da sala: '' = nenhum mapa escolhido (sala recém-criada); ausente ou
+  // inválido continua caindo no mapa padrão (allowedMapId).
+  function cleanRoomMapId(raw) {
+    if (raw === '' || raw === null) return '';
+    return allowedMapId(raw);
   }
 
   // =========================================================================
@@ -436,6 +480,7 @@
     return stored ? allowedMapId(stored) : DEFAULT_MAP_ID;
   }
   function rememberMap(mapId) {
+    if (mapId === '' || mapId === null) return '';
     const id = allowedMapId(mapId);
     storeSessionSet(LAST_MAP_KEY, id);
     // Remove a chave legada que versões anteriores gravavam em localStorage.
@@ -488,7 +533,9 @@
 
   function activeMapId() {
     const raw = S.room && S.room.settings && S.room.settings.mapId;
-    return cleanMapId(raw || DEFAULT_MAP_ID);
+    // Sala sem mapa definido: '' (não cai no mapa padrão, para não mostrar
+    // tema/arte de mapa antes de o anfitrião escolher um).
+    return raw ? cleanMapId(raw) : '';
   }
   function writeThemeVars(theme, images, fxMapId) {
     const L = theme.lobby || {};
@@ -511,6 +558,9 @@
     for (const k of Object.keys(vars)) {
       if (vars[k] != null && vars[k] !== '') root.style.setProperty(k, vars[k]);
     }
+    // Sem arte de mapa (menu ou sala ainda sem mapa): o lobby mantém o
+    // plano de fundo do menu inicial (classe lida pelo CSS).
+    document.body.classList.toggle('no-map-theme', !(img && img.lobby));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta && L.bg) meta.setAttribute('content', L.bg);
     arenaPalette = theme.arena || arenaPalette;
@@ -529,7 +579,13 @@
     }
   }
   function applyMapTheme(mapId, force) {
-    const id = cleanMapId(mapId || activeMapId());
+    const raw = mapId === undefined || mapId === null || mapId === '' ? activeMapId() : mapId;
+    const id = raw ? cleanMapId(raw) : '';
+    if (!id) {
+      // Sem mapa definido na sala: paleta base, sem arte de fundo de mapa.
+      applyBaseTheme(force);
+      return;
+    }
     const map = mapInfo(id);
     const theme = themeFor(map);
     writeThemeVars(theme, {
@@ -637,7 +693,7 @@
   // =========================================================================
   // =========================================================================
   // FX do mapa — estado, orçamento de pixels, gemas secundárias, anéis orbitais e feixes (MapFx)
-  // Fatiado por assunto: 05c cenário (moinho/prado), 05d borboleta, 05e sol/ar, 05f laço principal.
+  // Fatiado por assunto: 05c cenário (moinho/prado), 05d borboleta, 05e sol/ar, 05f laço principal, 05g laboratório.
   // =========================================================================
   let cv = null;
   let c = null;
@@ -707,6 +763,10 @@
   // por dt como o rotor, para vento/pétalas/pólen/borboletas e o balanço das
   // flores congelarem juntos em pausas sem saltos.
   let sceneT = 0;
+  // Relógio do cenário do Laboratório Abandonado (fx.lab, em segundos):
+  // integrado por dt como o sceneT, para feixes/poeira/nevasca congelarem
+  // juntos em pausas sem salto.
+  let labT = 0;
   // Intensidade suavizada da Rajada de Vento (0..1, Campos Gramados): sobe
   // enquanto `event.gust.active` e muda a POSE do cenário (flores mais
   // inclinadas para a esquerda, riscos de vento mais curvados/brilhantes e
@@ -776,6 +836,7 @@
     orbitPhase = [0.7, 2.4, 4.1];
     rotorPhase = fx && fx.windmill && Number.isFinite(fx.windmill.phase0) ? fx.windmill.phase0 : 0.34;
     sceneT = 0;
+    labT = 0;
     gustK = 0;
     gustFoot = null;
     gustFootRound = '';
@@ -785,10 +846,10 @@
     sunKey = '';
     sunDrawnNo = -1;
     cleared = false;
-    // O tier leve só zera quando o tipo de cenário muda (prado ↔ gema):
+    // O tier leve só zera quando o tipo de cenário muda (prado ou gema):
     // handleRoom() reaplica o tema a cada início/fim de rodada, e reiniciar
     // a medição ali impediria o tier de se firmar em aparelho lento.
-    const perfKey = (fx && fx.meadow ? 1 : 0) + '|' + (fx && fx.gem ? 1 : 0) + '|' + (fx && fx.windmill ? 1 : 0);
+    const perfKey = (fx && fx.meadow ? 1 : 0) + '|' + (fx && fx.gem ? 1 : 0) + '|' + (fx && fx.windmill ? 1 : 0) + '|' + (fx && fx.lab ? 1 : 0);
     if (perfKey !== fxPerfKey) {
       fxPerfKey = perfKey;
       // v1.10: no toque começa direto no tier leve (orçamento de 0,6 MPx e
@@ -803,13 +864,14 @@
     paintAge = 0;
     frontDirty = true;
     layoutDirty = true;
-    // v1.11: o #arenaFront (camada aérea) só é usado pelo cenário de Campos
-    // Gramados; nas outras arenas fica oculto (sem textura composta por cima
-    // do tabuleiro). Ao voltar ao prado, show + layoutDirty remede e
-    // redimensiona o canvas de novo.
+    // v1.11: o #arenaFront (camada aérea) é usado pelo cenário de Campos
+    // Gramados e pelos feixes de luz do Laboratório Abandonado; nas outras
+    // arenas fica oculto (sem textura composta por cima do tabuleiro). Ao
+    // voltar ao prado/laboratório, show + layoutDirty remede e redimensiona
+    // o canvas de novo.
     const frontEl = typeof document !== 'undefined' ? $('arenaFront') : null;
     if (frontEl) {
-      const wantFront = !!(fx && fx.meadow);
+      const wantFront = !!(fx && (fx.meadow || fx.lab));
       const disp = wantFront ? '' : 'none';
       if (frontEl.style.display !== disp) frontEl.style.display = disp;
     }
@@ -1198,6 +1260,7 @@
     charge = 0;
     lastNow = 0;
     sceneT = 0;
+    labT = 0;
     gustK = 0;
     gustFoot = null;
     gustFootRound = '';
@@ -2615,7 +2678,8 @@
     const hasGem = !!(fx && fx.gem);
     const hasWindmill = !!(fx && fx.windmill);
     const hasMeadow = !!(fx && fx.meadow);
-    if (!hasGem && !hasWindmill && !hasMeadow) return clear();
+    const hasLab = !!(fx && fx.lab);
+    if (!hasGem && !hasWindmill && !hasMeadow && !hasLab) return clear();
     if (S.screen !== 'game') return clear();
     if (typeof document !== 'undefined') {
       // Aba oculta ou overlay de fim de rodada: congela sem avançar o relógio
@@ -2629,14 +2693,16 @@
         // O moinho e o cenário fazem parte do fundo: congelam em vez de sumir.
         if (!hasGem && hasWindmill) { lastNow = 0; return; }
         if (!hasGem && hasMeadow) { lastNow = 0; return; }
+        if (!hasGem && hasLab) { lastNow = 0; return; }
         return clear();
       }
       if (!uiCover.overlayHidden) { lastNow = 0; return; }
     }
     if (reduceMotion) {
-      // Movimento reduzido: sem giro e sem partículas; o rotor e as flores
-      // ficam parados na pose neutra da arte (a rajada não anima nada).
-      if (hasGem || (!hasWindmill && !hasMeadow)) return clear();
+      // Movimento reduzido: sem giro e sem partículas; o rotor, as flores e o
+      // laboratório ficam parados na pose neutra da arte (a rajada e a nevasca
+      // não animam nada; o véu de escuridão/luz do laboratório continua).
+      if (hasGem || (!hasWindmill && !hasMeadow && !hasLab)) return clear();
       if (!ensure()) return;
       cleared = false;
       gustK = 0;
@@ -2646,8 +2712,10 @@
       sceneRate = 1;
       gustRotorRate = 1;
       c.clearRect(0, 0, vw, vh);
+      if (hasMeadow || hasLab) clearFront();
       if (hasWindmill) drawWindmill(0, true);
       if (hasMeadow) drawMeadow(0, true);
+      if (hasLab) drawLab(now, 0, true);
       return;
     }
     const snap = S.snap;
@@ -2660,7 +2728,7 @@
     // tier leve (menos pixels e ritmo ~20–24 fps na ociosidade/morna da gema);
     // volta após ~6 s estáveis. A janela quente/descarga da gema nunca é
     // travada e o moinho sem gema fica fora do tier.
-    if (hasMeadow || hasGem) {
+    if (hasMeadow || hasGem || hasLab) {
       if (lastFxCall > 0) {
         const gap = now - lastFxCall;
         if (gap > 4 && gap < 350) {
@@ -2704,7 +2772,7 @@
     // Voltaica a ~30 fps na ociosidade/carga morna (tier leve 42 ms) e sem
     // trava na janela quente/descarga (gemPace.hot). O tabuleiro e o HUD
     // continuam a cada quadro.
-    if (hasMeadow && !hasGem) {
+    if ((hasMeadow || hasLab) && !hasGem) {
       const pace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
       if (lastPaint > 0 && now - lastPaint < pace) return;
     } else if (hasGem && !gemPace.hot) {
@@ -2721,7 +2789,7 @@
     lastPaint = now;
     cleared = false;
     c.clearRect(0, 0, vw, vh);
-    if (hasMeadow) clearFront();
+    if (hasMeadow || hasLab) clearFront();
 
     // dt limitado: retomar depois de pausa/aba oculta não dá salto nos anéis.
     let dt = lastNow > 0 ? now - lastNow : 16.7;
@@ -2744,6 +2812,7 @@
 
     if (hasMeadow) drawMeadow(dt, false);
     if (hasWindmill) drawWindmill(dt, false);
+    if (hasLab) drawLab(now, dt, false);
     if (!hasGem) return;
 
     const gem = fx.gem;
@@ -2987,6 +3056,1713 @@
     return s;
   }
   // =========================================================================
+  // FX do mapa — Laboratório Abandonado (fx.lab)
+  // O fundo (match-ultrawide/portrait.jpg) é só o EXTERIOR da geleira (neve,
+  // paredões de gelo, fendas, pinheiros, aurora, instalações externas). Todo
+  // o laboratório é desenhado aqui no #mapFx, ANCORADO no retângulo real de
+  // #arena: o salão principal tem exatamente o tamanho do tabuleiro 15×13
+  // (sem sobra) e a ala leste (criogenia, corredor, robótica e porta) fica
+  // ao lado (paisagem) ou acima/abaixo (retrato), com geometria em unidades
+  // do tabuleiro (720×624; 1 casa = 48) vinda de shared/maps.js → fx.lab.
+  //  - sempre animado: aurora/neblina/balizas no exterior, neve leve e
+  //    riscos de vento fora do laboratório, bolhas nas cápsulas, criatura do
+  //    Experimento A, setas/cano do corredor, braço robótico, monitor com
+  //    osciloscópio, engrenagens, núcleo do Projeto Ícaro e faíscas;
+  //  - luzes próprias das salas fechadas + feixes que entram pela porta
+  //    leste (atravessam a arena via #arenaFront) + poça de luz na neve —
+  //    tudo some quando a energia cai / a porta fecha;
+  //  - folhas da porta blindada fechando de cima/baixo conforme doorOpen;
+  //  - véus de escuridão: exterior ~0,52 e interior do laboratório ~0,82
+  //    (a arena fica opaca = 1,0 no recorte de visão de 2 casas);
+  //  - nevasca: véu direcional + riscos/granizo recortados FORA de todo o
+  //    laboratório (salão/arena, corredor, criogenia e robótica ficam
+  //    limpos, sem neve por cima do tabuleiro).
+  // O estado contínuo vem de labLocalState(now): phase, darkness 0..1,
+  // doorOpen 1..0 e blizzard 0..1 (cronograma do servidor interpolado pelo
+  // relógio local entre snapshots de 20 Hz).
+  // =========================================================================
+  const LAB_IDLE_STATE = Object.freeze({ phase: 'idle', darkness: 0, doorOpen: 1, blizzard: 0, arriving: 0 });
+  const LAB_FONT = '"Segoe UI", Arial, sans-serif';
+  const LAB_CRYO_NUMS = ['01', '02', '03', '04', '05', '06'];
+  // Balizas das torres externas pintadas na arte da geleira (px da arte):
+  // [x, y, r, g, b] — usadas só para o pulso de luz animado sobre a arte.
+  const LAB_BEACONS = {
+    wide: { art: [2048, 864], pts: [[246, 132, 255, 110, 104], [1836, 152, 104, 226, 255]] },
+    portrait: { art: [1080, 1920], pts: [[176, 160, 255, 110, 104], [906, 886, 104, 226, 255]] },
+  };
+
+  // Visão do laboratório no quadro: retângulo REAL de #arena (CSS px) +
+  // escala para unidades do tabuleiro (720×624). Devolve null sem medição.
+  // A geometria da ala leste é ADAPTATIVA: o salão (0..bw, 0..bh) continua
+  // exatamente sobre a arena; só a ala (salas, porta, feixes e poça) é
+  // comprimida para caber no espaço livre da tela:
+  //  - paisagem: ala à direita comprimida em X (kx) até a borda da viewport;
+  //  - retrato: corredor/robótica/porta/poça abaixo do salão comprimidos em
+  //    Y (ky) para caberem antes dos controles de toque, e a poça deslocada
+  //    para dentro da largura do tabuleiro (sem corte na borda direita).
+  let labGeoCache = null;
+  function labView(lab) {
+    const portrait = vh > vw;
+    const src = portrait ? lab.portrait : lab.wide;
+    if (!src || typeof src !== 'object') return null;
+    const rect = arenaRectCache || (typeof arenaRect === 'function' ? arenaRect() : null);
+    if (!rect || !(rect.width > 2) || !(rect.height > 2)) return null;
+    const bw = Array.isArray(lab.board) && lab.board[0] > 0 ? lab.board[0] : 720;
+    const bh = Array.isArray(lab.board) && lab.board[1] > 0 ? lab.board[1] : 624;
+    const key = [vw, vh, rect.left, rect.top, rect.width, rect.height, portrait ? 'p' : 'w'].join('|');
+    if (labGeoCache && labGeoCache.key === key && labGeoCache.src === src && labGeoCache.lab === lab) {
+      return labGeoCache.view;
+    }
+    const ux = rect.width / bw, uy = rect.height / bh;
+    const rectRight = rect.left + rect.width;
+    const rectBottom = rect.top + rect.height;
+    const srcRooms = Array.isArray(src.rooms) ? src.rooms : [];
+    const srcDoor = src.door && typeof src.door === 'object' ? src.door : null;
+    const srcPool = src.pool && typeof src.pool === 'object' ? src.pool : null;
+    const srcShafts = Array.isArray(src.shafts) ? src.shafts : [];
+    // Limites da geometria original em unidades do tabuleiro.
+    let maxX = bw + 40, minY = 0, maxY = bh + 20;
+    const touchGeom = (x, y) => {
+      if (Number.isFinite(x)) maxX = Math.max(maxX, x + 8);
+      if (Number.isFinite(y)) { minY = Math.min(minY, y - 8); maxY = Math.max(maxY, y + 8); }
+    };
+    for (let i = 0; i < srcRooms.length; i++) {
+      const r = srcRooms[i].rect;
+      if (!Array.isArray(r)) continue;
+      maxX = Math.max(maxX, r[0] + r[2] + 9);
+      minY = Math.min(minY, r[1] - 9);
+      maxY = Math.max(maxY, r[1] + r[3] + 9);
+    }
+    if (srcDoor) touchGeom(srcDoor.x + srcDoor.w * 0.5 + 48, srcDoor.y + srcDoor.h * 0.5);
+    if (srcPool) { maxX = Math.max(maxX, srcPool.x + srcPool.rx * 1.05 + 4); maxY = Math.max(maxY, srcPool.y + srcPool.ry * 1.05 + 4); }
+    for (let i = 0; i < srcShafts.length; i++) {
+      const pts = srcShafts[i] && srcShafts[i].pts;
+      if (!Array.isArray(pts)) continue;
+      for (let j = 0; j < pts.length; j++) touchGeom(pts[j][0], pts[j][1]);
+    }
+    // Fatores adaptativos (1 = geometria original intocada).
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    let kx = 1, ky = 1;
+    if (!portrait) {
+      const availPx = Math.max(0, vw - rectRight - 2);
+      const needUnits = Math.max(1, maxX - bw);
+      kx = clamp((availPx / ux) / needUnits, 0.4, 1);
+    } else {
+      let availBelowPx = Math.max(20, vh - rectBottom - 10);
+      try {
+        const tc = typeof $ === 'function' ? $('touchControls') : null;
+        if (tc) {
+          const ts = getComputedStyle(tc);
+          if (ts.display !== 'none' && ts.position !== 'absolute') {
+            const tr = tc.getBoundingClientRect();
+            if (tr.height > 0 && tr.top > rectBottom) availBelowPx = Math.min(availBelowPx, tr.top - rectBottom - 6);
+          }
+        }
+      } catch (_) { /* ambiente sem DOM */ }
+      const belowUnits = Math.max(1, maxY - bh);
+      ky = clamp((Math.max(0, availBelowPx) / uy) / belowUnits, 0.32, 1);
+    }
+    const ax = (x) => (x <= bw ? x : bw + (x - bw) * kx);
+    const ay = (y) => (y <= bh ? y : bh + (y - bh) * ky);
+    const clampPoolX = (pool) => {
+      const rx = Number(pool.rx) || 0;
+      const lim = bw - 4 - rx * 1.05;
+      if (Number.isFinite(Number(pool.x)) && lim > 0 && Number(pool.x) > lim) pool.x = lim;
+      return pool;
+    };
+    // No retrato a criogenia original fica ACIMA da arena — exatamente sob a
+    // barra/HUD superior do celular. Quando não há esse espaço, ela é
+    // desenhada ao lado da robótica, abaixo do corredor (mesma altura),
+    // mantendo as três salas visíveis e longe do HUD e dos controles.
+    const rawRoomRect = (id, fallback) => {
+      for (let i = 0; i < srcRooms.length; i++) {
+        if (srcRooms[i] && srcRooms[i].id === id && Array.isArray(srcRooms[i].rect)) return srcRooms[i].rect;
+      }
+      return fallback;
+    };
+    const rawCorr = rawRoomRect('corridor', [0, 644, 600, 88]);
+    const rawRobot = rawRoomRect('robot', [0, 740, 300, 220]);
+    let cryoSide = null;
+    if (portrait && rawRobot[1] >= bh) {
+      const sx = rawRobot[0] + rawRobot[2] + 12;
+      const rightEdge = Math.max(rawCorr[0] + rawCorr[2], rawRobot[0] + rawRobot[2]);
+      const sw = rightEdge - sx;
+      if (sw >= 120) cryoSide = { x: sx, y: rawRobot[1], w: sw, h: rawRobot[3] };
+    }
+    const rooms = srcRooms.map((room) => {
+      const r = Array.isArray(room.rect) ? room.rect : null;
+      if (!r) return room;
+      const out = Object.assign({}, room);
+      if (portrait) {
+        if (room.id === 'cryo' && r[1] < 0 && cryoSide) {
+          const y = ay(cryoSide.y), y2 = ay(cryoSide.y + cryoSide.h);
+          out.rect = [cryoSide.x, y, cryoSide.w, Math.max(0, y2 - y)];
+        } else {
+          const y = ay(r[1]), y2 = r[1] <= bh ? Math.min(r[1] + r[3], bh) : ay(r[1] + r[3]);
+          out.rect = y >= bh || r[1] >= bh ? [r[0], y, r[2], Math.max(0, y2 - y)] : [r[0], r[1], r[2], r[3]];
+        }
+      } else {
+        const x = ax(r[0]), x2 = ax(r[0] + r[2]);
+        out.rect = [x, r[1], Math.max(0, x2 - x), r[3]];
+      }
+      return out;
+    });
+    let door = null;
+    if (srcDoor) {
+      door = Object.assign({}, srcDoor);
+      if (portrait) {
+        door.y = ay(srcDoor.y);
+        door.h = Math.max(10, srcDoor.h * ky);
+      } else {
+        door.x = ax(srcDoor.x);
+        door.w = Math.max(6, srcDoor.w * kx);
+      }
+    }
+    const pool = srcPool ? clampPoolX(Object.assign({}, srcPool)) : null;
+    if (pool) {
+      if (portrait) {
+        pool.y = ay(srcPool.y);
+        pool.ry = Math.max(6, srcPool.ry * ky);
+        // a poça cabe inteira na largura do tabuleiro (já ajustada em clampPoolX)
+      } else {
+        pool.x = ax(srcPool.x);
+        pool.rx = Math.max(8, srcPool.rx * kx);
+        pool.ry = srcPool.ry;
+      }
+    }
+    const shafts = srcShafts.map((sh) => {
+      if (!sh || !Array.isArray(sh.pts)) return sh;
+      const out = Object.assign({}, sh);
+      out.pts = sh.pts.map((pt) => (portrait ? [pt[0], ay(pt[1])] : [ax(pt[0]), pt[1]]));
+      return out;
+    });
+    const g = Object.assign({}, src, { door, pool, shafts, rooms });
+    const view = {
+      lab, g, portrait, rect, bw, bh, ux, uy,
+      ox: rect.left, oy: rect.top, w: rect.width, h: rect.height,
+      art: Array.isArray(src.art) ? src.art : (portrait ? [1080, 1920] : [2048, 864]),
+      rooms, wingKx: kx, wingKy: ky,
+    };
+    labGeoCache = { key, src, lab, view };
+    return view;
+  }
+  function labSx(V, x) { return V.ox + x * V.ux; }
+  function labSy(V, y) { return V.oy + y * V.uy; }
+
+  // Caminho de retângulo arredondado (unidades do contexto atual).
+  function labRR(g, x, y, w, h, r) {
+    const rr = Math.max(0, Math.min(r, Math.abs(w) * 0.5, Math.abs(h) * 0.5));
+    g.beginPath();
+    g.moveTo(x + rr, y);
+    g.lineTo(x + w - rr, y);
+    g.arcTo(x + w, y, x + w, y + rr, rr);
+    g.lineTo(x + w, y + h - rr);
+    g.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+    g.lineTo(x + rr, y + h);
+    g.arcTo(x, y + h, x, y + h - rr, rr);
+    g.lineTo(x, y + rr);
+    g.arcTo(x, y, x + rr, y, rr);
+    g.closePath();
+  }
+
+  function labRoomRect(V, id, fallback) {
+    for (let i = 0; i < V.rooms.length; i++) {
+      const r = V.rooms[i];
+      if (r && r.id === id && Array.isArray(r.rect) && r.rect.length >= 4) return r.rect;
+    }
+    return fallback;
+  }
+
+  // Pegada do laboratório em unidades do tabuleiro (retângulos SEM
+  // sobreposição: salão+moldura, criogenia, corredor+porta, robótica e vão).
+  // Usada para recortar a nevasca FORA do laboratório e para o véu interno.
+  function labFootprint(V) {
+    const f = Math.max(4, Number(V.lab.frame) || 12);
+    const bw = V.bw, bh = V.bh;
+    const hall = [-f, -f, bw + f * 2, bh + f * 2];
+    const cr = labRoomRect(V, 'corridor', V.portrait ? [0, bh + 20, 600, 88] : [bw + 20, 236, 214, 152]);
+    const door = V.g.door || { x: V.portrait ? 600 : bw + 234, y: 312, w: 12, h: 84 };
+    const dx1 = Math.max(cr[0] + cr[2], door.x + door.w * 0.5 + 4);
+    if (V.portrait) {
+      const cy = labRoomRect(V, 'cryo', [0, -188, 720, 168]);
+      const rb = labRoomRect(V, 'robot', [0, 740, 300, 220]);
+      const conn = [220, bh + f, 170, Math.max(0, cr[1] - (bh + f))];
+      return [hall, cy, [cr[0], cr[1], dx1 - cr[0], cr[3]], rb, conn];
+    }
+    const cy = labRoomRect(V, 'cryo', [bw + 20, 0, 214, 228]);
+    const rb = labRoomRect(V, 'robot', [bw + 20, 396, 214, 228]);
+    const hallRight = hall[0] + hall[2];
+    const cy0 = Math.min(cr[1], door.y - door.h * 0.5 - 8);
+    const cy1 = Math.max(cr[1] + cr[3], door.y + door.h * 0.5 + 8);
+    return [hall, cy, [hallRight, cy0, dx1 - hallRight, cy1 - cy0], rb];
+  }
+
+  // Executa `fn` com `c` recortado FORA de toda a pegada do laboratório
+  // (evenodd): a nevasca só passa pelo exterior da geleira.
+  function withLabOut(V, fn) {
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, vw, vh);
+    const rects = labFootprint(V);
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      const x = labSx(V, r[0]), y = labSy(V, r[1]);
+      const w = r[2] * V.ux, h = r[3] * V.uy;
+      if (w > 0 && h > 0) c.rect(x, y, w, h);
+    }
+    c.clip('evenodd');
+    fn();
+    c.restore();
+  }
+  // Posição em tela de uma baliza das torres externas (segue o cover da arte).
+  function labBeaconPos(V, i) {
+    const B = V.portrait ? LAB_BEACONS.portrait : LAB_BEACONS.wide;
+    const pt = B.pts[i];
+    if (!pt) return null;
+    const rc = coverRect(V.portrait ? 9 / 16 : 2048 / 864);
+    const sx = rc.w / B.art[0], sy = rc.h / B.art[1];
+    return {
+      x: rc.x + pt[0] * sx, y: rc.y + pt[1] * sy,
+      rgb: [pt[2], pt[3], pt[4]], k: Math.max(0.6, rc.h / B.art[1]),
+    };
+  }
+
+  // Exterior sempre vivo: aurora fria no terço superior + balizas piscando
+  // nas torres de comunicação (aditivo). Em reduced-motion fica na pose fixa.
+  function drawLabSky(V, t, frozen, storm) {
+    const g = c;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const bands = V.portrait
+      ? [[0.30, 0.055, 0.46, 0.10, 46, 186, 190], [0.72, 0.035, 0.44, 0.085, 76, 132, 228], [0.50, 0.095, 0.40, 0.07, 62, 176, 198]]
+      : [[0.16, 0.10, 0.24, 0.16, 46, 186, 190], [0.50, 0.055, 0.28, 0.14, 76, 132, 228], [0.84, 0.10, 0.22, 0.16, 62, 176, 198]];
+    for (let i = 0; i < bands.length; i++) {
+      const b = bands[i];
+      const drift = frozen ? 0 : Math.sin(t * (0.11 + i * 0.035) + i * 1.7) * 0.045;
+      const cx = (b[0] + drift) * vw;
+      const cy = b[1] * vh + (frozen ? 0 : Math.sin(t * 0.17 + i * 2.1) * vh * 0.012);
+      const rx = b[2] * vw, ry = Math.max(26, b[3] * vh);
+      const a = (0.17 + 0.05 * storm) * (0.84 + 0.16 * (frozen ? 1 : Math.sin(t * 0.23 + i * 1.3)));
+      g.save();
+      g.translate(cx, cy);
+      g.scale(rx / 100, ry / 100);
+      const grad = g.createRadialGradient(0, 0, 0, 0, 0, 100);
+      const col = b[4] + ', ' + b[5] + ', ' + b[6];
+      grad.addColorStop(0, 'rgba(' + col + ', ' + a.toFixed(3) + ')');
+      grad.addColorStop(0.55, 'rgba(' + col + ', ' + (a * 0.42).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(' + col + ', 0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(0, 0, 100, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+    for (let i = 0; i < 2; i++) {
+      const p = labBeaconPos(V, i);
+      if (!p || p.x < -80 || p.x > vw + 80 || p.y < -80 || p.y > vh + 80) continue;
+      const ph = frozen ? 0.6 : 0.5 + 0.5 * Math.sin(t * (1.9 + i * 0.5) + i * 2.2);
+      const a = 0.20 + 0.44 * ph * ph;
+      const r = 44 * p.k * (0.85 + 0.3 * ph);
+      const col = p.rgb[0] + ', ' + p.rgb[1] + ', ' + p.rgb[2];
+      const grad = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+      grad.addColorStop(0, 'rgba(' + col + ', ' + a.toFixed(3) + ')');
+      grad.addColorStop(0.4, 'rgba(' + col + ', ' + (a * 0.4).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(' + col + ', 0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(p.x, p.y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // Bancos de neblina deslizando devagar pelo exterior (source-over suave;
+  // a nevasca aumenta um pouco a opacidade).
+  function drawLabFog(V, t, frozen, storm) {
+    const g = c;
+    g.save();
+    const banks = V.portrait
+      ? [[0.50, 0.84, 0.70, 0.10, 0.022, 0], [0.28, 0.62, 0.52, 0.075, -0.015, 2.1], [0.76, 0.30, 0.50, 0.07, 0.012, 4.0]]
+      : [[0.18, 0.82, 0.34, 0.13, 0.020, 0], [0.74, 0.86, 0.36, 0.12, -0.016, 2.1], [0.46, 0.14, 0.30, 0.10, 0.012, 4.0]];
+    for (let i = 0; i < banks.length; i++) {
+      const b = banks[i];
+      const fx0 = b[0] + (frozen ? 0 : Math.sin(t * b[4] * 2.2 + b[5]) * 0.09);
+      const a = (0.10 + 0.10 * storm) * (0.8 + 0.2 * Math.sin(t * 0.21 + b[5]));
+      const cx = fx0 * vw, cy = b[1] * vh, rx = b[2] * vw, ry = Math.max(30, b[3] * vh);
+      g.save();
+      g.translate(cx, cy);
+      g.scale(rx / 100, ry / 100);
+      const grad = g.createRadialGradient(0, 0, 0, 0, 0, 100);
+      grad.addColorStop(0, 'rgba(176, 210, 234, ' + a.toFixed(3) + ')');
+      grad.addColorStop(0.6, 'rgba(164, 200, 228, ' + (a * 0.45).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(150, 190, 220, 0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(0, 0, 100, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+    g.restore();
+  }
+
+  // Fundação do laboratório na geleira (unidades do tabuleiro): manta escura
+  // com sombra em volta do salão, aro de gelo, lajes da ala/salas e a
+  // passarela metálica em frente à porta leste.
+  function drawLabFoundation(V) {
+    const f = Math.max(4, Number(V.lab.frame) || 12);
+    const g = c;
+    const bw = V.bw, bh = V.bh;
+    g.save();
+    g.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    g.shadowBlur = 26;
+    g.shadowOffsetY = 8;
+    g.fillStyle = 'rgba(10, 22, 36, 0.92)';
+    labRR(g, -f - 12, -f - 12, bw + f * 2 + 24, bh + f * 2 + 24, 22);
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.shadowBlur = 0;
+    g.shadowOffsetY = 0;
+    g.strokeStyle = 'rgba(170, 214, 240, 0.30)';
+    g.lineWidth = 3;
+    labRR(g, -f - 13.5, -f - 13.5, bw + f * 2 + 27, bh + f * 2 + 27, 23);
+    g.stroke();
+    g.strokeStyle = 'rgba(196, 232, 250, 0.16)';
+    g.lineWidth = 1.4;
+    labRR(g, -f - 19, -f - 19, bw + f * 2 + 38, bh + f * 2 + 38, 28);
+    g.stroke();
+    // lajes sob as salas (ala única na paisagem; salas soltas no retrato)
+    const slabs = [];
+    if (V.portrait) {
+      for (let i = 0; i < V.rooms.length; i++) {
+        const r = V.rooms[i].rect;
+        slabs.push([r[0] - 5, r[1] - 5, r[2] + 10, r[3] + 10]);
+      }
+    } else {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < V.rooms.length; i++) {
+        const r = V.rooms[i].rect;
+        x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]);
+        x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3]);
+      }
+      if (x1 > x0) slabs.push([x0 - 7, y0 - 7, x1 - x0 + 14, y1 - y0 + 14]);
+    }
+    for (let i = 0; i < slabs.length; i++) {
+      const s = slabs[i];
+      g.fillStyle = 'rgba(9, 20, 33, 0.92)';
+      g.fillRect(s[0], s[1], s[2], s[3]);
+      g.strokeStyle = 'rgba(150, 192, 220, 0.22)';
+      g.lineWidth = 1.5;
+      g.strokeRect(s[0] + 0.75, s[1] + 0.75, s[2] - 1.5, s[3] - 1.5);
+    }
+    // passarela em frente à porta + rastro na neve até a poça de luz
+    const door = V.g.door;
+    const pool = V.g.pool;
+    if (door) {
+      if (V.portrait) {
+        const px = door.x + door.w * 0.5 + 1, py = door.y - 26;
+        g.fillStyle = 'rgba(30, 50, 68, 0.88)';
+        labRR(g, px, py, 34, 52, 4); g.fill();
+        g.strokeStyle = 'rgba(160, 198, 224, 0.30)'; g.lineWidth = 1.4; g.stroke();
+        g.fillStyle = 'rgba(8, 16, 26, 0.7)';
+        for (let k = 0; k < 4; k++) g.fillRect(px + 5 + k * 7, py + 4, 2.2, 44);
+      } else {
+        const px = door.x + door.w * 0.5 + 1, py = door.y - 32;
+        g.fillStyle = 'rgba(30, 50, 68, 0.88)';
+        labRR(g, px, py, 46, 64, 5); g.fill();
+        g.strokeStyle = 'rgba(160, 198, 224, 0.30)'; g.lineWidth = 1.4; g.stroke();
+        g.fillStyle = 'rgba(8, 16, 26, 0.7)';
+        for (let k = 0; k < 5; k++) g.fillRect(px + 6 + k * 8, py + 5, 2.4, 54);
+      }
+    }
+    if (pool) {
+      g.save();
+      g.strokeStyle = 'rgba(150, 196, 224, 0.5)';
+      g.lineWidth = 2.2;
+      g.setLineDash([7, 6]);
+      g.beginPath();
+      if (V.portrait) {
+        g.moveTo(pool.x - 34, pool.y - 44);
+        g.quadraticCurveTo(pool.x + 4, pool.y - 30, pool.x + 10, pool.y);
+      } else {
+        g.moveTo(pool.x - 40, pool.y - 20);
+        g.quadraticCurveTo(pool.x + 12, pool.y - 12, pool.x + 28, pool.y + 22);
+      }
+      g.stroke();
+      g.restore();
+    }
+    g.restore();
+  }
+  // Moldura do salão principal: aro de aço ao redor do tabuleiro; o vão
+  // interno é EXATAMENTE o retângulo da arena (0,0,bw,bh) — nada de salão
+  // maior que a arena. Rebites, biséis, faixas âmbar e neve no topo do aro.
+  function drawLabHallFrame(V) {
+    const f = Math.max(4, Number(V.lab.frame) || 12);
+    const bw = V.bw, bh = V.bh;
+    const g = c;
+    g.save();
+    g.beginPath();
+    g.rect(-f - 2, -f - 2, bw + f * 2 + 4, bh + f * 2 + 4);
+    g.rect(0, 0, bw, bh);
+    const grad = g.createLinearGradient(0, -f, 0, bh + f);
+    grad.addColorStop(0, '#3a5670');
+    grad.addColorStop(0.12, '#243c54');
+    grad.addColorStop(0.5, '#1b2e44');
+    grad.addColorStop(0.88, '#22384e');
+    grad.addColorStop(1, '#132234');
+    g.fillStyle = grad;
+    g.fill('evenodd');
+    g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(150, 190, 220, 0.55)';
+    g.lineWidth = 1.8;
+    g.strokeRect(-f - 1, -f - 1, bw + f * 2 + 2, bh + f * 2 + 2);
+    g.strokeStyle = 'rgba(6, 12, 20, 0.85)';
+    g.lineWidth = 2.2;
+    g.strokeRect(-0.6, -0.6, bw + 1.2, bh + 1.2);
+    g.strokeStyle = 'rgba(120, 168, 200, 0.35)';
+    g.lineWidth = 1.1;
+    g.strokeRect(1.6, 1.6, bw - 3.2, bh - 3.2);
+    // luz fria refletida na borda interna (canto superior esquerdo)
+    g.strokeStyle = 'rgba(176, 222, 248, 0.30)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(2, bh - 2); g.lineTo(2, 2); g.lineTo(bw - 2, 2);
+    g.stroke();
+    // rebites ao longo do aro
+    g.fillStyle = 'rgba(140, 178, 208, 0.55)';
+    const mid = f * 0.5;
+    for (let x = 24; x < bw; x += 48) {
+      g.beginPath(); g.arc(x, -mid, 1.7, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x, bh + mid, 1.7, 0, Math.PI * 2); g.fill();
+    }
+    for (let y = 24; y < bh; y += 48) {
+      g.beginPath(); g.arc(-mid, y, 1.7, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(bw + mid, y, 1.7, 0, Math.PI * 2); g.fill();
+    }
+    // neve acumulada no topo do aro (borda externa ondulada)
+    g.strokeStyle = 'rgba(214, 238, 252, 0.55)';
+    g.lineWidth = 3.2;
+    g.lineCap = 'round';
+    g.beginPath();
+    for (let x = -f; x <= bw + f; x += 16) {
+      const yy = -f - 2 + Math.sin(x * 0.05) * 1.2 + Math.sin(x * 0.017 + 1.3) * 1.6;
+      if (x === -f) g.moveTo(x, yy); else g.lineTo(x, yy);
+    }
+    g.stroke();
+    // faixas âmbar apagadas nas laterais
+    g.fillStyle = 'rgba(214, 166, 74, 0.55)';
+    for (let y = 30; y < bh - 40; y += 96) {
+      g.fillRect(-f + 2, y, 3, 18);
+      g.fillRect(bw + f - 5, y, 3, 18);
+    }
+    g.restore();
+  }
+
+  // Vão de ligação salão e corredor (aberto sobre a moldura; some dentro do
+  // corredor porque as salas são desenhadas depois).
+  function drawLabConnector(V) {
+    const f = Math.max(4, Number(V.lab.frame) || 12);
+    const g = c;
+    g.save();
+    if (V.portrait) {
+      const cr = labRoomRect(V, 'corridor', [0, 644, 600, 88]);
+      const x0 = 220, x1 = 390, y0 = V.bh, y1 = cr[1];
+      g.fillStyle = '#0d1a28';
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      const gr = g.createLinearGradient(0, y0, 0, y1);
+      gr.addColorStop(0, 'rgba(255, 214, 150, 0.30)');
+      gr.addColorStop(1, 'rgba(255, 214, 150, 0.10)');
+      g.fillStyle = gr;
+      g.fillRect(x0 + 2, y0, x1 - x0 - 4, y1 - y0);
+      g.fillStyle = 'rgba(190, 226, 246, 0.45)';
+      g.fillRect(x0, y0, 3, y1 - y0);
+      g.fillRect(x1 - 3, y0, 3, y1 - y0);
+    } else {
+      // Vão aberto de ponta a ponta na parede leste do salão, na altura do
+      // corredor: a moldura do salão some nesse trecho e o corredor emenda
+      // direto no tabuleiro, sem parede entre os dois.
+      const cr = labRoomRect(V, 'corridor', [740, 236, 214, 152]);
+      const x0 = V.bw - 1, x1 = cr[0];
+      const y0 = cr[1], y1 = cr[1] + cr[3];
+      const w = x1 - x0, h = y1 - y0;
+      const bg = g.createLinearGradient(0, y0, 0, y1);
+      bg.addColorStop(0, '#1c2836');
+      bg.addColorStop(1, '#232d38');
+      g.fillStyle = bg;
+      g.fillRect(x0, y0, w, h);
+      // piso metálico do corredor continua para dentro do vão
+      const floorY = y0 + h * 0.66;
+      g.fillStyle = 'rgba(44, 52, 60, 0.75)';
+      g.fillRect(x0, floorY, w, y1 - floorY);
+      g.fillStyle = 'rgba(255, 214, 150, 0.20)';
+      g.fillRect(x0, floorY, w, 1.4);
+      g.strokeStyle = 'rgba(10, 16, 24, 0.55)';
+      g.lineWidth = 1.1;
+      for (let x = x0 + 10; x < x1 + 8; x += 26) {
+        g.beginPath(); g.moveTo(x, floorY + 2); g.lineTo(x - 7, y1 - 1); g.stroke();
+      }
+      // cano do teto do corredor atravessa o vão
+      const py = y0 + 10;
+      g.strokeStyle = 'rgba(104, 138, 164, 0.85)';
+      g.lineWidth = 3.2;
+      g.beginPath(); g.moveTo(x0, py); g.lineTo(x1, py); g.stroke();
+      g.strokeStyle = 'rgba(180, 214, 236, 0.35)';
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x0, py - 1); g.lineTo(x1, py - 1); g.stroke();
+      // contorno do vão (topo/base) emendando na moldura do corredor
+      g.strokeStyle = 'rgba(4, 10, 18, 0.7)';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(x0, y0); g.lineTo(x1, y0);
+      g.moveTo(x0, y1); g.lineTo(x1, y1);
+      g.stroke();
+      g.strokeStyle = 'rgba(255, 214, 150, 0.45)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(x0, y0 + 2); g.lineTo(x1, y0 + 2);
+      g.moveTo(x0, y1 - 2); g.lineTo(x1, y1 - 2);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // Casca de sala (parede de fundo em gradiente + moldura interna).
+  function labRoomShell(g, x, y, w, h, top, bottom, edge) {
+    g.save();
+    const gr = g.createLinearGradient(0, y, 0, y + h);
+    gr.addColorStop(0, top);
+    gr.addColorStop(1, bottom);
+    g.fillStyle = gr;
+    labRR(g, x, y, w, h, 5);
+    g.fill();
+    g.strokeStyle = 'rgba(4, 10, 18, 0.7)';
+    g.lineWidth = 1.6;
+    g.stroke();
+    g.strokeStyle = edge || 'rgba(150, 196, 224, 0.42)';
+    g.lineWidth = 1.5;
+    labRR(g, x + 2, y + 2, w - 4, h - 4, 4);
+    g.stroke();
+    g.restore();
+  }
+
+  // Cápsula criogênica vertical (x,y = canto sup. esq.; w×h = casulo).
+  // `idx` 0..5; a cápsula 03 (idx 2) está ABERTA: casulo escuro, vidro
+  // estilhaçado, névoa fria e luz âmbar, sem clone e sem bolhas.
+  function drawLabCapsule(g, x, y, w, h, idx, t, frozen, light) {
+    const open = idx === 2;
+    const cx = x + w * 0.5;
+    const capH = Math.max(3.4, h * 0.11);
+    const gy0 = y + capH, gy1 = y + h - capH;
+    const r = w * 0.5;
+    const puls = frozen ? 0.85 : 0.78 + 0.22 * Math.sin(t * (1.3 + idx * 0.21) + idx * 1.37);
+    g.save();
+    if (!open) {
+      // halo da cápsula (aditivo)
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const hcy = (gy0 + gy1) * 0.5;
+      const hg = g.createRadialGradient(cx, hcy, 0, cx, hcy, Math.max(w, h) * 0.62);
+      hg.addColorStop(0, 'rgba(84, 214, 246, ' + (0.30 * puls).toFixed(3) + ')');
+      hg.addColorStop(1, 'rgba(84, 214, 246, 0)');
+      g.fillStyle = hg;
+      g.beginPath();
+      g.arc(cx, hcy, Math.max(w, h) * 0.62, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+      // vidro
+      const vg = g.createLinearGradient(x, 0, x + w, 0);
+      vg.addColorStop(0, 'rgba(22, 78, 106, 0.95)');
+      vg.addColorStop(0.35, 'rgba(74, 176, 212, 0.92)');
+      vg.addColorStop(0.62, 'rgba(120, 214, 240, 0.90)');
+      vg.addColorStop(1, 'rgba(20, 68, 96, 0.95)');
+      g.fillStyle = vg;
+      labRR(g, x, gy0, w, gy1 - gy0, r * 0.72);
+      g.fill();
+      // clone adormecido (silhueta)
+      const py = gy0 + (gy1 - gy0) * 0.52;
+      g.fillStyle = 'rgba(8, 40, 62, 0.62)';
+      g.beginPath();
+      g.ellipse(cx, py + w * 0.28, w * 0.24, w * 0.30, 0, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.arc(cx, py - w * 0.10, w * 0.15, 0, Math.PI * 2);
+      g.fill();
+      // bolhas subindo
+      if (!frozen) {
+        const nb = light ? 2 : 3;
+        g.fillStyle = 'rgba(214, 246, 255, 0.72)';
+        for (let b = 0; b < nb; b++) {
+          const sp = 0.34 + ((idx * 7 + b * 3) % 5) * 0.055;
+          const ph = ((t * sp + idx * 0.37 + b * 0.41) % 1);
+          const bx = cx + Math.sin(ph * 6.28 + idx + b) * w * 0.17;
+          const by = gy1 - 3 - ph * (gy1 - gy0 - 6);
+          g.beginPath();
+          g.arc(bx, by, Math.max(0.8, w * (0.045 + b * 0.012)), 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      // reflexo vertical do vidro
+      g.fillStyle = 'rgba(236, 252, 255, 0.34)';
+      labRR(g, x + w * 0.16, gy0 + 4, Math.max(1.2, w * 0.10), (gy1 - gy0) * 0.52, w * 0.05);
+      g.fill();
+    } else {
+      // cápsula 03 aberta: casulo vazio/escuro com cacos de vidro e névoa
+      g.fillStyle = 'rgba(5, 14, 24, 0.96)';
+      labRR(g, x, gy0, w, gy1 - gy0, r * 0.72);
+      g.fill();
+      g.strokeStyle = 'rgba(150, 200, 228, 0.45)';
+      g.lineWidth = 1.3;
+      g.stroke();
+      g.fillStyle = 'rgba(130, 204, 236, 0.55)';
+      const sh = Math.max(3.5, w * 0.2);
+      g.beginPath();
+      g.moveTo(x + 1, gy0 + r * 0.5); g.lineTo(x + 1 + sh, gy0 + sh * 0.8); g.lineTo(x + 1.5, gy0 + r + sh); g.closePath(); g.fill();
+      g.beginPath();
+      g.moveTo(x + w - 1, gy1 - r - sh); g.lineTo(x + w - 1 - sh, gy1 - sh * 0.8); g.lineTo(x + w - 1, gy1 - r * 0.5); g.closePath(); g.fill();
+      g.beginPath();
+      g.moveTo(x + w * 0.3, gy0 + 1); g.lineTo(x + w * 0.62, gy0 + 1); g.lineTo(x + w * 0.45, gy0 + sh); g.closePath(); g.fill();
+      if (!frozen) {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        const nm = light ? 1 : 2;
+        for (let m = 0; m < nm; m++) {
+          const ph = ((t * 0.22 + m * 0.5) % 1);
+          const my = gy1 - ph * (gy1 - gy0) * 0.9;
+          g.fillStyle = 'rgba(190, 230, 250, ' + (0.16 * (1 - ph) * (0.6 + 0.4 * Math.sin(ph * 9))).toFixed(3) + ')';
+          g.beginPath();
+          g.ellipse(cx + Math.sin(ph * 5 + m) * w * 0.18, my, w * 0.42 * (0.6 + ph), Math.max(1.4, h * 0.05), 0, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+      }
+    }
+    // tampas metálicas (topo e base)
+    const capGrad = g.createLinearGradient(x, 0, x + w, 0);
+    capGrad.addColorStop(0, '#31465c'); capGrad.addColorStop(0.5, '#6c8ba4'); capGrad.addColorStop(1, '#24384c');
+    g.fillStyle = capGrad;
+    labRR(g, x - 1.5, y, w + 3, capH, Math.min(2.4, capH * 0.5)); g.fill();
+    labRR(g, x - 1.5, y + h - capH, w + 3, capH, Math.min(2.4, capH * 0.5)); g.fill();
+    // luz de status na tampa (pisca devagar; âmbar na 03)
+    const on = open
+      ? (frozen ? 0.85 : 0.45 + 0.55 * Math.abs(Math.sin(t * 2.2 + idx)))
+      : (frozen ? 0.9 : 0.55 + 0.45 * Math.sin(t * 1.4 + idx * 1.1));
+    g.fillStyle = open ? 'rgba(255, 176, 72, ' + on.toFixed(3) + ')' : 'rgba(120, 232, 255, ' + on.toFixed(3) + ')';
+    g.beginPath();
+    g.arc(cx, y + capH * 0.5, Math.max(1.1, capH * 0.26), 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  // Tanque do Experimento A (criatura pulsante no fluido esverdeado, com
+  // tentáculos ondulando e bolhas). `tall` = tanque vertical (retrato).
+  function drawLabExpA(g, x, y, w, h, t, frozen, light, tall) {
+    const cx = x + w * 0.5, cy = y + h * 0.5;
+    const rad = Math.min(6, h * 0.3);
+    g.save();
+    const bg = g.createLinearGradient(0, y, 0, y + h);
+    bg.addColorStop(0, 'rgba(10, 38, 40, 0.96)');
+    bg.addColorStop(1, 'rgba(14, 58, 52, 0.96)');
+    g.fillStyle = bg;
+    labRR(g, x, y, w, h, rad); g.fill();
+    g.save();
+    labRR(g, x + 1, y + 1, w - 2, h - 2, Math.max(1, rad - 1)); g.clip();
+    const fluidY = y + h * 0.24;
+    const fl = g.createLinearGradient(0, fluidY, 0, y + h);
+    fl.addColorStop(0, 'rgba(52, 184, 152, 0.62)');
+    fl.addColorStop(1, 'rgba(16, 92, 84, 0.78)');
+    g.fillStyle = fl;
+    g.fillRect(x, fluidY, w, h);
+    if (!frozen) {
+      g.fillStyle = 'rgba(150, 240, 214, 0.25)';
+      g.fillRect(x, fluidY + Math.sin(t * 2.1) * 2.2, w, 2);
+    }
+    // criatura (Experimento A): massa pulsante com tentáculos
+    const bx = cx, by = cy + h * 0.08;
+    const pr = Math.min(w, h) * 0.22 * (frozen ? 1 : 1 + 0.07 * Math.sin(t * 1.6));
+    g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      const a = (frozen ? 0 : Math.sin(t * 1.1 + k * 2.1) * 0.35) + (k - 1) * 0.75 + Math.PI * 0.5;
+      const tx = bx + Math.cos(a) * pr * 2.0, ty = by + Math.sin(a) * pr * 2.0 + h * 0.10;
+      g.strokeStyle = 'rgba(32, 128, 104, 0.85)';
+      g.lineWidth = Math.max(1.8, pr * 0.42);
+      g.beginPath();
+      g.moveTo(bx, by);
+      g.quadraticCurveTo((bx + tx) * 0.5 + Math.sin(t * 1.7 + k) * 4, (by + ty) * 0.5, tx, ty);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(70, 216, 168, 0.88)';
+    g.beginPath(); g.ellipse(bx, by, pr * 1.25, pr * 0.95, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(18, 86, 72, 0.9)';
+    g.beginPath(); g.ellipse(bx - pr * 0.25, by + pr * 0.1, pr * 0.5, pr * 0.42, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(190, 255, 230, 0.9)';
+    g.beginPath(); g.arc(bx - pr * 0.42, by - pr * 0.05, Math.max(0.8, pr * 0.14), 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(bx + pr * 0.16, by - pr * 0.1, Math.max(0.8, pr * 0.14), 0, Math.PI * 2); g.fill();
+    // bolhas subindo
+    if (!frozen) {
+      const nb = light ? 3 : 5;
+      g.fillStyle = 'rgba(198, 250, 234, 0.75)';
+      for (let b = 0; b < nb; b++) {
+        const ph = (t * (0.42 + b * 0.07) + b * 0.29) % 1;
+        const px = x + w * (0.14 + 0.72 * rand01(b * 3.7 + 1.1)) + Math.sin(ph * 6.3 + b) * 3;
+        const pyy = y + h - 3 - ph * (h - 8);
+        g.beginPath();
+        g.arc(px, pyy, Math.max(0.8, h * 0.028 + (b % 2) * 0.7), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // reflexo do vidro
+    g.fillStyle = 'rgba(220, 250, 244, 0.16)';
+    labRR(g, x + w * 0.08, y + 4, Math.max(1.8, w * 0.08), h * 0.55, 2); g.fill();
+    g.restore();
+    // moldura do tanque
+    g.strokeStyle = 'rgba(112, 230, 196, 0.66)';
+    g.lineWidth = 1.6;
+    labRR(g, x + 0.8, y + 0.8, w - 1.6, h - 1.6, Math.max(1, rad - 0.4)); g.stroke();
+    // placa com o nome
+    const lh = Math.max(8.5, h * 0.2);
+    g.fillStyle = 'rgba(8, 20, 24, 0.86)';
+    labRR(g, x + w * 0.16, y + h * 0.72, w * 0.68, lh, 2.5); g.fill();
+    g.fillStyle = '#9ff0d2';
+    g.font = 'bold ' + (tall ? 9.5 : 8) + 'px ' + LAB_FONT;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(tall ? 'EXPERIMENTO A' : 'EXP. A', cx, y + h * 0.72 + lh * 0.5 + 0.5);
+    g.restore();
+  }
+
+  // Sala de criogenia (04): 6 cápsulas numeradas 01–06 (03 aberta) + o
+  // tanque do Experimento A. Horizontal no retrato (6 em fileira + tanque à
+  // esquerda); vertical na paisagem (2 colunas × 3 fileiras + tanque na base).
+  function drawLabCryo(rect, t, frozen, light) {
+    const g = c;
+    const rx = rect[0], ry = rect[1], rw = rect[2], rh = rect[3];
+    const horiz = rw / rh > 2.2;
+    labRoomShell(g, rx, ry, rw, rh, '#0b2233', '#0f3347', 'rgba(104, 212, 244, 0.50)');
+    g.save();
+    g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+    const floorH = horiz ? rh * 0.20 : rh * 0.15;
+    g.fillStyle = 'rgba(20, 74, 98, 0.55)';
+    g.fillRect(rx, ry + rh - floorH, rw, floorH);
+    g.fillStyle = 'rgba(120, 220, 248, 0.22)';
+    g.fillRect(rx, ry + rh - floorH, rw, 1.2);
+    g.strokeStyle = 'rgba(110, 196, 226, 0.10)';
+    g.lineWidth = 1;
+    for (let x = rx + 26; x < rx + rw - 6; x += 34) {
+      g.beginPath(); g.moveTo(x, ry + 2); g.lineTo(x, ry + rh - floorH); g.stroke();
+    }
+    // cano de refrigeração no topo
+    g.strokeStyle = 'rgba(116, 160, 190, 0.55)';
+    g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(rx + 4, ry + 5.5); g.lineTo(rx + rw - 4, ry + 5.5); g.stroke();
+    g.strokeStyle = 'rgba(188, 226, 246, 0.32)';
+    g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(rx + 4, ry + 4.4); g.lineTo(rx + rw - 4, ry + 4.4); g.stroke();
+    if (horiz) {
+      const tankW = Math.min(136, rw * 0.19);
+      const areaX = rx + tankW + 10;
+      const areaW = rw - tankW - 16;
+      const slot = areaW / 6;
+      const capW = Math.max(12, slot * 0.62);
+      const capH = Math.max(26, rh * 0.62);
+      const capY = ry + Math.max(24, rh * 0.17);
+      for (let i = 0; i < 6; i++) {
+        const cxSlot = areaX + slot * (i + 0.5);
+        drawLabCapsule(g, cxSlot - capW * 0.5, capY, capW, capH, i, t, frozen, light);
+        const open = i === 2;
+        const pw = Math.max(20, slot * 0.36), phh = 13;
+        g.fillStyle = open ? 'rgba(24, 18, 10, 0.88)' : 'rgba(8, 26, 40, 0.86)';
+        labRR(g, cxSlot - pw * 0.5, capY + capH + 5, pw, phh, 2.2); g.fill();
+        g.strokeStyle = open ? 'rgba(255, 186, 84, 0.8)' : 'rgba(120, 224, 250, 0.55)';
+        g.lineWidth = 1;
+        g.stroke();
+        g.fillStyle = open ? '#ffc46a' : '#a8e6fa';
+        g.font = 'bold 9px ' + LAB_FONT;
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(LAB_CRYO_NUMS[i], cxSlot, capY + capH + 5 + phh * 0.5 + 0.5);
+      }
+      drawLabExpA(g, rx + 10, ry + 26, tankW - 16, rh - 52, t, frozen, light, true);
+      g.fillStyle = 'rgba(164, 232, 252, 0.92)';
+      g.font = 'bold 11px ' + LAB_FONT;
+      g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText('04 CRIOGENIA', rx + 10, ry + 6);
+    } else {
+      g.fillStyle = 'rgba(164, 232, 252, 0.92)';
+      g.font = 'bold 10px ' + LAB_FONT;
+      g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText('04 CRIOGENIA', rx + 8, ry + 10);
+      const baseH = rh * 0.19;
+      const gridY = ry + 28;
+      const gridH = rh - 28 - baseH - 4;
+      const cellH = gridH / 3;
+      const colW = (rw - 10) / 2;
+      const capW = Math.min(20, colW * 0.34);
+      const capH = Math.max(18, cellH * 0.74);
+      for (let r = 0; r < 3; r++) {
+        for (let col = 0; col < 2; col++) {
+          const idx = r * 2 + col;
+          const sx = rx + 5 + col * colW;
+          const sy = gridY + r * cellH;
+          const capX = sx + 5;
+          drawLabCapsule(g, capX, sy + 1, capW, capH, idx, t, frozen, light);
+          const open = idx === 2;
+          g.textAlign = 'left'; g.textBaseline = 'middle';
+          g.fillStyle = open ? '#ffc46a' : '#a8e6fa';
+          g.font = 'bold 9px ' + LAB_FONT;
+          g.fillText(LAB_CRYO_NUMS[idx], capX + capW + 6, sy + capH * 0.34);
+          g.fillStyle = open ? 'rgba(255, 196, 106, 0.85)' : 'rgba(150, 204, 228, 0.62)';
+          g.font = 'bold 6.5px ' + LAB_FONT;
+          g.fillText(open ? 'ABERTA' : 'CRYO', capX + capW + 6, sy + capH * 0.62);
+        }
+      }
+      drawLabExpA(g, rx + 8, ry + rh - baseH + 4, rw - 16, baseH - 9, t, frozen, light, false);
+    }
+    g.restore();
+  }
+
+  function drawLabCrate(g, x, y, w, h) {
+    g.save();
+    const gr = g.createLinearGradient(x, y, x, y + h);
+    gr.addColorStop(0, '#3e5368'); gr.addColorStop(1, '#22344a');
+    g.fillStyle = gr;
+    labRR(g, x, y, w, h, 2); g.fill();
+    g.strokeStyle = 'rgba(12, 22, 34, 0.9)'; g.lineWidth = 1.4; g.stroke();
+    g.strokeStyle = 'rgba(126, 166, 196, 0.55)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(x + 2, y + h * 0.5); g.lineTo(x + w - 2, y + h * 0.5); g.stroke();
+    g.beginPath(); g.moveTo(x + w * 0.28, y + 1); g.lineTo(x + w * 0.28, y + h - 1); g.stroke();
+    g.beginPath(); g.moveTo(x + w * 0.72, y + 1); g.lineTo(x + w * 0.72, y + h - 1); g.stroke();
+    g.fillStyle = 'rgba(226, 176, 62, 0.72)';
+    g.fillRect(x + w * 0.38, y + h * 0.2, w * 0.24, h * 0.16);
+    g.restore();
+  }
+
+  function drawLabBarrel(g, cx, baseY, r, h) {
+    g.save();
+    const gr = g.createLinearGradient(cx - r, 0, cx + r, 0);
+    gr.addColorStop(0, '#263c52'); gr.addColorStop(0.45, '#587a98'); gr.addColorStop(1, '#1c2c40');
+    g.fillStyle = gr;
+    labRR(g, cx - r, baseY - h, r * 2, h, r * 0.42); g.fill();
+    g.strokeStyle = 'rgba(10, 18, 28, 0.9)'; g.lineWidth = 1.3; g.stroke();
+    g.fillStyle = 'rgba(10, 18, 28, 0.7)';
+    g.fillRect(cx - r + 1, baseY - h * 0.68, r * 2 - 2, 1.6);
+    g.fillRect(cx - r + 1, baseY - h * 0.28, r * 2 - 2, 1.6);
+    g.fillStyle = 'rgba(230, 180, 70, 0.8)';
+    g.fillRect(cx - r * 0.45, baseY - h * 0.5, r * 0.9, h * 0.2);
+    g.restore();
+  }
+
+  // Corredor de acesso (02): piso metálico, cano com fluxo animado, setas
+  // que correm para a direita (em direção à porta) e caixotes no início.
+  function drawLabCorridor(rect, t, frozen, powerK) {
+    const g = c;
+    const rx = rect[0], ry = rect[1], rw = rect[2], rh = rect[3];
+    labRoomShell(g, rx, ry, rw, rh, '#1c2836', '#232d38', 'rgba(255, 214, 150, 0.45)');
+    g.save();
+    g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+    const floorY = ry + rh * 0.66;
+    g.fillStyle = 'rgba(44, 52, 60, 0.75)';
+    g.fillRect(rx, floorY, rw, rh - (floorY - ry));
+    g.fillStyle = 'rgba(255, 214, 150, 0.20)';
+    g.fillRect(rx, floorY, rw, 1.4);
+    g.strokeStyle = 'rgba(10, 16, 24, 0.55)';
+    g.lineWidth = 1.1;
+    for (let x = rx + 18; x < rx + rw - 6; x += 26) {
+      g.beginPath(); g.moveTo(x, floorY + 2); g.lineTo(x - 7, ry + rh - 1); g.stroke();
+    }
+    // cano no teto + fluxo animado + juntas
+    const py = ry + 10;
+    g.strokeStyle = 'rgba(104, 138, 164, 0.85)';
+    g.lineWidth = 3.2;
+    g.beginPath(); g.moveTo(rx + 4, py); g.lineTo(rx + rw - 4, py); g.stroke();
+    g.strokeStyle = 'rgba(180, 214, 236, 0.35)';
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(rx + 4, py - 1); g.lineTo(rx + rw - 4, py - 1); g.stroke();
+    g.fillStyle = 'rgba(255, 226, 170, 0.75)';
+    const flowSpan = 46;
+    const flowOff = frozen ? 0 : (t * 26) % flowSpan;
+    for (let x = rx + flowOff; x < rx + rw - 6; x += flowSpan) {
+      const sx = Math.max(rx + 4, x);
+      const sw = Math.min(12, rx + rw - 4 - sx);
+      if (sw > 1) g.fillRect(sx, py - 1.7, sw, 3.4);
+    }
+    g.fillStyle = 'rgba(22, 34, 48, 0.9)';
+    for (let x = rx + 22; x < rx + rw - 8; x += 48) g.fillRect(x, py - 3, 3, 6);
+    // setas de fluxo no piso (correm para a direita, em direção à porta)
+    const ay = ry + rh * 0.80;
+    const span = 32;
+    const off = frozen ? 0 : (t * 22) % span;
+    for (let ax = rx + 8 + off; ax < rx + rw - 14; ax += span) {
+      const near = Math.max(0, 1 - Math.max(0, (rx + rw) - ax) / 46);
+      const pulse = frozen ? 0.8 : 0.55 + 0.45 * Math.sin(t * 3.1 - ax * 0.18);
+      const a = Math.min(1, (0.28 + 0.55 * near + 0.3 * pulse * near) * (0.25 + 0.75 * powerK));
+      g.strokeStyle = 'rgba(255, 208, 128, ' + a.toFixed(3) + ')';
+      g.lineWidth = 2.4;
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(ax, ay - 5); g.lineTo(ax + 6, ay); g.lineTo(ax, ay + 5);
+      g.stroke();
+    }
+    // caixotes e tambor no início do corredor
+    const k = Math.min(1, rh / 120);
+    const baseY = ry + rh - 8 * k;
+    drawLabCrate(g, rx + 8, baseY - 22 * k, 24 * k, 22 * k);
+    drawLabCrate(g, rx + 13, baseY - 36 * k, 17 * k, 14 * k);
+    drawLabBarrel(g, rx + 43 * k + 4, baseY, 8.5 * k, 22 * k);
+    // faixa de perigo junto à porta
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = i % 2 ? 'rgba(24, 30, 38, 0.9)' : 'rgba(226, 176, 62, 0.82)';
+      const sx = rx + rw - 16 - (4 - i) * 3.2;
+      g.beginPath();
+      g.moveTo(sx, ry + rh - 9); g.lineTo(sx + 3.2, ry + rh - 9); g.lineTo(sx + 7.5, ry + rh - 1); g.lineTo(sx + 4.3, ry + rh - 1); g.closePath(); g.fill();
+    }
+    // rótulo
+    g.fillStyle = 'rgba(255, 222, 168, 0.92)';
+    g.font = 'bold ' + (rw >= 400 ? 13 : 10) + 'px ' + LAB_FONT;
+    g.textAlign = 'left'; g.textBaseline = 'top';
+    g.fillText('02 CORREDOR DE ACESSO', rx + 8, ry + 16);
+    g.restore();
+  }
+  // Engrenagem simples (dentes em retângulos girados + aro + cubo).
+  function drawLabGear(g, cx, cy, r, teeth, ang, col, hi) {
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(ang);
+    g.fillStyle = col;
+    g.strokeStyle = hi;
+    g.lineWidth = 1;
+    for (let i = 0; i < teeth; i++) {
+      g.save();
+      g.rotate((i / teeth) * Math.PI * 2);
+      g.fillRect(r * 0.86, -r * 0.17, r * 0.28, r * 0.34);
+      g.restore();
+    }
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(8, 16, 26, 0.85)';
+    g.beginPath(); g.arc(0, 0, r * 0.36, 0, Math.PI * 2); g.fill();
+    g.fillStyle = hi;
+    g.beginPath(); g.arc(0, 0, r * 0.15, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  // Braço robótico articulado (ombro → cotovelo → punho → garras), com
+  // juntas metálicas e LED âmbar no punho. `t` = 0 congela a pose.
+  function drawLabArm(g, t, frozen) {
+    const sw = frozen ? 0 : Math.sin(t * 0.8);
+    const a1 = -1.22 + 0.26 * sw;
+    const a2 = 0.95 + 0.34 * (frozen ? 0 : Math.sin(t * 0.8 + 1.05));
+    const sx = 45, sy = 124;
+    const ex = sx + Math.cos(a1) * 32, ey = sy + Math.sin(a1) * 32;
+    const a3 = a1 + a2;
+    const wx = ex + Math.cos(a3) * 28, wy = ey + Math.sin(a3) * 28;
+    g.save();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    // pedestal
+    g.fillStyle = '#263c52';
+    labRR(g, 28, 138, 34, 12, 3); g.fill();
+    g.fillStyle = '#3d5872';
+    labRR(g, 35, 129, 20, 10, 2.5); g.fill();
+    g.strokeStyle = 'rgba(10, 18, 28, 0.85)';
+    g.lineWidth = 1.3;
+    g.stroke();
+    // braços (contorno escuro + corpo aço + brilho)
+    const seg = (x0, y0, x1, y1, w) => {
+      g.strokeStyle = 'rgba(9, 16, 24, 0.95)'; g.lineWidth = w + 2.4;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      g.strokeStyle = '#7d98ae'; g.lineWidth = w;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      g.strokeStyle = 'rgba(206, 226, 240, 0.55)'; g.lineWidth = Math.max(1, w * 0.24);
+      g.beginPath(); g.moveTo(x0 - 1, y0 - 1); g.lineTo(x1 - 1, y1 - 1); g.stroke();
+    };
+    seg(sx, sy, ex, ey, 6.6);
+    seg(ex, ey, wx, wy, 5.4);
+    // juntas
+    const joint = (x, y, r) => {
+      g.fillStyle = '#122234'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#a8c2d6'; g.beginPath(); g.arc(x, y, r * 0.62, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1c3044'; g.beginPath(); g.arc(x, y, r * 0.24, 0, Math.PI * 2); g.fill();
+    };
+    joint(sx, sy, 6.4);
+    joint(ex, ey, 5.2);
+    joint(wx, wy, 4.2);
+    // garras (duas pinças abertas/fechando devagar)
+    const grip = 0.38 + (frozen ? 0 : 0.12 * Math.sin(t * 1.9));
+    for (let side = -1; side <= 1; side += 2) {
+      const ga = a3 + side * grip;
+      g.strokeStyle = 'rgba(9, 16, 24, 0.95)'; g.lineWidth = 4.2;
+      g.beginPath(); g.moveTo(wx + Math.cos(a3) * 2, wy + Math.sin(a3) * 2); g.lineTo(wx + Math.cos(ga) * 12, wy + Math.sin(ga) * 12); g.stroke();
+      g.strokeStyle = '#c4d8e8'; g.lineWidth = 2.2;
+      g.beginPath(); g.moveTo(wx + Math.cos(a3) * 2, wy + Math.sin(a3) * 2); g.lineTo(wx + Math.cos(ga) * 12, wy + Math.sin(ga) * 12); g.stroke();
+    }
+    // LED âmbar no punho
+    const led = frozen ? 0.8 : 0.45 + 0.55 * Math.abs(Math.sin(t * 2.6));
+    g.fillStyle = 'rgba(255, 190, 90, ' + led.toFixed(3) + ')';
+    g.beginPath(); g.arc(wx, wy, 2.1, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  // Projeto Ícaro (androide incompleto na bancada): torso com cavidade e
+  // núcleo pulsante, encaixe vazio do braço direito com fios, metade da
+  // cabeça e olho âmbar piscando.
+  function drawLabIcaro(g, t, frozen) {
+    const pulse = frozen ? 0.7 : 0.5 + 0.5 * Math.sin(t * 2.4);
+    g.save();
+    // suporte/bancada
+    g.fillStyle = '#2a3a4a';
+    labRR(g, 106, 148, 46, 10, 2.5); g.fill();
+    g.strokeStyle = 'rgba(226, 176, 62, 0.75)'; g.lineWidth = 1.4; g.stroke();
+    g.fillStyle = '#1a2836';
+    g.fillRect(126, 124, 8, 24);
+    // braço esquerdo (único montado)
+    g.strokeStyle = 'rgba(9, 16, 24, 0.95)'; g.lineWidth = 8;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(112, 116); g.lineTo(103, 132); g.lineTo(106, 146); g.stroke();
+    g.strokeStyle = '#6e8aa2'; g.lineWidth = 5.4;
+    g.beginPath(); g.moveTo(112, 116); g.lineTo(103, 132); g.lineTo(106, 146); g.stroke();
+    g.fillStyle = '#8aa6bc'; g.beginPath(); g.arc(112, 115, 5.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#122234'; g.beginPath(); g.arc(112, 115, 2.2, 0, Math.PI * 2); g.fill();
+    // torso (placa de peito)
+    const tg = g.createLinearGradient(108, 110, 148, 148);
+    tg.addColorStop(0, '#86a2b8'); tg.addColorStop(0.5, '#55728a'); tg.addColorStop(1, '#2c455c');
+    g.fillStyle = tg;
+    g.beginPath();
+    g.moveTo(112, 110); g.lineTo(144, 110); g.lineTo(148, 126); g.lineTo(140, 146); g.lineTo(116, 146); g.lineTo(108, 126);
+    g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(9, 16, 24, 0.95)'; g.lineWidth = 1.6; g.stroke();
+    // frisos do peito
+    g.strokeStyle = 'rgba(20, 36, 52, 0.65)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(114, 118); g.lineTo(126, 118); g.stroke();
+    g.beginPath(); g.moveTo(132, 118); g.lineTo(143, 118); g.stroke();
+    // encaixe vazio do braço direito + fios pendurados
+    g.fillStyle = '#0b1622';
+    g.beginPath(); g.arc(146, 116, 6, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(226, 176, 62, 0.85)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(148, 118); g.quadraticCurveTo(158, 126, 154, 138); g.stroke();
+    g.strokeStyle = 'rgba(110, 206, 236, 0.8)';
+    g.beginPath(); g.moveTo(150, 114); g.quadraticCurveTo(160, 118, 158, 130); g.stroke();
+    // cavidade do peito + núcleo pulsante do Projeto Ícaro
+    g.fillStyle = '#07111c';
+    g.beginPath(); g.ellipse(128, 128, 9, 11, 0, 0, Math.PI * 2); g.fill();
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const cr = 16 + pulse * 5;
+    const cg = g.createRadialGradient(128, 128, 0, 128, 128, cr);
+    cg.addColorStop(0, 'rgba(120, 232, 255, ' + (0.55 + 0.35 * pulse).toFixed(3) + ')');
+    cg.addColorStop(1, 'rgba(120, 232, 255, 0)');
+    g.fillStyle = cg;
+    g.beginPath(); g.arc(128, 128, cr, 0, Math.PI * 2); g.fill();
+    g.restore();
+    g.fillStyle = mixRgb([120, 232, 255], [255, 214, 120], pulse * 0.65);
+    g.beginPath(); g.arc(128, 128, 4.4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    g.beginPath(); g.arc(127, 127, 1.4, 0, Math.PI * 2); g.fill();
+    // anéis do núcleo girando/contraindo
+    g.strokeStyle = 'rgba(150, 236, 255, 0.8)';
+    g.lineWidth = 1.1;
+    for (let k = 0; k < 3; k++) {
+      const rr = 7 + k * 1.8 + (frozen ? 0 : Math.sin(t * 2.2 + k * 1.7) * 1.3);
+      const a0 = (frozen ? 0 : t * (1.1 + k * 0.35)) + k * 2.1;
+      g.beginPath(); g.arc(128, 128, rr, a0, a0 + 1.15); g.stroke();
+    }
+    // pescoço + metade da cabeça (tampa) e olho âmbar
+    g.fillStyle = '#1a2c3e';
+    g.fillRect(122, 103, 12, 8);
+    g.save();
+    g.translate(128, 103);
+    g.rotate(-0.14);
+    g.fillStyle = '#63819a';
+    g.beginPath(); g.arc(0, 0, 11, Math.PI, 0); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(9, 16, 24, 0.95)'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = 'rgba(206, 228, 242, 0.35)';
+    g.beginPath(); g.arc(-3, -4, 5, Math.PI * 1.05, Math.PI * 1.6); g.stroke();
+    g.restore();
+    const eye = frozen ? 0.8 : 0.4 + 0.6 * Math.abs(Math.sin(t * 1.8 + 0.6));
+    g.fillStyle = 'rgba(255, 184, 84, ' + eye.toFixed(3) + ')';
+    g.beginPath(); g.arc(128, 100.5, 2.1, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  // Faíscas elétricas ocasionais (explosões curtas e determinísticas) em
+  // três emissores: garras do braço, núcleo do Ícaro e base do braço.
+  function drawLabSparks(g, t, frozen) {
+    if (frozen) return;
+    const em = [[86, 86], [128, 128], [48, 132]];
+    const tick = Math.floor(t * 20);
+    for (let i = 0; i < em.length; i++) {
+      const per = 2.1 + i * 0.5;
+      const ph = (t + i * 0.77) % per;
+      if (ph > 0.24) continue;
+      const k = ph / 0.24;
+      const a = Math.max(0, 1 - k) * (0.55 + 0.45 * Math.sin(k * 37));
+      const ex = em[i][0], ey = em[i][1];
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.strokeStyle = 'rgba(255, 228, 150, ' + Math.min(1, a).toFixed(3) + ')';
+      g.lineWidth = 1.3;
+      g.lineCap = 'round';
+      for (let r = 0; r < 4; r++) {
+        const ang = r * 1.7 + i * 0.9 + tick * 0.35;
+        const len = (5 + 8 * k) * (0.7 + 0.5 * rand01(r * 3.1 + i + tick * 0.37));
+        g.beginPath();
+        g.moveTo(ex + Math.cos(ang) * 2, ey + Math.sin(ang) * 2);
+        g.lineTo(ex + Math.cos(ang) * len, ey + Math.sin(ang) * len);
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+
+  // Desenho nativo da sala de robótica (05) em coordenadas locais 214×228:
+  // braço articulado (esq.), monitor com osciloscópio (topo), Projeto Ícaro
+  // (centro/base), engrenagens (dir.), caixa de ferramentas e faíscas.
+  function drawLabRobotDesign(g, t, frozen) {
+    // parede de fundo: painéis e canos
+    g.strokeStyle = 'rgba(140, 170, 196, 0.12)';
+    g.lineWidth = 1;
+    for (let x = 30; x < 214; x += 36) {
+      g.beginPath(); g.moveTo(x, 2); g.lineTo(x, 150); g.stroke();
+    }
+    g.strokeStyle = 'rgba(104, 138, 164, 0.65)';
+    g.lineWidth = 2.6;
+    g.beginPath(); g.moveTo(4, 7); g.lineTo(210, 7); g.stroke();
+    g.strokeStyle = 'rgba(190, 224, 246, 0.28)';
+    g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(4, 5.9); g.lineTo(210, 5.9); g.stroke();
+    // piso
+    const fg = g.createLinearGradient(0, 150, 0, 228);
+    fg.addColorStop(0, '#2a2f33'); fg.addColorStop(1, '#1b232c');
+    g.fillStyle = fg;
+    g.fillRect(0, 150, 214, 78);
+    for (let i = 0; i < 12; i++) {
+      g.fillStyle = i % 2 ? 'rgba(20, 26, 32, 0.9)' : 'rgba(226, 176, 62, 0.8)';
+      g.fillRect(4 + i * 17.2, 150, 17.2, 2.6);
+    }
+    g.strokeStyle = 'rgba(10, 16, 24, 0.55)';
+    g.lineWidth = 1;
+    for (let x = 20; x < 214; x += 34) {
+      g.beginPath(); g.moveTo(x, 153); g.lineTo(x - 8, 228); g.stroke();
+    }
+    // rótulo
+    g.fillStyle = 'rgba(255, 210, 140, 0.94)';
+    g.font = 'bold 10px ' + LAB_FONT;
+    g.textAlign = 'left'; g.textBaseline = 'top';
+    g.fillText('05 ROBOTICA', 8, 15);
+    // engrenagens (direita) sobre uma placa
+    g.fillStyle = 'rgba(12, 22, 32, 0.72)';
+    labRR(g, 174, 46, 20, 58, 3); g.fill();
+    const sp = frozen ? 0 : t;
+    drawLabGear(g, 185, 62, 12.5, 8, sp * 0.9, '#4b657e', 'rgba(168, 200, 224, 0.75)');
+    drawLabGear(g, 191, 91, 8.6, 7, -sp * 0.9 * (12.5 / 8.6) + 0.3, '#3d556c', 'rgba(168, 200, 224, 0.65)');
+    // monitor com osciloscópio (topo, centro-direita)
+    g.fillStyle = '#0b131a';
+    labRR(g, 116, 24, 62, 42, 4); g.fill();
+    g.strokeStyle = 'rgba(126, 158, 184, 0.7)'; g.lineWidth = 1.4; g.stroke();
+    g.fillStyle = '#04140e';
+    g.fillRect(121, 29, 52, 28);
+    g.strokeStyle = 'rgba(90, 210, 160, 0.18)'; g.lineWidth = 0.8;
+    for (let gy = 34; gy < 57; gy += 6) { g.beginPath(); g.moveTo(121, gy); g.lineTo(173, gy); g.stroke(); }
+    g.strokeStyle = 'rgba(104, 244, 186, 0.92)';
+    g.lineWidth = 1.5;
+    g.lineJoin = 'round';
+    g.beginPath();
+    for (let i = 0; i <= 30; i++) {
+      const wx = 122 + (i / 30) * 50;
+      const amp = 5.5 * (0.55 + 0.45 * Math.sin(i * 0.22 + (frozen ? 0 : t * 1.3)));
+      const wy = 43 + Math.sin(i * 0.62 + (frozen ? 0 : t * 4.4)) * amp;
+      if (i === 0) g.moveTo(wx, wy); else g.lineTo(wx, wy);
+    }
+    g.stroke();
+    // LEDs do monitor
+    for (let i = 0; i < 3; i++) {
+      const on = frozen ? 0.7 : 0.3 + 0.7 * Math.abs(Math.sin(t * (1.7 + i * 0.6) + i * 1.4));
+      g.fillStyle = i === 1 ? 'rgba(255, 190, 90, ' + on.toFixed(3) + ')' : 'rgba(110, 232, 255, ' + on.toFixed(3) + ')';
+      g.beginPath(); g.arc(156 + i * 8, 61.5, 1.7, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#263a4e';
+    g.fillRect(144, 66, 6, 10);
+    labRR(g, 134, 75, 26, 5, 2); g.fill();
+    g.fillStyle = 'rgba(255, 210, 140, 0.78)';
+    g.font = 'bold 7px ' + LAB_FONT;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText('MONITOR', 147, 83);
+    // braço robótico (esquerda)
+    drawLabArm(g, t, frozen);
+    // Projeto Ícaro (centro)
+    drawLabIcaro(g, t, frozen);
+    g.fillStyle = 'rgba(255, 210, 140, 0.86)';
+    g.font = 'bold 7.5px ' + LAB_FONT;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText('PROJETO ICARO', 128, 161);
+    // caixa de ferramentas + bobina de cabo (canto inferior esquerdo)
+    g.fillStyle = '#2c4258';
+    labRR(g, 10, 196, 28, 20, 2.5); g.fill();
+    g.strokeStyle = 'rgba(12, 22, 34, 0.9)'; g.lineWidth = 1.3; g.stroke();
+    g.fillStyle = '#7c9ab4';
+    g.fillRect(10, 201, 28, 2.4);
+    g.fillStyle = '#e2b03e';
+    g.fillRect(20, 207, 8, 3.6);
+    g.strokeStyle = 'rgba(120, 158, 186, 0.8)'; g.lineWidth = 1.8;
+    g.beginPath(); g.arc(56, 208, 8, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(56, 208, 4.2, 0, Math.PI * 2); g.stroke();
+    // cabos no piso
+    g.strokeStyle = 'rgba(8, 14, 22, 0.85)'; g.lineWidth = 2.2;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(62, 210); g.quadraticCurveTo(94, 222, 116, 178); g.stroke();
+    g.beginPath(); g.moveTo(152, 172); g.quadraticCurveTo(176, 182, 198, 196); g.stroke();
+    // faíscas
+    drawLabSparks(g, t, frozen);
+  }
+
+  // Sala de robótica (05): o desenho nativo 214×228 é escalado/centralizado
+  // no retângulo da sala (paisagem 214×228; retrato 300×220), com o piso
+  // estendido por toda a largura da sala.
+  function drawLabRobot(rect, t, frozen) {
+    const g = c;
+    const rx = rect[0], ry = rect[1], rw = rect[2], rh = rect[3];
+    labRoomShell(g, rx, ry, rw, rh, '#231d17', '#1a2a36', 'rgba(255, 190, 96, 0.5)');
+    g.save();
+    g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+    const s = Math.min(rw / 214, rh / 228);
+    const ox = rx + (rw - 214 * s) * 0.5, oy = ry + (rh - 228 * s) * 0.5;
+    const floorY = oy + 152.6 * s;
+    const fg = g.createLinearGradient(0, floorY, 0, ry + rh);
+    fg.addColorStop(0, '#2a2f33'); fg.addColorStop(1, '#1b232c');
+    g.fillStyle = fg;
+    g.fillRect(rx, floorY, rw, ry + rh - floorY);
+    g.save();
+    g.translate(ox, oy);
+    g.scale(s, s);
+    drawLabRobotDesign(g, t, frozen);
+    g.restore();
+    g.restore();
+  }
+  // Porta blindada leste (batente + vão + folhas que fecham de cima/baixo
+  // conforme doorOpen + trava central + luz de status + rótulo "ENTRADA").
+  function drawLabDoor(door, doorOpen, t, frozen) {
+    if (!door) return;
+    const g = c;
+    const dx = Number(door.x), dy = Number(door.y);
+    const hw = Math.max(6, Number(door.w) || 12);
+    const hh = Math.max(30, Number(door.h) || 84);
+    const x0 = dx - hw * 0.5, y0 = dy - hh * 0.5;
+    const closed = Math.max(0, Math.min(1, 1 - doorOpen));
+    g.save();
+    // batente externo
+    g.fillStyle = '#2a4158';
+    labRR(g, x0 - 4, y0 - 5, hw + 8, hh + 10, 3); g.fill();
+    g.strokeStyle = 'rgba(150, 190, 220, 0.6)'; g.lineWidth = 1.4; g.stroke();
+    // vão escuro
+    g.fillStyle = '#040d16';
+    g.fillRect(x0, y0, hw, hh);
+    // folhas blindadas
+    if (closed > 0.001) {
+      const leafH = hh * 0.5 * closed;
+      for (let side = 0; side < 2; side++) {
+        const ly = side === 0 ? y0 : dy + hh * 0.5 - leafH;
+        const lg = g.createLinearGradient(x0, 0, x0 + hw, 0);
+        lg.addColorStop(0, '#1d3044'); lg.addColorStop(0.5, '#3d5a74'); lg.addColorStop(1, '#182a3c');
+        g.fillStyle = lg;
+        g.fillRect(x0, ly, hw, leafH);
+        g.fillStyle = 'rgba(8, 16, 26, 0.75)';
+        for (let k = 1; k <= 2; k++) {
+          g.fillRect(x0 + 1, ly + (leafH * k) / 3 - 0.7, hw - 2, 1.4);
+        }
+        const ey = side === 0 ? ly + leafH - 4 : ly;
+        for (let k = 0; k < 4; k++) {
+          g.fillStyle = k % 2 ? 'rgba(22, 30, 40, 0.95)' : 'rgba(232, 180, 64, 0.92)';
+          g.fillRect(x0 + (k * hw) / 4, ey, hw / 4 + 0.3, 4);
+        }
+        g.fillStyle = 'rgba(190, 224, 246, 0.55)';
+        g.fillRect(x0, side === 0 ? ly + leafH - 5 : ly + 4, hw, 1);
+      }
+      if (closed > 0.9) {
+        const ph = frozen ? 0.8 : 0.55 + 0.45 * Math.sin(t * 3.4);
+        g.fillStyle = 'rgba(255, 120, 96, ' + ph.toFixed(3) + ')';
+        g.beginPath(); g.arc(dx, dy, 2.2, 0, Math.PI * 2); g.fill();
+      }
+    }
+    // luz de status acima do batente (ciano = aberta; vermelha = fechando/fechada)
+    const lampY = y0 - 9;
+    const lp = frozen ? 0.85 : 0.55 + 0.45 * Math.sin(t * (closed > 0.01 ? 5.2 : 2.2) + 0.5);
+    const lampCol = closed > 0.01 ? [255, 128, 96] : [112, 232, 255];
+    g.fillStyle = 'rgba(6, 12, 20, 0.9)';
+    labRR(g, dx - hw * 0.7, lampY - 2.6, hw * 1.4, 5.2, 2.2); g.fill();
+    g.fillStyle = rgba(lampCol, 0.35 + 0.65 * lp);
+    g.beginPath(); g.arc(dx, lampY, 1.8, 0, Math.PI * 2); g.fill();
+    // rótulo
+    g.fillStyle = 'rgba(180, 224, 246, 0.86)';
+    g.font = 'bold 8px ' + LAB_FONT;
+    g.textAlign = 'center'; g.textBaseline = 'bottom';
+    g.fillText('ENTRADA', dx, lampY - 5);
+    g.restore();
+  }
+
+  // Brilho radial (aditivo) de cada sala fechada, em px de tela; segue o
+  // estado da energia (powerK) e um leve tremor de lâmpada (flicker).
+  function drawLabRoomGlows(V, t, frozen, powerK) {
+    if (!(powerK > 0.004)) return;
+    const g = c;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < V.rooms.length; i++) {
+      const room = V.rooms[i];
+      if (!room || !Array.isArray(room.rect) || room.rect.length < 4) continue;
+      const r = room.rect;
+      const rw = r[2] * V.ux, rh = r[3] * V.uy;
+      const rx = Math.max(6, rw * 0.62), ry = Math.max(6, rh * 0.62);
+      const fl = Math.max(0, Number(room.flicker) || 0);
+      const pulse = frozen ? 1 : 1 + fl * (Math.sin(t * 2.3 + i * 1.9) * 0.7 + Math.sin(t * 6.1 + i * 0.7) * 0.3);
+      const a = Math.max(0, (Number(room.alpha) || 0.16) * powerK * pulse);
+      if (a < 0.004) continue;
+      const col = Array.isArray(room.color) && room.color.length >= 3 ? room.color : [110, 224, 255];
+      g.save();
+      g.translate(labSx(V, r[0]) + rw * 0.5, labSy(V, r[1]) + rh * 0.5);
+      g.scale(rx / 100, ry / 100);
+      const grad = g.createRadialGradient(0, 0, 0, 0, 0, 100);
+      grad.addColorStop(0, rgba(col, Math.min(1, a * 1.25)));
+      grad.addColorStop(0.52, rgba(col, Math.min(1, a * 0.62)));
+      grad.addColorStop(1, rgba(col, 0));
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(0, 0, 100, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    g.restore();
+  }
+
+  // Feixes de luz que entram pela porta leste (polígonos `shafts[].pts` em
+  // unidades do tabuleiro, mapeados para px de tela). `overArena` desenha a
+  // versão suave no #arenaFront (luz atravessando o tabuleiro); no fundo
+  // inclui poeira suspensa.
+  function drawLabShafts(V, t, frozen, k, overArena) {
+    const shafts = V.g.shafts;
+    if (!Array.isArray(shafts) || !(k > 0.004)) return;
+    const g = c;
+    const gain = overArena ? 0.34 : 0.52;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < shafts.length; i++) {
+      const sh = shafts[i];
+      if (!sh || !Array.isArray(sh.pts) || sh.pts.length < 3) continue;
+      const pulse = frozen ? 1 : 0.84 + 0.16 * Math.sin(t * (0.95 + i * 0.27) + i * 1.6);
+      const a = Math.max(0, (Number(sh.alpha) || 0.3) * k * pulse * gain);
+      if (a < 0.003) continue;
+      let minX = Infinity, maxX = -Infinity;
+      const pts = [];
+      for (let p = 0; p < sh.pts.length; p++) {
+        const pt = sh.pts[p];
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        const x = labSx(V, pt[0]), y = labSy(V, pt[1]);
+        pts.push([x, y]);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+      if (pts.length < 3 || !(maxX > minX)) continue;
+      const grad = g.createLinearGradient(maxX, 0, minX, 0);
+      grad.addColorStop(0, 'rgba(206, 242, 255, ' + Math.min(1, a).toFixed(3) + ')');
+      grad.addColorStop(0.45, 'rgba(158, 224, 250, ' + Math.min(1, a * 0.62).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(120, 194, 236, ' + Math.min(1, a * 0.08).toFixed(3) + ')');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let p = 1; p < pts.length; p++) g.lineTo(pts[p][0], pts[p][1]);
+      g.closePath();
+      g.fill();
+    }
+    // Poeira suspensa nos feixes (só no fundo, nunca sobre o tabuleiro).
+    if (!overArena && !frozen && k > 0.05) {
+      const door = V.g.door;
+      if (door) {
+        const light = !!fxLoadTier;
+        const nd = light ? 8 : 14;
+        const dirX = V.portrait ? -0.10 : -0.30;
+        const dirY = V.portrait ? -0.26 : 0.03;
+        for (let i = 0; i < nd; i++) {
+          const seed = i * 6.317 + 1.3;
+          const cyc = (t * (0.04 + (i % 4) * 0.01) + rand01(seed)) % 1;
+          const ax = door.x + dirX * 720 * cyc;
+          const ay = door.y + dirY * 624 * cyc + (rand01(seed * 3.1) * 2 - 1) * (20 + 70 * cyc) + Math.sin(t * 0.9 + seed) * 8;
+          const tw = 0.5 + 0.5 * Math.sin(t * (2.1 + (i % 3) * 0.6) + seed * 2.3);
+          const al = Math.max(0, Math.min(0.6, k * (0.10 + 0.28 * tw)));
+          g.fillStyle = 'rgba(214, 244, 255, ' + al.toFixed(3) + ')';
+          g.beginPath();
+          g.arc(labSx(V, ax), labSy(V, ay), Math.max(0.9, 2.4 * V.ux), 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    g.restore();
+  }
+
+  // Poça de luz fria que a porta aberta derrama na neve externa.
+  function drawLabPool(V, t, frozen, k) {
+    const pool = V.g.pool;
+    if (!pool || !(k > 0.004)) return;
+    const x = labSx(V, pool.x), y = labSy(V, pool.y);
+    const rx = Math.max(6, (Number(pool.rx) || 96) * V.ux * 1.05);
+    const ry = Math.max(6, (Number(pool.ry) || 82) * V.uy * 1.05);
+    const pulse = frozen ? 1 : 0.88 + 0.12 * Math.sin(t * 1.3 + 0.4);
+    const a = 0.34 * k * pulse;
+    if (a < 0.004) return;
+    const g = c;
+    g.save();
+    g.translate(x, y);
+    g.scale(rx / 100, ry / 100);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 100);
+    grad.addColorStop(0, 'rgba(204, 240, 255, ' + a.toFixed(3) + ')');
+    grad.addColorStop(0.5, 'rgba(140, 210, 242, ' + (a * 0.5).toFixed(3) + ')');
+    grad.addColorStop(1, 'rgba(90, 160, 210, 0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(0, 0, 100, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+
+  // Fresta acesa da porta leste: halo radial + linha vertical clara (escala
+  // com doorK = (1 − darkness) × doorOpen; some quando a porta fecha).
+  function drawLabDoorGlow(V, t, frozen, k) {
+    const door = V.g.door;
+    if (!door || !(k > 0.004)) return;
+    const g = c;
+    const dx = labSx(V, door.x), dy = labSy(V, door.y);
+    const hh = Math.max(8, (Number(door.h) || 84) * 0.5 * V.uy);
+    const pulse = frozen ? 1 : 0.86 + 0.14 * Math.sin(t * 2.1 + 0.7);
+    const a = Math.max(0, k * pulse);
+    const rx = Math.max(20, hh * 1.05), ry = Math.max(24, hh * 1.35);
+    g.save();
+    g.translate(dx, dy);
+    g.scale(rx / 100, ry / 100);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 100);
+    grad.addColorStop(0, 'rgba(214, 246, 255, ' + (0.70 * a).toFixed(3) + ')');
+    grad.addColorStop(0.4, 'rgba(150, 222, 248, ' + (0.34 * a).toFixed(3) + ')');
+    grad.addColorStop(1, 'rgba(90, 170, 220, 0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(0, 0, 100, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+    g.save();
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(214, 246, 255, ' + (0.85 * a).toFixed(3) + ')';
+    g.lineWidth = Math.max(1.6, (Number(door.w) || 12) * 0.28 * V.ux);
+    g.beginPath();
+    g.moveTo(dx, dy - hh * 0.78);
+    g.lineTo(dx, dy + hh * 0.78);
+    g.stroke();
+    g.restore();
+  }
+  // Riscos de vento + granizo/neve em coordenadas de tela. `k` = opacidade
+  // (0..1), `rate` = velocidade relativa; `bold` reforça comprimento e
+  // espessura. Sempre chamado dentro de withLabOut (nada sobre o laboratório).
+  function labSnowPass(t, k, rate, nStreaks, nFlakes, bold, seedBase) {
+    const g = c;
+    const u = Math.max(0.65, Math.min(1.65, vh / 864));
+    const diag = 0.34;
+    g.save();
+    g.lineCap = 'round';
+    for (let i = 0; i < nStreaks; i++) {
+      const si = i + seedBase;
+      const seed = si * 3.173 + 1.7;
+      const speed = (560 + (i % 5) * 130) * (0.8 + 0.4 * rand01(seed * 1.7)) * rate;
+      const len = (64 + (i % 4) * 30 + 36 * rand01(seed * 2.9)) * u * bold;
+      const pad = 90 * u;
+      const span = vw + len + pad * 2;
+      const raw = (t * speed * u + si * 211.7) % span;
+      const x = vw + pad - raw;
+      const ySpan = vh + 160 * u;
+      const y = ((rand01(seed * 5.7 + 0.3) * ySpan + raw * diag + si * 37.1) % ySpan) - 80 * u;
+      const edge = Math.min(1, raw / (120 * u), (span - raw) / (110 * u));
+      if (edge <= 0.03) continue;
+      const gust = 0.72 + 0.28 * Math.sin(t * (1.5 + (i % 4) * 0.5) + seed * 2.6);
+      const al = Math.min(0.6, k * edge * gust * (0.12 + 0.16 * rand01(seed * 7.9)) * bold);
+      g.strokeStyle = 'rgba(226, 244, 255, ' + al.toFixed(3) + ')';
+      g.lineWidth = (0.9 + 1.7 * rand01(seed * 9.1)) * u * Math.sqrt(bold);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x - len, y + len * diag);
+      g.stroke();
+    }
+    for (let i = 0; i < nFlakes; i++) {
+      const si = i + seedBase + 500;
+      const seed = si * 5.731 + 3.1;
+      const speed = (190 + (i % 6) * 46) * (0.75 + 0.5 * rand01(seed * 2.3)) * rate;
+      const pad = 40 * u;
+      const span = vw + pad * 2;
+      const raw = (t * speed * u + si * 137.3) % span;
+      const x = vw + pad - raw;
+      const ySpan = vh + 60 * u;
+      const y = ((rand01(seed * 4.1) * ySpan + raw * diag + Math.sin(t * 0.9 + seed * 5.1) * 12 * u) % ySpan) - 30 * u;
+      const edge = Math.min(1, raw / (40 * u), (span - raw) / (40 * u));
+      if (edge <= 0.03) continue;
+      const tw = 0.55 + 0.45 * Math.sin(t * (2.4 + (i % 4) * 0.6) + seed * 1.9);
+      const al = Math.min(0.75, k * edge * (0.20 + 0.42 * tw) * (0.85 + 0.3 * bold));
+      const r = (0.9 + (i % 4) * 0.55) * u * (0.85 + 0.22 * bold);
+      g.fillStyle = 'rgba(232, 247, 255, ' + al.toFixed(3) + ')';
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // Véu direcional da nevasca (azul-acinzentado claro): levanta a leitura de
+  // "muito vento/neve" do lado externo sem clarear o laboratório/arena.
+  function drawLabHaze(V, blizzard) {
+    if (!(blizzard > 0.004)) return;
+    const g = c;
+    const a = 0.13 * blizzard;
+    g.save();
+    const grad = V.portrait
+      ? g.createLinearGradient(0, vh, vw, 0)
+      : g.createLinearGradient(vw, 0, 0, vh * 0.4);
+    grad.addColorStop(0, 'rgba(196, 230, 248, ' + a.toFixed(3) + ')');
+    grad.addColorStop(0.45, 'rgba(164, 208, 234, ' + (a * 0.5).toFixed(3) + ')');
+    grad.addColorStop(1, 'rgba(150, 196, 224, 0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, vw, vh);
+    g.restore();
+  }
+
+  // Chegada da nevasca (2 s antes do evento): frente de vento entrando pela
+  // direita (paisagem) ou de cima (retrato), com rajadas compridas e véu
+  // azul-acinzentado que cresce conforme `arriving` 0..1; emenda na nevasca.
+  function drawLabArrival(V, t, frozen, arriving) {
+    const k = Math.max(0, Math.min(1, Number(arriving) || 0));
+    if (!(k > 0.004)) return;
+    const g = c;
+    const u = Math.max(0.65, Math.min(1.65, vh / 864));
+    g.save();
+    const front = V.portrait
+      ? g.createLinearGradient(0, 0, vw * 0.55, vh * 0.5)
+      : g.createLinearGradient(vw, 0, vw * 0.25, 0);
+    front.addColorStop(0, 'rgba(18, 34, 54, ' + (0.42 * k).toFixed(3) + ')');
+    front.addColorStop(0.35, 'rgba(150, 194, 224, ' + (0.24 * k).toFixed(3) + ')');
+    front.addColorStop(1, 'rgba(190, 224, 246, 0)');
+    g.fillStyle = front;
+    g.fillRect(0, 0, vw, vh);
+    const n = 16;
+    g.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const seed = i * 4.173 + 2.9;
+      const speed = (1.25 + 0.5 * rand01(seed * 1.3)) * (0.7 + 0.6 * k);
+      const ph = frozen ? rand01(seed * 9.7) : ((t * speed + rand01(seed * 3.1)) % 1);
+      const len = (90 + 90 * rand01(seed * 5.3)) * u * (0.45 + 0.75 * k);
+      const pad = 110 * u;
+      const x = vw + pad - ph * (vw + pad * 2);
+      const y = V.portrait
+        ? (0.06 + 0.46 * rand01(seed * 7.1)) * vh + ph * vh * 0.34 + Math.sin(t * 1.1 + seed) * 12
+        : (0.05 + 0.85 * rand01(seed * 7.1)) * vh - ph * vh * 0.12 + Math.sin(t * 0.9 + seed) * 14;
+      const edge = Math.min(1, ph / 0.12, (1 - ph) / 0.12);
+      if (edge <= 0.02) continue;
+      const al = Math.min(0.62, k * edge * (0.26 + 0.3 * rand01(seed * 2.7)));
+      g.strokeStyle = 'rgba(232, 247, 255, ' + al.toFixed(3) + ')';
+      g.lineWidth = (1.1 + 1.9 * rand01(seed * 6.1)) * u;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x - len, y + len * (V.portrait ? 0.55 : 0.3));
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // Clima do exterior (sempre ativo; intensifica na chegada e na nevasca):
+  // flocos leves constantes + frente de chegada (2 s antes) + nevasca cheia
+  // (véu + riscos + granizo) quando blizzard > 0. Tudo recortado FORA da
+  // pegada do laboratório — a arena nunca recebe neve.
+  function drawLabWeather(V, t, frozen, blizzard, arriving) {
+    if (frozen) return;
+    const light = !!fxLoadTier;
+    const b = Math.max(0, Math.min(1, blizzard));
+    const a = Math.max(0, Math.min(1, Number(arriving) || 0));
+    withLabOut(V, () => {
+      if (a > 0.004) drawLabArrival(V, t, frozen, a);
+      if (b > 0.004 || a > 0.004) drawLabHaze(V, Math.min(1, b + 0.15 * a));
+      labSnowPass(t, 0.5, 0.55, light ? 8 : 14, light ? 14 : 26, 0.8, 0);
+      if (b > 0.004 || a > 0.004) {
+        labSnowPass(t, Math.max(b, 0.45 * a), 0.55 + 0.8 * b + 0.35 * a, light ? 24 : 42, light ? 42 : 84, 1.15, 100);
+      }
+    });
+  }
+
+  function drawLab(now, dt, frozen) {
+    const lab = fx && fx.lab;
+    if (!lab) return;
+    const V = labView(lab);
+    if (!V) return;
+    if (!frozen) labT += dt * 0.001;
+    const t = frozen ? 0 : labT;
+    const ls = typeof labLocalState === 'function' ? labLocalState(now) : null;
+    const st = ls && ls.st ? ls.st : LAB_IDLE_STATE;
+    const dark = Math.max(0, Math.min(1, Number(st.darkness) || 0));
+    const doorOpen = st.doorOpen == null ? 1 : Math.max(0, Math.min(1, Number(st.doorOpen) || 0));
+    const blizzard = Math.max(0, Math.min(1, Number(st.blizzard) || 0));
+    const powerK = 1 - dark;
+    const shaftK = powerK * (0.25 + 0.75 * doorOpen);
+    const doorK = powerK * doorOpen;
+    const arriving = Math.max(0, Math.min(1, Number(st.arriving) || 0));
+    const light = !!fxLoadTier;
+    const storm = Math.max(0, Math.min(1, 0.18 + 0.82 * blizzard + 0.16 * arriving));
+    const rect = frontCv && frontC ? frontRect() : null;
+
+    // 1) Exterior ambiente sobre a arte da geleira: aurora, neblina e
+    //    balizas das torres (sempre animadas; congelam em reduced-motion).
+    drawLabSky(V, t, frozen, storm);
+    drawLabFog(V, t, frozen, storm);
+
+    // 2) Fundação + laboratório em unidades do tabuleiro, ancorados no
+    //    retângulo real de #arena (o vão do salão é exatamente a arena).
+    c.save();
+    c.translate(V.ox, V.oy);
+    c.scale(V.ux, V.uy);
+    drawLabFoundation(V);
+    drawLabHallFrame(V);
+    drawLabConnector(V);
+    for (let i = 0; i < V.rooms.length; i++) {
+      const room = V.rooms[i];
+      if (!room || !Array.isArray(room.rect) || room.rect.length < 4) continue;
+      if (room.id === 'cryo') drawLabCryo(room.rect, t, frozen, light);
+      else if (room.id === 'corridor') drawLabCorridor(room.rect, t, frozen, powerK);
+      else if (room.id === 'robot') drawLabRobot(room.rect, t, frozen);
+    }
+    if (V.g.door) drawLabDoor(V.g.door, doorOpen, t, frozen);
+    c.restore();
+
+    // 3) Luzes do laboratório (aditivas): salas fechadas, feixes da porta
+    //    leste, poça externa e fresta acesa da porta; todas seguem o estado
+    //    da energia/porta (somem na queda de energia e no fechamento).
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    drawLabRoomGlows(V, t, frozen, powerK);
+    drawLabShafts(V, t, frozen, shaftK, false);
+    drawLabPool(V, t, frozen, shaftK);
+    drawLabDoorGlow(V, t, frozen, doorK);
+    c.restore();
+
+    // 4) Véus da escuridão: o exterior escurece menos (0,52) que o interior
+    //    do laboratório (0,52 + 0,62 ≈ 0,82); a arena fica opaca (alfa 1,0)
+    //    em drawLabVision, então fora do buraco de 2 casas nada aparece.
+    if (dark > 0.001) {
+      c.save();
+      c.fillStyle = 'rgba(3, 7, 14, ' + (0.52 * dark).toFixed(3) + ')';
+      c.fillRect(0, 0, vw, vh);
+      c.fillStyle = 'rgba(2, 5, 11, ' + (0.62 * dark).toFixed(3) + ')';
+      const rects = labFootprint(V);
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const x = labSx(V, r[0]), y = labSy(V, r[1]);
+        const w = r[2] * V.ux, h = r[3] * V.uy;
+        if (w > 0 && h > 0) c.fillRect(x, y, w, h);
+      }
+      c.restore();
+    }
+
+    // 5) Feixes que atravessam a arena (#arenaFront, aditivo suave): é a luz
+    //    que entra pela porta leste; some conforme a porta fecha/apaga.
+    if (rect && shaftK > 0.004) {
+      withAirCtx(true, rect, () => drawLabShafts(V, t, frozen, shaftK, true));
+    }
+
+    // 6) Neve/nevasca exterior (com a frente de chegada 2 s antes do evento)
+    //    recortada FORA de todo o laboratório.
+    drawLabWeather(V, t, frozen, blizzard, arriving);
+  }
+  // =========================================================================
   // Som (WebAudio) — configuração, volumes persistidos e estado
   // Arquivos, ganhos, AudioState e clampVol.
   // =========================================================================
@@ -3017,10 +4793,15 @@
     swapAlert: 'assets/audio/alerta_troca.ogg',
     music: 'assets/audio/bombarena_partida.ogg',
     // Trilha própria de Campos Gramados ("Brisa entre Flores", 108 BPM, Dó
-    // maior, 48 compassos em loop perfeito); os demais mapas seguem com a
-    // música clássica da partida (Ré menor, 144 BPM). A escolha é por mapa
-    // em Sound.musicTrack().
+    // maior, 48 compassos em loop perfeito).
     musicMeadow: 'assets/audio/bombarena_campos_gramados.ogg',
+    // Trilha própria da Arena Voltaica ("Tempestade Âmbar", 135 BPM, Ré menor,
+    // 60 compassos em loop perfeito). A escolha é por mapa em Sound.musicTrack().
+    musicVoltaic: 'assets/audio/bombarena_arena_voltaica.ogg',
+    // Trilha própria do Laboratório Abandonado ("Ecos da Geleira", 126 BPM,
+    // Sol bemol menor, 60 compassos em loop perfeito). Escolhida por mapa em
+    // Sound.musicTrack().
+    musicLab: 'assets/audio/bombarena_laboratorio_abandonado.ogg',
     // v1.8: impacto do Raio da Arena Voltaica — estalo do raio + trovão
     // (gerados por scripts/gen-sons-raio.py).
     boltStrike: 'assets/audio/raio_atingir.ogg',
@@ -3029,6 +4810,50 @@
     // perfeito de 5,0 s gerado por sons/fontes/gerar_rajada_vento.py e tocado
     // em loop por Sound.setGust() enquanto `event.gust.active` (ver gustAudioTarget).
     gust: 'assets/audio/rajada_vento.ogg',
+    // Evento do Laboratório Abandonado (`lab-blizzard`): leito contínuo de
+    // nevasca (loop exato de 16 s), SFX de chegada (2 s antes do evento),
+    // porta blindada fechando, queda de energia e religamento — gerados por
+    // sons/fontes/gerar_nevasca_loop.py e
+    // sons/fontes/novos/gerar_evento_laboratorio.py.
+    blizzard: 'assets/audio/nevasca_loop.ogg',
+    labArrive: 'assets/audio/nevasca_chegando.ogg',
+    labDoor: 'assets/audio/porta_lab_fechar.ogg',
+    labPowerDown: 'assets/audio/laboratorio_energia_cair.ogg',
+    labPowerRestore: 'assets/audio/laboratorio_energia_voltar.ogg',
+    // Animações do card de mapa (modo difícil): fogo ao ativar, água ao apagar.
+    fireFrame: 'assets/audio/fogo_moldura.ogg',
+    waterFrame: 'assets/audio/agua_moldura.ogg',
+    // Assinaturas de seleção de personagem (uma por personagem).
+    selCharRobo: 'assets/audio/sel_personagem_robo.ogg',
+    selCharNeve: 'assets/audio/sel_personagem_neve.ogg',
+    selCharMaga: 'assets/audio/sel_personagem_maga.ogg',
+    selCharLancador: 'assets/audio/sel_personagem_lancador.ogg',
+    selCharRevenant: 'assets/audio/sel_personagem_revenante.ogg',
+    // Revenante — Tiro Desintegrador (disparo, impacto, desintegração e carga)
+    revShoot: 'assets/audio/revenante_disparo.ogg',
+    revHit: 'assets/audio/revenante_impacto.ogg',
+    revDisintegrate: 'assets/audio/revenante_desintegrar.ogg',
+    revCharge: 'assets/audio/revenante_carregar.ogg',
+    // Assinaturas de seleção de mapa (uma por mapa).
+    selMapVoltaic: 'assets/audio/sel_mapa_arena_voltaica.ogg',
+    selMapMeadow: 'assets/audio/sel_mapa_campos_gramados.ogg',
+    selMapLab: 'assets/audio/sel_mapa_laboratorio.ogg',
+    // Seletores de sala (visibilidade), bots e UI genérica.
+    // Pública, Código e Privada compartilham a mesma assinatura sonora.
+    selRoom: 'assets/audio/sel_sala.ogg',
+    selBotEasy: 'assets/audio/sel_bot_facil.ogg',
+    selBotMedium: 'assets/audio/sel_bot_medio.ogg',
+    selBotHard: 'assets/audio/sel_bot_dificil.ogg',
+    selTab: 'assets/audio/sel_aba.ogg',
+    selPill: 'assets/audio/sel_pilula.ogg',
+    selToggleOn: 'assets/audio/sel_toggle_on.ogg',
+    selToggleOff: 'assets/audio/sel_toggle_off.ogg',
+    selTime: 'assets/audio/sel_tempo.ogg',
+    uiConfirm: 'assets/audio/ui_confirmar.ogg',
+    selUnavailable: 'assets/audio/sel_indisponivel.ogg',
+    // Prévias das barras de volume: "toc" curto e macio, uma voz por vez,
+    // sem o tick metálico do relógio (tick.ogg segue só na contagem/pedidos).
+    volumePreview: 'assets/audio/volume_preview.ogg',
   };
   // Ganhos relativos sugeridos em sons/LEIA-ME.md
   const SOUND_GAIN = {
@@ -3051,6 +4876,10 @@
     // da música clássica (≈ −14,5 LUFS-I contra −14,1 LUFS-I), então usa o
     // mesmo ganho para não abafar nem sumir atrás dos efeitos.
     musicMeadow: 0.25,
+    musicVoltaic: 0.25,
+    // "Ecos da Geleira" foi masterizada no mesmo nível percebido das demais
+    // trilhas (~-14,5 LUFS-I, pico <= -1 dBFS): mesmo ganho 0,25.
+    musicLab: 0.25,
     // v1.8: estalo seco do raio (pico −1,1 dBFS) e trovão encorpado de 3,4 s;
     // o trovão fica um pouco abaixo para não abafar a gema nem os outros SFX.
     boltStrike: 0.95, thunder: 0.8,
@@ -3059,8 +4888,38 @@
     // (potência × envelope suave) em Sound.setGust(), pelo barramento de SFX.
     // Fica ~9 dB acima da música (0,25) e abaixo dos impactos (0,8–1,0).
     gust: 0.6,
+    // Nevasca do Laboratório: leito contínuo (loop de 16 s, pico -1 dBFS) no
+    // barramento de SFX, com o nível 0..1 vindo de blizzardAudioTarget().
+    // v2: era 0,56 e ficava alto demais por padrão (vento contínuo mascarava
+    // os SFX); agora 0,16 (~-11 dB), bem abaixo de impactos e da ventania.
+    blizzard: 0.16,
+    // Chegada da nevasca (vento subindo + rajada), porta blindada fechando
+    // (impacto pesado), queda de energia e religamento (pico -1 dBFS):
+    // ganhos na mesma faixa de seal/boom. A chegada foi reduzida junto com o
+    // leito para emendar sem salto de volume.
+    labArrive: 0.55, labDoor: 0.9, labPowerDown: 0.8, labPowerRestore: 0.7,
+    // Animações do card de mapa e assinaturas de seleção (UI pelo sfxBus:
+    // respeitam volume/mudo de efeitos e o master).
+    fireFrame: 0.62, waterFrame: 0.62,
+    selCharRobo: 0.55, selCharNeve: 0.55, selCharMaga: 0.55, selCharLancador: 0.55, selCharRevenant: 0.55,
+    revShoot: 0.8, revHit: 0.8, revDisintegrate: 0.75, revCharge: 0.6,
+    selMapVoltaic: 0.55, selMapMeadow: 0.55, selMapLab: 0.55,
+    selRoom: 0.50,
+    selBotEasy: 0.50, selBotMedium: 0.50, selBotHard: 0.50,
+    selTab: 0.45, selPill: 0.42, selToggleOn: 0.45, selToggleOff: 0.45,
+    selTime: 0.50, uiConfirm: 0.55, selUnavailable: 0.45,
+    // A prévia de volume é multiplicada pelo alvo do master e da faixa em
+    // Sound.previewLevel (não passa pelo compressor).
+    volumePreview: 1.0,
   };
+  // Trim fixo antes da dinâmica: preserva o ganho que o antigo master
+  // (MASTER_GAIN × volume geral) entregava ao compressor. Os faders do usuário
+  // (geral, música, efeitos) ficam DEPOIS da dinâmica, então arrastá-los não
+  // altera o quanto o compressor atua.
   const MASTER_GAIN = 0.85;
+  // Intervalo mínimo entre prévias de volume (s): a prévia dura ~60 ms, então
+  // nunca há duas vozes sobrepostas.
+  const AUDIO_PREVIEW_MIN_GAP = 0.10;
   // v1.8: atraso do trovão em relação ao estalo do raio (s).
   const BOLT_THUNDER_DELAY = 0.1;
 
@@ -3109,9 +4968,11 @@
       );
       storeSet('bombarena_sound', S.soundOn ? '1' : '0');
     },
+    // Fader geral (0..1): já sem o trim fixo, que agora vive antes do
+    // compressor. Zero quando o som geral está desligado.
     masterTarget() {
       if (!S.soundOn) return 0;
-      return MASTER_GAIN * (this.master / 100);
+      return this.master / 100;
     },
     sfxTarget() {
       return this.muteSfx ? 0 : this.sfx / 100;
@@ -3122,21 +4983,46 @@
     sfxAudible() {
       return !!S.soundOn && !this.muteSfx && this.master > 0 && this.sfx > 0;
     },
+    musicAudible() {
+      return !!S.soundOn && !this.muteMusic && this.master > 0 && this.music > 0;
+    },
   };
   // =========================================================================
   // Som (WebAudio) — motor Sound: efeitos sintetizados, música e loops
   // Objeto Sound (init, unlock, play, synth, música da partida, vitória/derrota).
   // =========================================================================
+  // v1.11 (revisão v3): versão dos OGGs de áudio no cache-busting do fetch.
+  // O servidor manda Cache-Control de 1 dia para .ogg; ao trocar o conteúdo de
+  // um arquivo existente (ex.: assinaturas de personagem), suba esta versão
+  // para o navegador baixar o arquivo novo na hora em vez de usar o cache.
+  const SOUND_ASSET_VERSION = '9';
+  // v1.13 (consumo): as 3 trilhas somam ~5,2 MB de rede e ~122 MB de PCM
+  // decodificado. Só a trilha do mapa ativo é baixada/decodificada (e apenas
+  // quando a música está audível); os SFX curtos continuam pré-carregados.
+  const MUSIC_TRACK_KEYS = new Set(['music', 'musicMeadow', 'musicVoltaic', 'musicLab']);
   const Sound = {
     ctx: null,
     master: null,
     sfxBus: null,
+    sfxTrim: null,
+    sfxComp: null,
+    sfxFader: null,
     musicBus: null,
+    musicTrim: null,
     uiBus: null,
     out: null,
     buffers: new Map(),
     loading: new Map(),
-    previewTickNodes: [],
+    previewNodes: [],
+    previewLastAt: -1e9,
+    previewDirty: false,
+    previewCh: null,
+    previewTimer: 0,
+    cues: new Map(),
+    audioQueued: false,
+    audioFrame: 0,
+    audioUsesRaf: false,
+    audioTau: 0.05,
     active: new Set(),
     musicNode: null,
     musicKey: null,
@@ -3153,6 +5039,12 @@
     // v1.10: último ganho de ventania programado (evita cancelar/reagendar o
     // AudioParam a cada quadro quando o nível não muda).
     gustApplied: null,
+    // Nevasca no Laboratório (lab-blizzard): loop único de vento/granizo no
+    // barramento de SFX, espelhando o ciclo do gust (setBlizzard/stopBlizzard).
+    blizzardNode: null,
+    blizzardLevel: 0,
+    blizzardWanted: false,
+    blizzardApplied: null,
 
     track(handle) {
       if (!handle || !handle.src || !handle.gain) return handle;
@@ -3177,10 +5069,24 @@
       try {
         const ctx = new AC();
         this.ctx = ctx;
+        // Grafo: os faders do usuário ficam DEPOIS da dinâmica. O compressor
+        // atua só no barramento de efeitos, com um trim fixo (MASTER_GAIN) que
+        // preserva o ganho que o antigo master entregava a ele; música e prévia
+        // de volume não passam pelo compressor. Assim, arrastar qualquer barra
+        // não muda o quanto o compressor atua (sem bombeamento/"respiro").
         const master = ctx.createGain();
         master.gain.value = AudioState.masterTarget();
+        master.connect(ctx.destination);
         this.master = master;
-        let out = master;
+        this.out = master;
+        // Efeitos: mix (sfxBus, ganho 1) -> trim fixo -> compressor ->
+        // fader de efeitos (sfxFader) -> fader geral (master) -> saída.
+        const sfx = ctx.createGain();
+        sfx.gain.value = 1;
+        const sfxTrim = ctx.createGain();
+        sfxTrim.gain.value = MASTER_GAIN;
+        sfx.connect(sfxTrim);
+        let sfxTail = sfxTrim;
         if (typeof ctx.createDynamicsCompressor === 'function') {
           const comp = ctx.createDynamicsCompressor();
           comp.threshold.value = -14;
@@ -3188,22 +5094,28 @@
           comp.ratio.value = 5;
           comp.attack.value = 0.003;
           comp.release.value = 0.18;
-          master.connect(comp);
-          out = comp;
+          sfxTrim.connect(comp);
+          sfxTail = comp;
+          this.sfxComp = comp;
         }
-        out.connect(ctx.destination);
-        this.out = out;
-        // Barramentos separados: efeitos (sfxBus) e música (musicBus) passam
-        // pelo master; os avisos de interface (uiBus) tocam sempre para o
-        // jogador ouvir o retorno ao ligar/desligar o som.
-        const sfx = ctx.createGain();
-        sfx.gain.value = AudioState.sfxTarget();
-        sfx.connect(master);
+        const sfxFader = ctx.createGain();
+        sfxFader.gain.value = AudioState.sfxTarget();
+        sfxTail.connect(sfxFader);
+        sfxFader.connect(master);
         this.sfxBus = sfx;
+        this.sfxTrim = sfxTrim;
+        this.sfxFader = sfxFader;
+        // Música: mix (musicBus, fader do usuário) -> trim fixo -> master.
         const music = ctx.createGain();
         music.gain.value = AudioState.musicTarget();
-        music.connect(master);
+        const musicTrim = ctx.createGain();
+        musicTrim.gain.value = MASTER_GAIN;
+        music.connect(musicTrim);
+        musicTrim.connect(master);
         this.musicBus = music;
+        this.musicTrim = musicTrim;
+        // Avisos de interface (uiBus) tocam sempre direto na saída para o
+        // jogador ouvir o retorno ao ligar o som, mesmo com o resto mudo.
         const ui = ctx.createGain();
         ui.gain.value = 1;
         ui.connect(ctx.destination);
@@ -3212,14 +5124,21 @@
         this.ctx = null;
         this.master = null;
         this.sfxBus = null;
+        this.sfxTrim = null;
+        this.sfxComp = null;
+        this.sfxFader = null;
         this.musicBus = null;
+        this.musicTrim = null;
         this.uiBus = null;
         this.out = null;
         return;
       }
-      // Pré-carrega todos os arquivos (o contexto pode começar suspenso; o
-      // decode funciona e o resume acontece no primeiro gesto do usuário).
-      for (const name of Object.keys(SOUND_FILES)) this.load(name);
+      // Pré-carrega os SFX curtos (o contexto pode começar suspenso; o decode
+      // funciona e o resume acontece no primeiro gesto do usuário). As músicas
+      // ficam sob demanda: preloadMusic() no lobby/partida e play no mapa ativo.
+      for (const name of Object.keys(SOUND_FILES)) {
+        if (!MUSIC_TRACK_KEYS.has(name)) this.load(name);
+      }
     },
 
     unlock() {
@@ -3234,7 +5153,9 @@
       if (have) return Promise.resolve(have);
       if (this.loading.has(name)) return this.loading.get(name);
       const ctx = this.ctx;
-      const url = SOUND_FILES[name];
+      const base = SOUND_FILES[name];
+      if (!base) return Promise.resolve(null);
+      const url = base + (base.indexOf('?') === -1 ? '?' : '&') + 'v=' + SOUND_ASSET_VERSION;
       const p = fetch(url)
         .then((res) => {
           if (!res.ok) throw new Error('http ' + res.status);
@@ -3265,10 +5186,13 @@
       return p;
     },
 
-    // Chave da trilha conforme o mapa ativo da sala: Campos Gramados tem
-    // música própria; Arena Voltaica e qualquer outro mapa usam a clássica.
+    // Chave da trilha declarada no próprio mapa (shared/maps.js → music.key,
+    // validada contra SOUND_FILES no contrato); sem registro/música cai na
+    // trilha clássica como fallback.
     musicTrack() {
-      return cleanMapId(activeMapId()) === 'campos-gramados' ? 'musicMeadow' : 'music';
+      const map = MAPS ? MAPS.getMap(activeMapId()) : null;
+      const key = map && map.music && typeof map.music.key === 'string' ? map.music.key : '';
+      return key || 'music';
     },
 
     onBufferReady(name) {
@@ -3278,6 +5202,16 @@
       // v1.9: ventania — se o OGG chegou com a rajada já em andamento (ou o
       // áudio só foi desbloqueado depois), o loop entra no nível pedido.
       if (name === 'gust' && this.gustWanted && !this.gustNode) this.setGust(this.gustLevel);
+      if (name === 'blizzard' && this.blizzardWanted && !this.blizzardNode) this.setBlizzard(this.blizzardLevel);
+    },
+
+    // Baixa/decodifica só a trilha do mapa ativo, e apenas se a música estiver
+    // audível. Chamado no lobby/troca de mapa e ao reativar o som; as outras
+    // duas trilhas nunca são baixadas sem tocar.
+    preloadMusic() {
+      if (!this.ctx || !AudioState.musicAudible()) return;
+      if (!this.musicWanted && !activeMapId()) return;
+      this.load(this.musicTrack());
     },
 
     play(name, opts) {
@@ -3383,6 +5317,8 @@
         this.musicNode = null;
         this.stopNode(old, 0);
       }
+      this.musicKey = null;
+      if (!AudioState.musicAudible()) return;
       this.musicKey = key;
       this.musicNode = this.makeLoop(key, 0.25);
     },
@@ -3503,6 +5439,106 @@
       }
     },
 
+    // Nevasca no Laboratório: mesmo ciclo do gust, com chave própria
+    // (`blizzard` = nevasca_loop.ogg). O nível 0..1 vem de blizzardAudioTarget
+    // (força da nevasca × estado do evento, 0 fora da janela/da partida).
+    blizzardGain(level) {
+      const base = SOUND_GAIN.blizzard != null ? SOUND_GAIN.blizzard : 0.16;
+      return Math.max(0.0001, base * Math.max(0, Math.min(1, level)));
+    },
+    setBlizzard(level) {
+      const lvl = Math.max(0, Math.min(1, Number(level) || 0));
+      this.blizzardLevel = lvl;
+      if (!(lvl > 0.0005) || !AudioState.sfxAudible()) {
+        this.blizzardWanted = false;
+        this.stopBlizzard(0.4);
+        return;
+      }
+      this.blizzardWanted = true;
+      if (!this.ctx || !this.master) return;
+      const buf = this.buffers.get('blizzard');
+      if (!buf) {
+        this.load('blizzard');
+        return;
+      }
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      let h = this.blizzardNode;
+      if (h && h.stopping) {
+        try {
+          h.src.stop(t + 86400);
+          h.stopping = false;
+        } catch (_) {
+          this.blizzardNode = null;
+          h = null;
+        }
+      }
+      if (!h) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          src.connect(g);
+          g.connect(this.sfxBus || this.master);
+          const handle = { src, gain: g, loop: true, stopping: false };
+          src.onended = () => {
+            if (this.blizzardNode === handle) this.blizzardNode = null;
+          };
+          this.blizzardNode = handle;
+          src.start(0);
+          h = handle;
+        } catch (_) {
+          this.blizzardNode = null;
+          return;
+        }
+      }
+      const want = this.blizzardGain(lvl);
+      if (this.blizzardApplied != null && Math.abs(want - this.blizzardApplied) < 0.002) return;
+      this.blizzardApplied = want;
+      try {
+        const g = h.gain.gain;
+        if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(t);
+        else {
+          const v = Math.max(0.0001, g.value);
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(v, t);
+        }
+        g.setTargetAtTime(this.blizzardGain(lvl), t, 0.09);
+      } catch (_) {
+        this.blizzardApplied = null;
+      }
+    },
+    stopBlizzard(fade) {
+      this.blizzardWanted = false;
+      this.blizzardApplied = null;
+      const h = this.blizzardNode;
+      if (!h || !this.ctx || h.stopping) return;
+      h.stopping = true;
+      const f = fade == null ? 0.4 : Math.max(0, fade);
+      try {
+        const ctx = this.ctx;
+        const t = ctx.currentTime;
+        const g = h.gain.gain;
+        if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(t);
+        else {
+          const v = Math.max(0.0001, g.value);
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(v, t);
+        }
+        if (f <= 0) {
+          g.setValueAtTime(0.0001, t);
+          try { h.src.stop(t); } catch (_) { h.src.stop(t + 0.005); }
+        } else {
+          g.setTargetAtTime(0.0001, t, f / 3);
+          h.src.stop(t + f + 0.1);
+        }
+      } catch (_) {
+        h.stopping = false;
+      }
+    },
+
     // Jingle de campeão (jogo_vitoria): toca UMA vez quando o jogo termina e
     // para sozinho — não fica em loop na tela de "Fim de jogo". O guard
     // `victoryPlayed` evita repetir o jingle a cada snapshot de `matchEnd`.
@@ -3556,6 +5592,7 @@
       this.stopVictory(fade);
       this.stopDefeat(fade);
       this.stopGust(fade);
+      this.stopBlizzard(fade);
     },
 
     // Para TODOS os sons em reprodução no instante (música, jingles, efeitos
@@ -3563,38 +5600,148 @@
     stopAll(fade) {
       this.stopAllLoops(fade == null ? 0 : fade);
       for (const h of Array.from(this.active)) this.stopNode(h, fade == null ? 0 : fade);
-      for (const src of this.previewTickNodes.splice(0)) {
+      for (const src of this.previewNodes.splice(0)) {
         try { src.stop(); } catch (_) { /* já parado */ }
       }
+      if (this.previewTimer) {
+        clearTimeout(this.previewTimer);
+        this.previewTimer = 0;
+      }
+      this.previewDirty = false;
+      this.previewCh = null;
+      this.previewLastAt = -1e9;
+      this.cues.clear();
       if (fade == null) this.active.clear();
     },
 
     setEnabled(on) {
       if (!this.ctx || !this.master) return;
-      const t = this.ctx.currentTime;
-      this.master.gain.cancelScheduledValues(t);
-      this.master.gain.setTargetAtTime(on ? AudioState.masterTarget() : 0, t, 0.025);
+      this.rampParam(this.master.gain, on ? AudioState.masterTarget() : 0, 0.04);
     },
 
-    // v1.5: aplica volumes/mudos das três faixas (geral, música e efeitos) com
-    // rampa curta para não estalar.
-    applyAudio(tau) {
-      if (!this.ctx) return;
+    // Rampa curta ancorada no valor atual: nunca recancela "no vazio" nem
+    // reinicia setTargetAtTime a cada evento ( evita degraus/zipper noise).
+    rampParam(param, value, dur) {
+      if (!param || !this.ctx) return;
+      const v = Math.max(0, Number(value) || 0);
       const t = this.ctx.currentTime;
-      const tc = Math.max(0.01, tau == null ? 0.03 : tau);
-      const ramp = (param, value) => {
-        if (!param) return;
+      const d = Math.max(0.008, dur == null ? 0.04 : dur);
+      try {
+        if (typeof param.cancelAndHoldAtTime === 'function') {
+          param.cancelAndHoldAtTime(t);
+        } else {
+          const cur = Number(param.value) || 0;
+          param.cancelScheduledValues(t);
+          param.setValueAtTime(cur, t);
+        }
+        param.linearRampToValueAtTime(v, t + d);
+      } catch (_) {
         try {
           param.cancelScheduledValues(t);
-          param.setTargetAtTime(value, t, tc);
+          param.setValueAtTime(v, t);
         } catch (_) {
           /* ignora */
         }
-      };
-      if (this.master) ramp(this.master.gain, AudioState.masterTarget());
-      if (this.sfxBus) ramp(this.sfxBus.gain, AudioState.sfxTarget());
-      if (this.musicBus) ramp(this.musicBus.gain, AudioState.musicTarget());
+      }
     },
+
+    cancelAudioFrame() {
+      if (!this.audioQueued) return;
+      if (this.audioUsesRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.audioFrame);
+      else clearTimeout(this.audioFrame);
+      this.audioQueued = false;
+      this.audioFrame = 0;
+    },
+
+    flushAudio(tau) {
+      if (!this.ctx) return;
+      const d = Math.max(0.01, tau == null ? this.audioTau : tau);
+      const targets = [
+        [this.master && this.master.gain, AudioState.masterTarget()],
+        [this.sfxFader && this.sfxFader.gain, AudioState.sfxTarget()],
+        [this.musicBus && this.musicBus.gain, AudioState.musicTarget()],
+      ];
+      for (const [param, value] of targets) {
+        if (param) this.rampParam(param, value, d);
+      }
+    },
+
+    // v1.5: aplica volumes/mudos das três faixas (geral, música e efeitos).
+    // Por padrão coalesce por frame (no máximo uma rampa por frame durante o
+    // arrasto); com `immediate` cancela o pendente e aplica na hora (mudo,
+    // botão de som, fim do arrasto).
+    applyAudio(tau, immediate) {
+      if (!this.ctx) return;
+      const d = Math.max(0.01, tau == null ? this.audioTau : tau);
+      this.audioTau = d;
+      if (immediate) {
+        this.cancelAudioFrame();
+        this.flushAudio(d);
+        return;
+      }
+      if (this.audioQueued) return;
+      this.audioQueued = true;
+      const run = () => {
+        this.audioQueued = false;
+        this.audioFrame = 0;
+        this.flushAudio(this.audioTau);
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        this.audioUsesRaf = true;
+        this.audioFrame = requestAnimationFrame(run);
+      } else {
+        this.audioUsesRaf = false;
+        this.audioFrame = setTimeout(run, 16);
+      }
+    },
+
+    // -----------------------------------------------------------------------
+    // Cues de seleção/UI: um som curto por grupo (personagem, mapa, aba...).
+    // Trocar de opção no mesmo grupo desvanece a voz anterior em 35 ms; jamais
+    // há duas assinaturas do mesmo grupo tocando junto.
+    // -----------------------------------------------------------------------
+    cue(name, group, opts) {
+      if (!this.ctx || !this.master || !AudioState.sfxAudible()) return null;
+      const key = group || name;
+      const prev = this.cues.get(key);
+      if (prev && !prev.stopped) this.stopNode(prev, 0.035);
+      const handle = this.play(name, opts);
+      if (handle) this.cues.set(key, handle);
+      return handle;
+    },
+
+    stopCue(group, fade) {
+      const h = this.cues.get(group);
+      if (!h) return;
+      this.cues.delete(group);
+      if (!h.stopped) this.stopNode(h, fade == null ? 0.06 : fade);
+    },
+
+    // Animações do card de mapa: fogo ao ativar o difícil, água ao desligar.
+    mapFrame(kind) {
+      return this.cue(kind === 'water' ? 'waterFrame' : 'fireFrame', 'mapFrame');
+    },
+
+    selChar(id) {
+      const key = id === 'neve' ? 'selCharNeve' : id === 'maga' ? 'selCharMaga' : id === 'lancador' ? 'selCharLancador' : id === 'revenante' ? 'selCharRevenant' : 'selCharRobo';
+      return this.cue(key, 'selChar');
+    },
+    selMap(id) {
+      return this.cue(cleanMapId(id) === 'campos-gramados' ? 'selMapMeadow' : cleanMapId(id) === 'laboratorio-abandonado' ? 'selMapLab' : 'selMapVoltaic', 'selMap');
+    },
+    selRoom() {
+      return this.cue('selRoom', 'selRoom');
+    },
+    selBot(level) {
+      const key = level === 'easy' ? 'selBotEasy' : level === 'hard' ? 'selBotHard' : 'selBotMedium';
+      return this.cue(key, 'selBot');
+    },
+    selTab() { return this.cue('selTab', 'selTab'); },
+    selPill() { return this.cue('selPill', 'selPill'); },
+    selToggle(on) { return this.cue(on ? 'selToggleOn' : 'selToggleOff', 'selToggle'); },
+    selTime() { return this.cue('selTime', 'selTime'); },
+    uiConfirm() { return this.cue('uiConfirm', 'uiConfirm'); },
+    selUnavailable() { return this.cue('selUnavailable', 'selUnavailable'); },
 
     ui(name) {
       if (!this.ctx) this.init();
@@ -3688,50 +5835,116 @@
     burn() { this.play('burn'); },
     die() { this.play('die'); },
     seal() { this.play('seal'); },
+    // SFX do evento do Laboratório Abandonado (fx do snapshot: labArrive,
+    // labStart, labPowerDown, labPowerRestore).
+    labArrive() { this.play('labArrive'); },
+    labDoor() { this.play('labDoor'); },
+    labPowerDown() { this.play('labPowerDown'); },
+    labPowerRestore() { this.play('labPowerRestore'); },
+    revShoot() { this.play('revShoot'); },
+    revHit() { this.play('revHit'); },
+    revDisintegrate() { this.play('revDisintegrate'); },
+    revCharge() { this.play('revCharge'); },
     tick() { this.play('tick'); },
-    // v1.5.2.4: prévia do tique nas barras de volume. O ganho usa direto o
-    // alvo da faixa (geral, música ou efeitos) e o master, então o tique já
-    // sai no volume novo mesmo antes da rampa curta de applyAudio terminar:
-    // arrastar até 0 fica em silêncio, e cada faixa reflete seu próprio mudo.
-    previewTick(ch) {
-      if (!this.ctx) this.init();
-      if (!this.ctx) return;
-      this.unlock();
-      const dest = this.out || this.master;
-      if (!dest) return;
+    // Prévia das barras de volume: usa volume_preview.ogg (um "toc" curto e
+    // macio), no máximo UMA voz por vez, com intervalo mínimo de 100 ms e uma
+    // prévia final garantida para o último valor (trailing). O ganho sai
+    // direto no alvo da faixa × master, fora do compressor, então cada faixa
+    // reflete seu próprio mudo e 0% fica em silêncio. O tick.ogg do relógio
+    // não é mais usado aqui.
+    previewLevel(ch) {
       const master = AudioState.masterTarget();
       const channel = ch === 'music' ? AudioState.musicTarget() : ch === 'sfx' ? AudioState.sfxTarget() : 1;
-      const vol = (SOUND_GAIN.tick != null ? SOUND_GAIN.tick : 1) * master * channel;
-      if (!(vol > 0.0001)) return;
-      const buf = this.buffers.get('tick');
+      const cue = SOUND_GAIN.volumePreview != null ? SOUND_GAIN.volumePreview : 1;
+      return cue * master * channel;
+    },
+
+    playPreview(ch) {
+      if (!this.ctx) return false;
+      const vol = this.previewLevel(ch);
+      if (!(vol > 0.0001)) return false;
+      const buf = this.buffers.get('volumePreview');
       if (!buf) {
-        this.load('tick');
-        return;
+        this.load('volumePreview');
+        return false;
       }
       try {
         const ctx = this.ctx;
-        // v1.6.1: no máximo 6 tick.ogg simultâneos ao arrastar as barras de
-        // volume; o mais antigo cede lugar para o mais novo.
-        const active = this.previewTickNodes;
-        while (active.length >= 6) {
-          const old = active.shift();
-          try { old.stop(); } catch (_) { /* já parado */ }
-        }
         const src = ctx.createBufferSource();
         src.buffer = buf;
         const g = ctx.createGain();
         g.gain.value = vol;
         src.connect(g);
-        g.connect(dest);
+        g.connect(ctx.destination);
+        const active = this.previewNodes;
         active.push(src);
         src.onended = () => {
           const i = active.indexOf(src);
           if (i !== -1) active.splice(i, 1);
         };
         src.start(0);
+        return true;
       } catch (_) {
-        /* ignora */
+        return false;
       }
+    },
+
+    previewVolume(ch) {
+      if (!this.ctx) this.init();
+      if (!this.ctx) return;
+      this.unlock();
+      if (!(this.previewLevel(ch) > 0.0001)) {
+        // 0% ou faixa muda: qualquer prévia pendente é descartada.
+        this.previewDirty = false;
+        if (this.previewTimer) {
+          clearTimeout(this.previewTimer);
+          this.previewTimer = 0;
+        }
+        return;
+      }
+      this.previewDirty = true;
+      this.previewCh = ch;
+      // Relógio monotônico de parede: o intervalo mínimo é entre disparos
+      // reais de start(), mesmo com o AudioContext suspenso (currentTime parado).
+      const now = performance.now() / 1000;
+      if (now - this.previewLastAt >= AUDIO_PREVIEW_MIN_GAP) {
+        if (this.playPreview(ch)) {
+          this.previewDirty = false;
+          this.previewLastAt = now;
+          // Já tocou agora: um trailing ainda armado dispararia 1–20 ms depois
+          // (timer atrasado no event loop) e colaria duas vozes; cancela.
+          if (this.previewTimer) {
+            clearTimeout(this.previewTimer);
+            this.previewTimer = 0;
+          }
+        }
+        return;
+      }
+      // Dentro do intervalo: agenda UMA prévia trailing com o último valor.
+      if (this.previewTimer) return;
+      const queueTrailing = () => {
+        const wait = Math.max(0.01, AUDIO_PREVIEW_MIN_GAP - (performance.now() / 1000 - this.previewLastAt));
+        this.previewTimer = setTimeout(() => {
+          this.previewTimer = 0;
+          if (!this.previewDirty || !this.ctx) return;
+          const targetCh = this.previewCh;
+          if (!(this.previewLevel(targetCh) > 0.0001)) {
+            this.previewDirty = false;
+            return;
+          }
+          const at = performance.now() / 1000;
+          if (at - this.previewLastAt < AUDIO_PREVIEW_MIN_GAP) {
+            // O timer acordou antes do intervalo real: reagenda em vez de tocar.
+            queueTrailing();
+            return;
+          }
+          if (this.playPreview(targetCh)) {
+            this.previewDirty = false;
+            this.previewLastAt = at;
+          }
+        }, Math.ceil(wait * 1000) + 2);
+      };
+      queueTrailing();
     },
     roundWin() { this.play('roundWin'); },
     roundLose() { this.play('roundLose'); },
@@ -3869,58 +6082,93 @@
     if (!shell || !topbar || !side || !main || !screenEl) return;
     const ss = getComputedStyle(screenEl);
     const ms = getComputedStyle(main);
-    let used =
-      topbar.offsetHeight +
-      (parseFloat(ms.paddingTop) || 0) +
-      (parseFloat(ms.paddingBottom) || 0) +
-      (parseFloat(ss.paddingBottom) || 0) +
-      8;
-    // margens de segurança de tela cheia/app instalado (notch e indicador de gestos)
+    const isTouch = document.body.classList.contains('touch');
+    const isLandscape = window.matchMedia('(orientation: landscape)').matches;
+    // v2 (paisagem no toque): a topbar vira um cluster flutuante e o placar /
+    // rodada / selos vão para os cantos livres dos gutters (fora do fluxo),
+    // então a arena usa a altura inteira — só as margens de segurança e as
+    // safe areas de tela cheia/app instalado entram na conta.
+    const landTouch = isTouch && isLandscape;
+    let used = 0;
     const appEl = $('app');
-    if (appEl) {
-      const as = getComputedStyle(appEl);
-      used += (parseFloat(as.paddingTop) || 0) + (parseFloat(as.paddingBottom) || 0);
-    }
-    if (!isDesktopLayout()) {
-      const sideStyle = getComputedStyle(side);
-      used += side.offsetHeight + (parseFloat(sideStyle.marginBottom) || 0) + 8;
-      if (!document.body.classList.contains('touch')) {
-        if (dock && getComputedStyle(dock).display !== 'none') used += dock.offsetHeight + 8;
-        if (hint && getComputedStyle(hint).display !== 'none') used += hint.offsetHeight + 2;
-      } else {
-        // v1.4.2: no celular em pé o joystick/botões ficam empilhados embaixo
-        // da arena e entram na conta; em paisagem eles são absolutos nas
-        // laterais (position:absolute) e não gastam altura.
-        const tc = $('touchControls');
-        if (tc) {
-          const ts = getComputedStyle(tc);
-          if (ts.display !== 'none' && ts.position !== 'absolute') {
-            // v1.5: margens automáticas centralizam os controles no espaço
-            // vazio; só a altura deles entra na conta (sem ler margem usada).
-            used += tc.offsetHeight + 6;
+    const appPad = appEl ? getComputedStyle(appEl) : null;
+    const safePad = appPad ? (parseFloat(appPad.paddingTop) || 0) + (parseFloat(appPad.paddingBottom) || 0) : 0;
+    if (landTouch) {
+      used = safePad;
+    } else {
+      used =
+        topbar.offsetHeight +
+        (parseFloat(ms.paddingTop) || 0) +
+        (parseFloat(ms.paddingBottom) || 0) +
+        (parseFloat(ss.paddingBottom) || 0) +
+        8 +
+        safePad;
+      if (!isDesktopLayout()) {
+        const sideStyle = getComputedStyle(side);
+        used += side.offsetHeight + (parseFloat(sideStyle.marginBottom) || 0) + 8;
+        if (!isTouch) {
+          if (dock && getComputedStyle(dock).display !== 'none') used += dock.offsetHeight + 8;
+          if (hint && getComputedStyle(hint).display !== 'none') used += hint.offsetHeight + 2;
+        } else {
+          // v1.4.2: no celular em pé o joystick/botões ficam empilhados embaixo
+          // da arena e entram na conta; em paisagem eles são absolutos nas
+          // laterais (position:absolute) e não gastam altura.
+          const tc = $('touchControls');
+          if (tc) {
+            const ts = getComputedStyle(tc);
+            if (ts.display !== 'none' && ts.position !== 'absolute') {
+              // v1.5: margens automáticas centralizam os controles no espaço
+              // vazio; só a altura deles entra na conta (sem ler margem usada).
+              used += tc.offsetHeight + 6;
+            }
           }
         }
+      } else if (document.documentElement.getAttribute('data-ambient') === 'lab') {
+        // Laboratório Abandonado no computador: o dock de habilidade/bomba
+        // fica abaixo da arena (a ala leste ocupa o espaço à direita), então
+        // a altura dele entra no --arena-chrome para tudo caber na tela.
+        if (dock && getComputedStyle(dock).display !== 'none') used += dock.offsetHeight + 8;
       }
+      // Espectador: faixa "ASSISTINDO" acima da arena (padding-top de .arena-shell)
+      if (document.body.classList.contains('spectating')) used += 46;
     }
-    // Espectador: faixa "ASSISTINDO" acima da arena (padding-top de .arena-shell)
-    if (document.body.classList.contains('spectating')) used += 46;
-    // v1.5.1.1: em paisagem os controles de toque ficam nas laterais; mede a
-    // faixa ocupada pelo joystick (esquerda) e por habilidade+bomba (direita)
-    // e reserva os dois lados para a arena nunca ficar embaixo dos botões.
+    // v1.5.1.1/v2: em paisagem os controles de toque ficam nas laterais; mede
+    // cada lado separadamente (joystick à esquerda; habilidade + rótulo +
+    // bomba à direita) e injeta --touch-left/--touch-right: a arena é
+    // centralizada no vão livre entre os dois clusters, com folga dos dois
+    // lados, em vez de reservar duas faixas iguais (que desperdiçavam largura
+    // em telas como 667×375).
     let gutter = 0;
     if (document.body.classList.contains('touch') && window.matchMedia('(orientation: landscape)').matches) {
       const tc = $('touchControls');
       const joy = $('joystick');
       const wrap = $('touchAbilityWrap');
       const bomb = $('touchBomb');
+      const label = wrap ? wrap.querySelector('.touch-ability-label') : null;
+      const gap = 8; // folga mínima entre a arena e os controles
+      let leftSpace = 0;
+      let rightSpace = 0;
       if (tc && joy && wrap && bomb && getComputedStyle(tc).display !== 'none' && getComputedStyle(tc).position === 'absolute') {
         const jr = joy.getBoundingClientRect();
         const wr = wrap.getBoundingClientRect();
         const br = bomb.getBoundingClientRect();
-        const rightClusterLeft = Math.min(wr.left, br.left);
-        const rightExtent = window.innerWidth - rightClusterLeft;
-        const leftExtent = jr.right;
-        gutter = Math.ceil(2 * (Math.max(leftExtent, rightExtent) + 10));
+        const lr = label ? label.getBoundingClientRect() : null;
+        const rightClusterLeft = Math.min(wr.left, br.left, lr && lr.width > 0 ? lr.left : Infinity);
+        leftSpace = Math.ceil(Math.max(0, jr.right) + gap);
+        rightSpace = Math.ceil(Math.max(0, window.innerWidth - rightClusterLeft) + gap);
+      } else if (landTouch) {
+        // Espectador (controles ocultos): mantém faixas laterais para as
+        // colunas de HUD (rodada/selos à esquerda, cards à direita).
+        const w = window.innerWidth;
+        leftSpace = Math.round(Math.min(168, Math.max(128, w * 0.19)));
+        rightSpace = Math.round(Math.min(188, Math.max(156, w * 0.223)));
+      }
+      if (leftSpace || rightSpace) {
+        gutter = leftSpace + rightSpace;
+        const lVal = leftSpace + 'px';
+        const rVal = rightSpace + 'px';
+        if (screenEl.style.getPropertyValue('--touch-left') !== lVal) screenEl.style.setProperty('--touch-left', lVal);
+        if (screenEl.style.getPropertyValue('--touch-right') !== rVal) screenEl.style.setProperty('--touch-right', rVal);
       }
     }
     const gutterVal = gutter ? `${gutter}px` : '0px';
@@ -3928,11 +6176,18 @@
       screenEl.style.setProperty('--touch-gutter', gutterVal);
       if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
     }
-    const val = Math.max(60, Math.ceil(used) + 4) + 'px';
+    // Em paisagem no toque a arena pode usar a altura toda (sem o piso de 60px).
+    const val = Math.max(landTouch ? 4 : 60, Math.ceil(used) + 4) + 'px';
     if (val !== arenaChrome) {
       arenaChrome = val;
       shell.style.setProperty('--arena-chrome', val);
       if (typeof MapFx !== 'undefined' && MapFx) MapFx.invalidate();
+    }
+    // Laboratório no computador: o dock horizontal abaixo da arena usa a
+    // mesma largura da arena (fica centralizado embaixo dela).
+    if (isDesktopLayout() && document.documentElement.getAttribute('data-ambient') === 'lab') {
+      const aw = Math.round(shell.getBoundingClientRect().width) + 'px';
+      if (main.style.getPropertyValue('--lab-arena-w') !== aw) main.style.setProperty('--lab-arena-w', aw);
     }
     // v1.10: com o --arena-chrome aplicado, o canvas da arena se redimensiona
     // para o tamanho CSS realmente exibido × DPR (só quando o DPR alvo muda).
@@ -3968,10 +6223,12 @@
 
   function showScreen(name) {
     if (S.screen === name) return;
+    if (name === 'lobby' || name === 'game') preloadMatchArt();
     // Ao deixar a tela de partida (lobby/menu) nenhum som dela continua.
     if (S.screen === 'game' && name !== 'game') Sound.stopAll(0);
     S.screen = name;
     document.body.dataset.screen = name;
+    updateNameChip();
     if (name === 'menu') applyBaseTheme();
     else applyMapTheme(activeMapId());
     for (const s of ['menu', 'lobby', 'game']) {
@@ -4060,10 +6317,21 @@
   }
 
   // -------------------------------------------------------------------------
-  // Perfil (nome salvo no navegador)
+  // Perfil (nome e foto salvos no navegador) e seletor de foto por cima
   // -------------------------------------------------------------------------
+  let profileDraftChar = null;
+
+  function normalizeProfileChar(raw) {
+    return typeof CHARS !== 'undefined' && CHARS && CHARS[raw] ? raw : 'robo';
+  }
+
   function profileName() {
     return validName(S.profile.name);
+  }
+
+  // v1.9.3: nome e foto de perfil ficam travados durante a partida.
+  function profileLocked() {
+    return S.screen === 'game';
   }
 
   function updateNameChip() {
@@ -4073,20 +6341,101 @@
     const saved = storeGet('bombarena_name');
     const name = validName(S.profile.name || '');
     const has = !!(saved || (S.profile.name && S.profile.name.trim()));
+    const locked = profileLocked();
     txt.textContent = has ? name : 'Definir nome';
     btn.classList.toggle('empty', !has);
-    btn.title = has ? `Você é ${name} — clique para trocar de nome` : 'Definir seu nome';
+    btn.classList.toggle('locked', locked);
+    btn.disabled = locked;
+    btn.title = locked
+      ? `Você é ${name}`
+      : has
+        ? `Você é ${name} — clique para trocar nome e foto de perfil`
+        : 'Definir seu nome e foto de perfil';
+    btn.setAttribute('aria-label', btn.title);
+    syncMenuAvatar();
     if ($('inviteName')) $('inviteName').textContent = has ? name : 'Jogador';
   }
 
+  // A foto escolhida fica num rascunho até salvar o perfil; a telinha de
+  // escolha mostra só os ícones, sem nomes.
+  function renderProfileAvatar() {
+    const img = $('profileAvatarImg');
+    if (!img) return;
+    const id = normalizeProfileChar(profileDraftChar || S.profile.char);
+    const src = charArtUrl(id);
+    if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+  }
+
+  function renderAvatarPicker() {
+    const box = $('avatarPics');
+    if (!box) return;
+    const current = normalizeProfileChar(profileDraftChar || S.profile.char);
+    const ids =
+      typeof CHAR_ORDER !== 'undefined' && CHAR_ORDER.length
+        ? CHAR_ORDER
+        : Object.keys(typeof CHARS !== 'undefined' && CHARS ? CHARS : {});
+    box.innerHTML = ids
+      .map((id, i) => {
+        const on = id === current;
+        return `<button class="pic-opt${on ? ' is-active' : ''}" type="button" data-profile-pic="${esc(id)}" aria-pressed="${on ? 'true' : 'false'}" aria-label="Foto de perfil ${i + 1}"><span class="pic-disc" aria-hidden="true"><img src="${esc(charArtUrl(id))}" alt="" width="72" height="72" draggable="false"></span><span class="pic-check" aria-hidden="true">${uiIcon('check')}</span></button>`;
+      })
+      .join('');
+  }
+
+  function openAvatarModal() {
+    const modal = $('avatarModal');
+    if (!modal || profileLocked()) return;
+    renderAvatarPicker();
+    modal.classList.remove('hidden');
+  }
+
+  function closeAvatarModal(silent) {
+    const modal = $('avatarModal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    const nm = $('nameModal');
+    if (silent || !nm || nm.classList.contains('hidden')) return;
+    const back = $('btnProfilePic');
+    if (!back) return;
+    setTimeout(() => {
+      if ($('nameModal') && !$('nameModal').classList.contains('hidden') && modal.classList.contains('hidden')) {
+        try {
+          back.focus({ preventScroll: true });
+        } catch (_) {
+          /* ignora */
+        }
+      }
+    }, 0);
+  }
+
+  function selectProfilePicture(raw) {
+    if (profileLocked()) return;
+    const id = normalizeProfileChar(raw);
+    const changed = id !== normalizeProfileChar(profileDraftChar || S.profile.char);
+    profileDraftChar = id;
+    renderProfileAvatar();
+    if (changed) {
+      soundUnlock();
+      Sound.selChar(id);
+    }
+    closeAvatarModal();
+  }
+
   function openNameModal(force) {
+    if (profileLocked()) {
+      if (!force) toast('Não dá para trocar nome ou foto durante a partida.', 2200);
+      return;
+    }
     S.nameForced = !!force;
     const modal = $('nameModal');
     const input = $('inputName');
+    profileDraftChar = normalizeProfileChar(S.profile.char);
+    closeAvatarModal(true);
     input.value = S.profile.name || '';
     $('nameMsg').textContent = '';
     $('btnNameCancel').classList.toggle('hidden', !!force);
-    $('btnNameSave').textContent = force ? 'Salvar e continuar' : 'Salvar nome';
+    $('btnNameSave').textContent = force ? 'Salvar e continuar' : 'Salvar perfil';
+    renderProfileAvatar();
     modal.classList.remove('hidden');
     fitModalToViewport(modal);
     setTimeout(() => {
@@ -4102,11 +6451,14 @@
 
   function closeNameModal() {
     if (S.nameForced) return;
+    closeAvatarModal(true);
+    profileDraftChar = null;
     resetModalViewport($('nameModal'));
     $('nameModal').classList.add('hidden');
   }
 
   function saveName(raw) {
+    if (profileLocked()) return;
     const clean = String(raw || '').replace(/[<>]/g, '').trim().slice(0, 14);
     if (!clean) {
       $('nameMsg').textContent = 'Digite um nome para continuar.';
@@ -4114,8 +6466,12 @@
       return;
     }
     const name = clean;
+    const chosenPic = profileDraftChar ? normalizeProfileChar(profileDraftChar) : null;
     S.profile.name = name;
     S.nameForced = false;
+    profileDraftChar = null;
+    closeAvatarModal(true);
+    if (chosenPic && chosenPic !== normalizeProfileChar(S.profile.char)) selectChar(chosenPic);
     storeSet('bombarena_name', name);
     resetModalViewport($('nameModal'));
     $('nameModal').classList.add('hidden');
@@ -4125,7 +6481,7 @@
       if (!S.session.spectator) sendMsg({ t: 'rename', name });
     }
     if (S.inviteCode && $('inviteName')) $('inviteName').textContent = name;
-    toast(`Nome salvo: ${name}`, 1800);
+    toast(`Perfil salvo: ${name}`, 1800);
     if (S.pendingCreate) {
       const pending = S.pendingCreate;
       S.pendingCreate = null;
@@ -4135,7 +6491,7 @@
 
   // v1.7.0: ícone de UI do sprite /assets/ui/icons.svg (currentColor).
   function uiIcon(name, cls) {
-    return '<svg class="icon' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg#i-' + name + '"></use></svg>';
+    return '<svg class="icon' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg?v=2#i-' + name + '"></use></svg>';
   }
 
   function updateSoundBtn() {
@@ -4195,9 +6551,54 @@
     m.classList.add('hidden');
   }
 
-  function audioChanged(playUi) {
+  let audioSaveTimer = 0;
+
+  function clearAudioSaveTimer() {
+    if (audioSaveTimer) {
+      clearTimeout(audioSaveTimer);
+      audioSaveTimer = 0;
+    }
+  }
+
+  function scheduleAudioSave() {
+    if (audioSaveTimer) return;
+    audioSaveTimer = setTimeout(() => {
+      audioSaveTimer = 0;
+      AudioState.save();
+    }, 200);
+  }
+
+  function flushAudioSave() {
+    clearAudioSaveTimer();
     AudioState.save();
-    Sound.applyAudio(0.03);
+  }
+
+  // Atualiza só a linha da faixa durante o arrasto (sem redesenhar o modal
+  // inteiro nem trocar ícones/HTML a cada passo).
+  function updateAudioRow(ch) {
+    if (ch !== 'master' && ch !== 'music' && ch !== 'sfx') return;
+    const row = document.querySelector('#audioRows [data-audio="' + ch + '"]');
+    if (!row) return;
+    const val = ch === 'master' ? AudioState.master : ch === 'music' ? AudioState.music : AudioState.sfx;
+    const muted = ch === 'master' ? !S.soundOn : ch === 'music' ? AudioState.muteMusic : AudioState.muteSfx;
+    const slider = row.querySelector('[data-audio-slider]');
+    const valEl = row.querySelector('.audio-val');
+    if (slider) {
+      if (document.activeElement !== slider) slider.value = String(val);
+      slider.style.setProperty('--fill', val + '%');
+      slider.setAttribute('aria-valuetext', `${val}%${muted ? ' (mudo)' : ''}`);
+    }
+    if (valEl) valEl.textContent = muted ? `${val}% · mudo` : `${val}%`;
+    row.classList.toggle('muted', muted);
+  }
+
+  function audioChanged(playUi) {
+    clearAudioSaveTimer();
+    AudioState.save();
+    // Ações discretas (botão de som/mudo): aplica a rampa na hora.
+    Sound.applyAudio(0.03, true);
+    // Se a música voltou a ficar audível, pré-carrega a trilha do mapa atual.
+    Sound.preloadMusic();
     updateSoundBtn();
     renderAudioModal();
     // v1.5.2.4: o som de ligar só toca quando o áudio volta a ficar ligado;
@@ -4205,26 +6606,26 @@
     if (playUi && S.soundOn) Sound.ui('soundOn');
   }
 
-  function setAudioChannel(ch, value) {
+  // `commit` = evento change/fim do arrasto. Durante o arrasto (input) o ganho
+  // é coalescido por frame em Sound.applyAudio, a persistência é adiada e a
+  // prévia macia (volume_preview.ogg) é limitada a uma voz a cada 100 ms.
+  function setAudioChannel(ch, value, commit) {
+    if (ch !== 'master' && ch !== 'music' && ch !== 'sfx') return false;
     const v = clampVol(value, 100);
-    let prev;
-    if (ch === 'master') {
-      prev = AudioState.master;
-      AudioState.master = v;
-    } else if (ch === 'music') {
-      prev = AudioState.music;
-      AudioState.music = v;
-    } else if (ch === 'sfx') {
-      prev = AudioState.sfx;
-      AudioState.sfx = v;
-    } else {
-      return;
+    const prev = AudioState[ch];
+    const changed = prev !== v;
+    if (changed) {
+      AudioState[ch] = v;
+      updateAudioRow(ch);
+      Sound.applyAudio(0.05);
+      Sound.previewVolume(ch);
+      scheduleAudioSave();
     }
-    // Só reage quando o valor realmente mudou: o par input+change do mesmo
-    // passo não repete o tique, e cada passo (1 tick da barra) toca uma vez.
-    if (prev === v) return;
-    audioChanged(false);
-    Sound.previewTick(ch);
+    if (commit) {
+      Sound.applyAudio(0.05, true);
+      flushAudioSave();
+    }
+    return changed;
   }
 
   function toggleAudioMute(ch) {
@@ -4237,19 +6638,562 @@
     audioChanged(false);
   }
 
+  // =========================================================================
+  // Ajuda (wiki): guia rápido em estilo wiki — índice lateral, artigos com
+  // mídia carregada sob demanda, seletores de personagem/arena, pesquisa e
+  // links internos. O histórico de novidades fica no modal próprio (Novidades).
+  // =========================================================================
+  const HELP_TABS = ['basico', 'poderes', 'personagens', 'arenas', 'salas'];
+  let helpActiveTab = 'basico';
+  let helpChar = 'robo';
+  let helpMap = 'arena-voltaica';
+  let helpRaid = 'robo';
+
   function openHelp() {
-    $('helpModal').classList.remove('hidden');
-    renderUpdateLogHistory();
+    const modal = $('helpModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    resetHelpSearch();
+    selectHelpTab(helpActiveTab);
   }
   function closeHelp() {
-    $('helpModal').classList.add('hidden');
+    const modal = $('helpModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    // v1.13 (consumo): descarrega os GIFs ao fechar para não continuarem
+    // animando escondidos; ao reabrir a aba ativa recarrega do cache.
+    unloadHelpMedia(modal);
+    hideHelpSearch();
+  }
+
+  function loadHelpMedia(root) {
+    if (!root) return;
+    const imgs = root.querySelectorAll('img[data-src]');
+    for (let i = 0; i < imgs.length; i++) {
+      const img = imgs[i];
+      // Variantes dentro de subpainéis ocultos (personagem/arena/raio) só
+      // carregam quando ficarem visíveis.
+      if (img.closest && img.closest('[hidden]')) continue;
+      const src = img.getAttribute('data-src');
+      if (!src) continue;
+      img.removeAttribute('data-src');
+      img.setAttribute('src', src);
+    }
+  }
+
+  // Devolve os GIFs de uma área aos dados (sem src) para o navegador parar de
+  // decodificar/animar mídia que não está visível.
+  function unloadHelpMedia(root) {
+    if (!root) return;
+    const imgs = root.querySelectorAll('img.help-gif[src]');
+    for (let i = 0; i < imgs.length; i++) {
+      const src = imgs[i].getAttribute('src');
+      if (!src) continue;
+      imgs[i].removeAttribute('src');
+      imgs[i].setAttribute('data-src', src);
+    }
+  }
+
+  function syncHelpNavSubs() {
+    const modal = $('helpModal');
+    if (!modal) return;
+    const subs = modal.querySelectorAll('.wiki-nav-sub');
+    for (let i = 0; i < subs.length; i++) {
+      const sub = subs[i];
+      const ch = sub.getAttribute('data-help-goto-char');
+      const mp = sub.getAttribute('data-help-goto-map');
+      let on = false;
+      if (ch) on = helpActiveTab === 'personagens' && ch === helpChar;
+      else if (mp) on = helpActiveTab === 'arenas' && mp === helpMap;
+      sub.classList.toggle('is-current', on);
+      if (on) sub.setAttribute('aria-current', 'true');
+      else sub.removeAttribute('aria-current');
+    }
+  }
+
+  function selectHelpTab(id) {
+    const modal = $('helpModal');
+    if (!modal) return;
+    if (HELP_TABS.indexOf(id) === -1) id = HELP_TABS[0];
+    helpActiveTab = id;
+    const links = modal.querySelectorAll('.wiki-nav-link[data-help-tab]');
+    for (let i = 0; i < links.length; i++) {
+      const on = links[i].getAttribute('data-help-tab') === id;
+      links[i].classList.toggle('is-active', on);
+      if (on) links[i].setAttribute('aria-current', 'page');
+      else links[i].removeAttribute('aria-current');
+    }
+    const pages = modal.querySelectorAll('[data-help-panel]');
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      const on = page.getAttribute('data-help-panel') === id;
+      if (!on) {
+        page.setAttribute('hidden', '');
+        unloadHelpMedia(page);
+        continue;
+      }
+      page.removeAttribute('hidden');
+      if (id === 'personagens') selectHelpChar(helpChar);
+      else if (id === 'arenas') { selectHelpMap(helpMap); selectHelpRaid(helpRaid); }
+      else loadHelpMedia(page);
+    }
+    const content = $('helpContent');
+    if (content) content.scrollTop = 0;
+    syncHelpNavSubs();
+  }
+
+  function selectHelpChar(id) {
+    const modal = $('helpModal');
+    if (!modal) return;
+    const btns = modal.querySelectorAll('[data-help-char-btn]');
+    let valid = false;
+    for (let i = 0; i < btns.length; i++) {
+      if (btns[i].getAttribute('data-help-char-btn') === id) valid = true;
+    }
+    if (!valid) id = 'robo';
+    helpChar = id;
+    for (let i = 0; i < btns.length; i++) {
+      const on = btns[i].getAttribute('data-help-char-btn') === id;
+      btns[i].classList.toggle('is-active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const boxes = modal.querySelectorAll('[data-help-char]');
+    for (let i = 0; i < boxes.length; i++) {
+      const on = boxes[i].getAttribute('data-help-char') === id;
+      if (on) {
+        boxes[i].removeAttribute('hidden');
+        loadHelpMedia(boxes[i]);
+      } else {
+        boxes[i].setAttribute('hidden', '');
+        unloadHelpMedia(boxes[i]);
+      }
+    }
+    syncHelpNavSubs();
+  }
+
+  function selectHelpMap(id) {
+    const modal = $('helpModal');
+    if (!modal) return;
+    const btns = modal.querySelectorAll('[data-help-map]');
+    let valid = false;
+    for (let i = 0; i < btns.length; i++) {
+      if (btns[i].getAttribute('data-help-map') === id) valid = true;
+    }
+    if (!valid) id = 'arena-voltaica';
+    helpMap = id;
+    for (let i = 0; i < btns.length; i++) {
+      const on = btns[i].getAttribute('data-help-map') === id;
+      btns[i].classList.toggle('is-active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const boxes = modal.querySelectorAll('[data-help-map-view]');
+    for (let i = 0; i < boxes.length; i++) {
+      const on = boxes[i].getAttribute('data-help-map-view') === id;
+      if (on) {
+        boxes[i].removeAttribute('hidden');
+        loadHelpMedia(boxes[i]);
+      } else {
+        boxes[i].setAttribute('hidden', '');
+        unloadHelpMedia(boxes[i]);
+      }
+    }
+    syncHelpNavSubs();
+  }
+
+  // Alterna o exemplo do Raio entre o Robô (sobrevive e vira Supercharged) e
+  // outro personagem (a Maga da Ana, que morre na casa marcada).
+  function selectHelpRaid(id) {
+    const modal = $('helpModal');
+    if (!modal) return;
+    const btns = modal.querySelectorAll('[data-help-raid-btn]');
+    let valid = false;
+    for (let i = 0; i < btns.length; i++) {
+      if (btns[i].getAttribute('data-help-raid-btn') === id) valid = true;
+    }
+    if (!valid) id = 'robo';
+    helpRaid = id;
+    for (let i = 0; i < btns.length; i++) {
+      const on = btns[i].getAttribute('data-help-raid-btn') === id;
+      btns[i].classList.toggle('is-active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const views = modal.querySelectorAll('[data-help-raid]');
+    for (let i = 0; i < views.length; i++) {
+      const on = views[i].getAttribute('data-help-raid') === id;
+      if (on) {
+        views[i].removeAttribute('hidden');
+        loadHelpMedia(views[i]);
+      } else {
+        views[i].setAttribute('hidden', '');
+        unloadHelpMedia(views[i]);
+      }
+    }
+  }
+
+  // Pesquisa da wiki: filtra um índice curto de páginas e seções e leva direto
+  // ao artigo (e ao personagem/arena, quando for o caso).
+  const HELP_SEARCH = [
+    { title: 'Primeiros passos', where: 'Página', tab: 'basico', keys: 'objetivo pontos rodada mover controles entrar partida criar sala' },
+    { title: 'Entrar na partida', where: 'Primeiros passos', tab: 'basico', keys: 'antes de jogar primeira partida apelido foto criar sala entrar sala convite mapa iniciar anfitrião bot' },
+    { title: 'Controles no celular', where: 'Primeiros passos', tab: 'basico', keys: 'celular joystick toque mobile botão polegar flutuante mira lançador' },
+    { title: 'Regras da bomba', where: 'Bombas e power-ups', tab: 'poderes', keys: 'regras soltar plantar pavio 2,2 fogo pedra tijolo queimar power-up reação em cadeia' },
+    { title: 'Bombas e power-ups', where: 'Página', tab: 'poderes', keys: '+bomba +alcance +velocidade nuke tijolo power-up' },
+    { title: 'Personagens', where: 'Página', tab: 'personagens', keys: 'habilidades recarga tecla e' },
+    { title: 'Robô', where: 'Personagens', tab: 'personagens', char: 'robo', keys: 'campo de força escudo supercharged atordoamento' },
+    { title: 'Boneco de Neve', where: 'Personagens', tab: 'personagens', char: 'neve', keys: 'toque congelante congelar empurrar gelo' },
+    { title: 'Maga', where: 'Personagens', tab: 'personagens', char: 'maga', keys: 'salto arcano teleporte teleportar' },
+    { title: 'Lançador', where: 'Personagens', tab: 'personagens', char: 'lancador', keys: 'arremesso arremessar mira arco joystick de mira' },
+    { title: 'Revenante', where: 'Personagens', tab: 'personagens', char: 'revenante', keys: 'tiro desintegrador projetil plasma ciano desintegrar atordoa atordoar stun 1 segundo arma brilho luz recarga 9 s' },
+    { title: 'Arenas', where: 'Página', tab: 'arenas', keys: 'mapas anéis fechamento' },
+    { title: 'Arena Voltaica', where: 'Arenas', tab: 'arenas', map: 'arena-voltaica', keys: 'raio supercharged robô choque atordoamento' },
+    { title: 'Campos Gramados', where: 'Arenas', tab: 'arenas', map: 'campos-gramados', keys: 'vento rajada borboleta ladra armadilha' },
+    { title: 'Laboratório Abandonado', where: 'Arenas', tab: 'arenas', map: 'laboratorio-abandonado', keys: 'nevasca escuridão escuridao luz porta leste criogenia robótica robotica visão visao 2 casas apagão apagao energia' },
+    { title: 'Fechamento em anéis', where: 'Arenas', tab: 'arenas', keys: 'anéis fechamento borda 5x5 esmagado' },
+    { title: 'Salas e partida', where: 'Página', tab: 'salas', keys: 'lobby código pública privada bots anfitrião espectadores reconexão' },
+    { title: 'Criar e entrar em salas', where: 'Salas e partida', tab: 'salas', keys: 'criar sala entrar código convite lista salas abertas ao vivo assistir espectador mapa sem mapa' },
+    { title: 'Bots e dificuldades', where: 'Salas e partida', tab: 'salas', keys: 'bots fácil médio difícil anfitrião remover' },
+    { title: 'Perfil, áudio e tela cheia', where: 'Salas e partida', tab: 'salas', keys: 'perfil nome foto apelido avatar áudio som volume música efeitos mudo tela cheia fullscreen instalar' },
+    { title: 'Placar, HUD e desempate', where: 'Salas e partida', tab: 'salas', keys: 'placar hud pontos relógio eventos rodada coroa seta apelido nome empate desempate vaga sobrevivente' },
+    { title: 'Sair e fim de partida', where: 'Salas e partida', tab: 'salas', keys: 'sair voltar lobby jogar de novo fim partida' }
+  ];
+  let helpSearchIndex = [];
+  let helpSearchActive = -1;
+
+  function helpNorm(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function hideHelpSearch() {
+    const box = $('helpSearchResults');
+    if (box) box.classList.add('hidden');
+    helpSearchActive = -1;
+  }
+
+  function resetHelpSearch() {
+    const input = $('helpSearch');
+    if (input) input.value = '';
+    helpSearchIndex = [];
+    hideHelpSearch();
+  }
+
+  function setHelpSearchActive(idx) {
+    const box = $('helpSearchResults');
+    if (!box) return;
+    const items = box.querySelectorAll('.wiki-search-item');
+    if (!items.length) {
+      helpSearchActive = -1;
+      return;
+    }
+    helpSearchActive = ((idx % items.length) + items.length) % items.length;
+    for (let i = 0; i < items.length; i++) {
+      const on = i === helpSearchActive;
+      items[i].classList.toggle('is-active', on);
+      items[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on && typeof items[i].scrollIntoView === 'function') items[i].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function renderHelpSearch() {
+    const input = $('helpSearch');
+    const box = $('helpSearchResults');
+    if (!input || !box) return;
+    const q = helpNorm(input.value).trim();
+    if (!q) {
+      helpSearchIndex = [];
+      hideHelpSearch();
+      return;
+    }
+    const words = q.split(/\s+/);
+    const found = [];
+    for (let i = 0; i < HELP_SEARCH.length; i++) {
+      const item = HELP_SEARCH[i];
+      const hay = helpNorm(item.title + ' ' + item.where + ' ' + item.keys);
+      let ok = true;
+      for (let w = 0; w < words.length; w++) {
+        if (hay.indexOf(words[w]) === -1) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) found.push(item);
+    }
+    helpSearchIndex = found.slice(0, 8);
+    helpSearchActive = helpSearchIndex.length ? 0 : -1;
+    box.textContent = '';
+    if (!helpSearchIndex.length) {
+      const p = document.createElement('p');
+      p.className = 'wiki-search-empty';
+      p.textContent = 'Nenhuma página encontrada.';
+      box.appendChild(p);
+    } else {
+      helpSearchIndex.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wiki-search-item' + (idx === 0 ? ' is-active' : '');
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
+        btn.setAttribute('data-help-search-item', String(idx));
+        const title = document.createElement('span');
+        title.textContent = item.title;
+        const where = document.createElement('small');
+        where.textContent = item.where;
+        btn.appendChild(title);
+        btn.appendChild(where);
+        box.appendChild(btn);
+      });
+    }
+    box.classList.remove('hidden');
+  }
+
+  function goHelpSearch(idx) {
+    const item = helpSearchIndex[idx];
+    if (!item) return;
+    soundUnlock();
+    if (item.char) Sound.selChar(item.char);
+    else if (item.map) Sound.selMap(item.map);
+    else Sound.selTab();
+    selectHelpTab(item.tab);
+    if (item.char) selectHelpChar(item.char);
+    if (item.map) selectHelpMap(item.map);
+    const input = $('helpSearch');
+    if (input) {
+      input.value = '';
+      input.blur();
+    }
+    helpSearchIndex = [];
+    hideHelpSearch();
+  }
+
+  function initHelpGuide() {
+    const modal = $('helpModal');
+    if (!modal) return;
+    modal.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!target || !target.closest) return;
+      const searchItem = target.closest('[data-help-search-item]');
+      if (searchItem) {
+        goHelpSearch(Number(searchItem.getAttribute('data-help-search-item')));
+        return;
+      }
+      const sub = target.closest('.wiki-nav-sub[data-help-tab]');
+      if (sub) {
+        const tab = sub.getAttribute('data-help-tab');
+        const ch = sub.getAttribute('data-help-goto-char');
+        const mp = sub.getAttribute('data-help-goto-map');
+        const tabChanged = tab !== helpActiveTab;
+        const prevChar = helpChar;
+        const prevMap = helpMap;
+        soundUnlock();
+        selectHelpTab(tab);
+        if (ch) {
+          selectHelpChar(ch);
+          if (tabChanged || helpChar !== prevChar) Sound.selChar(helpChar);
+        } else if (mp) {
+          selectHelpMap(mp);
+          if (tabChanged || helpMap !== prevMap) Sound.selMap(helpMap);
+        } else if (tabChanged) {
+          Sound.selTab();
+        }
+        return;
+      }
+      const tabBtn = target.closest('.wiki-nav-link[data-help-tab], [data-help-link]');
+      if (tabBtn) {
+        const tab = tabBtn.getAttribute('data-help-tab') || tabBtn.getAttribute('data-help-link');
+        if (tab !== helpActiveTab) {
+          soundUnlock();
+          Sound.selTab();
+        }
+        selectHelpTab(tab);
+        return;
+      }
+      const charBtn = target.closest('[data-help-char-btn]');
+      if (charBtn) {
+        const id = charBtn.getAttribute('data-help-char-btn');
+        if (id !== helpChar) {
+          soundUnlock();
+          Sound.selChar(id);
+        }
+        selectHelpChar(id);
+        return;
+      }
+      const raidBtn = target.closest('[data-help-raid-btn]');
+      if (raidBtn) {
+        const id = raidBtn.getAttribute('data-help-raid-btn');
+        if (id !== helpRaid) {
+          soundUnlock();
+          Sound.selPill();
+        }
+        selectHelpRaid(id);
+        return;
+      }
+      const mapBtn = target.closest('[data-help-map]');
+      if (mapBtn) {
+        const prevMap = helpMap;
+        selectHelpMap(mapBtn.getAttribute('data-help-map'));
+        if (helpMap !== prevMap) {
+          soundUnlock();
+          Sound.selMap(helpMap);
+        }
+      }
+    });
+    const input = $('helpSearch');
+    if (input) {
+      input.addEventListener('input', renderHelpSearch);
+      input.addEventListener('focus', () => {
+        if (input.value.trim()) renderHelpSearch();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (input.value) {
+            resetHelpSearch();
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown' && helpSearchIndex.length) {
+          e.preventDefault();
+          setHelpSearchActive(helpSearchActive + 1);
+        } else if (e.key === 'ArrowUp' && helpSearchIndex.length) {
+          e.preventDefault();
+          setHelpSearchActive(helpSearchActive - 1);
+        } else if (e.key === 'Enter' && helpSearchIndex.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          goHelpSearch(helpSearchActive >= 0 ? helpSearchActive : 0);
+        }
+      });
+    }
+    document.addEventListener('click', (e) => {
+      const box = $('helpSearchResults');
+      const search = modal.querySelector('.wiki-search');
+      if (!box || !search || box.classList.contains('hidden')) return;
+      if (!search.contains(e.target)) hideHelpSearch();
+    });
   }
 
   // =========================================================================
-  // Update log (ajuda): histórico completo, com todas as versões.
-  // Os dados vêm de public/update-log.js, gerado de docs/update-log.md por
-  // scripts/build-update-log.js (`npm run update-log`).
+  // Novidades (update log): modal próprio aberto pelo card do menu.
+  // Os dados vêm de public/update-log.js, gerado de docs/update-log-jogador.md
+  // por scripts/build-update-log.js (`npm run update-log`). Cada versão tem
+  // tema, padrão de fundo e banner próprios (public/assets/updates/); o
+  // mapeamento fica aqui no cliente para manter o update-log.js só com texto.
   // =========================================================================
+  const UPDATE_THEMES = {
+    'V1.1.0': { slug: 'arena-ritmo', a: '#ffb347', a2: '#ff6b5e', bg1: '#1d0e12', bg2: '#30150f', ink: '#2a1204', pattern: 'rings' },
+    'V1.2.0': { slug: 'fundacao', a: '#6ec8ff', a2: '#8b8cff', bg1: '#0a1430', bg2: '#15214c', ink: '#04162e', pattern: 'grid' },
+    'V1.2.1': { slug: 'tela-cheia', a: '#8fb4ff', a2: '#5ee6d0', bg1: '#0a1238', bg2: '#141d56', ink: '#051033', pattern: 'rays' },
+    'V1.2.2': { slug: 'toque', a: '#5eead4', a2: '#38bdf8', bg1: '#071c26', bg2: '#0d2e3d', ink: '#032027', pattern: 'dots' },
+    'V1.2.3': { slug: 'oito-direcoes', a: '#d8a5ff', a2: '#ff8fd0', bg1: '#190f36', bg2: '#291552', ink: '#170733', pattern: 'rays' },
+    'V1.2.4': { slug: 'destaque', a: '#ff9ec4', a2: '#ffd36b', bg1: '#28102a', bg2: '#3a1638', ink: '#2c0718', pattern: 'dots' },
+    'V1.2.5': { slug: 'aneis', a: '#ff905e', a2: '#ffd257', bg1: '#260d0e', bg2: '#371410', ink: '#2b0b04', pattern: 'rings' },
+    'V1.3.0': { slug: 'bots', a: '#7fd6ff', a2: '#a7b6ff', bg1: '#0b1630', bg2: '#152447', ink: '#04142c', pattern: 'circuit' },
+    'V1.3.1': { slug: 'relampago', a: '#ffe066', a2: '#6ec8ff', bg1: '#141228', bg2: '#1f1b40', ink: '#2a1e00', pattern: 'rays' },
+    'V1.4.0': { slug: 'herois', a: '#ffd166', a2: '#b388ff', bg1: '#1a1030', bg2: '#261748', ink: '#2a1802', pattern: 'stars' },
+    'V1.4.1': { slug: 'refino', a: '#9fe6ff', a2: '#c4a7ff', bg1: '#0b1830', bg2: '#16214c', ink: '#05182e', pattern: 'stars' },
+    'V1.4.2': { slug: 'arraste', a: '#7ef0b2', a2: '#5ed0ff', bg1: '#08201e', bg2: '#0e322f', ink: '#03231a', pattern: 'grid' },
+    'V1.4.2.5': { slug: 'cantos', a: '#ffc857', a2: '#58d6c8', bg1: '#131428', bg2: '#1c203c', ink: '#291a02', pattern: 'grid' },
+    'V1.4.2.6': { slug: 'coroa', a: '#ffd257', a2: '#c18cff', bg1: '#1d1230', bg2: '#2b1946', ink: '#2a1a02', pattern: 'stars' },
+    'V1.5.0': { slug: 'nuke', a: '#ffd23f', a2: '#ff6252', bg1: '#1b1410', bg2: '#291b12', ink: '#251a00', pattern: 'hazard' },
+    'V1.5.1': { slug: 'quinas', a: '#7ef0c0', a2: '#6ec8ff', bg1: '#081f1e', bg2: '#0e3034', ink: '#03211c', pattern: 'grid' },
+    'V1.5.1.1': { slug: 'rotulos', a: '#9ad7ff', a2: '#ffd36b', bg1: '#0c1830', bg2: '#162448', ink: '#04172c', pattern: 'dots' },
+    'V1.5.2': { slug: 'queda-nuclear', a: '#ff9a3d', a2: '#ff5d4c', bg1: '#1d0f18', bg2: '#2e1519', ink: '#2a0e02', pattern: 'hazard' },
+    'V1.5.2.2': { slug: 'mira-firme', a: '#ff7a8a', a2: '#ffd257', bg1: '#1f0c18', bg2: '#301125', ink: '#2b0612', pattern: 'rings' },
+    'V1.5.2.3': { slug: 'fim-de-jogo', a: '#b9a5ff', a2: '#ff9ad5', bg1: '#130f30', bg2: '#1f1849', ink: '#10062e', pattern: 'stars' },
+    'V1.5.2.4': { slug: 'tique', a: '#ffd166', a2: '#8fd0ff', bg1: '#10172a', bg2: '#1a233c', ink: '#281a02', pattern: 'dots' },
+    'V1.5.3': { slug: 'calibragem', a: '#ffa94d', a2: '#66e0ff', bg1: '#1b1220', bg2: '#281a2e', ink: '#291203', pattern: 'rings' },
+    'V1.6.0': { slug: 'arena-voltaica', a: '#ffc857', a2: '#a77bff', bg1: '#0f0c2c', bg2: '#1b1346', ink: '#261503', pattern: 'rays' },
+    'V1.6.1': { slug: 'tempo-limite', a: '#ffcf5c', a2: '#7f9cff', bg1: '#13122c', bg2: '#1f1c44', ink: '#291b03', pattern: 'grid' },
+    'V1.7.0': { slug: 'tempestade', a: '#ffe066', a2: '#8f8cff', bg1: '#0c1230', bg2: '#181642', ink: '#241c00', pattern: 'rain' },
+    'V1.7.1': { slug: 'flutuante', a: '#6ee7d8', a2: '#7fb2ff', bg1: '#081c28', bg2: '#0e2e42', ink: '#03202a', pattern: 'waves' },
+    'V1.7.2': { slug: 'descarga', a: '#ffd257', a2: '#ff6b7a', bg1: '#190f24', bg2: '#281330', ink: '#2a1a02', pattern: 'rays' },
+    'V1.8.0': { slug: 'campos-gramados', a: '#9ef0a8', a2: '#ff9ed6', bg1: '#0b2018', bg2: '#133222', ink: '#05220f', pattern: 'garden' },
+    'V1.8.1': { slug: 'leveza', a: '#a8f0d8', a2: '#9fd0ff', bg1: '#0a1c24', bg2: '#112e36', ink: '#052020', pattern: 'waves' },
+    'V1.9.0': { slug: 'lancador', a: '#ffd257', a2: '#ff8a5c', bg1: '#141428', bg2: '#211b3f', ink: '#291a02', pattern: 'target' },
+    'V1.9.1': { slug: 'precisao', a: '#7fe6ff', a2: '#ffd166', bg1: '#11122e', bg2: '#1a1c4a', ink: '#04202c', pattern: 'target' },
+    'V2.0': { slug: 'revenante', a: '#7fe9ff', a2: '#ffb23e', bg1: '#081522', bg2: '#102c44', ink: '#04151f', pattern: 'stars' }
+  };
+  const UPDATE_THEME_FALLBACK = { slug: 'generico', a: '#ffb02e', a2: '#a77bff', bg1: '#0f1026', bg2: '#1c1a44', ink: '#291a02', pattern: 'stars' };
+  const UPDATE_BANNER_DIR = '/assets/updates/';
+  const UPDATE_ICON_RE = /^([^\sA-Za-zÀ-ÿ0-9*`]+)\s*/u;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  let updEntries = [];
+  let updIndex = 0;
+  let updRailBuilt = false;
+  let updScrollRaf = 0;
+  let updTocLock = 0;
+  let updTocTimer = 0;
+
+  function updateThemeFor(version) {
+    return UPDATE_THEMES[version] || UPDATE_THEME_FALLBACK;
+  }
+  function updateBannerUrl(theme) {
+    return UPDATE_BANNER_DIR + 'banner-' + theme.slug + '.svg';
+  }
+  function updateVersionScore(v) {
+    const m = String(v || '').match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?/);
+    if (!m) return 0;
+    return (((+m[1] * 1000 + (+m[2] || 0)) * 1000 + (+m[3] || 0)) * 1000 + (+m[4] || 0));
+  }
+  function updEl(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+  function updSvgIcon(name) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '/assets/ui/icons.svg?v=2#i-' + name);
+    svg.appendChild(use);
+    return svg;
+  }
+  function updBannerImg(src, cls) {
+    const img = updEl('img', cls);
+    img.alt = '';
+    img.draggable = false;
+    img.decoding = 'async';
+    img.addEventListener('error', () => {
+      if (img.dataset.fallback) return;
+      img.dataset.fallback = '1';
+      img.src = UPDATE_BANNER_DIR + 'banner-generico.svg';
+    });
+    img.src = src;
+    return img;
+  }
+
+  // Separa o item do update log em ícone, título e corpo. O formato gerado é
+  // `**<ícone> <título>:** <texto>`, com `**negrito**` e `` `código` `` no corpo.
+  function splitUpdateItem(text) {
+    const raw = String(text || '').trim();
+    const m = raw.match(/^\*\*([^*]+)\*\*\s*:?\s*([\s\S]*)$/);
+    if (!m) return { icon: '•', title: '', body: raw, sub: [] };
+    let head = m[1].trim();
+    let icon = '';
+    const im = head.match(UPDATE_ICON_RE);
+    if (im && im[1].trim()) {
+      icon = im[1].trim();
+      head = head.slice(im[0].length).trim();
+    }
+    head = head.replace(/[\s:;.–—-]+$/, '').trim();
+    let body = (m[2] || '').trim();
+    if (/^[a-zà-ÿ]/.test(body)) body = body.charAt(0).toUpperCase() + body.slice(1);
+    return { icon: icon || '•', title: head, body, sub: [] };
+  }
+
+  function updateCap(text) {
+    const raw = String(text || '');
+    return /^[a-zà-ÿ]/.test(raw) ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
+  }
+
   function appendUpdateInline(parent, text) {
     const raw = String(text || '');
     const re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
@@ -4258,143 +7202,422 @@
     while ((m = re.exec(raw))) {
       if (m.index > last) parent.appendChild(document.createTextNode(raw.slice(last, m.index)));
       if (m[1] != null) {
-        const b = document.createElement('b');
-        b.textContent = m[1];
-        parent.appendChild(b);
+        parent.appendChild(updEl('b', '', m[1]));
       } else {
-        const code = document.createElement('code');
-        code.textContent = m[2];
-        parent.appendChild(code);
+        parent.appendChild(updEl('code', '', m[2]));
       }
       last = re.lastIndex;
     }
     if (last < raw.length) parent.appendChild(document.createTextNode(raw.slice(last)));
   }
 
-  function fillUpdateItems(ul, items) {
-    (items || []).forEach((item) => {
-      const li = document.createElement('li');
-      appendUpdateInline(li, item.text);
-      if (Array.isArray(item.sub) && item.sub.length) {
-        const sub = document.createElement('ul');
-        sub.className = 'update-log-sublist';
-        item.sub.forEach((subText) => {
-          const subLi = document.createElement('li');
-          appendUpdateInline(subLi, subText);
-          sub.appendChild(subLi);
-        });
-        li.appendChild(sub);
-      }
-      ul.appendChild(li);
-    });
-  }
-
-  let updateLogBuilt = false;
-  let updateLogTotal = 0;
-
-  function updateLogAllLabel(open) {
-    const txt = $('updateLogAllText');
-    if (!txt) return;
-    txt.textContent = open
-      ? 'Recolher histórico'
-      : updateLogTotal
-        ? `Ver todas as atualizações (${updateLogTotal})`
-        : 'Ver todas as atualizações';
-  }
-
-  function syncUpdateLogExpandAll() {
-    const box = $('updateLogVersions');
-    const btn = $('btnUpdateLogToggleAll');
-    if (!box || !btn) return;
-    const items = Array.from(box.querySelectorAll('details.update-log-version'));
-    const allOpen = items.length > 0 && items.every((d) => d.open);
-    btn.textContent = allOpen ? 'Recolher todas' : 'Expandir todas';
-    btn.setAttribute('aria-pressed', allOpen ? 'true' : 'false');
-    btn.disabled = items.length === 0;
-  }
-
-  function renderUpdateLogHistory() {
-    if (updateLogBuilt) return;
-    const box = $('updateLogVersions');
-    if (!box) return;
-    updateLogBuilt = true;
+  function readUpdateEntries() {
     const data = window.BOMBARENA_UPDATE_LOG;
-    const versions = data && Array.isArray(data.versions) ? data.versions.slice().reverse() : [];
-    updateLogTotal = versions.length;
-    box.textContent = '';
-    const count = $('updateLogHistoryCount');
-    if (!versions.length) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = 'Não foi possível carregar o histórico de atualizações.';
-      box.appendChild(p);
-      updateLogAllLabel(false);
-      syncUpdateLogExpandAll();
-      return;
+    const list = data && Array.isArray(data.versions) ? data.versions.slice() : [];
+    return list
+      .filter((v) => v && v.version)
+      .sort((a, b) => updateVersionScore(b.version) - updateVersionScore(a.version));
+  }
+
+  // Rail esquerdo: uma entrada por versão, da mais nova para a mais antiga.
+  function buildUpdatesRail() {
+    const list = $('updList');
+    if (!list) return false;
+    updEntries = readUpdateEntries();
+    updRailBuilt = true;
+    list.textContent = '';
+    const total = updEntries.length;
+    const countPill = $('updCountPill');
+    const railCount = $('updRailCount');
+    if (countPill) countPill.textContent = total ? `${total} atualizações` : 'Atualizações';
+    if (railCount) railCount.textContent = total ? `${total} versões` : '';
+    if (!total) {
+      list.appendChild(updEl('p', 'upd-empty', 'Não foi possível carregar as novidades.'));
+      return false;
     }
-    versions.forEach((entry, idx) => {
-      const details = document.createElement('details');
-      details.className = 'update-log-version';
-      details.setAttribute('role', 'listitem');
-      if (idx === 0) details.open = true;
-
-      const summary = document.createElement('summary');
-      summary.className = 'update-log-version-head';
-      const main = document.createElement('span');
-      main.className = 'update-log-version-main';
-      const tag = document.createElement('span');
-      tag.className = 'update-log-version-tag';
-      tag.textContent = entry.version || '';
-      main.appendChild(tag);
-      if (entry.date) {
-        const date = document.createElement('span');
-        date.className = 'update-log-version-date';
-        date.textContent = entry.date;
-        main.appendChild(date);
-      }
-      if (entry.note) {
-        const note = document.createElement('span');
-        note.className = 'update-log-version-note';
-        note.textContent = entry.note;
-        main.appendChild(note);
-      }
-      if (idx === 0) {
-        const cur = document.createElement('span');
-        cur.className = 'update-log-version-current';
-        cur.textContent = 'Atual';
-        main.appendChild(cur);
-      }
-      summary.appendChild(main);
-      summary.insertAdjacentHTML('beforeend', uiIcon('chevron', 'update-log-chevron'));
-      details.appendChild(summary);
-
-      const body = document.createElement('div');
-      body.className = 'update-log-version-body';
-      const ul = document.createElement('ul');
-      ul.className = 'update-log-list';
-      fillUpdateItems(ul, entry.items);
-      body.appendChild(ul);
-      details.appendChild(body);
-      box.appendChild(details);
+    updEntries.forEach((entry, idx) => {
+      const theme = updateThemeFor(entry.version);
+      const first = Array.isArray(entry.items) && entry.items.length ? splitUpdateItem(entry.items[0].text) : null;
+      const title = (first && first.title) || entry.note || 'Atualização';
+      const btn = updEl('button', 'upd-item');
+      btn.type = 'button';
+      btn.dataset.updIdx = String(idx);
+      btn.tabIndex = -1;
+      btn.style.setProperty('--item-a', theme.a);
+      btn.style.setProperty('--item-ink', theme.ink);
+      btn.title = `${entry.version} — ${title}`;
+      const art = updEl('span', 'upd-item-art');
+      art.setAttribute('aria-hidden', 'true');
+      art.style.backgroundImage =
+        'linear-gradient(90deg, rgba(6,8,20,.97) 0%, rgba(6,8,20,.87) 46%, rgba(6,8,20,.28) 100%), url("' + updateBannerUrl(theme) + '")';
+      btn.appendChild(art);
+      const body = updEl('span', 'upd-item-body');
+      const top = updEl('span', 'upd-item-top');
+      top.appendChild(updEl('span', 'upd-item-ver', entry.version));
+      if (idx === 0) top.appendChild(updEl('span', 'upd-item-flag', 'Nova'));
+      top.appendChild(updEl('span', 'upd-item-date', entry.date || ''));
+      body.appendChild(top);
+      body.appendChild(updEl('span', 'upd-item-title', title));
+      btn.appendChild(body);
+      list.appendChild(btn);
     });
-    if (count) {
-      count.textContent = `${versions.length} versões · da ${versions[0].version} à ${versions[versions.length - 1].version}`;
+    return true;
+  }
+
+  function updateUpdFooter(index, total) {
+    const newer = updEntries[index - 1];
+    const older = updEntries[index + 1];
+    const btnPrev = $('btnUpdPrev');
+    const btnNext = $('btnUpdNext');
+    const prevVer = $('updPrevVer');
+    const nextVer = $('updNextVer');
+    if (btnPrev) btnPrev.disabled = !newer;
+    if (btnNext) btnNext.disabled = !older;
+    if (prevVer) prevVer.textContent = newer ? newer.version : '—';
+    if (nextVer) nextVer.textContent = older ? older.version : '—';
+    const pos = $('updPos');
+    if (pos) pos.textContent = total ? `Atualização ${index + 1} de ${total}` : '';
+  }
+
+  function setUpdateTocActive(index, flash) {
+    const scroll = $('updScroll');
+    if (!scroll) return;
+    const cards = Array.from(scroll.querySelectorAll('.upd-card'));
+    const tocItems = Array.from(scroll.querySelectorAll('.upd-toc-item'));
+    tocItems.forEach((btn, i) => {
+      const on = i === index;
+      btn.classList.toggle('is-active', on);
+      if (on) btn.setAttribute('aria-current', 'true');
+      else btn.removeAttribute('aria-current');
+    });
+    cards.forEach((card, i) => card.classList.toggle('is-current', i === index));
+    if (!flash) return;
+    const card = cards[index];
+    if (!card) return;
+    if (card.scrollIntoView) {
+      try {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (_) {
+        card.scrollIntoView();
+      }
     }
-    updateLogAllLabel(false);
-    syncUpdateLogExpandAll();
+    card.classList.remove('is-flash');
+    void card.offsetWidth;
+    card.classList.add('is-flash');
+    setTimeout(() => card.classList.remove('is-flash'), 900);
   }
 
-  function toggleUpdateLogHistory(force) {
-    const hist = $('updateLogHistory');
-    const btn = $('btnUpdateLogAll');
-    if (!hist || !btn) return;
-    const willOpen = typeof force === 'boolean' ? force : hist.classList.contains('hidden');
-    if (willOpen) renderUpdateLogHistory();
-    hist.classList.toggle('hidden', !willOpen);
-    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    updateLogAllLabel(willOpen);
+  // Mantém o índice "Nesta versão" sincronizado com a rolagem do conteúdo.
+  function syncUpdateToc() {
+    const scroll = $('updScroll');
+    if (!scroll) return;
+    const cards = Array.from(scroll.querySelectorAll('.upd-card'));
+    if (!cards.length) return;
+    const top = scroll.getBoundingClientRect().top;
+    const line = top + Math.min(96, scroll.clientHeight * 0.24);
+    let current = 0;
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i].getBoundingClientRect().top <= line) current = i;
+    }
+    if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 6) current = cards.length - 1;
+    setUpdateTocActive(current, false);
   }
 
+  function onUpdScroll() {
+    if (updScrollRaf) return;
+    updScrollRaf = requestAnimationFrame(() => {
+      updScrollRaf = 0;
+      if (Date.now() < updTocLock) return;
+      syncUpdateToc();
+    });
+  }
+
+  // Renderiza a versão escolhida: herói com banner + cartões de itens + resumo.
+  // Todo o conteúdo textual entra por textContent/createTextNode (sem innerHTML).
+  function renderUpdateScreen(entry, index, total) {
+    const scroll = $('updScroll');
+    if (!scroll) return;
+    scroll.textContent = '';
+    const theme = updateThemeFor(entry.version);
+    const rawItems = Array.isArray(entry.items) ? entry.items : [];
+    const items = rawItems.map((it) => {
+      const parsed = splitUpdateItem(it && it.text);
+      parsed.sub = Array.isArray(it && it.sub) ? it.sub : [];
+      return parsed;
+    });
+    const version = entry.version || '';
+    const countLabel = items.length === 1 ? '1 novidade' : `${items.length} novidades`;
+    scroll.setAttribute('aria-label', 'Conteúdo da atualização ' + version);
+
+    const article = updEl('article', 'upd-screen');
+    article.dataset.updVersion = version;
+
+    // Herói / banner da versão
+    const hero = updEl('header', 'upd-hero');
+    hero.appendChild(updBannerImg(updateBannerUrl(theme), 'upd-hero-art'));
+    const heroCopy = updEl('div', 'upd-hero-copy');
+    const eyebrow = updEl('div', 'upd-hero-eyebrow');
+    if (index === 0) {
+      const badge = updEl('span', 'upd-badge');
+      badge.appendChild(updSvgIcon('sparkle'));
+      badge.appendChild(document.createTextNode('Mais recente'));
+      eyebrow.appendChild(badge);
+    } else {
+      eyebrow.appendChild(updEl('span', 'upd-badge is-plain', 'Atualização'));
+    }
+    if (entry.note) eyebrow.appendChild(updEl('span', 'upd-note', entry.note));
+    heroCopy.appendChild(eyebrow);
+    heroCopy.appendChild(updEl('h1', 'upd-hero-ver', version));
+    const meta = updEl('div', 'upd-hero-meta');
+    if (entry.date) meta.appendChild(updEl('span', 'upd-hero-date', entry.date));
+    meta.appendChild(updEl('span', 'upd-hero-count', countLabel));
+    heroCopy.appendChild(meta);
+    const headline = (items[0] && items[0].title) || entry.note || 'Novidades da versão';
+    heroCopy.appendChild(updEl('p', 'upd-hero-head', headline));
+    hero.appendChild(heroCopy);
+    article.appendChild(hero);
+
+    // Corpo em duas colunas: cartões dos itens + resumo/índice
+    const bodyEl = updEl('div', 'upd-body');
+    const copy = updEl('div', 'upd-copy');
+    copy.appendChild(updEl('h2', 'upd-section-title', 'O que mudou'));
+    const cards = updEl('div', 'upd-cards');
+    items.forEach((item, i) => {
+      const card = updEl('section', 'upd-card' + (i === 0 ? ' is-current' : ''));
+      card.id = 'updCard-' + i;
+      card.dataset.updCard = String(i);
+      const head = updEl('div', 'upd-card-head');
+      const ico = updEl('span', 'upd-card-ico', item.icon || '•');
+      ico.setAttribute('aria-hidden', 'true');
+      head.appendChild(ico);
+      head.appendChild(updEl('h3', 'upd-card-title', item.title || 'Novidade'));
+      card.appendChild(head);
+      if (item.body) {
+        const p = updEl('p', 'upd-card-text');
+        appendUpdateInline(p, item.body);
+        card.appendChild(p);
+      }
+      if (item.sub.length) {
+        const sub = updEl('ul', 'upd-sublist');
+        item.sub.forEach((subText) => {
+          const li = updEl('li');
+          appendUpdateInline(li, updateCap(subText));
+          sub.appendChild(li);
+        });
+        card.appendChild(sub);
+      }
+      cards.appendChild(card);
+    });
+    if (!items.length) cards.appendChild(updEl('p', 'upd-empty', 'Esta versão não tem itens listados.'));
+    copy.appendChild(cards);
+    bodyEl.appendChild(copy);
+
+    const aside = updEl('aside', 'upd-aside');
+    aside.setAttribute('aria-label', 'Resumo da versão');
+    if (items.length) {
+      const tocCard = updEl('div', 'upd-side-card upd-toc-card');
+      tocCard.appendChild(updEl('span', 'upd-side-eyebrow', 'Nesta versão'));
+      const toc = updEl('nav', 'upd-toc');
+      toc.setAttribute('aria-label', 'Itens desta versão');
+      items.forEach((item, i) => {
+        const btn = updEl('button', 'upd-toc-item' + (i === 0 ? ' is-active' : ''));
+        btn.type = 'button';
+        btn.dataset.updToc = String(i);
+        if (i === 0) btn.setAttribute('aria-current', 'true');
+        const ti = updEl('span', 'upd-toc-ico', item.icon || '•');
+        ti.setAttribute('aria-hidden', 'true');
+        btn.appendChild(ti);
+        btn.appendChild(updEl('span', 'upd-toc-label', item.title || `Item ${i + 1}`));
+        toc.appendChild(btn);
+      });
+      tocCard.appendChild(toc);
+      aside.appendChild(tocCard);
+    }
+    const infoCard = updEl('div', 'upd-side-card upd-info-card');
+    infoCard.appendChild(updEl('span', 'upd-side-eyebrow', 'Sobre esta versão'));
+    const infoP = updEl('p');
+    if (entry.date) {
+      infoP.appendChild(document.createTextNode('Publicada em '));
+      infoP.appendChild(updEl('b', '', entry.date));
+      infoP.appendChild(document.createTextNode('. '));
+    }
+    infoP.appendChild(document.createTextNode(`Você está vendo a atualização ${index + 1} de ${total} do histórico.`));
+    infoCard.appendChild(infoP);
+    const tip = updEl('p', 'upd-info-tip');
+    tip.appendChild(document.createTextNode('Use '));
+    tip.appendChild(updEl('kbd', 'upd-kbd', '↑'));
+    tip.appendChild(document.createTextNode(' '));
+    tip.appendChild(updEl('kbd', 'upd-kbd', '↓'));
+    tip.appendChild(document.createTextNode(' na linha do tempo para trocar de versão.'));
+    infoCard.appendChild(tip);
+    aside.appendChild(infoCard);
+    bodyEl.appendChild(aside);
+    article.appendChild(bodyEl);
+
+    scroll.appendChild(article);
+    scroll.scrollTop = 0;
+    updTocLock = 0;
+    setUpdateTocActive(0, false);
+  }
+
+  function selectUpdate(index, opts) {
+    const o = opts || {};
+    const total = updEntries.length;
+    if (!total) return;
+    const next = Math.max(0, Math.min(total - 1, index));
+    updIndex = next;
+    const entry = updEntries[next];
+    const theme = updateThemeFor(entry.version);
+    const shell = document.querySelector('#updatesModal .upd-shell');
+    if (shell) {
+      shell.style.setProperty('--u-a', theme.a);
+      shell.style.setProperty('--u-a2', theme.a2);
+      shell.style.setProperty('--u-bg1', theme.bg1);
+      shell.style.setProperty('--u-bg2', theme.bg2);
+      shell.style.setProperty('--u-ink', theme.ink);
+      shell.dataset.updPattern = theme.pattern;
+      shell.dataset.updTheme = entry.version;
+      shell.dataset.updSlug = theme.slug;
+    }
+    const verPill = $('updVerPill');
+    if (verPill) verPill.textContent = String(entry.version || '').toLowerCase();
+    const list = $('updList');
+    const railItems = list ? Array.from(list.querySelectorAll('.upd-item')) : [];
+    railItems.forEach((item, i) => {
+      const on = i === next;
+      item.classList.toggle('is-active', on);
+      item.tabIndex = on ? 0 : -1;
+      if (on) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+    });
+    const activeItem = railItems[next];
+    if (activeItem && o.revealRail !== false && activeItem.scrollIntoView) {
+      try {
+        activeItem.scrollIntoView({ block: 'nearest' });
+      } catch (_) {
+        activeItem.scrollIntoView(false);
+      }
+    }
+    renderUpdateScreen(entry, next, total);
+    updateUpdFooter(next, total);
+  }
+
+  function openUpdatesModal() {
+    const modal = $('updatesModal');
+    if (!modal) return;
+    if (!updRailBuilt || !updEntries.length) buildUpdatesRail();
+    if (updEntries.length) {
+      selectUpdate(0, { revealRail: false });
+    } else {
+      const scroll = $('updScroll');
+      if (scroll) {
+        scroll.textContent = '';
+        scroll.appendChild(updEl('p', 'upd-empty', 'Não foi possível carregar as novidades.'));
+      }
+      const verPill = $('updVerPill');
+      if (verPill) verPill.textContent = '—';
+      updateUpdFooter(0, 0);
+    }
+    modal.classList.remove('hidden');
+    const scroll = $('updScroll');
+    if (scroll) scroll.scrollTop = 0;
+  }
+
+  function closeUpdatesModal() {
+    const modal = $('updatesModal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+  }
+
+  function initUpdatesUi() {
+    const modal = $('updatesModal');
+    if (!modal) return;
+    const closeBtn = $('btnUpdatesClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeUpdatesModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeUpdatesModal();
+    });
+
+    const list = $('updList');
+    if (list) {
+      list.addEventListener('click', (e) => {
+        const btn = e.target.closest && e.target.closest('.upd-item');
+        if (!btn || !list.contains(btn)) return;
+        const idx = Number(btn.dataset.updIdx);
+        if (Number.isFinite(idx) && idx !== updIndex) {
+          soundUnlock();
+          Sound.selTab();
+          selectUpdate(idx, { revealRail: false });
+        }
+      });
+      list.addEventListener('keydown', (e) => {
+        const btn = e.target.closest && e.target.closest('.upd-item');
+        if (!btn) return;
+        const total = updEntries.length;
+        if (!total) return;
+        let next = -1;
+        if (e.key === 'ArrowDown') next = Math.min(total - 1, updIndex + 1);
+        else if (e.key === 'ArrowUp') next = Math.max(0, updIndex - 1);
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = total - 1;
+        else return;
+        e.preventDefault();
+        if (next === updIndex) {
+          btn.focus();
+          return;
+        }
+        soundUnlock();
+        Sound.selTab();
+        selectUpdate(next, { revealRail: true });
+        const items = list.querySelectorAll('.upd-item');
+        if (items[next]) {
+          try {
+            items[next].focus({ preventScroll: true });
+          } catch (_) {
+            items[next].focus();
+          }
+        }
+      });
+    }
+
+    const prevBtn = $('btnUpdPrev');
+    const nextBtn = $('btnUpdNext');
+    if (prevBtn) prevBtn.addEventListener('click', () => {
+      if (updIndex > 0) {
+        soundUnlock();
+        Sound.selTab();
+        selectUpdate(updIndex - 1);
+      }
+    });
+    if (nextBtn) nextBtn.addEventListener('click', () => {
+      if (updIndex < updEntries.length - 1) {
+        soundUnlock();
+        Sound.selTab();
+        selectUpdate(updIndex + 1);
+      }
+    });
+
+    const scroll = $('updScroll');
+    if (scroll) {
+      scroll.addEventListener('scroll', onUpdScroll, { passive: true });
+      scroll.addEventListener('click', (e) => {
+        const toc = e.target.closest && e.target.closest('.upd-toc-item');
+        if (!toc || !scroll.contains(toc)) return;
+        const idx = Number(toc.dataset.updToc);
+        if (!Number.isFinite(idx)) return;
+        soundUnlock();
+        Sound.selPill();
+        // Mantém o item clicado ativo durante a rolagem suave; só um scroll
+        // manual depois disso volta a sincronizar o índice pelo conteúdo.
+        updTocLock = Date.now() + 900;
+        setUpdateTocActive(idx, true);
+        clearTimeout(updTocTimer);
+        updTocTimer = setTimeout(() => {
+          updTocLock = 0;
+        }, 940);
+      });
+    }
+  }
   // =========================================================================
   // Bots: escolher a vaga livre e a dificuldade (Fácil / Médio / Difícil)
   // =========================================================================
@@ -4460,6 +7683,8 @@
     const lv = BOT_LEVELS[level] ? level : 'medium';
     const slot = BotPick.slot;
     const botId = BotPick.botId;
+    soundUnlock();
+    Sound.selBot(lv);
     closeBotModal();
     if (botId) {
       sendMsg({ t: 'setBotLevel', id: botId, difficulty: lv });
@@ -4583,6 +7808,7 @@
     const id = CHARS[raw] ? raw : 'robo';
     S.profile.char = id;
     storeSet('bombarena_char', id);
+    syncMenuAvatar();
     if (S.room && S.you && !S.spectator && S.room.phase === 'lobby') {
       const mine = S.room.players.find((p) => p.id === S.you.id);
       if (mine && mine.char !== id) {
@@ -4590,6 +7816,242 @@
         renderLobby();
         sendMsg({ t: 'char', char: id });
       }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Modal de seleção de personagem do lobby (#charPickModal), que substitui o
+  // seletor inline. DOM segura; no Render (S.renderHost) ou para personagens
+  // na lista de bloqueados, os cards ficam ofuscados com cadeado e "Em breve".
+  // -------------------------------------------------------------------------
+  let charPickDraft = null;
+
+  function currentCharPickId() {
+    const room = S.room;
+    const you = S.you;
+    const me = room && you ? (room.players || []).find((p) => p.id === you.id) : null;
+    return charInfo(me ? me.char : S.profile.char).id;
+  }
+
+  function renderCharPickModal() {
+    const grid = $('charPickGrid');
+    const modalEl = $('charPickModal');
+    if (!grid || !modalEl) return;
+    const current = currentCharPickId();
+    const lockedAll = !!S.renderHost;
+    // A escolha só é aplicada ao confirmar; até lá o rascunho fica marcado.
+    const selected = !lockedAll && charPickDraft && CHARS[charPickDraft] && !isCharLocked(charPickDraft)
+      ? charPickDraft
+      : current;
+    const card = modalEl.querySelector('.pick-card');
+    if (card) card.classList.toggle('is-locked', lockedAll);
+    const banner = $('charPickLock');
+    if (banner) banner.classList.toggle('hidden', !lockedAll);
+    const title = $('charPickTitle');
+    if (title) title.textContent = lockedAll ? 'Novos personagens em breve' : 'Escolha quem entra na arena';
+    grid.replaceChildren();
+    for (const id of CHAR_ORDER) {
+      const c = CHARS[id];
+      const itemLocked = lockedAll || isCharLocked(id);
+      const on = !itemLocked && id === selected;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'char-opt char-pick-opt char-' + id + (on ? ' active' : '') + (itemLocked ? ' locked' : '');
+      btn.style.setProperty('--i', String(grid.childElementCount));
+      btn.style.setProperty('--char-bg', 'url("/' + charBgUrl(id, 'selecao') + '")');
+      btn.setAttribute('data-char-pick', id);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (itemLocked) {
+        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
+        btn.title = c.name + ': em breve';
+      }
+
+      const artWrap = document.createElement('span');
+      artWrap.className = 'char-pick-art' + (itemLocked ? ' locked' : '');
+      const img = document.createElement('img');
+      img.className = 'char-pick-art-img';
+      img.src = c.art;
+      img.alt = '';
+      img.width = 104;
+      img.height = 104;
+      img.draggable = false;
+      img.loading = 'lazy';
+      artWrap.appendChild(img);
+      if (itemLocked) {
+        const lock = document.createElement('span');
+        lock.className = 'char-pick-art-lock';
+        lock.setAttribute('aria-hidden', 'true');
+        lock.innerHTML = uiIcon('lock');
+        artWrap.appendChild(lock);
+      }
+      btn.appendChild(artWrap);
+
+      const name = document.createElement('span');
+      name.className = 'char-pick-name';
+      name.textContent = c.name;
+      btn.appendChild(name);
+
+      const ability = document.createElement('span');
+      ability.className = 'char-pick-ability';
+      const ab = document.createElement('b');
+      ab.textContent = c.abilityName;
+      ability.appendChild(ab);
+      btn.appendChild(ability);
+
+      const short = document.createElement('small');
+      short.className = 'char-pick-short';
+      short.textContent = itemLocked ? 'Novo personagem a caminho — fique de olho!' : c.abilityShort;
+      btn.appendChild(short);
+
+      if (itemLocked) {
+        const tag = document.createElement('span');
+        tag.className = 'char-pick-lock-tag';
+        tag.innerHTML = uiIcon('lock');
+        tag.appendChild(document.createTextNode('Em breve'));
+        btn.appendChild(tag);
+      }
+
+      const check = document.createElement('span');
+      check.className = 'char-pick-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.innerHTML = uiIcon('check');
+      btn.appendChild(check);
+      grid.appendChild(btn);
+    }
+    // No Render todos os cards ficam ofuscados; um card "???" extra alimenta o
+    // hype de novos personagens que ainda vão chegar.
+    if (lockedAll) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'char-opt char-pick-opt locked is-soon';
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+      btn.title = 'Novo personagem: em breve';
+      btn.style.setProperty('--i', String(grid.childElementCount));
+      const art = document.createElement('span');
+      art.className = 'char-pick-art locked';
+      const mark = document.createElement('span');
+      mark.className = 'char-pick-soon-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = '?';
+      art.appendChild(mark);
+      const lock = document.createElement('span');
+      lock.className = 'char-pick-art-lock';
+      lock.setAttribute('aria-hidden', 'true');
+      lock.innerHTML = uiIcon('lock');
+      art.appendChild(lock);
+      btn.appendChild(art);
+      const name = document.createElement('span');
+      name.className = 'char-pick-name';
+      name.textContent = '???';
+      btn.appendChild(name);
+      const ability = document.createElement('span');
+      ability.className = 'char-pick-ability';
+      const ab = document.createElement('b');
+      ab.textContent = 'Habilidade secreta';
+      ability.appendChild(ab);
+      btn.appendChild(ability);
+      const short = document.createElement('small');
+      short.className = 'char-pick-short';
+      short.textContent = 'Novo personagem a caminho — fique de olho!';
+      btn.appendChild(short);
+      const tag = document.createElement('span');
+      tag.className = 'char-pick-lock-tag';
+      tag.innerHTML = uiIcon('lock');
+      tag.appendChild(document.createTextNode('Em breve'));
+      btn.appendChild(tag);
+      grid.appendChild(btn);
+    }
+    const hint = $('charPickHint');
+    if (hint) {
+      hint.textContent = lockedAll
+        ? 'Estamos preparando novos personagens. Em breve a seleção será liberada por aqui!'
+        : 'Escolha um personagem e confirme para aplicar. Dá para trocar a qualquer momento no lobby.';
+    }
+    const confirmBtn = $('btnCharPickConfirm');
+    if (confirmBtn) confirmBtn.disabled = lockedAll;
+  }
+
+  function openCharPickModal() {
+    charPickDraft = currentCharPickId();
+    renderCharPickModal();
+    const modal = $('charPickModal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeCharPickModal() {
+    charPickDraft = null;
+    const modal = $('charPickModal');
+    if (modal && !modal.classList.contains('hidden')) modal.classList.add('hidden');
+  }
+
+  // Clique num card de personagem: só marca o rascunho; a troca acontece no
+  // botão "Confirmar personagem".
+  function selectCharPickDraft(rawId) {
+    if (S.renderHost) {
+      soundUnlock();
+      Sound.selUnavailable();
+      toast('Novos personagens chegam em breve. Fique de olho!', 2400);
+      return;
+    }
+    const id = String(rawId || '');
+    if (!CHARS[id] || isCharLocked(id)) {
+      soundUnlock();
+      Sound.selUnavailable();
+      toast('Este personagem estará disponível em breve.', 2400);
+      return;
+    }
+    // Clicar de novo no item já marcado não repete som nem animação.
+    if (charPickDraft === id) return;
+    charPickDraft = id;
+    soundUnlock();
+    Sound.selChar(id);
+    for (const opt of document.querySelectorAll('#charPickGrid [data-char-pick]')) {
+      const on = opt.getAttribute('data-char-pick') === id;
+      opt.classList.toggle('active', on);
+      opt.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function confirmCharPick() {
+    const id = charPickDraft || currentCharPickId();
+    pickChar(id);
+  }
+
+  function pickChar(rawId) {
+    if (S.renderHost) {
+      soundUnlock();
+      Sound.selUnavailable();
+      toast('Novos personagens chegam em breve. Fique de olho!', 2400);
+      return;
+    }
+    const id = String(rawId || '');
+    if (!CHARS[id] || isCharLocked(id)) {
+      soundUnlock();
+      Sound.selUnavailable();
+      toast('Este personagem estará disponível em breve.', 2400);
+      return;
+    }
+    // Confirmar o personagem que já está ativo só fecha o modal (sem repetir
+    // o som de seleção nem recriar o lobby).
+    if (id === currentCharPickId()) {
+      closeCharPickModal();
+      const triggerSame = $('charPicker');
+      if (triggerSame) {
+        try { triggerSame.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
+      }
+      return;
+    }
+    soundUnlock();
+    Sound.charSelect();
+    selectChar(id);
+    closeCharPickModal();
+    if (S.room && S.you && S.room.phase === 'lobby') renderLobby();
+    // renderLobby recria o cartão-resumo: devolve o foco ao botão que abre o modal.
+    const trigger = $('charPicker');
+    if (trigger) {
+      try { trigger.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
     }
   }
 
@@ -4693,22 +8155,22 @@
     const msg = $('leaveMsg');
     const ok = $('btnLeaveConfirm');
     if (spect) {
-      if (ico) ico.textContent = '👁';
+      if (ico) ico.innerHTML = uiIcon('eye');
       if (title) title.textContent = 'Sair da transmissão?';
       if (msg) msg.textContent = `Você está assistindo à sala ${code}. Se sair agora, a transmissão é encerrada.`;
       if (ok) ok.textContent = 'Sair da transmissão';
     } else if (inGame && onlyBotsLeftInMatch()) {
-      if (ico) ico.textContent = '🏠';
+      if (ico) ico.innerHTML = uiIcon('refresh');
       if (title) title.textContent = 'Voltar ao lobby?';
       if (msg) msg.textContent = `A partida da sala ${code} só tem você e bots. Ao sair da partida, você volta ao lobby da sala com os bots — a sala continua aberta.`;
       if (ok) ok.textContent = 'Voltar ao lobby';
     } else if (inGame) {
-      if (ico) ico.textContent = '💥';
+      if (ico) ico.innerHTML = uiIcon('bomb');
       if (title) title.textContent = 'Sair da partida?';
       if (msg) msg.textContent = `Você está no meio da partida da sala ${code}. Se sair agora, perde seus pontos e sua vaga — não dá para voltar para esta partida.`;
       if (ok) ok.textContent = 'Sair da partida';
     } else {
-      if (ico) ico.textContent = '🚪';
+      if (ico) ico.innerHTML = uiIcon('door');
       if (title) title.textContent = 'Sair da sala?';
       if (msg) {
         msg.textContent =
@@ -4818,7 +8280,7 @@
       }
       ta.remove();
     }
-    if (ok) toast('Link copiado! Mande para os amigos 🎉', 2400);
+    if (ok) toast('Link copiado! Mande para os amigos.', 2400);
     else toast('Copie o link: ' + url, 7000);
   }
 
@@ -4831,6 +8293,8 @@
     $('menuHome').classList.add('hidden');
     $('joinPanel').classList.remove('hidden');
     setMenuMsg('');
+    const data = S.roomsData || {};
+    syncRoomsTabs((data.rooms || []).length, (data.live || []).length);
     fetchRooms();
     clearInterval(S.roomsTimer);
     clearInterval(S.roomsTick);
@@ -4838,6 +8302,7 @@
       if (!$('joinPanel').classList.contains('hidden')) fetchRooms();
     }, ROOMS_REFRESH_MS);
     S.roomsTick = setInterval(updateRoomsAge, 1000);
+    syncMenuNav();
   }
 
   function closeJoinPanel() {
@@ -4849,6 +8314,7 @@
     clearInterval(S.roomsTick);
     S.roomsTimer = null;
     S.roomsTick = null;
+    syncMenuNav();
   }
 
   function updateRoomsAge() {
@@ -4856,12 +8322,14 @@
     if (!el) return;
     if (!S.roomsAt) {
       el.textContent = 'A lista atualiza sozinha a cada 30 s';
+      el.removeAttribute('title');
       return;
     }
     const elapsed = Date.now() - S.roomsAt;
     const next = Math.max(0, Math.ceil((ROOMS_REFRESH_MS - elapsed) / 1000));
     const time = new Date(S.roomsAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    el.textContent = `Atualizada às ${time} · recarrega em ${next}s`;
+    el.textContent = `Atualizada às ${time} · ${next}s`;
+    el.title = `A lista recarrega sozinha em ${next} s`;
   }
 
   async function fetchRooms(manual) {
@@ -4884,19 +8352,19 @@
       S.roomsAt = Date.now();
       ok = true;
     } catch (_) {
-      if (!S.roomsData && $('roomList')) {
-        $('roomList').innerHTML = '<p class="room-empty">Não foi possível carregar as salas agora. Toque em “Recarregar”.</p>';
-      }
+      if (!S.roomsData) renderRoomListError();
       if (manual) setMenuMsg('Não foi possível atualizar a lista de salas.');
     } finally {
       S.roomsLoading = false;
       renderRoomList();
       updateRoomsAge();
-      const list = $('roomList');
-      if (ok && list) {
-        list.classList.remove('list-fresh');
-        void list.offsetWidth;
-        list.classList.add('list-fresh');
+      if (ok) {
+        for (const listEl of [$('roomList'), $('liveList')]) {
+          if (!listEl) continue;
+          listEl.classList.remove('list-fresh');
+          void listEl.offsetWidth;
+          listEl.classList.add('list-fresh');
+        }
       }
       const finish = () => {
         if (S.roomsFetchId !== fetchId || !btn) return;
@@ -4917,55 +8385,211 @@
     }
   }
 
-  function stateBadgeHtml(r, forceLive) {
-    const vis = r.visibility === 'code' ? 'code' : r.visibility === 'private' ? 'private' : 'public';
-    let html = `<span class="state-badge vis-${vis}">${VIS_ICON[vis]} ${VIS_LABEL[vis]}</span>`;
-    if (r.inGame || forceLive) html += '<span class="state-badge live">● EM JOGO</span>';
-    return html;
+  const ROOM_SVG_NS = 'http://www.w3.org/2000/svg';
+
+  // DOM segura: dados da API (nome do anfitrião, mapa etc.) entram sempre por
+  // textContent; só a estrutura e os ícones do sprite são criados como nós.
+  function roomEl(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
   }
 
-  function roomActionsHtml(r, live) {
-    const btns = [];
+  function roomIcon(name, className) {
+    const svg = document.createElementNS(ROOM_SVG_NS, 'svg');
+    svg.setAttribute('class', 'icon' + (className ? ' ' + className : ''));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(ROOM_SVG_NS, 'use');
+    use.setAttribute('href', '/assets/ui/icons.svg?v=2#i-' + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function roomBadge(kind, label, iconName, withDot) {
+    const badge = roomEl('span', 'state-badge ' + kind);
+    if (iconName) badge.appendChild(roomIcon(iconName, 'badge-ico'));
+    if (withDot) badge.appendChild(roomEl('span', 'live-dot'));
+    badge.appendChild(roomEl('span', 'badge-txt', label));
+    return badge;
+  }
+
+  function roomMetaItem(iconName, text, title) {
+    const item = roomEl('span', 'room-meta-item');
+    if (title) item.title = title;
+    if (iconName) item.appendChild(roomIcon(iconName));
+    item.appendChild(roomEl('span', 'room-meta-txt', text));
+    return item;
+  }
+
+  function roomActionBtn(kind, iconName, label, dataAttr, code, disabled) {
+    const cls = ['btn', kind, 'small'].filter(Boolean).join(' ');
+    const btn = roomEl('button', cls);
+    btn.type = 'button';
+    if (iconName) btn.appendChild(roomIcon(iconName));
+    btn.appendChild(roomEl('span', 'btn-txt', label));
+    if (dataAttr) btn.setAttribute(dataAttr, code);
+    if (disabled) btn.disabled = true;
+    return btn;
+  }
+
+  function roomEmptyEl(iconName, title, text) {
+    const box = roomEl('div', 'room-empty');
+    const ico = roomEl('span', 'room-empty-ico');
+    ico.setAttribute('aria-hidden', 'true');
+    ico.appendChild(roomIcon(iconName));
+    box.appendChild(ico);
+    box.appendChild(roomEl('b', 'room-empty-title', title));
+    box.appendChild(roomEl('span', 'room-empty-text', text));
+    return box;
+  }
+
+  function roomCardEl(r, live, index) {
+    const vis = r.visibility === 'private' ? 'private' : r.visibility === 'code' ? 'code' : 'public';
+    const cls = ['room-item', 'room-card'];
+    if (r.inGame) cls.push('in-game');
+    if (vis === 'private') cls.push('private');
+    if (live) cls.push('live-card');
+    const card = roomEl('article', cls.join(' '));
+    card.style.setProperty('--i', String(Math.min(index || 0, 8)));
+
+    const badges = roomEl('div', 'room-badges');
+    badges.appendChild(roomBadge('vis-' + vis, VIS_LABEL[vis], vis === 'public' ? 'globe' : vis === 'private' ? 'lock' : 'link'));
+    if (live) badges.appendChild(roomBadge('live', 'AO VIVO', null, true));
+    else if (r.inGame) badges.appendChild(roomBadge('live', 'EM JOGO', null, true));
+    card.appendChild(badges);
+
+    const actions = roomEl('div', 'room-actions');
     if (live) {
-      btns.push(`<button class="btn primary small" type="button" data-watch="${esc(r.code)}">👁 Assistir</button>`);
-      return btns.join('');
-    }
-    const priv = r.visibility === 'private';
-    const canEnter = r.allowJoin && !r.full;
-    const canWatch = r.allowSpectators && r.inGame;
-    if (r.allowJoin) {
-      if (r.full) btns.push('<button class="btn small" type="button" disabled>Sala cheia</button>');
-      else btns.push(`<button class="btn primary small" type="button" data-enter="${esc(r.code)}">${priv ? '🔒 Pedir para entrar' : 'Entrar'}</button>`);
+      actions.appendChild(roomActionBtn('primary', 'eye', 'Assistir', 'data-watch', r.code));
     } else {
-      btns.push('<span class="room-locked">🚪 Entrada bloqueada</span>');
+      const priv = vis === 'private';
+      const canEnter = r.allowJoin && !r.full;
+      const canWatch = r.allowSpectators && r.inGame;
+      if (r.allowJoin) {
+        if (r.full) actions.appendChild(roomActionBtn('', 'lock', 'Sala cheia', null, null, true));
+        else actions.appendChild(roomActionBtn('primary', priv ? 'lock' : 'door', priv ? 'Pedir para entrar' : 'Entrar', 'data-enter', r.code));
+      } else {
+        const locked = roomEl('span', 'room-locked');
+        locked.appendChild(roomIcon('lock'));
+        locked.appendChild(roomEl('span', 'room-locked-txt', 'Entrada bloqueada'));
+        actions.appendChild(locked);
+      }
+      if (canWatch) {
+        actions.appendChild(roomActionBtn(canEnter ? 'ghost' : 'primary', 'eye', priv ? 'Pedir para assistir' : 'Assistir', 'data-watch', r.code));
+      }
     }
-    if (canWatch) {
-      btns.push(`<button class="btn ${canEnter ? 'ghost' : 'primary'} small" type="button" data-watch="${esc(r.code)}">${priv ? '👁 Pedir para assistir' : '👁 Assistir'}</button>`);
+    card.appendChild(actions);
+
+    const main = roomEl('div', 'room-item-main');
+    // Sala recém-criada nasce sem mapa (mapId ''): mostra "Sem mapa" até o
+    // anfitrião escolher; ausente/legado continua caindo no mapa padrão.
+    const roomNoMap = r.mapId === '' || r.mapId === null;
+    const map = roomNoMap ? null : mapInfo(cleanMapId(r.mapId));
+    const thumbUrl = map ? mapAssetUrl(map, 'thumb') : '';
+    const thumb = roomEl('span', 'room-thumb');
+    if (thumbUrl) {
+      const img = document.createElement('img');
+      img.src = thumbUrl;
+      img.alt = '';
+      img.width = 144;
+      img.height = 81;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      thumb.appendChild(img);
+    } else {
+      thumb.classList.add('is-empty');
+      thumb.appendChild(roomIcon('globe'));
     }
-    return btns.join('');
+    main.appendChild(thumb);
+
+    const info = roomEl('div', 'room-info');
+    const hostName = r.hostName || 'Anônimo';
+    const host = roomEl('div', 'room-host');
+    host.title = 'Anfitrião: ' + hostName;
+    host.appendChild(roomEl('span', 'join-sr', 'Anfitrião: '));
+    if (live) {
+      const codeChip = roomEl('span', 'room-card-code');
+      codeChip.appendChild(document.createTextNode('Sala '));
+      codeChip.appendChild(roomEl('b', '', r.code || '----'));
+      host.appendChild(codeChip);
+    }
+    const hostIco = roomEl('span', 'room-host-ico');
+    hostIco.setAttribute('aria-hidden', 'true');
+    hostIco.appendChild(roomIcon('crown'));
+    host.appendChild(hostIco);
+    host.appendChild(roomEl('b', 'room-host-name', hostName));
+    info.appendChild(host);
+
+    const meta = roomEl('div', 'room-meta');
+    const players = roomMetaItem('user', `${r.players}/${r.max}`, 'Jogadores');
+    players.classList.add('is-players');
+    meta.appendChild(players);
+    meta.appendChild(roomMetaItem('globe', map ? map.name : 'Sem mapa', 'Mapa'));
+    if (r.timeLimitSec) meta.appendChild(roomMetaItem('clock', formatClock(r.timeLimitSec * 1000), 'Tempo limite da rodada'));
+    if (live && r.alive != null) meta.appendChild(roomMetaItem('shield', `${r.alive} vivos`, 'Jogadores vivos'));
+    if (live && r.round) meta.appendChild(roomMetaItem('trophy', `Rodada ${r.round}`, 'Rodada atual'));
+    if (r.spectators) meta.appendChild(roomMetaItem('eye', String(r.spectators), 'Espectadores assistindo'));
+    info.appendChild(meta);
+    main.appendChild(info);
+    card.appendChild(main);
+    return card;
   }
 
-  function roomCardHtml(r, live) {
-    const host = r.hostName ? esc(r.hostName) : 'Anônimo';
-    const specHtml = r.spectators ? `<span class="room-meta-item" title="Espectadores assistindo">👁 ${r.spectators}</span>` : '';
-    const badges = stateBadgeHtml(r, live);
-    const map = mapInfo(cleanMapId(r.mapId));
-    const time = r.timeLimitSec ? `<span class="room-meta-item" title="Tempo limite da rodada">⏱ ${formatClock(r.timeLimitSec * 1000)}</span>` : '';
-    return `<div class="room-item ${r.inGame ? 'in-game' : ''} ${r.visibility === 'private' ? 'private' : ''}">
-      <div class="room-item-main">
-        <div class="room-badges">${badges}</div>
-        <div class="room-host">${live ? `Sala <b>${esc(r.code)}</b> · ` : ''}Anfitrião <b>${host}</b></div>
-        <div class="room-meta">
-          <span class="room-meta-item" title="Jogadores">👥 ${r.players}/${r.max}</span>
-          <span class="room-meta-item" title="Mapa">🗺️ ${esc(map.name)}</span>
-          ${time}
-          ${live && r.alive != null ? `<span class="room-meta-item" title="Jogadores vivos">❤ ${r.alive} vivos</span>` : ''}
-          ${live && r.round ? `<span class="room-meta-item">Rodada ${r.round}</span>` : ''}
-          ${specHtml}
-        </div>
-      </div>
-      <div class="room-actions">${roomActionsHtml(r, live)}</div>
-    </div>`;
+  // Abas-pílula (Família B): "Salas abertas" e "Partidas ao vivo" trocam o
+  // painel visível; a contagem fica na própria pílula e a aba ao vivo só
+  // aparece quando existe alguma partida pública em andamento.
+  function syncRoomsTabs(roomCount, liveCount) {
+    const hasLive = liveCount > 0;
+    if (S.roomsTab === 'live' && !hasLive) S.roomsTab = 'rooms';
+    const active = S.roomsTab === 'live' && hasLive ? 'live' : 'rooms';
+    const tabRooms = $('tabRooms');
+    const tabLive = $('tabLive');
+    if (tabRooms) {
+      const on = active === 'rooms';
+      tabRooms.classList.toggle('is-active', on);
+      tabRooms.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (tabLive) {
+      const on = active === 'live';
+      const wasFocused = document.activeElement === tabLive;
+      tabLive.hidden = !hasLive;
+      tabLive.classList.toggle('is-active', on);
+      tabLive.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (!hasLive && wasFocused && tabRooms) tabRooms.focus();
+    }
+    const roomCountEl = $('tabRoomsCount');
+    if (roomCountEl) roomCountEl.textContent = String(roomCount || 0);
+    const liveCountEl = $('tabLiveCount');
+    if (liveCountEl) liveCountEl.textContent = String(liveCount || 0);
+    const roomsPanel = $('roomsPanel');
+    if (roomsPanel) roomsPanel.hidden = active !== 'rooms';
+    const livePanel = $('livePanel');
+    if (livePanel) livePanel.hidden = !hasLive || active !== 'live';
+  }
+
+  function selectRoomsTab(tab) {
+    const next = tab === 'live' ? 'live' : 'rooms';
+    const changed = next !== S.roomsTab;
+    S.roomsTab = next;
+    S.roomsTabPicked = true;
+    const data = S.roomsData || {};
+    syncRoomsTabs((data.rooms || []).length, (data.live || []).length);
+    if (changed) {
+      soundUnlock();
+      Sound.selTab();
+    }
+  }
+
+  function renderRoomListError() {
+    const list = $('roomList');
+    if (list) {
+      list.replaceChildren(roomEmptyEl('refresh', 'Não foi possível carregar as salas agora', 'Toque em “Recarregar” para tentar de novo.'));
+    }
+    S.roomsTab = 'rooms';
+    syncRoomsTabs(0, 0);
   }
 
   function renderRoomList() {
@@ -4973,14 +8597,195 @@
     const list = $('roomList');
     if (!list || !data) return;
     const rooms = data.rooms || [];
-    list.innerHTML = rooms.length
-      ? rooms.map((r) => roomCardHtml(r, false)).join('')
-      : '<p class="room-empty">Nenhuma sala aberta agora. Crie uma sala ou entre com um código.</p>';
     const live = data.live || [];
-    const liveWrap = $('liveWrap');
-    if (liveWrap) liveWrap.classList.toggle('hidden', !live.length);
+    const frag = document.createDocumentFragment();
+    if (rooms.length) rooms.forEach((r, i) => frag.appendChild(roomCardEl(r, false, i)));
+    else frag.appendChild(roomEmptyEl('door', 'Nenhuma sala aberta agora', 'Crie uma sala ou entre com um código de convite.'));
+    list.replaceChildren(frag);
     const liveList = $('liveList');
-    if (liveList) liveList.innerHTML = live.map((r) => roomCardHtml(r, true)).join('');
+    if (liveList) {
+      const liveFrag = document.createDocumentFragment();
+      live.forEach((r, i) => liveFrag.appendChild(roomCardEl(r, true, i)));
+      liveList.replaceChildren(liveFrag);
+    }
+    if (S.roomsTab === 'live' && !live.length) S.roomsTab = 'rooms';
+    else if (S.roomsTab !== 'live' && !S.roomsTabPicked && !rooms.length && live.length) S.roomsTab = 'live';
+    syncRoomsTabs(rooms.length, live.length);
+  }
+
+  // =========================================================================
+  // Menu principal (v2.0): rail lateral (Início/Salas ativo), notas de versão
+  // e dica do dia. Tudo só no menu — lobby, partida e modais não mudam.
+  // =========================================================================
+  // 20 dicas (5 por personagem), todas com mecânicas reais do jogo.
+  // O texto usa **negrito** (convertido em <b> por menuTipHtml).
+  const MENU_TIPS = [
+    { ch: 'robo', label: 'Robô', text: 'O **Campo de Força** do Robô absorve **1 explosão** e se estilhaça — ou expira em **2,5 s** sem uso. A recarga é de **5 s**.' },
+    { ch: 'robo', label: 'Robô', text: 'Na **Arena Voltaica**, um raio na casa do Robô deixa ele **Supercharged**: mais velocidade, recargas e pavios menores — e imune a explosões. O anel, porém, continua matando.' },
+    { ch: 'robo', label: 'Robô', text: 'O **+bomba** é uma bomba extra **guardada**: ela não recarrega sozinha e só entra em ação quando a bomba padrão está em campo ou recarregando.' },
+    { ch: 'robo', label: 'Robô', text: 'Bots têm precisão própria: **Fácil 0,35 · Médio 0,60 · Difícil 0,80** — quanto maior, mais perto do ótimo eles jogam. Todos andam na mesma velocidade que você.' },
+    { ch: 'robo', label: 'Robô', text: 'Seja o **último de pé** em cada rodada. Cada vitória vale **1 ponto** e quem chega a **3 pontos** primeiro vence a partida.' },
+    { ch: 'neve', label: 'Boneco de Neve', text: 'O **Toque Congelante** do Boneco de Neve congela uma **bomba comum** por **3 s** — ela explode ao fim do prazo. A **NUKE é imune**: não dá para congelar nem empurrar.' },
+    { ch: 'neve', label: 'Boneco de Neve', text: 'Bomba congelada só sai do lugar quando você **anda contra ela**: 1 casa a cada **0,75 s**. A recarga de **5 s** só começa quando ela explode.' },
+    { ch: 'neve', label: 'Boneco de Neve', text: 'A bomba padrão explode em **~2 s** em **cruz**. **Tijolos e paredes bloqueiam o fogo** — use-os de abrigo. Dá para sair da sua bomba, não entrar numa com outra.' },
+    { ch: 'neve', label: 'Boneco de Neve', text: 'Em **Campos Gramados**, a **Rajada de Vento** empurra todos para a **esquerda**. Segure para a direita para resistir; o vento não atravessa paredes, tijolos nem bombas.' },
+    { ch: 'neve', label: 'Boneco de Neve', text: 'Cuidado com as **Borboletas Ladras de Bombas** em Campos Gramados: elas roubam bombas comuns, pausam o pavio e só soltam a bomba quando a explosão pega alguém sem fuga.' },
+    { ch: 'maga', label: 'Maga', text: 'O **Salto Arcano** teleporta a Maga até **3 casas** na direção do olhar, **atravessando paredes, tijolos e bombas**. A recarga é de **8 s**.' },
+    { ch: 'maga', label: 'Maga', text: 'O **+alcance** soma **+1 casa** de chamas por **10 s**, até **3 acúmulos** (máximo de 4 casas). Pegar outro **reinicia** o tempo.' },
+    { ch: 'maga', label: 'Maga', text: 'A **NUKE** pede **0,45 s** segurando o botão, com **prévia ao vivo** da área. Soltar antes cancela e planta uma **bomba comum** sem gastar carga. Guarde até **3 cargas**.' },
+    { ch: 'maga', label: 'Maga', text: 'A partir de **1/3 do tempo**, a arena fecha em **anéis** até sobrar o **5×5** central. O próximo anel fica vermelho e pisca nos últimos **3 s** — quem ficar nele é esmagado.' },
+    { ch: 'maga', label: 'Maga', text: 'Se o **tempo zerar** com 2 ou mais vivos, a rodada termina em **empate**: cada sobrevivente ganha **1 ponto**. Com 1 vivo, ele vence a rodada normalmente.' },
+    { ch: 'lancador', label: 'Lançador', text: 'O **Lançador** pega uma **bomba comum** sua ou ao lado e arremessa para qualquer casa num **raio de 3 casas** — o arco **sobrevoa** paredes, tijolos e personagens.' },
+    { ch: 'lancador', label: 'Lançador', text: 'Na mira do Lançador você fica **parado** e o **pavio continua correndo** (mínimo de 1 s). Cancelar com **E** solta a bomba na sua casa **sem recarga**; confirmar gasta **7 s**.' },
+    { ch: 'lancador', label: 'Lançador', text: 'O **+velocidade** dá **+1 nível** de velocidade por **7 s**, até **3 acúmulos**. Pegar outro reinicia o tempo — e o efeito fica mais forte no personagem a cada nível.' },
+    { ch: 'lancador', label: 'Lançador', text: 'O **Raio da Arena Voltaica** marca uma casa livre por **2 s**. O alvo mata quase todos — só o Robô no tempo certo sai **Supercharged**; as 4 vizinhas levam **Shock**.' },
+    { ch: 'lancador', label: 'Lançador', text: 'Salas **Código** e **Privada** não aparecem na lista pública: só entra quem tem o código, o link do convite ou a aprovação do anfitrião.' },
+  ];
+
+  function menuTipHtml(text) {
+    return String(text || '').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  }
+
+  // Avatar do chip de perfil: acompanha o personagem escolhido no navegador.
+  function syncMenuAvatar() {
+    const av = $('nameAvatar');
+    if (!av) return;
+    const id = typeof CHARS !== 'undefined' && CHARS && CHARS[S.profile.char] ? S.profile.char : 'robo';
+    const src = '/chars/' + id + '.svg';
+    if (av.getAttribute('src') !== src) av.setAttribute('src', src);
+  }
+
+  // Dica do dia: sorteia uma das 20 a cada entrada/recarregamento, sem repetir
+  // a anterior (o índice anterior fica salvo em localStorage).
+  function pickMenuTip() {
+    const img = $('menuTipImg');
+    const txt = $('menuTipText');
+    const who = $('menuTipChar');
+    const of = $('menuTipOf');
+    if (!img || !txt) return;
+    const total = MENU_TIPS.length;
+    const lastRaw = parseInt(storeGet('bombarena_tip_last'), 10);
+    const last = lastRaw >= 0 && lastRaw < total ? lastRaw : -1;
+    let idx;
+    if (total <= 1) idx = 0;
+    else if (last < 0) idx = Math.floor(Math.random() * total);
+    else idx = (last + 1 + Math.floor(Math.random() * (total - 1))) % total;
+    storeSet('bombarena_tip_last', String(idx));
+    const tip = MENU_TIPS[idx];
+    const num = String(idx + 1).padStart(2, '0');
+    const src = '/assets/menu/tip-' + num + '.svg';
+    if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+    txt.innerHTML = menuTipHtml(tip.text);
+    if (who) who.textContent = tip.label;
+    if (of) of.textContent = (idx + 1) + '/' + total;
+    const card = $('menuTip');
+    if (card) card.dataset.char = tip.ch;
+  }
+
+  // Notas de versão: lê o update-log.js e mostra a versão mais recente no
+  // bloco inferior do menu (o histórico completo fica no modal Novidades,
+  // aberto pelo próprio card).
+  function menuVersionScore(v) {
+    const m = String(v || '').match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?/);
+    if (!m) return 0;
+    return (((+m[1] * 1000 + (+m[2] || 0)) * 1000 + (+m[3] || 0)) * 1000 + (+m[4] || 0));
+  }
+
+  function menuNewsTag(text) {
+    const raw = String(text || '');
+    const m = raw.match(/\*\*([^*]+)\*\*/);
+    let tag = (m ? m[1] : raw).replace(/\*\*/g, '').trim();
+    while (tag && !/[A-Za-zÀ-ÿ0-9]/.test(tag.charAt(0))) tag = tag.slice(1);
+    tag = tag.replace(/[\s:;.,–—-]+$/, '').trim();
+    return tag;
+  }
+
+  // Texto do primeiro item da versão (sem o título em negrito), com o
+  // **negrito** do update-log convertido em <b> depois de escapar o HTML.
+  function menuNewsLead(text) {
+    const raw = String(text || '');
+    const m = raw.match(/^\s*\*\*[^*]+\*\*\s*:?\s*([\s\S]+)$/);
+    return m ? m[1].trim() : raw.replace(/\*\*/g, '').trim();
+  }
+
+  function menuNewsHtml(text) {
+    return String(text || '').split(/\*\*([^*]+)\*\*/g).map((part, i) => (i % 2 ? '<b>' + esc(part) + '</b>' : esc(part))).join('');
+  }
+
+  // Chamada curta da faixa de notícias para versões conhecidas (o histórico
+  // completo continua no modal de notas de versão, aberto ao clicar na faixa).
+  const MENU_NEWS_COPY = {
+    'V1.9.1': {
+      title: 'Lançador em campo!',
+      lead: 'Arremesse bombas em círculo de <b>3 casas</b>, veja o <b>Raio</b> cair só em áreas livres e jogue com <b>recargas mais leves</b>.',
+    },
+  };
+
+  function fillMenuNews() {
+    const data = window.BOMBARENA_UPDATE_LOG;
+    const list = data && Array.isArray(data.versions) ? data.versions : [];
+    if (!list.length) return;
+    // A versão mais recente é a de maior número (o array não termina
+    // necessariamente na última versão).
+    let latest = list[0];
+    for (const v of list) {
+      if (menuVersionScore(v.version) >= menuVersionScore(latest.version)) latest = v;
+    }
+    const ver = $('menuNewsVer');
+    const date = $('menuNewsDate');
+    const chips = $('menuNewsList');
+    const title = $('menuNewsTitle');
+    const lead = $('menuNewsLead');
+    if (ver && latest.version) ver.textContent = latest.version;
+    if (date && latest.date) date.textContent = latest.date;
+    const first = Array.isArray(latest.items) && latest.items.length ? latest.items[0] : null;
+    const copy = latest.version ? MENU_NEWS_COPY[latest.version] : null;
+    if (copy) {
+      if (title && copy.title) title.textContent = copy.title;
+      if (lead && copy.lead) lead.innerHTML = copy.lead;
+    } else if (first && first.text) {
+      const tag = menuNewsTag(first.text);
+      const rawBody = menuNewsLead(first.text);
+      const body = rawBody ? rawBody.charAt(0).toUpperCase() + rawBody.slice(1) : '';
+      if (title && tag) title.textContent = tag;
+      if (lead && body) lead.innerHTML = menuNewsHtml(body);
+    }
+    if (chips && Array.isArray(latest.items) && latest.items.length) {
+      const tags = [];
+      for (const item of latest.items) {
+        const tag = menuNewsTag(item && item.text);
+        if (tag && !tags.includes(tag)) tags.push(tag);
+        if (tags.length >= 3) break;
+      }
+      if (tags.length) chips.innerHTML = tags.map((t) => '<span class="news-chip">' + esc(t) + '</span>').join('');
+    }
+  }
+
+  // Rail lateral: destaca "Início" ou "Salas" conforme o painel visível.
+  function syncMenuNav() {
+    const join = $('joinPanel');
+    const rooms = !!(join && !join.classList.contains('hidden'));
+    const home = $('navHome');
+    const navRooms = $('navRooms');
+    if (home) {
+      home.classList.toggle('is-active', !rooms);
+      if (rooms) home.removeAttribute('aria-current');
+      else home.setAttribute('aria-current', 'page');
+    }
+    if (navRooms) {
+      navRooms.classList.toggle('is-active', rooms);
+      if (rooms) navRooms.setAttribute('aria-current', 'page');
+      else navRooms.removeAttribute('aria-current');
+    }
+  }
+
+  function initMenuUi() {
+    syncMenuAvatar();
+    fillMenuNews();
+    pickMenuTip();
+    syncMenuNav();
+    const data = S.roomsData || {};
+    syncRoomsTabs((data.rooms || []).length, (data.live || []).length);
   }
 
   // =========================================================================
@@ -5073,9 +8878,17 @@
     return '';
   }
 
+  // Mapa inicial da sala: fora do Render a sala nasce SEM mapa (''), e o
+  // anfitrião escolhe no modal de seleção antes de jogar. No Render os modais
+  // ficam bloqueados ("Em breve"), então entra o último mapa usado/padrão para
+  // o jogo continuar funcionando.
+  function newRoomMapId() {
+    return S.renderHost ? lastUsedMap() : '';
+  }
+
   function startCreate(settings) {
     soundUnlock();
-    const cfg = readSettings(settings || { ...DEFAULT_SETTINGS, mapId: lastUsedMap() });
+    const cfg = readSettings(settings || { ...DEFAULT_SETTINGS, mapId: newRoomMapId() });
     const name = ensureName(true);
     if (!name) {
       // Sem nome salvo: guarda a configuração e retoma a criação após salvar.
@@ -5083,7 +8896,7 @@
       return;
     }
     S.pendingCreate = null;
-    rememberMap(cfg.mapId);
+    if (cfg.mapId) rememberMap(cfg.mapId);
     fsAutoEnter();
     hardCloseSocket();
     S.session = null;
@@ -5098,11 +8911,12 @@
   // -------------------------------------------------------------------------
   // Modal da sala em dois modos:
   //  - create: aberto no menu por "Criar Sala" — pergunta só a visibilidade
-  //    (Pública, Código ou Privada). O mapa (último usado; padrão Arena
-  //    Voltaica) e o tempo (padrão 1:30) já entram aplicados e se ajustam no
-  //    lobby, em Configurações da sala.
-  //  - edit: aberto no lobby pelo anfitrião em "Configurações da sala" — todas
-  //    as opções (visibilidade, mapa, tempo e permissões).
+  //    (Pública, Código ou Privada). O mapa entra vazio (''): o anfitrião o
+  //    escolhe no lobby antes de iniciar. No Render (modais bloqueados) entra
+  //    o último mapa usado/padrão.
+  //  - edit: aberto no lobby pelo anfitrião em "Configurações da sala" —
+  //    visibilidade, tempo limite e permissões. O mapa fica no card do lobby
+  //    (#mapPickModal) e a dificuldade não é editável por este modal.
   // -------------------------------------------------------------------------
   function showRoomCfgModal() {
     renderRoomCfgModal();
@@ -5119,15 +8933,15 @@
 
   function openCreateRoomModal() {
     S.pendingCreate = null;
-    // Criar sala: pergunta só a visibilidade. O mapa entra com o último usado
-    // (padrão Arena Voltaica) e pode ser trocado no lobby, em Configurações.
+    // Criar sala: pergunta só a visibilidade. O mapa entra vazio (fora do
+    // Render) e é escolhido no lobby, em Configurações da sala.
     S.roomCfg = {
       open: true,
       mode: 'create',
       visibility: 'public',
       allowSpectators: true,
       allowJoin: true,
-      mapId: lastUsedMap(),
+      mapId: newRoomMapId(),
       timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
       difficulty: 'normal',
     };
@@ -5142,6 +8956,7 @@
   }
 
   function closeRoomCfgModal() {
+    closeMapPickModal(false);
     S.roomCfg.open = false;
     const modal = $('roomCfgModal');
     if (modal) modal.classList.add('hidden');
@@ -5151,7 +8966,7 @@
 
   // Barrinha do tempo limite: 1:30–3:00, de 30 em 30 s (passo = opções - 1).
   // setRoomCfgTime(sec) também dispara o pulso do valor, o pop do marco e o
-  // tick.ogg ao mudar de verdade (arrastar a barra ou clicar num marco).
+  // sel_tempo.ogg ao mudar de verdade (arrastar a barra ou clicar num marco).
   function setRoomCfgTime(sec) {
     const cur = cleanTimeLimitSec(sec);
     const prev = S.roomCfg.timeLimitSec;
@@ -5179,28 +8994,33 @@
     }
     if (changed && S.roomCfg && S.roomCfg.open) {
       soundUnlock();
-      Sound.tick();
+      Sound.selTime();
     }
   }
 
   function renderRoomCfgModal() {
     const cfg = S.roomCfg;
     const createMode = cfg.mode === 'create';
+    // O rework visual do modo criar vale só para "Criar Sala" (.is-create); o
+    // modo editar (Configurações da sala, no lobby) tem estilo próprio em
+    // :not(.is-create). A classe é alternada em todo render.
+    const roomCfgCard = $('roomCfgModal') && $('roomCfgModal').querySelector('.room-cfg-card');
+    if (roomCfgCard) roomCfgCard.classList.toggle('is-create', createMode);
     // Título, textos e botão mudam conforme o modo (criar sala x editar lobby).
     $('roomCfgEyebrow').textContent = createMode ? 'CRIAR SALA' : 'CONFIGURAÇÕES DA SALA';
     $('roomCfgTitle').textContent = createMode ? 'Que tipo de sala você quer?' : 'Configurações da sala';
     $('roomCfgSub').textContent = createMode
-      ? 'Escolha quem pode entrar na sua sala. O mapa, a dificuldade Normal e o tempo padrão (1:30) já vão aplicados — no lobby dá para mudar tudo.'
-      : 'Altere quem pode entrar e assistir, o mapa, a dificuldade e o tempo limite. As mudanças valem para todos.';
-    $('btnRoomCfgConfirm').textContent = createMode ? 'Criar sala' : 'Salvar alterações';
-    const mapSec = $('roomCfgMapSection');
+      ? S.renderHost
+        ? 'Escolha quem pode entrar na sua sala. O mapa, a dificuldade Normal e o tempo padrão (1:30) já vão aplicados — no lobby dá para mudar tudo.'
+        : 'Escolha quem pode entrar na sua sala. A dificuldade Normal e o tempo padrão (1:30) já vão aplicados; o mapa você escolhe no lobby, antes de jogar.'
+      : 'Ajuste quem entra e assiste, o tempo da rodada e as permissões. Vale para todos.';
+    $('btnRoomCfgConfirm').innerHTML = createMode ? uiIcon('plus') + 'Criar sala' : 'Salvar alterações';
+    const gridSec = $('roomCfgGrid');
     const timeSec = $('roomCfgTimeSection');
     const permSec = $('roomCfgPermSection');
-    const diffSec = $('roomCfgDiffSection');
-    // Mapa, dificuldade, tempo e permissões só aparecem no modo editar
-    // (lobby); ao criar a sala, só a visibilidade importa.
-    if (mapSec) mapSec.classList.toggle('hidden', createMode);
-    if (diffSec) diffSec.classList.toggle('hidden', createMode);
+    // Tempo e permissões só aparecem no modo editar (lobby); ao criar a sala,
+    // só a visibilidade importa.
+    if (gridSec) gridSec.classList.toggle('hidden', createMode);
     if (timeSec) timeSec.classList.toggle('hidden', createMode);
     if (permSec) permSec.classList.toggle('hidden', createMode);
     const box = $('roomCfgTimeSlider');
@@ -5212,45 +9032,10 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
-    // Dificuldade: botão ativo + texto de ajuda conforme o mapa escolhido.
-    const diff = cleanDifficulty(cfg.difficulty);
-    for (const btn of document.querySelectorAll('#roomCfgDiff [data-cfg-diff]')) {
-      const active = btn.getAttribute('data-cfg-diff') === diff;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
-    const diffHint = $('roomCfgDiffHint');
-    if (diffHint) {
-      const hintMap = cleanMapId(cfg.mapId);
-      diffHint.textContent = hintMap === 'campos-gramados'
-        ? 'No modo difícil, a borboleta ladra passa a armar armadilhas com as bombas roubadas: ela larga a bomba perto de você, em cantos e corredores, para bloquear suas saídas.'
-        : hintMap === 'arena-voltaica'
-          ? 'No modo difícil, o raio da Arena Voltaica cai com mais frequência e deixa os jogadores atordoados e mais lentos por mais tempo.'
-          : 'No modo difícil, os eventos do mapa ficam mais perigosos.';
-    }
-    // Mapa (cards com miniatura): no modo editar o mapa atual da sala fica
-    // ativo (no modo criar a seção fica oculta e o mapa entra com o último usado).
-    const mapSel = $('roomCfgMap');
-    if (mapSel) {
-      if (isMapLocked(cfg.mapId)) cfg.mapId = DEFAULT_MAP_ID;
-      const maps = MAPS ? MAPS.listMaps() : [mapInfo(DEFAULT_MAP_ID)];
-      const curMap = !createMode && cfg.mapId && MAPS && MAPS.isMapId(cfg.mapId) ? cfg.mapId : null;
-      mapSel.innerHTML = maps
-        .map((m) => {
-          const locked = isMapLocked(m.id);
-          const on = !locked && m.id === curMap;
-          const thumb = mapAssetUrl(m, 'thumb');
-          const lockNote = locked ? 'Este mapa chegará numa próxima atualização.' : '';
-          return `<button type="button" class="map-opt${on ? ' active' : ''}${locked ? ' locked' : ''}" data-cfg-map="${esc(m.id)}" aria-pressed="${on ? 'true' : 'false'}"${locked ? ' disabled aria-disabled="true"' : ''}${locked ? ` title="${esc(m.name)}: em breve"` : ''}>
-            <span class="map-opt-thumb${locked ? ' locked' : ''}">${thumb ? `<img src="${esc(thumb)}" alt="" width="160" height="90" loading="lazy">` : '<span class="map-opt-noimg" aria-hidden="true">🗺️</span>'}${locked ? `<span class="map-opt-thumb-lock" aria-hidden="true">${uiIcon('lock')}</span>` : ''}</span>
-            <span class="map-opt-txt"><b>${esc(m.name)}${locked ? ` <span class="map-opt-lock-tag">${uiIcon('lock')} Em breve</span>` : ''}</b><small>${locked ? esc(lockNote) : esc(m.tagline || m.description || '')}</small></span>
-            <span class="map-opt-check" aria-hidden="true">✓</span>
-          </button>`;
-        })
-        .join('');
-    }
     if (createMode) return; // no modo criar só a visibilidade importa
 
+    // Mapa bloqueado nesta versão cai para o padrão mesmo sem ser editável aqui.
+    if (cfg.mapId && isMapLocked(cfg.mapId)) cfg.mapId = DEFAULT_MAP_ID;
     $('cfgAllowSpectators').checked = !!cfg.allowSpectators;
     $('cfgAllowJoin').checked = !!cfg.allowJoin;
     const timeSel = $('roomCfgTime');
@@ -5271,18 +9056,437 @@
     setRoomCfgTime(cfg.timeLimitSec);
   }
 
+  // Modal de seleção de mapas (#mapPickModal), aberto pelo card do mapa no
+  // lobby: a escolha fica num rascunho e só vale ao clicar em "Confirmar
+  // mapa"; fechar sem confirmar descarta.
+  // No Render (S.renderHost) ou para mapas na lista de bloqueados, os cards
+  // ficam ofuscados com cadeado e "Em breve" (sem clique).
+  let mapPickStandalone = false;
+  let mapPickDraft = '';
+  // Modo difícil do mapa: segurar o card por MAP_HARD_HOLD_MS apenas arma o
+  // gesto; em seguida a animação toca (fogo se espalhando ao ligar; água +
+  // brilho ao desligar) e é preciso continuar segurando até ela terminar
+  // para o modo difícil ser de fato ativado/desativado. Soltar antes cancela.
+  let mapPickHard = false;
+  const MAP_HARD_HOLD_MS = 600;
+  const MAP_FIRE_ANIM_MS = 800;
+  const MAP_HARD_OFF_MS = 900;
+  let mapHardHold = null;
+  let suppressMapClick = false;
+
+  // Cria a camada de efeitos do card: fogo e água são sprites PNG quadro a
+  // quadro (tocados por CSS) e a caveira é desenhada pelo ::before.
+  function appendMapPickFx(btn) {
+    const fx = document.createElement('span');
+    fx.className = 'map-pick-fx';
+    fx.setAttribute('aria-hidden', 'true');
+    const fire = document.createElement('span');
+    fire.className = 'map-pick-fire';
+    for (const cls of ['map-pick-fire-spread', 'map-pick-fire-static']) {
+      const layer = document.createElement('span');
+      layer.className = cls;
+      fire.appendChild(layer);
+    }
+    const water = document.createElement('span');
+    water.className = 'map-pick-water';
+    const waterFrames = document.createElement('span');
+    waterFrames.className = 'map-pick-water-frames';
+    water.appendChild(waterFrames);
+    const skull = document.createElement('span');
+    skull.className = 'map-pick-skull';
+    for (const el of [fire, water, skull]) fx.appendChild(el);
+    btn.appendChild(fx);
+  }
+
+  function stopMapHardHold(cancel) {
+    if (!mapHardHold) return;
+    cancelAnimationFrame(mapHardHold.raf);
+    clearTimeout(mapHardHold.timer);
+    const card = mapHardHold.card;
+    const wasAnim = mapHardHold.phase === 'anim';
+    mapHardHold = null;
+    // Soltar durante a animação cancela o som da moldura com fade curto.
+    if (cancel && wasAnim) Sound.stopCue('mapFrame', 0.06);
+    if (!card) return;
+    // Cancelar durante a varredura fecha a máscara na hora (CSS .is-hard-hold)
+    // e desfaz uma extinção em andamento (volta a moldura estática de .is-hard).
+    card.classList.remove('is-hard-hold', 'is-extinguishing');
+  }
+
+  function finishMapHardOff(opt) {
+    const grid = $('mapPickGrid');
+    if (grid) grid.querySelectorAll('.map-pick-opt.is-extinguishing').forEach((el) => setMapHardOnCard(el, false));
+    if (opt) setMapHardOnCard(opt, false);
+    mapPickHard = false;
+    updateMapPickHint();
+  }
+
+  function setMapHardOnCard(opt, on) {
+    if (!opt) return;
+    opt.classList.remove('is-extinguishing', 'is-hard-hold');
+    opt.classList.toggle('is-hard', !!on);
+    opt.style.removeProperty('--hard-hold');
+  }
+
+  function updateMapPickHint() {
+    const hint = $('mapPickHint');
+    const confirmBtn = $('btnMapPickConfirm');
+    if (confirmBtn) confirmBtn.disabled = !mapPickDraft;
+    if (!hint || S.renderHost) return;
+    if (mapPickHard && mapPickDraft) {
+      // v2: sem texto de dica ao escolher o mapa / ativar o modo difícil.
+      hint.textContent = '';
+    } else if (mapPickDraft) {
+      hint.textContent = '';
+    } else {
+      hint.textContent = 'Escolha um mapa para a sala — sem mapa escolhido a partida não pode ser iniciada.';
+    }
+  }
+
+  function refreshMapPickSelection() {
+    for (const opt of document.querySelectorAll('#mapPickGrid [data-map-pick]')) {
+      applyMapPickCardState(opt, opt.getAttribute('data-map-pick') === mapPickDraft);
+    }
+    updateMapPickHint();
+  }
+
+  function beginMapHardHold(opt) {
+    if (!mapPickStandalone || !opt || opt.disabled) return;
+    if (opt.classList.contains('is-extinguishing') || opt.classList.contains('is-hard-hold')) return;
+    if (mapHardHold) return;
+    // 0–600 ms: só arma o gesto (nenhum efeito visual ainda).
+    const state = { card: opt, raf: 0, timer: 0, phase: 'arm' };
+    mapHardHold = state;
+    state.timer = setTimeout(() => startMapHardAnim(state), MAP_HARD_HOLD_MS);
+  }
+
+  // Aos 600 ms a animação COMEÇA; o hold precisa continuar até ela acabar.
+  // Ativar: .is-hard-hold dispara a varredura do fogo (800 ms) → .is-hard.
+  // Desligar: .is-extinguishing dispara água + brilho (900 ms) → remove .is-hard.
+  function startMapHardAnim(state) {
+    if (mapHardHold !== state) return;
+    const opt = state.card;
+    const turningOff = opt.classList.contains('is-hard');
+    state.phase = 'anim';
+    suppressMapClick = true;
+    soundUnlock();
+    // O fogo/água da moldura toca alinhado à animação CSS (800/900 ms); se o
+    // jogador soltar antes, stopMapHardHold cancela o cue com fade curto.
+    Sound.mapFrame(turningOff ? 'water' : 'fire');
+    if (turningOff) {
+      opt.classList.add('is-extinguishing');
+      state.timer = setTimeout(() => finishMapHardOffAnimated(state), MAP_HARD_OFF_MS);
+    } else {
+      opt.classList.add('is-hard-hold');
+      state.timer = setTimeout(() => finishMapHardOnAnimated(state), MAP_FIRE_ANIM_MS);
+    }
+  }
+
+  function finishMapHardOnAnimated(state) {
+    if (mapHardHold !== state) return;
+    const opt = state.card;
+    mapHardHold = null;
+    opt.classList.remove('is-hard-hold');
+    const mapId = opt.getAttribute('data-map-pick');
+    if (mapId && mapId !== mapPickDraft) mapPickDraft = mapId;
+    const grid = $('mapPickGrid');
+    if (grid) grid.querySelectorAll('.map-pick-opt').forEach((el) => {
+      if (el !== opt) setMapHardOnCard(el, false);
+    });
+    refreshMapPickSelection();
+    setMapHardOnCard(opt, true);
+    mapPickHard = true;
+    updateMapPickHint();
+  }
+
+  function finishMapHardOffAnimated(state) {
+    if (mapHardHold !== state) return;
+    const opt = state.card;
+    mapHardHold = null;
+    opt.classList.remove('is-extinguishing');
+    finishMapHardOff(opt);
+  }
+
+  // Marca/desmarca um card de mapa no seletor e mantém o selo de verificado
+  // apenas no card selecionado (sem recriar a grade).
+  function applyMapPickCardState(opt, on) {
+    opt.classList.toggle('active', on);
+    opt.setAttribute('aria-pressed', on ? 'true' : 'false');
+    let seal = opt.querySelector('.map-pick-verified');
+    if (on) {
+      if (!seal) {
+        seal = document.createElement('span');
+        seal.className = 'map-pick-verified';
+        seal.setAttribute('aria-hidden', 'true');
+        seal.title = 'Mapa selecionado';
+        seal.innerHTML = uiIcon('check');
+        opt.appendChild(seal);
+      }
+    } else if (seal) {
+      seal.remove();
+    }
+  }
+
+  function renderMapPickModal() {
+    const grid = $('mapPickGrid');
+    const modalEl = $('mapPickModal');
+    if (!grid || !modalEl) return;
+    if (!mapPickStandalone) return;
+    const lockedAll = !!S.renderHost;
+    if (mapPickDraft && isMapLocked(mapPickDraft)) mapPickDraft = '';
+    const card = modalEl.querySelector('.pick-card');
+    if (card) {
+      card.classList.toggle('is-locked', lockedAll);
+      card.classList.toggle('is-standalone', mapPickStandalone);
+    }
+    const banner = $('mapPickLock');
+    if (banner) banner.classList.toggle('hidden', !lockedAll);
+    const title = $('mapPickTitle');
+    if (title) title.textContent = lockedAll ? 'Novos mapas em breve' : 'Escolha o cenário da arena';
+    grid.replaceChildren();
+    const maps = MAPS ? MAPS.listMaps() : [mapInfo(DEFAULT_MAP_ID)];
+    const cur = mapPickDraft && MAPS && MAPS.isMapId(mapPickDraft) && !isMapLocked(mapPickDraft) ? mapPickDraft : '';
+    for (const m of maps) {
+      const itemLocked = lockedAll || isMapLocked(m.id);
+      const on = !itemLocked && m.id === cur;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'map-opt map-pick-opt' + (on ? ' active' : '') + (itemLocked ? ' locked' : '');
+      btn.style.setProperty('--i', String(grid.childElementCount));
+      btn.setAttribute('data-map-pick', m.id);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (itemLocked) {
+        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
+        btn.title = m.name + ': em breve';
+      }
+
+      const thumbWrap = document.createElement('span');
+      thumbWrap.className = 'map-opt-thumb' + (itemLocked ? ' locked' : '');
+      const thumb = mapAssetUrl(m, 'thumb');
+      if (thumb) {
+        const img = document.createElement('img');
+        img.src = thumb;
+        img.alt = '';
+        img.width = 160;
+        img.height = 90;
+        img.loading = 'lazy';
+        img.draggable = false;
+        thumbWrap.appendChild(img);
+      } else {
+        const noimg = document.createElement('span');
+        noimg.className = 'map-opt-noimg';
+        noimg.setAttribute('aria-hidden', 'true');
+        noimg.innerHTML = uiIcon('globe');
+        thumbWrap.appendChild(noimg);
+      }
+      if (itemLocked) {
+        const lock = document.createElement('span');
+        lock.className = 'map-opt-thumb-lock';
+        lock.setAttribute('aria-hidden', 'true');
+        lock.innerHTML = uiIcon('lock');
+        thumbWrap.appendChild(lock);
+      }
+      btn.appendChild(thumbWrap);
+
+      // Em repouso o card mostra só a imagem; no hover/foco um fundo sólido
+      // sobe por cima e revela o nome (em negrito) e a descrição do mapa.
+      const info = document.createElement('span');
+      info.className = 'map-opt-info';
+      const b = document.createElement('b');
+      b.appendChild(document.createTextNode(m.name));
+      if (itemLocked) {
+        const tag = document.createElement('span');
+        tag.className = 'map-opt-lock-tag';
+        tag.innerHTML = uiIcon('lock');
+        tag.appendChild(document.createTextNode('Em breve'));
+        b.appendChild(document.createTextNode(' '));
+        b.appendChild(tag);
+      }
+      info.appendChild(b);
+      const small = document.createElement('small');
+      small.textContent = itemLocked
+        ? lockedAll
+          ? 'Novo cenário a caminho — fique de olho!'
+          : 'Este mapa chegará numa próxima atualização.'
+        : m.description || m.tagline || '';
+      info.appendChild(small);
+      btn.appendChild(info);
+      appendMapPickFx(btn);
+      grid.appendChild(btn);
+      if (on) applyMapPickCardState(btn, true);
+      if (on && mapPickHard) setMapHardOnCard(btn, true);
+    }
+    // No Render todos os cards ficam ofuscados; um card "???" extra alimenta o
+    // hype de novos cenários que ainda vão chegar.
+    if (lockedAll) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'map-opt map-pick-opt locked is-soon';
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+      btn.title = 'Novo cenário: em breve';
+      btn.style.setProperty('--i', String(grid.childElementCount));
+      const tw = document.createElement('span');
+      tw.className = 'map-opt-thumb locked';
+      const mark = document.createElement('span');
+      mark.className = 'map-opt-soon-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = '?';
+      tw.appendChild(mark);
+      const lock = document.createElement('span');
+      lock.className = 'map-opt-thumb-lock';
+      lock.setAttribute('aria-hidden', 'true');
+      lock.innerHTML = uiIcon('lock');
+      tw.appendChild(lock);
+      btn.appendChild(tw);
+      const info = document.createElement('span');
+      info.className = 'map-opt-info';
+      const b = document.createElement('b');
+      b.appendChild(document.createTextNode('??? '));
+      const tag = document.createElement('span');
+      tag.className = 'map-opt-lock-tag';
+      tag.innerHTML = uiIcon('lock');
+      tag.appendChild(document.createTextNode('Em breve'));
+      b.appendChild(tag);
+      info.appendChild(b);
+      const sm = document.createElement('small');
+      sm.textContent = 'Novo cenário a caminho — fique de olho!';
+      info.appendChild(sm);
+      btn.appendChild(info);
+      grid.appendChild(btn);
+    }
+    const hint = $('mapPickHint');
+    if (hint && lockedAll) {
+      hint.textContent = 'Estamos preparando novos cenários. Em breve a seleção será liberada por aqui!';
+    } else {
+      updateMapPickHint();
+    }
+    const actions = $('mapPickActions');
+    if (actions) actions.classList.toggle('hidden', lockedAll);
+    const confirmBtn = $('btnMapPickConfirm');
+    if (confirmBtn) confirmBtn.disabled = !cur;
+  }
+
+  // Abre o seletor de mapas a partir do card do mapa no lobby (anfitrião).
+  function openMapPickModal() {
+    if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') return;
+    stopMapHardHold(true);
+    mapPickStandalone = true;
+    const s = readSettings(S.room.settings);
+    mapPickDraft = s.mapId && MAPS && MAPS.isMapId(s.mapId) && !isMapLocked(s.mapId) ? s.mapId : '';
+    mapPickHard = s.difficulty === 'hard' && !!mapPickDraft;
+    renderMapPickModal();
+    const modal = $('mapPickModal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeMapPickModal(focusBack) {
+    const modal = $('mapPickModal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    const wasStandalone = mapPickStandalone;
+    stopMapHardHold(true);
+    modal.classList.add('hidden');
+    mapPickStandalone = false;
+    mapPickDraft = '';
+    mapPickHard = false;
+    if (focusBack === false) return;
+    if (wasStandalone) {
+      setTimeout(() => {
+        const btn = document.querySelector('#lobbySettings [data-open-map-pick]');
+        const pick = $('mapPickModal');
+        if (btn && pick && pick.classList.contains('hidden')) {
+          try { btn.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
+        }
+      }, 0);
+    }
+  }
+
+  function confirmMapPick() {
+    if (!mapPickStandalone || !mapPickDraft) return;
+    if (!S.room || !S.you || S.room.hostId !== S.you.id || S.room.phase !== 'lobby') {
+      closeMapPickModal(false);
+      return;
+    }
+    const s = readSettings(S.room.settings);
+    const prevMap = s.mapId && MAPS && MAPS.isMapId(s.mapId) ? cleanRoomMapId(s.mapId) : '';
+    const mapId = cleanRoomMapId(mapPickDraft);
+    const nextDiff = mapPickHard ? 'hard' : 'normal';
+    if (mapId === prevMap && nextDiff === cleanDifficulty(s.difficulty)) {
+      soundUnlock();
+      closeMapPickModal();
+      return;
+    }
+    soundUnlock();
+    Sound.uiConfirm();
+    const settings = {
+      visibility: s.visibility,
+      allowSpectators: !!s.allowSpectators,
+      allowJoin: !!s.allowJoin,
+      mapId,
+      timeLimitSec: cleanTimeLimitSec(s.timeLimitSec),
+      difficulty: nextDiff,
+    };
+    closeMapPickModal(false);
+    if (settings.mapId) rememberMap(settings.mapId);
+    sendMsg({ t: 'settings', settings });
+    toast('Mapa da sala atualizado.', 1800);
+    setTimeout(() => {
+      const btn = document.querySelector('#lobbySettings [data-open-map-pick]');
+      if (btn) {
+        try { btn.focus({ preventScroll: true }); } catch (_) { /* ignora */ }
+      }
+    }, 0);
+  }
+
+  function pickMap(rawId) {
+    if (!mapPickStandalone) return;
+    if (S.renderHost) {
+      soundUnlock();
+      Sound.selUnavailable();
+      toast('Novos mapas chegam em breve. Fique de olho!', 2400);
+      return;
+    }
+    const mapId = cleanMapId(rawId);
+    if (isMapLocked(mapId)) {
+      soundUnlock();
+      Sound.selUnavailable();
+      toast(`${mapInfo(mapId).name} chegará em breve.`, 2400);
+      return;
+    }
+    if (!MAPS || !MAPS.isMapId(mapId)) return;
+    const nextId = allowedMapId(mapId);
+    // Clicar de novo no mapa já marcado não repete som nem a animação dos cards.
+    if (nextId === mapPickDraft) return;
+    stopMapHardHold(true);
+    // Trocar de mapa zera o modo difícil (ele pertence ao mapa selecionado).
+    if (mapPickHard) {
+      mapPickHard = false;
+      const grid = $('mapPickGrid');
+      if (grid) grid.querySelectorAll('.map-pick-opt').forEach((el) => setMapHardOnCard(el, false));
+    }
+    mapPickDraft = nextId;
+    soundUnlock();
+    Sound.selMap(nextId);
+    // Atualiza só o estado dos cards já montados (não recria a grade), para
+    // não piscar nem reiniciar a animação de entrada a cada seleção.
+    refreshMapPickSelection();
+  }
+
   function confirmRoomCfg() {
     const cfg = S.roomCfg;
     if (!cfg.open) return;
     soundUnlock();
     if (cfg.mode === 'create') {
+      const picked = cfg.mapId && MAPS && MAPS.isMapId(cfg.mapId) ? allowedMapId(cfg.mapId) : '';
       const settings = readSettings({
         ...DEFAULT_SETTINGS,
         visibility: cfg.visibility,
-        mapId: cfg.mapId && MAPS && MAPS.isMapId(cfg.mapId) ? cfg.mapId : lastUsedMap(),
+        mapId: picked || (S.renderHost ? lastUsedMap() : ''),
         timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
         difficulty: 'normal',
       });
+      Sound.uiConfirm();
       closeRoomCfgModal();
       startCreate(settings);
       return;
@@ -5291,16 +9495,18 @@
       closeRoomCfgModal();
       return;
     }
+    Sound.uiConfirm();
     closeRoomCfgModal();
+    const mapId = cleanRoomMapId(cfg.mapId);
     const settings = {
       visibility: cfg.visibility,
       allowSpectators: !!cfg.allowSpectators,
       allowJoin: !!cfg.allowJoin,
-      mapId: cleanMapId(cfg.mapId),
+      mapId,
       timeLimitSec: cleanTimeLimitSec(cfg.timeLimitSec),
       difficulty: cleanDifficulty(cfg.difficulty),
     };
-    rememberMap(settings.mapId);
+    if (settings.mapId) rememberMap(settings.mapId);
     sendMsg({ t: 'settings', settings });
     toast('Configurações da sala salvas.', 1900);
   }
@@ -5575,7 +9781,7 @@
       visibility: s.visibility === 'code' || s.visibility === 'private' ? s.visibility : 'public',
       allowSpectators: s.allowSpectators !== false,
       allowJoin: s.allowJoin !== false,
-      mapId: allowedMapId(s.mapId),
+      mapId: cleanRoomMapId(s.mapId),
       timeLimitSec: cleanTimeLimitSec(s.timeLimitSec),
       difficulty: cleanDifficulty(s.difficulty),
     };
@@ -5602,6 +9808,7 @@
     S.you = { id: msg.you.id, host: !!msg.you.host };
     S.room = roomFromMsg(msg);
     applyMapTheme(S.room.settings.mapId);
+    Sound.preloadMusic();
     const me = S.room.players.find((p) => p.id === msg.you.id);
     const name = me ? me.name : profileName();
     S.session = { code: msg.code, pid: msg.you.id, name };
@@ -5638,6 +9845,7 @@
     S.you = null;
     S.room = roomFromMsg(msg);
     S.room.requests = [];
+    Sound.preloadMusic();
     S.session = { code: msg.code, pid: null, name: profileName(), spectator: true };
     Net.wantOpen = true;
     S.hudSig = '';
@@ -5653,7 +9861,6 @@
     updateSpecBanner();
     renderRoomHud();
     scheduleFitArena();
-    toast('👁 Você está assistindo. Boa diversão!', 2200);
   }
 
   // Ao reconectar no meio de uma partida mantemos o último snapshot na tela até o novo chegar.
@@ -5669,8 +9876,9 @@
       if (!el.classList.contains('hidden')) el.classList.add('hidden');
       return;
     }
-    const n = S.room.spectators || 0;
-    const text = `👁 ASSISTINDO · Sala ${S.room.code}${n ? ` · ${n} espectador${n > 1 ? 'es' : ''}` : ''}`;
+    // v2: o banner fica só com o essencial (ASSISTINDO + código da sala); a
+    // contagem de espectadores saiu e o toast de entrada foi removido.
+    const text = `ASSISTINDO · Sala ${S.room.code}`;
     // v1.10: chamado a cada snapshot (20 Hz); só escreve quando o texto muda.
     if (el.textContent !== text) el.textContent = text;
     if (el.classList.contains('hidden')) el.classList.remove('hidden');
@@ -5680,6 +9888,7 @@
     if (!S.room || msg.code !== S.room.code) return;
     S.room = roomFromMsg(msg);
     applyMapTheme(S.room.settings.mapId);
+    Sound.preloadMusic();
     // Para não-anfitrião / espectador a lista de pedidos não vem no payload.
     if (!(S.you && S.room.hostId === S.you.id)) S.room.requests = [];
     if (S.you) S.you.host = msg.hostId === S.you.id;
@@ -5707,6 +9916,34 @@
     }
   }
 
+  // Revenante — projéteis do snapshot: na primeira vez que um id aparece,
+  // fixa a âncora (posição inicial e instante local de spawn) recalculando
+  // para trás a partir de p.x/p.y e do tempo de voo (snap.now − p.at),
+  // evitando jitter entre snapshots; o avanço usa o relógio local do rAF.
+  function syncRevProjectiles(snap, now) {
+    const list = Array.isArray(snap.projectiles) ? snap.projectiles : [];
+    const prev = S.revProjs || [];
+    const out = [];
+    const v = CHARS.revenante.speed;
+    const maxDist = CHARS.revenante.range * TILE;
+    for (const pr of list) {
+      if (!pr || !Number.isFinite(pr.x) || !Number.isFinite(pr.y)) continue;
+      let e = null;
+      for (const old of prev) { if (old.id === pr.id) { e = old; break; } }
+      if (!e) {
+        const dv = DIR_VEC[pr.dir] || DIR_VEC[4];
+        const age = Math.max(0, (Number(snap.now) || 0) - (Number(pr.at) || Number(snap.now) || 0));
+        e = {
+          id: pr.id, dir: pr.dir, dx: dv[0], dy: dv[1],
+          sx: pr.x - dv[0] * v * age, sy: pr.y - dv[1] * v * age,
+          startLocal: now - age, speed: v, maxDist, owner: pr.owner,
+        };
+      }
+      out.push(e);
+    }
+    S.revProjs = out;
+  }
+
   function handleState(snap) {
     const now = performance.now();
     S.snap = snap;
@@ -5721,6 +9958,11 @@
       S.floaters.length = 0;
       S.boltFx.length = 0;
       S.blinkGhosts.length = 0;
+      S.revProjs = [];
+      S.revMuzzles.length = 0;
+      S.revImpacts.length = 0;
+      S.revDisints.length = 0;
+      S.revFire.clear();
       S.shake = 0;
       S.remote.clear();
     }
@@ -5728,6 +9970,7 @@
     syncLocal(snap);
     reconcileLocalBombs(snap, now);
     syncMatchAudio(snap);
+    syncRevProjectiles(snap, now);
     processFx(snap, now);
     syncAimState(now);
     // renderHud só refaz o layout (fitArena) quando o HUD muda de verdade;
@@ -5790,6 +10033,9 @@
 
   function handleAbilityDenied(msg) {
     Sound.synth('deny');
+    // v1.9.2: recusou o toque que segurou o botão de habilidade no celular —
+    // desfaz o joystick pendente (sem bomba alcançável, recarregando etc.).
+    if (Aim.touch && Aim.touch.grab && !isLocalAiming()) resetTouchAim();
     if (msg && msg.msg) toast(msg.msg, 2200);
   }
 
@@ -5892,76 +10138,151 @@
     const slots = $('lobbySlots');
     if (slots) slots.innerHTML = '';
     if ($('lobbyCode')) $('lobbyCode').textContent = '----';
+    if ($('lobbyCount')) $('lobbyCount').textContent = '0/4';
     if ($('lobbySettings')) $('lobbySettings').innerHTML = '';
-    if ($('charPicker')) $('charPicker').innerHTML = '';
+    if ($('charPicker')) $('charPicker').replaceChildren();
     S.charSig = '';
     clearSwapState();
+    closeCharPickModal();
     closeRoomCfgModal();
     setLobbyMsg('');
   }
 
   function lobbySettingsHtml(room, isHost) {
     const s = readSettings(room.settings);
-    const map = mapInfo(s.mapId);
+    const hasMap = !!(s.mapId && MAPS && MAPS.isMapId(s.mapId));
+    const map = hasMap ? mapInfo(s.mapId) : null;
     const title = s.visibility === 'public' ? 'Sala pública' : s.visibility === 'code' ? 'Sala por código' : 'Sala privada';
+    const visIcon = s.visibility === 'public' ? 'globe' : s.visibility === 'code' ? 'link' : 'lock';
     const sub = isHost
-      ? 'Tudo da sala fica reunido em um único lugar: visibilidade, espectadores, entrada de novos jogadores, mapa, dificuldade e tempo limite.'
+      ? hasMap
+        ? 'Visibilidade, entrada de jogadores, espectadores, mapa, dificuldade e tempo limite — tudo num lugar só.'
+        : 'A sala ainda está sem mapa. Escolha um mapa para liberar o início da partida; as demais configurações ficam no mesmo lugar.'
       : 'Estas são as configurações escolhidas pelo anfitrião.';
-    const thumb = mapAssetUrl(map, 'thumb');
-    return `<div class="settings-summary">
+    const thumb = hasMap ? mapAssetUrl(map, 'thumb') : '';
+    const timeBox = `<div class="lobby-time-box" title="Tempo limite da rodada">
+            <span class="eyebrow"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg?v=2#i-clock"></use></svg>TEMPO LIMITE</span>
+            <b>${formatClock(s.timeLimitSec * 1000)}</b>
+          </div>`;
+    const mapInfoHtml = `${thumb ? `<img class="lobby-map-thumb" src="${esc(thumb)}" alt="" width="144" height="81" loading="lazy">` : `<span class="lobby-map-empty-ico" aria-hidden="true">${uiIcon('globe')}</span>`}
+          <div class="lobby-map-txt">
+            <span class="eyebrow">MAPA</span>
+            <b>${esc(map && map.name || '')}</b>
+            <small>${esc(map && (map.tagline || map.description) || '')}</small>
+          </div>`;
+    // Anfitrião: miniatura + nome do mapa viram um botão que abre direto o
+    // seletor de mapas (por cima das configurações da sala).
+    const mapMain = hasMap
+      ? (isHost
+          ? `<button class="lobby-map-main" type="button" data-open-settings data-open-map-pick title="Trocar mapa" aria-label="Trocar mapa (atual: ${esc(map.name)})">${mapInfoHtml}</button>`
+          : `<div class="lobby-map-main">${mapInfoHtml}</div>`)
+      : '';
+    const mapRow = hasMap
+      ? `<div class="lobby-map-row">
+          ${mapMain}
+          ${timeBox}
+        </div>`
+      : `<div class="lobby-map-row is-empty">
+          <span class="lobby-map-empty-ico" aria-hidden="true">${uiIcon('globe')}</span>
+          <div class="lobby-map-txt">
+            <span class="eyebrow">MAPA</span>
+            <b>Nenhum mapa escolhido</b>
+            <small>${isHost ? 'Escolha um mapa para liberar o início da partida.' : 'O anfitrião ainda precisa escolher o mapa da partida.'}</small>
+          </div>
+          ${isHost ? `<button class="btn primary lobby-map-cta" type="button" data-open-settings data-open-map-pick>${uiIcon('globe')}Escolher mapa</button>` : ''}
+          ${timeBox}
+        </div>`;
+    return `<div class="settings-summary${hasMap ? '' : ' no-map'}">
         <div class="settings-summary-head">
           <div class="settings-head">
             <span class="eyebrow">CONFIGURAÇÕES DA SALA</span>
-            <h3>${VIS_ICON[s.visibility]} ${title}</h3>
+            <h3>${uiIcon(visIcon)} ${title}</h3>
             <p class="muted">${sub}</p>
           </div>
-          ${isHost ? '<button class="btn primary settings-open-btn" type="button" data-open-settings>⚙ Configurações da sala</button>' : ''}
+          ${isHost ? `<button class="btn ${hasMap ? 'primary' : 'ghost'} settings-open-btn${hasMap ? '' : ' is-attention'}" type="button" data-open-settings>${uiIcon('settings')}Configurações da sala</button>` : ''}
         </div>
-        <div class="lobby-map-row">
-          ${thumb ? `<img class="lobby-map-thumb" src="${esc(thumb)}" alt="" width="144" height="81" loading="lazy">` : ''}
-          <div class="lobby-map-txt">
-            <span class="eyebrow">MAPA</span>
-            <b>${esc(map.name)}</b>
-            <small>${esc(map.tagline || map.description || '')}</small>
-          </div>
-          <div class="lobby-time-box" title="Tempo limite da rodada">
-            <span class="eyebrow">TEMPO LIMITE</span>
-            <b>⏱ ${formatClock(s.timeLimitSec * 1000)}</b>
-          </div>
-        </div>
+        ${mapRow}
         <div class="badge-row">
-          <span class="state-badge vis-${s.visibility}">${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}</span>
-          <span class="state-badge ${s.difficulty === 'hard' ? 'diff-hard' : 'diff-normal'}">${s.difficulty === 'hard' ? '🔥 Modo difícil' : '🌿 Modo normal'}</span>
-          <span class="state-badge ${s.allowSpectators ? 'on' : 'off'}">${s.allowSpectators ? '👁 Espectadores permitidos' : '🚫 Sem espectadores'}</span>
-          <span class="state-badge ${s.allowJoin ? 'on' : 'off'}">${s.allowJoin ? '🚪 Entrada aberta' : '🔒 Entrada bloqueada'}</span>
+          <span class="state-badge vis-${s.visibility}">${uiIcon(visIcon, 'badge-ico')}${VIS_LABEL[s.visibility]}</span>
+          <span class="state-badge ${s.difficulty === 'hard' ? 'diff-hard' : 'diff-normal'}">${uiIcon(s.difficulty === 'hard' ? 'bomb' : 'shield', 'badge-ico')}${s.difficulty === 'hard' ? 'Modo difícil' : 'Modo normal'}</span>
+          <span class="state-badge ${s.allowSpectators ? 'on' : 'off'}">${uiIcon(s.allowSpectators ? 'eye' : 'lock', 'badge-ico')}${s.allowSpectators ? 'Espectadores permitidos' : 'Sem espectadores'}</span>
+          <span class="state-badge ${s.allowJoin ? 'on' : 'off'}">${uiIcon(s.allowJoin ? 'door' : 'lock', 'badge-ico')}${s.allowJoin ? 'Entrada aberta' : 'Entrada bloqueada'}</span>
         </div>
         ${isHost ? '' : '<p class="muted settings-note">Só o anfitrião pode mudar estas configurações.</p>'}
       </div>`;
   }
 
-  function charPickerHtml(room, you) {
+  // Card compacto do personagem no lobby (#charPicker): mostra o personagem
+  // atual e abre o modal de seleção (#charPickModal). DOM segura.
+  function renderCharTrigger(room, you) {
+    const box = $('charPicker');
+    if (!box) return;
     const me = (room.players || []).find((p) => p.id === you.id);
-    const current = charInfo(me ? me.char : S.profile.char).id;
-    const cards = CHAR_ORDER.map((id) => {
-      const c = CHARS[id];
-      const on = id === current;
-      return `<button class="char-opt char-${id}${on ? ' active' : ''}" type="button" data-char="${id}" aria-pressed="${on ? 'true' : 'false'}">
-        <img class="char-opt-art" src="${esc(c.art)}" alt="" width="64" height="64">
-        <span class="char-opt-txt">
-          <span class="char-opt-name">${c.icon} ${esc(c.name)}</span>
-          <span class="char-opt-ability">${c.abilityIcon} <b>${esc(c.abilityName)}</b></span>
-          <small>${esc(c.abilityShort)}</small>
-        </span>
-      </button>`;
-    }).join('');
-    return `<div class="char-picker-head">
-        <div>
-          <span class="eyebrow">SEU PERSONAGEM</span>
-          <h3>Escolha quem entra na arena</h3>
-        </div>
-        <p class="muted">Cada personagem tem habilidade ativa e bombas/explosões próprias. Use <kbd>E</kbd> ou o botão de habilidade.</p>
-      </div>
-      <div class="char-options" role="group" aria-label="Escolher personagem">${cards}</div>`;
+    const c = charInfo(me ? me.char : S.profile.char);
+    const locked = !!S.renderHost;
+    box.classList.toggle('is-locked', locked);
+    box.classList.remove('char-robo', 'char-neve', 'char-maga', 'char-lancador', 'char-revenante');
+    box.classList.add('char-' + c.id);
+    box.style.setProperty('--char-bg', 'url("/' + charBgUrl(c.id, 'lobby') + '")');
+    box.replaceChildren();
+
+    const main = document.createElement('div');
+    main.className = 'char-current-main';
+    const art = document.createElement('span');
+    art.className = 'char-current-art';
+    const img = document.createElement('img');
+    img.src = c.art;
+    img.alt = '';
+    img.width = 84;
+    img.height = 84;
+    img.draggable = false;
+    art.appendChild(img);
+    main.appendChild(art);
+
+    const copy = document.createElement('div');
+    copy.className = 'char-current-copy';
+    const eyebrow = document.createElement('span');
+    eyebrow.className = 'eyebrow';
+    eyebrow.textContent = 'SEU PERSONAGEM';
+    copy.appendChild(eyebrow);
+    const name = document.createElement('b');
+    name.className = 'char-current-name';
+    name.textContent = c.name;
+    copy.appendChild(name);
+    const ability = document.createElement('span');
+    ability.className = 'char-current-ability';
+    const ab = document.createElement('b');
+    ab.textContent = c.abilityName;
+    ability.appendChild(ab);
+    copy.appendChild(ability);
+    const short = document.createElement('small');
+    short.textContent = c.abilityShort;
+    copy.appendChild(short);
+    main.appendChild(copy);
+    box.appendChild(main);
+
+    const act = document.createElement('div');
+    act.className = 'char-current-act';
+    if (locked) {
+      const tag = document.createElement('span');
+      tag.className = 'soon-tag';
+      tag.innerHTML = uiIcon('lock');
+      tag.appendChild(document.createTextNode('Em breve'));
+      act.appendChild(tag);
+    }
+    // O cartão inteiro é o botão (#charPicker); a ação aqui é só visual.
+    const cta = document.createElement('span');
+    cta.className = 'btn ' + (locked ? 'ghost' : 'primary') + ' char-current-btn';
+    cta.setAttribute('aria-hidden', 'true');
+    cta.innerHTML = uiIcon(locked ? 'lock' : 'gamepad');
+    cta.appendChild(document.createTextNode(locked ? 'Ver personagens' : 'Trocar personagem'));
+    act.appendChild(cta);
+    box.appendChild(act);
+
+    box.setAttribute('data-open-char-pick', '1');
+    box.setAttribute('aria-haspopup', 'dialog');
+    box.setAttribute('aria-controls', 'charPickModal');
+    box.setAttribute('aria-label', (locked ? 'Ver personagens' : 'Trocar personagem') + ' — atual: ' + c.name);
   }
 
   function renderLobby() {
@@ -5983,11 +10304,7 @@
     S.lobbySig = sig;
 
     $('lobbyCode').textContent = room.code;
-    const badge = $('lobbyStateBadge');
-    if (badge) {
-      badge.className = 'state-badge vis-' + s.visibility;
-      badge.textContent = `${VIS_ICON[s.visibility]} ${VIS_LABEL[s.visibility]}`;
-    }
+    if ($('lobbyCount')) $('lobbyCount').textContent = players.length + '/4';
     const isHost = room.hostId === you.id;
     let hint =
       s.visibility === 'public'
@@ -5999,11 +10316,12 @@
             : 'Sala privada: quem quiser entrar ou assistir precisa da autorização do anfitrião.';
     if (!s.allowJoin) hint += ' Entrada de novos jogadores bloqueada.';
     else if (s.visibility !== 'private') hint += ' Quem chegar com a partida em andamento entra na próxima rodada.';
-    hint += ' Arraste um card sobre outro para trocar de lugar (com bots a troca é instantânea; com outro jogador, ele precisa aceitar).';
-    if (isHost) hint += ' Você também pode arrastar qualquer card para uma vaga livre.';
-    else hint += ' Você pode arrastar o seu card para uma vaga livre.';
     if ($('lobbyHint')) $('lobbyHint').textContent = hint;
-    if ($('btnCopyLink')) $('btnCopyLink').textContent = s.visibility === 'code' ? '🔗 Copiar link do convite' : '🔗 Copiar link da sala';
+    const copyBtn = $('btnCopyLink');
+    if (copyBtn) {
+      copyBtn.innerHTML = uiIcon('link');
+      copyBtn.appendChild(document.createTextNode(s.visibility === 'code' ? 'Copiar link do convite' : 'Copiar link da sala'));
+    }
 
     const bySlot = new Map(players.map((p) => [p.slot, p]));
     let html = '';
@@ -6034,7 +10352,7 @@
       const tags = [];
       if (p.isBot) {
         const bl = botLevelInfo(p.botLevel);
-        tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">🤖 ${esc(bl.label)}</span>`);
+        tags.push(`<span class="tag bot lv-${esc(p.botLevel || 'medium')}">${esc(bl.label)}</span>`);
       }
       const ci = charInfo(p.char);
       if (!p.connected) tags.push('<span class="tag off">Desconectado</span>');
@@ -6059,7 +10377,7 @@
       // v1.4.2: o ícone de arrastar é sempre o ÚLTIMO à direita do card
       // (depois do botão de remover bot, quando existe).
       const dragIco = canDrag ? '<span class="slot-drag-ico" aria-hidden="true" title="Arraste para mover ou trocar de lugar">⠿</span>' : '';
-      html += `<div class="slot filled ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canDrag ? 'draggable' : ''}" data-slot="${p.slot}" style="--c:${esc(p.color)}"${dragAttr}>
+      html += `<div class="slot filled char-${ci.id} ${p.isBot ? 'bot' : ''} ${p.connected ? '' : 'offline'} ${canDrag ? 'draggable' : ''}" data-slot="${p.slot}" style="--c:${esc(p.color)};--char-bg:url('/${charBgUrl(ci.id, 'jogador')}')"${dragAttr}>
         ${avatar}
         <div class="slot-info"><div class="slot-name"><span class="slot-name-txt">${esc(p.name)}</span>${crownIco}</div>${tags.length ? `<div class="slot-tags">${tags.join('')}</div>` : ''}</div>
         ${removeBtn}${dragIco}
@@ -6067,15 +10385,27 @@
     }
     $('lobbySlots').innerHTML = html;
     if ($('lobbySettings')) $('lobbySettings').innerHTML = lobbySettingsHtml(room, isHost);
-    if ($('charPicker')) $('charPicker').innerHTML = charPickerHtml(room, you);
+    renderCharTrigger(room, you);
 
     const n = players.length;
+    const hasMap = !!(s.mapId && MAPS && MAPS.isMapId(s.mapId));
     const startBtn = $('btnStart');
     if (isHost) {
       startBtn.classList.remove('hidden');
-      startBtn.disabled = n < 2;
-      startBtn.textContent = n < 2 ? '⏳ Aguardando mais um jogador…' : '▶ Iniciar partida';
-      if (n < 2) {
+      startBtn.disabled = !hasMap || n < 2;
+      if (!hasMap) {
+        startBtn.innerHTML = uiIcon('globe');
+        startBtn.appendChild(document.createTextNode('Escolha um mapa para iniciar'));
+      } else if (n < 2) {
+        startBtn.innerHTML = uiIcon('clock');
+        startBtn.appendChild(document.createTextNode('Aguardando mais um jogador…'));
+      } else {
+        startBtn.innerHTML = uiIcon('play');
+        startBtn.appendChild(document.createTextNode('Iniciar partida'));
+      }
+      if (!hasMap) {
+        setLobbyMsg('Escolha um mapa nas configurações da sala para liberar o início da partida.', true);
+      } else if (n < 2) {
         setLobbyMsg(
           s.allowJoin
             ? 'Compartilhe o link ou toque numa vaga livre para colocar um bot e jogar sozinho.'
@@ -6087,10 +10417,19 @@
     } else {
       startBtn.classList.add('hidden');
       const host = players.find((p) => p.id === room.hostId);
-      setLobbyMsg(
-        host ? `Aguardando ${host.name} (anfitrião) iniciar a partida…` : 'Aguardando o anfitrião iniciar a partida…',
-        true
-      );
+      if (!hasMap) {
+        setLobbyMsg(
+          host
+            ? `Aguardando ${host.name} (anfitrião) escolher o mapa e iniciar a partida…`
+            : 'Aguardando o anfitrião escolher o mapa e iniciar a partida…',
+          true
+        );
+      } else {
+        setLobbyMsg(
+          host ? `Aguardando ${host.name} (anfitrião) iniciar a partida…` : 'Aguardando o anfitrião iniciar a partida…',
+          true
+        );
+      }
     }
     renderRequestPanel();
   }
@@ -6113,11 +10452,11 @@
       return;
     }
     panel.innerHTML =
-      `<div class="req-head">🔔 Pedidos para <b>${esc(room.code)}</b></div>` +
+      `<div class="req-head">Pedidos para <b>${esc(room.code)}</b></div>` +
       reqs
         .map(
           (r) => `<div class="req-item" data-req="${esc(r.id)}">
-        <span class="req-ico" aria-hidden="true">${r.as === 'spectator' ? '👁' : '👤'}</span>
+        <span class="req-ico" aria-hidden="true">${r.as === 'spectator' ? uiIcon('eye') : uiIcon('user')}</span>
         <div class="req-info">
           <b>${esc(r.name)}</b>
           <small>${r.as === 'spectator' ? 'quer assistir à partida' : 'quer entrar na sala'}</small>
@@ -6136,8 +10475,8 @@
   // HUD da partida
   // =========================================================================
   // v1.5: card do jogador no HUD — ícone do personagem, nome com a coroa do
-  // anfitrião ao lado, vitórias (pontinhos e placar) e estado vivo/eliminado.
-  // Sem indicadores de power-up e sem configurações da sala durante a partida.
+  // anfitrião ao lado, placar (N/target) e o estado excepcional (eliminado ou
+  // aguardando). Sem indicadores de power-up e sem configurações da sala.
   function chipHtml(p, opts) {
     const you = S.you;
     const me = you && p.id === you.id;
@@ -6150,26 +10489,24 @@
     if (p.bot && p.botLevel) cls.push('bot-' + p.botLevel);
     const target = opts.target || TARGET;
     const ci = charInfo(p.char);
-    const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
+    // v2 (HUD sem redundância): "Vivo" é o estado padrão e não aparece mais —
+    // o card só mostra a exceção (Eliminado/Aguardando). O placar fica só no
+    // texto "N/target" (os pontinhos repetiam a mesma informação).
     let status = '';
     let bolt = '';
     if (opts.playing) {
       if (!p.inRound) {
         status = '<span class="chip-status wait"><i class="chip-dot" aria-hidden="true"></i>Aguardando</span>';
-      } else if (p.alive) {
-        status = '<span class="chip-status alive"><i class="chip-dot" aria-hidden="true"></i>Vivo</span>';
-      } else {
+      } else if (!p.alive) {
         status = '<span class="chip-status dead"><i class="chip-dot" aria-hidden="true"></i>Eliminado</span>';
       }
-      // v1.9: Robô vivo mostra o CD do raio (12 s): contagem regressiva
-      // enquanto está bloqueado e ⚡ quando já pode absorver outro raio.
+      // v1.9/v2: Robô mostra o CD do raio só durante a recarga (Raio Ns); o
+      // "pronto" permanente em todo card era ruído.
       if (p.inRound && p.alive && ci.id === 'robo') {
         const boltCd = Math.max(0, Number(p.boltCdLeft) || 0);
         if (boltCd > 0) {
           const sec = Math.ceil(boltCd / 1000);
-          bolt = `<span class="chip-bolt cooling" title="CD do raio: ${sec} s (na casa alvo você morre)">⚡ ${sec}s</span>`;
-        } else {
-          bolt = '<span class="chip-bolt ready" title="Raio liberado: fora do CD (pode absorver o próximo raio na casa alvo)">⚡ pronto</span>';
+          bolt = `<span class="chip-bolt cooling" title="CD do raio: ${sec} s (na casa alvo você morre)">Raio ${sec}s</span>`;
         }
       }
     }
@@ -6185,7 +10522,6 @@
           <span class="chip-name">${esc(p.name)}</span>
           ${p.id === hostId ? `<span class="chip-crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>` : ''}
           ${p.conn === false ? '<span class="chip-off" title="Desconectado">off</span>' : ''}
-          <span class="pips" aria-label="${p.score} de ${target} vitórias">${pips}</span>
         </span>
         <span class="chip-sub">
           <span class="chip-score" title="${p.score} de ${target} vitórias">${p.score}/${target}</span>
@@ -6259,6 +10595,8 @@
       document.activeElement.blur();
     }
     ov.classList.add('hidden');
+    // v2: com o overlay fechado o placar/rodada da HUD voltam a aparecer.
+    document.body.classList.remove('ov-open', 'ov-end');
     S.overlayKind = '';
   }
 
@@ -6281,33 +10619,33 @@
     S.overlaySig = sig;
     S.overlayKind = snap.phase;
 
-    let emoji = '🏆';
+    let iconName = 'trophy';
     let title = '';
     let sub = '';
     if (snap.phase === 'roundEnd') {
       if (!winner && snap.lastRoundReason === 'timeout') {
-        emoji = '⏱️';
+        iconName = 'clock';
         title = 'Tempo esgotado!';
         sub = 'Empate no tempo — cada sobrevivente ganhou +1 ponto.';
       } else if (!winner) {
-        emoji = '🤝';
+        iconName = 'sparkle';
         title = 'Empate!';
         sub = 'Ninguém sobreviveu a essa rodada.';
       } else if (you && winner.id === you.id) {
-        emoji = '🏆';
+        iconName = 'trophy';
         title = 'Você venceu a rodada!';
       } else {
-        emoji = '💥';
+        iconName = 'trophy';
         title = `${winner.name} venceu a rodada`;
       }
       S.overlayDeadline = performance.now() + (snap.nextIn != null ? snap.nextIn : 0);
       S.lastCountSec = -1;
     } else {
       if (champion && you && champion.id === you.id) {
-        emoji = '👑';
+        iconName = 'crown';
         title = 'Você é o campeão!';
       } else {
-        emoji = '🏆';
+        iconName = 'trophy';
         title = `${champion ? champion.name : 'Alguém'} é o${champion && champion.name.endsWith('a') ? ' campeã' : ' campeão'}!`;
       }
       if (host) sub = 'Escolha “Jogar de novo” para a revanche ou volte ao lobby.';
@@ -6317,7 +10655,7 @@
       S.overlayDeadline = 0;
     }
 
-    $('ovEmoji').textContent = emoji;
+    $('ovEmoji').innerHTML = uiIcon(iconName);
     $('ovTitle').textContent = title;
     $('ovSub').textContent = sub;
 
@@ -6330,8 +10668,8 @@
         const isMe = you && p.id === you.id;
         return `<div class="ov-row ${isWin ? 'win' : ''}" style="--c:${esc(p.color)}">
           <span class="dot"></span>
-          <span class="ov-name">${esc(p.name)}${isMe ? ' (você)' : ''}${p.bot ? ' 🤖' : ''}</span>
-          <span class="ov-pts">${isWin ? '👑 ' : ''}${p.score} ${p.score === 1 ? 'vitória' : 'vitórias'}</span>
+          <span class="ov-name">${esc(p.name)}${isMe ? ' (você)' : ''}</span>
+          <span class="ov-pts">${isWin ? uiIcon('crown') + ' ' : ''}${p.score} ${p.score === 1 ? 'vitória' : 'vitórias'}</span>
         </div>`;
       })
       .join('');
@@ -6341,7 +10679,7 @@
     if (snap.phase === 'matchEnd') {
       btnRematch.classList.toggle('hidden', !host);
       btnRematch.disabled = false;
-      btnRematch.textContent = '🔁 Jogar de novo';
+      btnRematch.textContent = 'Jogar de novo';
       btnBack.classList.remove('hidden');
       btnBack.textContent = host ? 'Voltar ao lobby' : S.spectator ? 'Sair da transmissão' : 'Sair da sala';
     } else {
@@ -6349,6 +10687,11 @@
       btnBack.classList.add('hidden');
     }
     ov.classList.remove('hidden');
+    // v2: enquanto o overlay está aberto ele é a fonte do placar/resultado;
+    // a faixa de cards e o rótulo de rodada somem (CSS). No fim de partida o
+    // botão de saída do overlay é o único ("Sair" da topbar some junto).
+    document.body.classList.add('ov-open');
+    document.body.classList.toggle('ov-end', snap.phase === 'matchEnd');
     updateOverlayCountdown();
   }
 
@@ -6376,28 +10719,60 @@
     }
     const elapsed = Math.max(0, now - S.snapAt);
     const sec = (ms) => Math.ceil(ms / 1000);
-    const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
+    // Laboratório Abandonado (lab-blizzard): sem aviso em texto na chegada — os
+    // 2 s antes são só animação (frente de tempestade) + som, como a Rajada de
+    // Vento em Campos Gramados. O selo só fala da Nevasca a partir do fechamento
+    // da porta (porta fechando, escuridão com contagem para a luz voltar e
+    // "luz voltando"). Na espera (idle), na chegada (incoming) e depois que o
+    // evento termina (done), fica o aviso normal dos anéis da arena, sem
+    // contagem regressiva (nem rótulo de nevasca) para a próxima nevasca.
+    const labLs = ev.kind === 'lab-blizzard' && typeof labLocalState === 'function' ? labLocalState(now) : null;
+    const labPhase = labLs && labLs.plan && labLs.st ? labLs.st.phase : '';
+    const labActive = !!labPhase && labPhase !== 'done' && labPhase !== 'idle' && labPhase !== 'incoming';
     let text = '';
     let warn = false;
-    if (shrinkMs != null) {
-      if (ev.shrinking) text = `⛔ Arena ${ev.w}×${ev.h}: fecha em ${sec(shrinkMs)}s`;
-      else text = `⛔ Arena em ${sec(shrinkMs)}s`;
-      if (shrinkMs <= 5000) warn = true;
-    } else if (ev.done) {
-      text = `Arena fechada ${ev.w}×${ev.h}`;
+    let title = '';
+    if (labActive) {
+      const st = labLs.st;
+      const phase = st.phase;
+      const rem = (at) => Math.max(0, (Number(at) || 0) - labLs.elapsed);
+      if (phase === 'closing') {
+        text = 'Nevasca! Porta fechando…';
+        warn = true;
+      } else if (phase === 'blackout') {
+        text = `Escuridão · luz em ${sec(rem(st.restoreAt))}s`;
+        warn = true;
+      } else {
+        text = 'Luz voltando…';
+        warn = true;
+      }
+      title = 'Nevasca no Laboratório: no modo normal ela acontece uma vez, exatamente na metade do tempo, e dura 15 s ' +
+        '(a chegada é 2 s antes, só com animação e som — sem aviso em texto no selo). No modo difícil são nevascas aleatórias e frequentes logo depois dos 10 s iniciais, ' +
+        'durando de 10 a 20 s cada. A porta leste fecha, a energia cai e cada jogador E cada bot só enxergam 2 casas ao redor de si. ' +
+        'Depois a luz volta e a porta reabre. Em seguida, de 1/3 a 2/3 do tempo limite, a arena fecha em anéis até 5×5.';
     } else {
-      text = `Arena ${ev.w}×${ev.h}`;
+      const shrinkMs = ev.shrinkIn != null ? Math.max(0, ev.shrinkIn - elapsed) : null;
+      if (shrinkMs != null) {
+        if (ev.shrinking) text = `Arena ${ev.w}×${ev.h}: fecha em ${sec(shrinkMs)}s`;
+        else text = `Arena fecha em ${sec(shrinkMs)}s`;
+        if (shrinkMs <= 5000) warn = true;
+      } else if (ev.done) {
+        text = `Arena fechada ${ev.w}×${ev.h}`;
+      } else {
+        text = `Arena ${ev.w}×${ev.h}`;
+      }
+      title = 'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
+        'Quem for pego por um anel é esmagado. ' +
+        'Em Campos Gramados a Rajada de Vento e a Borboleta Ladra acontecem juntas e não mudam os anéis. ' +
+        'Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
     }
-    const sig = text + (warn ? '|w' : '');
+    const sig = text + (warn ? '|w' : '') + (labActive ? '|lab' : '|ring');
     if (sig === S.eventSig) return;
     S.eventSig = sig;
     badge.classList.remove('hidden');
     badge.classList.toggle('warn', warn);
     $('eventText').textContent = text;
-    badge.title = 'Eventos da arena: de 1/3 a 2/3 do tempo limite a arena fecha em anéis até 5×5 (aviso vermelho). ' +
-      'Quem for pego por um anel é esmagado. ' +
-      'Em Campos Gramados a Rajada de Vento e a Borboleta Ladra acontecem juntas e não mudam os anéis. ' +
-      'Se o tempo zerar, cada jogador vivo ganha 1 ponto e a rodada empata.';
+    badge.title = title;
     // O texto do badge muda de largura ao longo da rodada; se ele quebrar em
     // duas linhas no celular, o HUD cresce e a arena precisa se reajustar
     // (agendado para o próximo rAF, fora do caminho do loop/do snapshot).
@@ -6420,7 +10795,7 @@
     }
     const elapsed = Math.max(0, now - S.snapAt);
     const left = Math.max(0, ev.limitIn - elapsed);
-    const text = '⏱ ' + formatClock(left);
+    const text = formatClock(left);
     const warn = left <= 10000;
     const sig = text + (warn ? '|w' : '');
     if (sig === S.clockSig) return;
@@ -6734,11 +11109,16 @@
     if (Aim.uiAiming === on) return;
     Aim.uiAiming = on;
     const wrap = $('touchAbilityWrap');
-    if (wrap) wrap.classList.toggle('aiming', on);
+    if (wrap) {
+      wrap.classList.toggle('aiming', on);
+      if (on) wrap.classList.remove('arming');
+    }
     const hint = $('bombHint');
     if (hint) {
+      // v2: durante a mira o cancelar já aparece no botão da habilidade
+      // ("Cancelar mira" + "E cancelar"); aqui fica só a ação de lançar.
       hint.innerHTML = on
-        ? '<kbd>Espaço</kbd>/<kbd>clique</kbd> lançar · <kbd>E</kbd> cancelar'
+        ? '<kbd>Espaço</kbd>/<kbd>clique</kbd> lançar'
         : '<kbd>Espaço</kbd> plantar bomba';
     }
   }
@@ -6747,7 +11127,10 @@
     const wrap = $('touchAbilityWrap');
     if (wrap) wrap.classList.remove('dragging');
     const base = $('aimStickBase');
-    if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    if (base) {
+      base.style.transform = '';
+      base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    }
     const knob = $('aimStickKnob');
     if (knob) {
       knob.style.setProperty('--ax', '0px');
@@ -6758,18 +11141,55 @@
     if (hint) hint.textContent = 'Arraste · toque cancela';
   }
 
+  // v1.9.3: joystick de mira flutuante, como o de movimento — a base desliza
+  // para ficar com o centro exatamente no ponto em que o dedo começou a
+  // segurar (o botão de habilidade ou a própria base); solta e volta ao lugar.
+  function centerAimBaseAt(clientX, clientY) {
+    const base = $('aimStickBase');
+    if (!base) return;
+    base.style.transform = '';
+    const r = base.getBoundingClientRect();
+    if (!r || r.width <= 0) return;
+    const dx = clientX - (r.left + r.width / 2);
+    const dy = clientY - (r.top + r.height / 2);
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      base.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    }
+  }
+
   function resetTouchAim() {
     const t = Aim.touch;
     // Zera antes de soltar a captura: o lostpointercapture disparado pelo
     // release não pode reentrar no reset (e não deve cancelar um lançamento).
     Aim.touch = null;
+    const wrap = $('touchAbilityWrap');
+    if (wrap) wrap.classList.remove('arming');
     if (t && t.pointerId != null) {
       try {
-        const wrap = $('touchAbilityWrap');
         if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(t.pointerId)) wrap.releasePointerCapture(t.pointerId);
       } catch (_) { /* ignora */ }
     }
     resetAimStickVisual();
+  }
+
+  // v1.9.2: no celular o toque que segura o botão de habilidade do Lançador
+  // já vira o joystick de mira (grab=true) antes de o snapshot confirmar.
+  function touchGrabPending() {
+    const t = Aim.touch;
+    return !!(t && t.grab && !isLocalAiming());
+  }
+
+  // Soltou o dedo antes de o snapshot confirmar a mira: quando a mira ativar,
+  // lança se apontou para alguma casa ou larga a bomba na mesma casa.
+  function finishTouchGrabIfReleased(now) {
+    const t = Aim.touch;
+    if (!t || !t.grab || t.down !== false || !isLocalAiming()) return;
+    const drag = t.dragging && t.distCells > 0;
+    const target = drag ? computeAimTarget(now) : null;
+    resetTouchAim();
+    Aim.ignoreClickUntil = now + 450;
+    if (drag) confirmThrowAim(target);
+    else sendAbility(); // soltou sem apontar: larga a bomba na mesma casa
   }
 
   function syncAimState(now) {
@@ -6782,7 +11202,9 @@
       // direção continuam em S.keys para retomar o movimento ao sair da mira.
       Aim.keyAimArmed = false;
       bombCancelAll();
-      resetTouchAim();
+      // No celular, o toque que segurou o botão de habilidade já é o joystick
+      // (mantém dedo/captura); nos demais casos a mira começa zerada.
+      if (!(Aim.touch && Aim.touch.grab)) resetTouchAim();
       S.local.moving = false;
       S.local.lastVecX = 0;
       S.local.lastVecY = 0;
@@ -6801,6 +11223,8 @@
     }
     Aim.active = aiming;
     syncAimUi(aiming);
+    if (aiming) finishTouchGrabIfReleased(now);
+    else if (Aim.touch && Aim.touch.grab && now - (Aim.touch.startedAt || 0) > 1200) resetTouchAim();
   }
   // =========================================================================
   // Entrada de bomba/NUKE e habilidades ativas (cliente)
@@ -7626,18 +12050,23 @@
     return false;
   }
 
-  function bombAtLocal(snap, cx, cy) {
+  // `ignoreNuke`: a NUKE não tem caixa de colisão (o servidor usa solidBombAt)
+  // — para o andar/colisão local ela é ignorada; para plantio/mira continua
+  // contando como bomba na casa.
+  function bombAtLocal(snap, cx, cy, ignoreNuke) {
     const list = (snap && snap.bombs) || [];
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       // v1.9: bomba na mão do Lançador ou em voo não ocupa o chão.
       if (b.held || b.flying) continue;
+      if (ignoreNuke && b.kind === 'nuke') continue;
       if (b.x === cx && b.y === cy) return true;
     }
     const L = S.local;
     if (L.active) {
       for (let i = 0; i < L.bombs.length; i++) {
         const b = L.bombs[i];
+        if (ignoreNuke && b.kind === 'nuke') continue;
         if (b.x === cx && b.y === cy && !localBombIsHeldOrFlying(snap, b)) return true;
       }
     }
@@ -7695,7 +12124,7 @@
       for (let cx = c.l; cx <= c.r; cx++) {
         if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
         if (snap.map.charCodeAt(cy * COLS + cx) !== 48) return false; // '0' = casa livre
-        if (bombAtLocal(snap, cx, cy) &&
+        if (bombAtLocal(snap, cx, cy, true) &&
           !(ignore.has(cx + ',' + cy) && bombEscapeAllowed(fromX, fromY, x, y, cx, cy))) return false;
       }
     }
@@ -7953,6 +12382,33 @@
     const power = Math.max(0, Math.min(1, Number(g.power) || 0));
     return gustEnv(age, dur) * (0.55 + 0.45 * power);
   }
+  // Nevasca no Laboratório (lab-blizzard): estado contínuo local no instante
+  // `now` (entre snapshots de 20 Hz), combinando o cronograma `event.lab.plan`
+  // com `event.elapsedMs` + tempo decorrido desde o último snapshot. Devolve
+  // null fora da partida ou em mapas sem o evento. Usado pelo MapFx, pelo
+  // overlay de escuridão e pelo áudio da nevasca.
+  function labLocalState(now) {
+    const snap = S.snap;
+    const ev = snap && snap.phase === 'playing' ? snap.event : null;
+    const lab = ev && ev.lab;
+    if (!lab || !lab.plan) return null;
+    const elapsed = Math.max(0, (Number(ev.elapsedMs) || 0) + Math.max(0, now - S.snapAt));
+    const st = RULES && typeof RULES.labStateAt === 'function'
+      ? RULES.labStateAt(lab.plan, elapsed)
+      : { phase: lab.phase || 'idle', darkness: lab.darkness || 0, doorOpen: lab.doorOpen == null ? 1 : lab.doorOpen, blizzard: lab.blizzard || 0 };
+    return { lab, plan: lab.plan, st, elapsed };
+  }
+  // Nível (0..1) do leito de nevasca (nevasca_loop.ogg) no instante `now`:
+  // 0 fora da partida/aba oculta, sobe em ~0,7 s no início, fica em 1 durante
+  // a escuridão total e desce junto com a volta da luz. Chamado todo quadro
+  // pelo loop principal → Sound.setBlizzard().
+  function blizzardAudioTarget(now) {
+    if (typeof document !== 'undefined' && document.hidden) return 0;
+    if (S.screen !== 'game') return 0;
+    const ls = labLocalState(now);
+    if (!ls) return 0;
+    return Math.max(0, Math.min(1, Number(ls.st.blizzard) || 0));
+  }
   function applyLocalGust(snap, dtMs, now) {
     const L = S.local;
     const lg = localGust(snap, now);
@@ -8207,6 +12663,14 @@
         },
       ],
     },
+    revenante: {
+      ring: '34, 216, 255',
+      sparks: ['rgb(255, 255, 255)', 'rgb(196, 253, 255)', 'rgb(95, 243, 255)', 'rgb(25, 199, 240)'],
+      extra: [{
+        n: 8, colors: ['#eaffff', '#8ff8ff', '#22d8ff', '#0a6b8c'],
+        opts: { shape: 'spark', speedMin: 90, speedMax: 260, gravity: 180, lifeMin: 0.24, lifeMax: 0.55, sizeMin: 2.5, sizeMax: 5.5 },
+      }],
+    },
   };
 
   function processFx(snap, now) {
@@ -8413,6 +12877,26 @@
         // localGust — aqui a rajada e a borboleta ladra convivem sem depender
         // de `event.kind` (cada fx é tratado pelo seu `k`).
         Sound.synth('gust');
+      } else if (f.k === 'labArrive') {
+        // Nevasca chegando (2 s antes do evento): rajada de vento subindo,
+        // emenda no leito contínuo (o nível sobe por blizzardAudioTarget) e
+        // leve tremor de aproximação.
+        Sound.labArrive();
+        S.shake = Math.max(S.shake, 1.1);
+      } else if (f.k === 'labStart') {
+        // Nevasca no Laboratório: porta blindada leste fechando (o leito da
+        // nevasca sobe pelo blizzardAudioTarget) + leve tremor.
+        Sound.labDoor();
+        S.shake = Math.max(S.shake, 2.4);
+      } else if (f.k === 'labPowerDown') {
+        // Apagão total do laboratório (zumbido descendente + relés).
+        Sound.labPowerDown();
+        S.shake = Math.max(S.shake, 1.4);
+      } else if (f.k === 'labPowerRestore') {
+        // Energia voltando e porta reabrindo.
+        Sound.labPowerRestore();
+      } else if (f.k === 'labEnd') {
+        // Fim do evento: o estado contínuo já voltou ao normal (sem som extra).
       } else if (f.k === 'thiefSteal') {
         Sound.synth('thiefSteal');
       } else if (f.k === 'thiefDrop') {
@@ -8477,6 +12961,49 @@
         // v1.9: Lançador cancela a mira e solta a bomba na casa atual.
         Sound.synth('throwCancel');
         S.rings.push({ x: cx, y: cy, r: 8, maxR: 24, life: 0, maxLife: 0.24, color: '255, 214, 140', width: 2.6 });
+      } else if (f.k === 'revShoot') {
+        // Revenante — clarão do disparo na âncora do cano + arma "atirando".
+        Sound.revShoot();
+        const sdir = f.dir >= 1 && f.dir <= 4 ? f.dir : 4;
+        const sx0 = Number.isFinite(f.x) ? f.x : cx;
+        const sy0 = Number.isFinite(f.y) ? f.y : cy;
+        const m = revMuzzleAnchor(sx0, sy0, sdir, BOT_ART_FIT.revenante);
+        S.revMuzzles.push({ x: m.capX, y: m.capY, rot: m.rot, at: now });
+        if (f.id != null) S.revFire.set(f.id, now + 160);
+      } else if (f.k === 'revHit') {
+        // Revenante — impacto (em todos os alvos, inclusive parede/borda/alcance).
+        Sound.revHit();
+        const hx = Number.isFinite(f.x) ? f.x : cx;
+        const hy = Number.isFinite(f.y) ? f.y : cy;
+        S.revImpacts.push({ x: hx, y: hy, at: now, target: f.target || 'wall' });
+        if (Array.isArray(S.revProjs)) S.revProjs = S.revProjs.filter((pr) => pr.id !== f.pid);
+        addParticles(6, hx, hy, ['#eaffff', '#8ff8ff', '#22d8ff', '#19c7f0'], {
+          shape: 'spark', speedMin: 60, speedMax: 210, gravity: 120, lifeMin: 0.16, lifeMax: 0.32, sizeMin: 2, sizeMax: 4, jitter: 6,
+        });
+      } else if (f.k === 'revDisintegrate') {
+        // Revenante — alvo atingido entra em desintegração (contorno + fade).
+        Sound.revDisintegrate();
+        const target = f.target || 'brick';
+        let gx = Number.isFinite(f.x) ? f.x : cx;
+        let gy = Number.isFinite(f.y) ? f.y : cy;
+        let gcx = Number.isFinite(f.cx) ? f.cx : cx;
+        let gcy = Number.isFinite(f.cy) ? f.cy : cy;
+        if (target === 'char') {
+          gx = Number.isFinite(f.x) ? f.x : cx;
+          gy = Number.isFinite(f.y) ? f.y : cy;
+          gcx = gx; gcy = gy;
+        }
+        S.revDisints.push({
+          target, x: f.x, y: f.y, cx: gcx, cy: gcy, gx, gy,
+          id: f.id, pid: f.pid, dir: f.dir, char: f.char || 'robo',
+          bot: !!f.bot, botLevel: f.botLevel, frozen: !!f.frozen, at: now,
+        });
+        addParticles(10, gcx, gcy, ['#ffffff', '#c4fdff', '#5ff3ff', '#22d8ff'], {
+          shape: 'spark', speedMin: 20, speedMax: 140, up: 70, gravity: -90, lifeMin: 0.3, lifeMax: 0.62, sizeMin: 2, sizeMax: 4, jitter: 10,
+        });
+      } else if (f.k === 'revCharge') {
+        // Revenante — recarga de 9 s iniciada (som de carregamento para todos).
+        Sound.revCharge();
       } else if (f.k === 'roundEnd') {
         if (snap.phase === 'matchEnd') {
           // jogo_vitoria uma vez para o campeão; os demais ouvem jogo_derrota.
@@ -8518,6 +13045,22 @@
       if (g.delay > 0) { g.delay -= dt; continue; }
       g.life += dt;
       if (g.life >= g.maxLife) S.blinkGhosts.splice(i, 1);
+    }
+    // Revenante: expira os efeitos curtos pelo relógio local (rAF).
+    const nowFx = performance.now();
+    for (let i = S.revMuzzles.length - 1; i >= 0; i--) {
+      if (nowFx - S.revMuzzles[i].at >= 160) S.revMuzzles.splice(i, 1);
+    }
+    for (let i = S.revImpacts.length - 1; i >= 0; i--) {
+      if (nowFx - S.revImpacts[i].at >= 400) S.revImpacts.splice(i, 1);
+    }
+    for (let i = S.revDisints.length - 1; i >= 0; i--) {
+      if (nowFx - S.revDisints[i].at >= 680) S.revDisints.splice(i, 1);
+    }
+    if (S.revFire && S.revFire.size) {
+      for (const [id, until] of S.revFire) {
+        if (nowFx >= until + 400) S.revFire.delete(id);
+      }
     }
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 28);
   }
@@ -9235,8 +13778,8 @@
     ctx.restore();
   }
   // =========================================================================
-  // Canvas da arena — tijolos, power-ups, bombas (padrão/própria/congelada) e NUKE
-  // drawBrick, drawPowerups, drawBombBody/drawCharBombArt, NUKE, drawBombs.
+  // Canvas da arena — tijolos, power-ups, bombas próprias (e congelada) e NUKE
+  // drawBrick, drawPowerups, drawCharBombArt/drawBombBody, NUKE, drawBombs.
   // =========================================================================
   function drawBrick(x, y) {
     const c = boardCtxProxy.current || ctx;
@@ -9436,123 +13979,48 @@
     ctx.restore();
   }
 
-  // Fallback procedural da granada do Lançador enquanto a arte própria não
-  // carrega. Personagem com bomba custom sem fallback aqui cai na bomba
-  // metálica padrão (Robô) logo abaixo em drawBombBody.
-  function drawGrenadeBombFallback(cx, cy, r, flashing) {
-    // Fallback procedural até a arte carregar: esfera verde, faixa amarela,
-    // contorno escuro e pavio com faísca.
-    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
-    if (flashing) {
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.4, '#fff0a0');
-      g.addColorStop(0.8, '#ffc83d');
-      g.addColorStop(1, '#8a5a10');
-    } else {
-      g.addColorStop(0, '#c9ef9a');
-      g.addColorStop(0.35, '#5da24a');
-      g.addColorStop(0.8, '#214c22');
-      g.addColorStop(1, '#0b210f');
-    }
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = flashing ? '#fff6c8' : '#ffd23f';
-    ctx.fillRect(cx - r, cy - r * 0.22, r * 2, r * 0.44);
-    ctx.fillStyle = 'rgba(20, 40, 18, 0.35)';
-    ctx.fillRect(cx - r, cy + r * 0.22, r * 2, r * 0.08);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(8, 24, 12, 0.85)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.28, r * 0.15, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#b7b09a';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx + r * 0.24, cy - r * 0.9);
-    ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    const fxp = cx + r * 1.08;
-    const fyp = cy - r * 1.05;
+  // Bomba própria de TODOS os personagens (CHAR_BOMB_FX, gerado do manifesto):
+  // desenha a arte do personagem com o pavio aceso em código. Se a imagem
+  // ainda não carregou, não há bomba procedural de fallback — a arte própria
+  // é obrigatória no contrato estrito.
+  function drawCharBombArt(cx, cy, r, ch, flashing) {
+    const id = charInfo(ch).id;
+    const fx = charBombFx(id);
+    if (!fx || !charFxReady(id, 'bomb')) return false;
+    const img = charFxArt.get(id + ':bomb');
+    const scale = r / fx.radius;
+    const dx = cx - fx.center[0] * scale;
+    const dy = cy - fx.center[1] * scale;
+    ctx.drawImage(img, dx, dy, 128 * scale, 128 * scale);
+    const sx = dx + fx.fuseTip[0] * scale;
+    const sy = dy + fx.fuseTip[1] * scale;
     const flick = 0.8 + Math.random() * 0.5;
-    ctx.fillStyle = 'rgba(255, 200, 70, 0.48)';
+    if (flashing) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fl = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 1.05);
+      fl.addColorStop(0, 'rgba(255, 252, 200, 0.85)');
+      fl.addColorStop(0.55, 'rgba(255, 214, 70, 0.45)');
+      fl.addColorStop(1, 'rgba(255, 160, 30, 0)');
+      ctx.fillStyle = fl;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(255, 190, 60, 0.45)';
     ctx.beginPath();
-    ctx.arc(fxp, fyp, 7 * flick, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffe98f';
+    ctx.fillStyle = '#ffe28a';
     ctx.beginPath();
-    ctx.arc(fxp, fyp, 3 * flick, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(fxp, fyp, 1.4 * flick, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 1.3 * flick, 0, Math.PI * 2);
     ctx.fill();
-    return;
-  }
-  const CUSTOM_BOMB_FALLBACK = { lancador: drawGrenadeBombFallback };
-
-  // Bomba própria (bomb.kind === 'custom' no manifesto, tabela CHAR_BOMB_FX):
-  // desenha a arte do personagem com o pavio aceso em código. Enquanto a
-  // imagem não carrega, usa o fallback específico do personagem (se houver).
-  function drawCharBombArt(cx, cy, r, ch, flashing) {
-    const fx = charBombFx(ch);
-    if (!fx) return false;
-    if (charFxReady(ch, 'bomb')) {
-      // Bomba própria (ex.: granada militar verde do Lançador) com pavio
-      // aceso; a piscada final vira um clarão claro por cima da arte.
-      const img = charFxArt.get(ch + ':bomb');
-      const scale = r / fx.radius;
-      const dx = cx - fx.center[0] * scale;
-      const dy = cy - fx.center[1] * scale;
-      ctx.drawImage(img, dx, dy, 128 * scale, 128 * scale);
-      const sx = dx + fx.fuseTip[0] * scale;
-      const sy = dy + fx.fuseTip[1] * scale;
-      const flick = 0.8 + Math.random() * 0.5;
-      if (flashing) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const fl = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 1.05);
-        fl.addColorStop(0, 'rgba(255, 252, 200, 0.85)');
-        fl.addColorStop(0.55, 'rgba(255, 214, 70, 0.45)');
-        fl.addColorStop(1, 'rgba(255, 160, 30, 0)');
-        ctx.fillStyle = fl;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.fillStyle = 'rgba(255, 190, 60, 0.45)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffe28a';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 1.3 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      return true;
-    }
-    const fallback = CUSTOM_BOMB_FALLBACK[charInfo(ch).id];
-    if (fallback) {
-      fallback(cx, cy, r, flashing);
-      return true;
-    }
-    return false;
+    return true;
   }
   function drawBombBody(cx, cy, r, ch, flashing, now, shadowY) {
     if (shadowY !== null) {
@@ -9562,178 +14030,7 @@
       ctx.ellipse(cx, airborne ? shadowY : cy + 15, airborne ? 11 : 14, airborne ? 4 : 5, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // Bomba própria (bomb.kind === 'custom' no manifesto): arte do personagem
-    // + pavio aceso em código; sem arte carregada cai no fallback específico
-    // (se houver) ou na bomba padrão lá embaixo.
-    if (drawCharBombArt(cx, cy, r, ch, flashing)) return;
-
-    if (ch === 'neve') {
-      // Bomba = bola de neve com cordinha
-      const g = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.42, r * 0.1, cx, cy, r * 1.04);
-      if (flashing) {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.5, '#e6f8ff');
-        g.addColorStop(1, '#8fcdf8');
-      } else {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.55, '#e3f3ff');
-        g.addColorStop(0.85, '#b9dcf7');
-        g.addColorStop(1, '#7fb2de');
-      }
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(46, 86, 126, 0.78)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.35, cy - r * 0.4, r * 0.3, r * 0.18, -0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(110, 160, 205, 0.45)';
-      for (const [ux, uy] of [[-0.35, 0.15], [0.28, 0.35], [0.15, -0.25], [-0.15, 0.5]]) {
-        ctx.beginPath();
-        ctx.arc(cx + r * ux, cy + r * uy, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // cordinha enrolada (pavio) saindo do topo da bola de neve
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#9a5a2e';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
-      ctx.quadraticCurveTo(cx + r * 0.65, cy - r * 1.4, cx + r * 0.95, cy - r * 1.02);
-      ctx.quadraticCurveTo(cx + r * 1.18, cy - r * 0.76, cx + r * 1.02, cy - r * 0.56);
-      ctx.stroke();
-      ctx.strokeStyle = '#e05a4f';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
-      ctx.quadraticCurveTo(cx + r * 0.46, cy - r * 1.22, cx + r * 0.68, cy - r * 1.15);
-      ctx.stroke();
-      const sx = cx + r * 1.02;
-      const sy = cy - r * 0.56;
-      const flick = 0.8 + Math.random() * 0.5;
-      ctx.fillStyle = 'rgba(160, 230, 255, 0.45)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f2fbff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.6 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    if (ch === 'maga') {
-      // Bomba = orbe arcano roxo com runa pulsante
-      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.38, r * 0.1, cx, cy, r * 1.05);
-      if (flashing) {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.4, '#f3d9ff');
-        g.addColorStop(0.8, '#b06bff');
-        g.addColorStop(1, '#5a1fa8');
-      } else {
-        g.addColorStop(0, '#c9a2ff');
-        g.addColorStop(0.35, '#5a2f9e');
-        g.addColorStop(0.8, '#2a1557');
-        g.addColorStop(1, '#120726');
-      }
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(235, 180, 255, 0.68)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // runa em estrela de 4 pontas girando devagar
-      const pulse = 0.75 + 0.25 * Math.sin(now * 0.012);
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(now * 0.0012);
-      ctx.fillStyle = `rgba(255, 215, 255, ${0.82 * pulse})`;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.55);
-      ctx.quadraticCurveTo(r * 0.1, -r * 0.1, r * 0.55, 0);
-      ctx.quadraticCurveTo(r * 0.1, r * 0.1, 0, r * 0.55);
-      ctx.quadraticCurveTo(-r * 0.1, r * 0.1, -r * 0.55, 0);
-      ctx.quadraticCurveTo(-r * 0.1, -r * 0.1, 0, -r * 0.55);
-      ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#d08cff';
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
-      ctx.quadraticCurveTo(cx + r * 0.72, cy - r * 1.36, cx + r * 1.04, cy - r * 1.04);
-      ctx.stroke();
-      const sx = cx + r * 1.08;
-      const sy = cy - r * 1.04;
-      const flick = 0.8 + Math.random() * 0.5;
-      ctx.fillStyle = 'rgba(225, 150, 255, 0.5)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fbe6ff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    // Robô: bomba metálica clássica
-    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
-    if (flashing) {
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.35, '#ffd9a0');
-      g.addColorStop(0.8, '#ff8a3a');
-      g.addColorStop(1, '#a12c12');
-    } else {
-      g.addColorStop(0, '#808eae');
-      g.addColorStop(0.3, '#3b4359');
-      g.addColorStop(0.75, '#151926');
-      g.addColorStop(1, '#05060b');
-    }
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-    ctx.beginPath();
-    ctx.ellipse(cx - r * 0.38, cy - r * 0.42, r * 0.3, r * 0.17, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#c9a36b';
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx + r * 0.25, cy - r * 0.9);
-    ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    const sx = cx + r * 1.08;
-    const sy = cy - r * 1.05;
-    const flick = 0.8 + Math.random() * 0.55;
-    ctx.fillStyle = 'rgba(255, 180, 60, 0.45)';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffe28a';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 3.2 * flick, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 1.4 * flick, 0, Math.PI * 2);
-    ctx.fill();
+    drawCharBombArt(cx, cy, r, ch, flashing);
   }
 
   // v2: área de explosão do NUKE (círculo de raio 2 + 0,25 por +alcance, medido
@@ -10110,7 +14407,32 @@
   const NICK_FONT = '800 10px Nunito, system-ui, sans-serif';
   const NICK_MAX_W = 82;
   const NICK_LINE_H = 12;
-  const BOT_NAME_OFFSET = { robo: 34, neve: 37, maga: 47, lancador: 39 };
+  const BOT_NAME_OFFSET = { robo: 34, neve: 37, maga: 47, lancador: 39, revenante: 40 };
+  // Porte de cada arte no canvas (mesma altura/topo e pés na mesma linha).
+  const BOT_ART_FIT = {
+    robo: { size: 48, dx: -0.5, dy: -0.62 },
+    neve: { size: 56, dx: -0.5, dy: -0.61 },
+    maga: { size: 66, dx: -0.525, dy: -0.665 },
+    lancador: { size: 58, dx: -0.5, dy: -0.63 },
+    revenante: { size: 62, dx: -0.5, dy: -0.66 },
+  };
+  // VFX do Revenante (8 SVGs autocontidos em assets/fx/revenante/).
+  const REV_FX_URLS = {
+    projetil: 'assets/fx/revenante/projetil.svg',
+    rastro: 'assets/fx/revenante/rastro.svg',
+    luz: 'assets/fx/revenante/luz-projetil.svg',
+    brilho: 'assets/fx/revenante/brilho-arma.svg',
+    contorno: 'assets/fx/revenante/contorno-tijolo.svg',
+    muzzle: 'assets/fx/revenante/muzzle-sheet.svg',
+    impacto: 'assets/fx/revenante/impacto-sheet.svg',
+    desintegrar: 'assets/fx/revenante/desintegrar-sheet.svg',
+  };
+  const REV_FX = {};
+  for (const k of Object.keys(REV_FX_URLS)) {
+    const im = new Image();
+    im.src = REV_FX_URLS[k];
+    REV_FX[k] = im;
+  }
   const nickCache = new Map();
   function cleanNick(raw) {
     return String(raw == null ? '' : raw)
@@ -10240,8 +14562,8 @@
     }
   }
 
-  // Arte personalizada dos bots (carregada sob demanda e desenhada no canvas).
-  // v1.5.2: uma arte por personagem (robo/neve/maga) e dificuldade.
+  // Arte personalizada dos bots (carregada sob demanda e desenhada no canvas):
+  // uma arte de arena por personagem (CHAR_ORDER) e dificuldade.
   const botArtCache = new Map();
   function botArtImage(level, char = 'robo') {
     const url = botArtUrl(level, char);
@@ -10258,16 +14580,15 @@
       for (const ch of BOT_CHAR_IDS) botArtImage(lv, ch);
     }
   }
-  // Arte de arena dos personagens que usam SVG transparente no canvas
-  // (canvasArt no manifesto, ex.: Lançador). O humano usa o sprite base de
-  // frente e, quando o personagem tem sprites direcionais próprios
-  // (CHAR_DIR_ARTS, gerado do manifesto), a variante da direção (1=cima,
-  // 2=baixo/frente, 3=esquerda, 4=direita); os bots continuam com botArtImage.
+  // Arte de arena dos personagens no canvas: todos têm os 4 sprites
+  // direcionais próprios (CHAR_DIR_ARTS, gerado do manifesto; códigos
+  // 1=cima, 2=baixo/frente, 3=esquerda, 4=direita); os bots usam botArtImage.
   const charArtCache = new Map();
   function charCanvasArtImage(ch, facing) {
     const ci = charInfo(ch);
     const dirs = CHAR_DIR_ARTS[ci.id];
-    let url = (dirs && dirs[facing]) || ci.canvasArt || ci.art;
+    const url = dirs && (dirs[facing] || dirs[2]);
+    if (!url) return null;
     let img = charArtCache.get(url);
     if (!img) {
       img = new Image();
@@ -10278,14 +14599,7 @@
   }
   function preloadCharArt() {
     for (const ch of CHAR_ORDER) {
-      const ci = charInfo(ch);
-      if (!ci.canvasArt) continue;
-      const dirs = CHAR_DIR_ARTS[ci.id];
-      if (dirs) {
-        for (const dir of Object.keys(dirs)) charCanvasArtImage(ch, Number(dir));
-      } else {
-        charCanvasArtImage(ch);
-      }
+      for (const dir of [1, 2, 3, 4]) charCanvasArtImage(ch, dir);
     }
   }
 
@@ -10303,9 +14617,9 @@
     nukeArtImage();
   }
 
-  // Arte da bomba e do spritesheet de explosão próprios (CHAR_BOMB_FX, gerado
-  // do manifesto): carregadas uma vez no início; enquanto não chegam (ou se
-  // faltarem), o desenho procedural de drawBombBody/drawFlames continua cobrindo.
+  // Arte da bomba e do spritesheet de explosão próprios de TODOS os
+  // personagens (CHAR_BOMB_FX, gerado do manifesto): carregadas uma vez no
+  // início; enquanto não chegam, um desenho neutro de fallback cobre o quadro.
   const charFxArt = new Map(); // `${char}:${bomb|blast}` -> HTMLImageElement | HTMLCanvasElement
   // O SVG é rasterizado uma única vez num canvas offscreen: desenhar o SVG
   // direto com drawImage a cada quadro re-rasteriza a arte inteira (até ~50×
@@ -10351,6 +14665,19 @@
       charFxImage(ch, 'bomb', CHAR_BOMB_FX[ch].art);
       charFxImage(ch, 'blast', CHAR_BOMB_FX[ch].blastSheet);
     }
+  }
+  // v1.13 (consumo): as artes da partida (bots, personagens, NUKE e FX de
+  // bomba/explosão) saem do carregamento inicial e são baixadas ao entrar no
+  // lobby/partida — tempo de sobra antes de aparecerem no canvas.
+  let matchArtPreloaded = false;
+  function preloadMatchArt() {
+    if (matchArtPreloaded) return;
+    matchArtPreloaded = true;
+    preloadBotArt();
+    preloadCharArt();
+    preloadNukeArt();
+    preloadCharFx();
+    // Os Image de REV_FX já disparam o carregamento ao serem criados.
   }
 
   // -------------------------------------------------------------------------
@@ -10407,347 +14734,6 @@
     }
     ctx.restore();
   }
-
-  // Boneco de Neve: bolas de neve empilhadas, cachecol vermelho, pontinhos
-  // pretos (olhos/boca/botões), nariz de cenoura e braços de graveto.
-  function drawSnowmanArt(p, x, by, facing, swing, now) {
-    ctx.save();
-    ctx.strokeStyle = '#6e4525';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const armY = by - 2;
-    ctx.beginPath();
-    ctx.moveTo(x - 8, armY);
-    ctx.lineTo(x - 18, armY - 4 + swing * 0.9);
-    ctx.moveTo(x - 14, armY - 2 + swing * 0.45);
-    ctx.lineTo(x - 17, armY - 8 + swing * 0.45);
-    ctx.moveTo(x - 16, armY - 3 + swing * 0.7);
-    ctx.lineTo(x - 21, armY + 1 + swing * 0.7);
-    ctx.moveTo(x + 8, armY);
-    ctx.lineTo(x + 18, armY - 4 - swing * 0.9);
-    ctx.moveTo(x + 14, armY - 2 - swing * 0.45);
-    ctx.lineTo(x + 17, armY - 8 - swing * 0.45);
-    ctx.moveTo(x + 16, armY - 3 - swing * 0.7);
-    ctx.lineTo(x + 21, armY + 1 - swing * 0.7);
-    ctx.stroke();
-
-    const snowBall = (cx, cy, r) => {
-      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.55, '#eef9ff');
-      g.addColorStop(0.86, '#c5e3fb');
-      g.addColorStop(1, '#8fbce6');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(56, 92, 138, 0.55)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    };
-    snowBall(x, by + 6.5, 11.5);
-    snowBall(x, by - 2.5, 9);
-    snowBall(x, by - 13.5, 7.4);
-    ctx.fillStyle = 'rgba(80, 124, 176, 0.18)';
-    ctx.beginPath();
-    ctx.ellipse(x, by + 12, 8.5, 3.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // cartola (v1.4.1): copa preta com fita vermelha e fivela dourada
-    const hatY = by - 19.6;
-    ctx.fillStyle = '#0d111c';
-    ctx.beginPath();
-    ctx.ellipse(x, hatY, 11.6, 3.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-    const hatG = ctx.createLinearGradient(x - 6, hatY - 10, x + 6, hatY);
-    hatG.addColorStop(0, '#3a4358');
-    hatG.addColorStop(0.45, '#1b2231');
-    hatG.addColorStop(1, '#090c15');
-    ctx.fillStyle = hatG;
-    ctx.beginPath();
-    ctx.moveTo(x - 5.6, hatY);
-    ctx.lineTo(x - 6.6, hatY - 9.6);
-    ctx.quadraticCurveTo(x, hatY - 11.1, x + 6.6, hatY - 9.6);
-    ctx.lineTo(x + 5.6, hatY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(4, 6, 12, 0.85)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    // brilho lateral da copa
-    ctx.strokeStyle = 'rgba(190, 214, 245, 0.38)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(x - 4.2, hatY - 8.4);
-    ctx.lineTo(x - 3.6, hatY - 2.2);
-    ctx.stroke();
-    // fita vermelha + fivela
-    ctx.fillStyle = '#d83a3a';
-    ctx.beginPath();
-    ctx.moveTo(x - 5.84, hatY - 4.6);
-    ctx.lineTo(x - 5.68, hatY - 1.5);
-    ctx.lineTo(x + 5.68, hatY - 1.5);
-    ctx.lineTo(x + 5.84, hatY - 4.6);
-    ctx.quadraticCurveTo(x, hatY - 3.6, x - 5.84, hatY - 4.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#ffd257';
-    rr(x - 2.1, hatY - 4.9, 4.2, 3.3, 0.8);
-    ctx.fill();
-    ctx.fillStyle = '#7a4a00';
-    rr(x - 0.9, hatY - 3.9, 1.8, 1.3, 0.3);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(x, hatY - 10.2, 5.8, 1.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // cachecol
-    ctx.fillStyle = '#e24848';
-    rr(x - 9.2, by - 8.3, 18.4, 4.8, 2.4);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(74, 12, 12, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = '#c83737';
-    rr(x + 4.2, by - 5.2, 4.6, 10.5, 2.2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-    rr(x - 7, by - 7.4, 14, 1.5, 0.75);
-    ctx.fill();
-    ctx.fillStyle = '#ffd9d9';
-    for (let i = 0; i < 3; i++) ctx.fillRect(x + 4.5 + i * 1.5, by + 4.5, 0.9, 2.6);
-
-    // botões de carvão
-    ctx.fillStyle = '#1a2233';
-    for (const [bx, byy, br] of [[0, -3.5, 1.75], [0, 0.8, 1.75], [0, 5.2, 1.9]]) {
-      ctx.beginPath();
-      ctx.arc(x + bx, by + byy, br, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // olhos e boca
-    let fx = 0;
-    let fy = 0;
-    if (facing === 1) fy = -1.2;
-    else if (facing === 3) fx = -1.8;
-    else if (facing === 4) fx = 1.8;
-    else fy = 0.7;
-    ctx.fillStyle = '#161d2c';
-    ctx.beginPath();
-    ctx.arc(x - 2.7 + fx, by - 15.1 + fy, 1.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x + 2.7 + fx, by - 15.1 + fy, 1.35, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = -2; i <= 2; i++) {
-      const mx = x + fx + i * 1.8;
-      const my = by - 11.3 + fy + (2 - Math.abs(i)) * 0.6;
-      ctx.beginPath();
-      ctx.arc(mx, my, 0.62, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // nariz de cenoura (aponta no sentido do olhar)
-    ctx.save();
-    ctx.translate(x + fx * 0.6, by - 13.1 + fy);
-    if (facing === 3) ctx.rotate(-Math.PI / 2.4);
-    else if (facing === 4) ctx.rotate(Math.PI / 2.4);
-    else if (facing === 1) ctx.rotate(Math.PI * 0.9);
-    ctx.fillStyle = '#ff9326';
-    ctx.beginPath();
-    ctx.moveTo(-1.9, -1.5);
-    ctx.lineTo(6.2, 0.7);
-    ctx.lineTo(-1.7, 1.8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(120, 52, 0, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.beginPath();
-    ctx.arc(0.4, -0.4, 0.65, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    const gl = 0.5 + 0.35 * Math.sin(now * 0.005 + x);
-    ctx.strokeStyle = `rgba(230, 249, 255, ${0.5 * gl})`;
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.arc(x, by - 4, 19.5, Math.PI * 1.1, Math.PI * 1.45);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Maga: manto roxo com barra dourada, barba branca, chapéu pontudo com
-  // estrela e cajado com orbe arcano.
-  function drawMageArt(p, x, by, facing, swing, rgb, now) {
-    const staffX = x + 14;
-    ctx.save();
-    ctx.strokeStyle = '#8a5a33';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(staffX, by + 13);
-    ctx.lineTo(staffX, by - 17);
-    ctx.stroke();
-    const orbPulse = 0.75 + 0.25 * Math.sin(now * 0.009);
-    const og = ctx.createRadialGradient(staffX - 1, by - 20, 0.5, staffX, by - 19, 8 * orbPulse);
-    og.addColorStop(0, '#ffffff');
-    og.addColorStop(0.35, '#f0c8ff');
-    og.addColorStop(0.7, '#b46bff');
-    og.addColorStop(1, 'rgba(120, 60, 220, 0)');
-    ctx.fillStyle = og;
-    ctx.beginPath();
-    ctx.arc(staffX, by - 19, 8 * orbPulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f8ebff';
-    ctx.beginPath();
-    ctx.arc(staffX, by - 19, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    const bodyY = by - 8;
-    const g = ctx.createLinearGradient(x, bodyY, x, by + 15);
-    g.addColorStop(0, '#7b4bd8');
-    g.addColorStop(0.55, '#4a259c');
-    g.addColorStop(1, '#25104f');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(x - 9, bodyY);
-    ctx.quadraticCurveTo(x - 15, by + 6, x - 14.5, by + 13.5);
-    ctx.quadraticCurveTo(x, by + 17.5, x + 14.5, by + 13.5);
-    ctx.quadraticCurveTo(x + 15, by + 6, x + 9, bodyY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(10, 6, 26, 0.8)';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    ctx.fillStyle = '#ffd257';
-    ctx.beginPath();
-    ctx.moveTo(x - 13.8, by + 10.4);
-    ctx.quadraticCurveTo(x, by + 14.1, x + 13.8, by + 10.4);
-    ctx.lineTo(x + 13.3, by + 12.4);
-    ctx.quadraticCurveTo(x, by + 16.3, x - 13.3, by + 12.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(120, 75, 0, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = '#2a1554';
-    rr(x - 9.5, by + 1.5, 19, 3.8, 1.9);
-    ctx.fill();
-    ctx.fillStyle = '#ffe38a';
-    ctx.beginPath();
-    ctx.arc(x, by + 3.4, 2.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    // mangas e mãos com orbe
-    ctx.fillStyle = '#5b31b3';
-    ctx.beginPath();
-    ctx.ellipse(x - 11.5 + swing * 0.5, by - 3, 5, 7.5, 0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(x + 11.5 - swing * 0.5, by - 3, 5, 7.5, -0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffe1c4';
-    ctx.beginPath();
-    ctx.arc(x - 13.2 + swing * 0.6, by + 2.2, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x + 13.2 - swing * 0.6, by + 2.2, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    const hg = 0.7 + 0.3 * Math.sin(now * 0.007 + 1.4);
-    ctx.fillStyle = `rgba(220, 170, 255, ${0.5 * hg})`;
-    ctx.beginPath();
-    ctx.arc(x - 13.2 + swing * 0.6, by + 2.2, 5.4 * hg, 0, Math.PI * 2);
-    ctx.fill();
-
-    // cabeça
-    const headY = by - 12.5;
-    ctx.fillStyle = '#ffe2c7';
-    ctx.beginPath();
-    ctx.arc(x, headY, 7.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(50, 30, 60, 0.55)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    let ex = 0;
-    let ey = 0;
-    if (facing === 1) ey = -1;
-    else if (facing === 3) ex = -1.7;
-    else if (facing === 4) ex = 1.7;
-    else ey = 0.6;
-    ctx.fillStyle = '#1c1230';
-    ctx.beginPath();
-    ctx.arc(x - 2.4 + ex, headY - 0.8 + ey, 1.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x + 2.4 + ex, headY - 0.8 + ey, 1.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(x - 2.8 + ex, headY - 1.2 + ey, 0.42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x + 2 + ex, headY - 1.2 + ey, 0.42, 0, Math.PI * 2);
-    ctx.fill();
-    // barba
-    ctx.fillStyle = '#f3f6ff';
-    ctx.beginPath();
-    ctx.moveTo(x - 5.4, headY + 3.2);
-    ctx.quadraticCurveTo(x - 4.2, headY + 11.5, x, headY + 13.5);
-    ctx.quadraticCurveTo(x + 4.2, headY + 11.5, x + 5.4, headY + 3.2);
-    ctx.quadraticCurveTo(x, headY + 5.4, x - 5.4, headY + 3.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(140, 158, 200, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // chapéu pontudo
-    ctx.fillStyle = '#3a1b7c';
-    ctx.beginPath();
-    ctx.ellipse(x, headY - 6.4, 12.6, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(12, 6, 32, 0.85)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    const hg2 = ctx.createLinearGradient(x - 10, headY - 8, x + 6, headY - 30);
-    hg2.addColorStop(0, '#6a3ac7');
-    hg2.addColorStop(1, '#2c115f');
-    ctx.fillStyle = hg2;
-    ctx.beginPath();
-    ctx.moveTo(x - 9.2, headY - 7.2);
-    ctx.quadraticCurveTo(x - 4.5, headY - 18, x + 3.4, headY - 27.5);
-    ctx.quadraticCurveTo(x + 4.8, headY - 16, x + 9.2, headY - 7.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = '#ffd257';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(x - 8.2, headY - 8.7);
-    ctx.quadraticCurveTo(x, headY - 6, x + 8.2, headY - 8.7);
-    ctx.stroke();
-    ctx.fillStyle = '#ffe58f';
-    starPath(x + 0.6, headY - 15.5, 5, 2.2, 1, 0);
-    const tw = 0.6 + 0.4 * Math.sin(now * 0.01);
-    ctx.fillStyle = `rgba(255, 226, 150, ${tw})`;
-    ctx.beginPath();
-    ctx.arc(x + 3.6, headY - 28.2, 1.7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // aura na cor do jogador
-    ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.55)`;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(x, by + 15.2, 16, 4.4, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
   // =========================================================================
   // Canvas da arena — efeitos dos personagens, bomba na mão, mira e drawPlayer
   // Vulto da Maga, buffs/auras, bomba segurada, prévia da mira e desenho do jogador.
@@ -10771,7 +14757,11 @@
       ctx.beginPath();
       ctx.ellipse(g.x, g.y + 15.5, 16 + t * 6, 5.6 + t * 2, 0, 0, Math.PI * 2);
       ctx.stroke();
-      drawMageArt({}, g.x, g.y - rise, g.dir, 0, [206, 140, 255], now);
+      const art = charCanvasArtImage('maga', g.dir);
+      if (art && art.complete && art.naturalWidth > 0) {
+        const fit = BOT_ART_FIT.maga || BOT_ART_FIT.robo;
+        ctx.drawImage(art, g.x + fit.dx * fit.size, g.y - rise + fit.dy * fit.size, fit.size, fit.size);
+      }
       ctx.restore();
     }
   }
@@ -10866,7 +14856,13 @@
   function drawBoltAuras(p, x, by, now) {
     const elapsed = Math.max(0, now - S.snapAt);
     const scLeft = p.supercharged ? Math.max(0, (p.supercharged.left || 0) - elapsed) : 0;
-    const shockLeft = Math.max(0, (p.shockLeft || 0) - elapsed);
+    // v2: stun do Tiro Desintegrador (Revenante) usa só stunLeft — mostra as
+    // mesmas estrelas prateadas do Shock para indicar os 1 s de atordoamento.
+    const shockLeft = Math.max(
+      0,
+      (p.shockLeft || 0) - elapsed,
+      (p.stunLeft || 0) - elapsed,
+    );
     const dazeLeft = Math.max(0, (p.dazeLeft || 0) - elapsed);
     const cdLeft = Math.max(0, (p.boltCdLeft || 0) - elapsed);
     if (scLeft <= 0 && shockLeft <= 0 && dazeLeft <= 0 && cdLeft <= 0) return;
@@ -11174,165 +15170,27 @@
 
   function drawPlayer(p, x, y, moving, frac, now, dirOverride, byOverride, nameX, nameNy) {
     const isMe = S.you && p.id === S.you.id;
-    const rgb = hexToRgb(p.color);
     const facing = dirOverride != null ? dirOverride : p.dir;
-
-    // anel do jogador local
-    if (isMe) {
-      ctx.strokeStyle = 'rgba(255, 208, 100, 0.85)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.ellipse(x, y + 15.5, 17, 6.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    // sombra
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 15.5, 13, 4.8, 0, 0, Math.PI * 2);
-    ctx.fill();
 
     const bob = moving ? -Math.abs(Math.sin(frac * Math.PI)) * 2.4 : Math.sin(now * 0.004 + (p.slot || 0) * 1.7) * 1.1;
     const by = byOverride != null ? byOverride : y + bob;
-    const swing = moving ? Math.sin(frac * Math.PI * 2) * 2.4 : 0;
 
     // v1.5: efeitos visuais de +velocidade / +alcance (atrás do personagem)
     drawPlayerBuffs(p, x, y, by, now);
 
-    // Bots: arte própria de cada personagem × dificuldade, no mesmo porte do
-    // jogador e SEM brilho/halo (só a sombra padrão acima). Se a imagem ainda
-    // não carregou, cai no desenho normal do canvas.
-    // v1.4.1: bots com personagem aleatório (Robô/Neve/Maga) usam a arte do
-    // personagem sorteado; v1.5.2: cada combinação tem arte própria em
-    // public/bots/<personagem>-<dificuldade>.svg.
-    let artDrawn = false;
+    // Personagens são SEMPRE desenhados pela arte própria em sprite: bots usam
+    // a arte de arena do personagem × dificuldade (botArtImage) e humanos usam
+    // o sprite direcional do personagem (CHAR_DIR_ARTS, 1=cima..4=direita).
     const pchar = charInfo(p.char).id;
-    // Porte de cada arte de bot para bater com o personagem desenhado no
-    // canvas (mesma altura/topo e pés na mesma linha, sem brilho).
-    const BOT_ART_FIT = {
-      robo: { size: 48, dx: -0.5, dy: -0.62 },
-      neve: { size: 56, dx: -0.5, dy: -0.61 },
-      maga: { size: 66, dx: -0.525, dy: -0.665 },
-      lancador: { size: 58, dx: -0.5, dy: -0.63 },
-    };
-    if (p.bot) {
-      const art = botArtImage(p.botLevel, pchar);
-      if (art && art.complete && art.naturalWidth > 0) {
-        const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
-        ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
-        artDrawn = true;
-      }
+    const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
+    let art = p.bot ? botArtImage(p.botLevel, pchar) : null;
+    if (!art || !art.complete || !art.naturalWidth) art = charCanvasArtImage(pchar, facing);
+    if (art && art.complete && art.naturalWidth > 0) {
+      ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
     }
-    // v1.9: personagens com arte de canvas própria (canvasArt no manifesto,
-    // ex.: Lançador) usam o sprite transparente de arena (mesmo porte dos
-    // bots) e as variantes direcionais (CHAR_DIR_ARTS), para o olhar
-    // acompanhar a direção (1=cima, 2=baixo, 3=esquerda, 4=direita).
-    if (!artDrawn && charInfo(pchar).canvasArt) {
-      const art = charCanvasArtImage(pchar, facing);
-      if (art && art.complete && art.naturalWidth > 0) {
-        const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
-        ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
-        artDrawn = true;
-      }
-    }
-    if (!artDrawn && pchar === 'neve') {
-      drawSnowmanArt(p, x, by, facing, swing, now);
-      artDrawn = true;
-    } else if (!artDrawn && pchar === 'maga') {
-      drawMageArt(p, x, by, facing, swing, rgb, now);
-      artDrawn = true;
-    }
-
-    if (!artDrawn) {
-    // pés
-    ctx.fillStyle = '#121828';
-    ctx.beginPath();
-    ctx.ellipse(x - 6, y + 13.5 + swing * 0.5, 5.4, 3.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(x + 6, y + 13.5 - swing * 0.5, 5.4, 3.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // corpo
-    const g = ctx.createRadialGradient(x - 6, by - 8, 2, x, by, 21);
-    g.addColorStop(0, `rgb(${Math.min(255, rgb[0] + 105)}, ${Math.min(255, rgb[1] + 105)}, ${Math.min(255, rgb[2] + 105)})`);
-    g.addColorStop(0.45, p.color);
-    g.addColorStop(1, `rgb(${Math.round(rgb[0] * 0.52)}, ${Math.round(rgb[1] * 0.52)}, ${Math.round(rgb[2] * 0.52)})`);
-    ctx.fillStyle = g;
-    rr(x - 14, by - 17, 28, 32, 13);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // cinto
-    ctx.fillStyle = 'rgba(10, 14, 30, 0.32)';
-    rr(x - 10, by + 8, 20, 3.6, 1.8);
-    ctx.fill();
-
-    // viseira (olha na direção do movimento)
-    let dx = 0;
-    let dy = 1;
-    if (facing === 1) {
-      dx = 0; dy = -1;
-    } else if (facing === 3) {
-      dx = -1; dy = 0;
-    } else if (facing === 4) {
-      dx = 1; dy = 0;
-    }
-    const vx = x + dx * 4.5;
-    const vy = by - 4 + dy * 3.2;
-    ctx.fillStyle = '#f6f9ff';
-    ctx.beginPath();
-    ctx.ellipse(vx, vy, 11, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(10, 14, 30, 0.65)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    const ox = dx * 2.6;
-    const oy = dy * 1.8 + 0.6;
-    ctx.fillStyle = '#101528';
-    ctx.beginPath();
-    ctx.arc(vx - 4.1 + ox, vy + oy, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(vx + 4.1 + ox, vy + oy, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.beginPath();
-    ctx.arc(vx - 4.8 + ox, vy - 0.8 + oy, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(vx + 3.4 + ox, vy - 0.8 + oy, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-
-    // brilho do capacete
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(x, by - 3, 11.5, Math.PI * 1.12, Math.PI * 1.5);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-
-    // Robô: antena metálica com luz na cor do jogador
-    ctx.strokeStyle = '#b9c4df';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x + 1.5, by - 17);
-    ctx.lineTo(x + 3, by - 23.5);
-    ctx.stroke();
-    ctx.fillStyle = p.color || '#ffcf5c';
-    ctx.beginPath();
-    ctx.arc(x + 3.2, by - 24.6, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(8, 11, 24, 0.75)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.beginPath();
-    ctx.arc(x + 2.4, by - 25.4, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-    }
+    // v2: brilho da arma do Revenante logo após o próprio corpo — quem for
+    // desenhado depois (personagem na frente) cobre o brilho junto.
+    drawRevWeaponGlow(p, x, by, facing, now);
 
     // Escudo do Robô: bolha de força translúcida enquanto estiver ativo —
     // vale para o jogador e para os bots (todos usam a mesma habilidade).
@@ -11387,176 +15245,493 @@
       ctx.stroke();
     }
   }
+
+  // =========================================================================
+  // Revenante — VFX do Tiro Desintegrador
+  // Âncoras do cano, contornos ciano (anel oco pré-renderizado), projéteis,
+  // rastro, luz, muzzle, impacto e desintegração com fade (ver docs/revenante/vfx.md).
+  // =========================================================================
+  const REV_DIR_ANCHOR = {
+    4: { cap: [106, 87], tip: [110.5, 87], rot: 0, vx: 1, vy: 0 },
+    3: { cap: [21, 87], tip: [17, 87], rot: Math.PI, vx: -1, vy: 0 },
+    1: { cap: [115.5, 36], tip: [115.5, 32.5], rot: -Math.PI / 2, vx: 0, vy: -1 },
+    2: { cap: [111, 117.5], tip: [111, 121.5], rot: Math.PI / 2, vx: 0, vy: 1 },
+  };
+  function revMuzzleAnchor(x, by, dir, fit) {
+    const f = fit || BOT_ART_FIT.revenante;
+    const A = REV_DIR_ANCHOR[dir] || REV_DIR_ANCHOR[4];
+    const s = f.size / 128;
+    const bx = x + f.dx * f.size;
+    const byy = by + f.dy * f.size;
+    const capX = bx + A.cap[0] * s, capY = byy + A.cap[1] * s;
+    const tipX = bx + A.tip[0] * s, tipY = byy + A.tip[1] * s;
+    return { capX, capY, tipX, tipY, rot: A.rot, spawnX: tipX + A.vx * 10, spawnY: tipY + A.vy * 10 };
+  }
+  function revRotOf(dir) { return (REV_DIR_ANCHOR[dir] || REV_DIR_ANCHOR[4]).rot; }
+  function revDisintU(d, now) { return Math.max(0, Math.min(1, (now - d.at) / 680)); }
+  function revFadeAlvo(u) { return Math.pow(1 - u, 1.3); }
+  function revSmoothstep(a, b, x) {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  }
+  function revAlphaContorno(u) { return 1 - revSmoothstep(0.30, 0.90, u); }
+  function revLabEscuro(now) {
+    const ls = labLocalState(now);
+    if (!ls) return 0;
+    return Math.max(0, Math.min(1, Number(ls.st.darkness) || 0));
+  }
+  function revProjectilesVisiveis(now) {
+    const out = [];
+    for (const e of S.revProjs || []) {
+      const dist = Math.max(0, Math.min(e.maxDist, (now - e.startLocal) * e.speed));
+      out.push({
+        id: e.id, x: e.sx + e.dx * dist, y: e.sy + e.dy * dist,
+        dir: e.dir, rot: revRotOf(e.dir), dx: e.dx, dy: e.dy,
+      });
+    }
+    return out;
+  }
+  // v2: brilho da arma desenhado JUNTO com o personagem (em drawPlayer, logo
+  // após o sprite) — assim ele respeita a ordem de desenho: se o corpo do
+  // Revenante está atrás de outro personagem, quem está na frente cobre o
+  // brilho também. No escuro do Laboratório, só o próprio Revenante vê o
+  // brilho da sua arma (os dos outros não denunciam ninguém); para quem não
+  // tem visão local (morto/espectador) a arena fica só parcialmente escura e
+  // os brilhos aparecem normalmente.
+  function drawRevWeaponGlow(p, x, by, facing, now) {
+    if (charInfo(p.char).id !== 'revenante') return;
+    const dark = revLabEscuro(now) > 0.002;
+    if (dark) {
+      const hasVision = !!(S.local && S.local.active);
+      const own = !!(hasVision && S.you && p.id === S.you.id);
+      if (hasVision && !own) return;
+    }
+    const brilho = REV_FX.brilho;
+    if (!brilho || !brilho.complete || !brilho.naturalWidth) return;
+    const m = revMuzzleAnchor(x, by, facing, BOT_ART_FIT.revenante);
+    const firing = now < ((S.revFire && S.revFire.get(p.id)) || 0);
+    const reduced = MapFx.reduced && MapFx.reduced();
+    const core = firing ? 22 : 18, halo = firing ? 38 : 30;
+    ctx.save();
+    ctx.globalAlpha *= firing ? 1 : 0.95;
+    ctx.drawImage(brilho, m.capX - core / 2, m.capY - core / 2, core, core);
+    if (!reduced) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = firing ? 0.34 : 0.26;
+      ctx.drawImage(brilho, m.capX - halo / 2, m.capY - halo / 2, halo, halo);
+    }
+    ctx.restore();
+  }
+
+  // ---- Contornos ciano (Receita A do vfx.md §5): anel oco pré-renderizado ----
+  const REV_CONTOUR_PAD = 20;
+  const _revTintCache = new Map();
+  const _revRingCache = new Map();
+  let _revBombSil = null;
+  function revTintedSilhouette(imgKey, img, color) {
+    const k = imgKey + '|' + color;
+    let c = _revTintCache.get(k);
+    if (c) return c;
+    try {
+      c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.drawImage(img, 0, 0, 128, 128);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = color;
+      g.fillRect(0, 0, 128, 128);
+    } catch (_) { return null; }
+    if (_revTintCache.size > 48) _revTintCache.clear();
+    _revTintCache.set(k, c);
+    return c;
+  }
+  function revBombSilhouette() {
+    if (_revBombSil) return _revBombSil;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(64, 68, 31, 0, Math.PI * 2); g.fill();
+      g.save();
+      g.translate(78, 38);
+      g.rotate(-0.65);
+      g.fillRect(-7, -14, 14, 16);
+      g.restore();
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 8;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(82, 32);
+      g.quadraticCurveTo(92, 20, 98, 16);
+      g.stroke();
+      _revBombSil = c;
+    } catch (_) { _revBombSil = null; }
+    return _revBombSil;
+  }
+  function revBuildContourRing(imgKey, img) {
+    if (!img) return null;
+    if (_revRingCache.has(imgKey)) return _revRingCache.get(imgKey);
+    try {
+      const N = 128 + REV_CONTOUR_PAD * 2;
+      const c = document.createElement('canvas');
+      c.width = N; c.height = N;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      const cyan = revTintedSilhouette(imgKey, img, '#22d8ff');
+      const core = revTintedSilhouette(imgKey, img, '#c4fdff');
+      if (!cyan || !core) return null;
+      const OFF = [
+        [1, 0], [-1, 0], [0, 1], [0, -1],
+        [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071],
+      ];
+      const R = 5.2, R2 = 2.3;
+      g.save();
+      g.shadowColor = 'rgba(34,216,255,0.95)';
+      g.shadowBlur = 12;
+      for (const [ox, oy] of OFF) g.drawImage(cyan, REV_CONTOUR_PAD + ox * R, REV_CONTOUR_PAD + oy * R);
+      g.restore();
+      for (const [ox, oy] of OFF) g.drawImage(core, REV_CONTOUR_PAD + ox * R2, REV_CONTOUR_PAD + oy * R2);
+      g.globalCompositeOperation = 'destination-out';
+      g.drawImage(cyan, REV_CONTOUR_PAD, REV_CONTOUR_PAD);
+      g.globalCompositeOperation = 'source-over';
+      if (_revRingCache.size > 48) { _revRingCache.clear(); _revTintCache.clear(); }
+      _revRingCache.set(imgKey, c);
+      return c;
+    } catch (_) { return null; }
+  }
+  function revDrawContourRing(ctx2, ring, bx, byy, size, alpha, bloom) {
+    if (!ring || alpha <= 0) return;
+    const s = size / 128;
+    const pad = REV_CONTOUR_PAD * s;
+    const full = (128 + REV_CONTOUR_PAD * 2) * s;
+    ctx2.save();
+    ctx2.globalAlpha *= alpha;
+    ctx2.drawImage(ring, bx - pad, byy - pad, full, full);
+    if (bloom) {
+      ctx2.globalCompositeOperation = 'lighter';
+      ctx2.globalAlpha *= 0.35;
+      ctx2.drawImage(ring, bx - pad, byy - pad, full, full);
+    }
+    ctx2.restore();
+  }
+  function revDisintArt(d) {
+    const ch = charInfo(d.char).id;
+    const fit = BOT_ART_FIT[ch] || BOT_ART_FIT.robo;
+    const face = d.dir >= 1 && d.dir <= 4 ? d.dir : 2;
+    let img = d.bot ? botArtImage(d.botLevel, ch) : null;
+    if (!img || !img.complete || !img.naturalWidth) img = charCanvasArtImage(ch, face);
+    return { ch, fit, img };
+  }
+  function revContourRingForChar(d) {
+    const a = revDisintArt(d);
+    if (!a.img || !a.img.complete || !a.img.naturalWidth) return null;
+    const key = a.img.src || (a.ch + ':' + (d.dir || 2));
+    return { a, ring: revBuildContourRing(key, a.img) };
+  }
+
+  // Camada base (abaixo da escuridão do laboratório): contornos → alvos em
+  // fade → desintegrar → impacto → rastro → projétil → muzzle.
+  function revFxBase(now, sx, sy) {
+    const disints = S.revDisints;
+    const shx = sx || 0, shy = sy || 0;
+    // Tremor da câmera: a camada de FX acompanha o mesmo deslocamento do mundo.
+    ctx.save();
+    if (shx || shy) ctx.translate(shx, shy);
+    // 1) contornos
+    for (const d of disints) {
+      const ac = revAlphaContorno(revDisintU(d, now));
+      if (ac <= 0) continue;
+      if (d.target === 'brick') {
+        const img = REV_FX.contorno;
+        if (img && img.complete && img.naturalWidth > 0) {
+          const bx = (d.x + 0.5) * TILE, byy = (d.y + 0.5) * TILE;
+          ctx.save();
+          ctx.globalAlpha *= ac;
+          ctx.drawImage(img, bx - 32, byy - 32, 64, 64);
+          ctx.restore();
+        }
+      } else if (d.target === 'bomb') {
+        const ring = revBuildContourRing('rev:bomb', revBombSilhouette());
+        const size = 72;
+        const bx = d.cx - 68 * size / 128;
+        const byy = d.cy - 68 * size / 128;
+        revDrawContourRing(ctx, ring, bx, byy, size, ac, false);
+      } else if (d.target === 'char') {
+        const rc = revContourRingForChar(d);
+        if (rc) {
+          const size = rc.a.fit.size;
+          const bx = d.x + rc.a.fit.dx * size, byy = d.y + rc.a.fit.dy * size;
+          revDrawContourRing(ctx, rc.ring, bx, byy, size, ac, false);
+        }
+      }
+    }
+    // 2) alvos em fade (redesenhados na camada de FX porque o mundo já os
+    // removeu). Personagem atingido NÃO some: fica atordoado por 1 s e o
+    // mundo continua desenhando ele normalmente — aqui roda só o contorno e
+    // a sheet de desintegrar, sem fade-out do alvo.
+    for (const d of disints) {
+      if (d.target === 'char') continue;
+      const fa = revFadeAlvo(revDisintU(d, now));
+      if (fa <= 0.001) continue;
+      if (d.target === 'brick') {
+        ctx.save();
+        ctx.globalAlpha *= fa;
+        const prevBoardCtx = boardCtxProxy.current;
+        boardCtxProxy.current = null;
+        try { drawBrick(d.x, d.y); } finally { boardCtxProxy.current = prevBoardCtx; }
+        ctx.restore();
+      } else if (d.target === 'bomb') {
+        ctx.save();
+        ctx.globalAlpha *= fa;
+        drawCharBombArt(d.cx, d.cy, 15.5, charInfo(d.char).id, false);
+        if (d.frozen) drawFrozenOverlay(d.cx, d.cy, 15.5, 999, now);
+        ctx.restore();
+      }
+    }
+    // 3) desintegrar-sheet.svg (108 px, 8 quadros de 85 ms, 680 ms)
+    const dsImg = REV_FX.desintegrar;
+    if (dsImg && dsImg.complete && dsImg.naturalWidth > 0) {
+      for (const d of disints) {
+        const t = now - d.at;
+        if (t < 0 || t >= 680) continue;
+        const f = Math.min(7, Math.floor(t / 85));
+        ctx.drawImage(dsImg, f * 128, 0, 128, 128, d.cx - 54, d.cy - 54, 108, 108);
+      }
+    }
+    // 4) impacto-sheet.svg (120 px, 8 quadros de 50 ms, 400 ms)
+    const impImg = REV_FX.impacto;
+    if (impImg && impImg.complete && impImg.naturalWidth > 0) {
+      for (const im of S.revImpacts) {
+        const t = now - im.at;
+        if (t < 0 || t >= 400) continue;
+        const f = Math.min(7, Math.floor(t / 50));
+        ctx.drawImage(impImg, f * 128, 0, 128, 128, im.x - 60, im.y - 60, 120, 120);
+      }
+    }
+    const projs = revProjectilesVisiveis(now);
+    const reduced = MapFx.reduced && MapFx.reduced();
+    // 5) rastro.svg (84×42, cabeça no centro do projétil)
+    const rastro = REV_FX.rastro;
+    if (!reduced && rastro && rastro.complete && rastro.naturalWidth > 0) {
+      for (const p of projs) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha *= 0.85;
+        ctx.drawImage(rastro, -84 * (116 / 128), -21, 84, 42);
+        ctx.restore();
+      }
+    }
+    // 6) projetil.svg (56×56)
+    const projImg = REV_FX.projetil;
+    if (projImg && projImg.complete && projImg.naturalWidth > 0) {
+      for (const p of projs) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.drawImage(projImg, -28, -28, 56, 56);
+        ctx.restore();
+      }
+    }
+    // 7) muzzle-sheet.svg (56×56, 6 quadros de 26,67 ms, 160 ms)
+    const mz = REV_FX.muzzle;
+    if (mz && mz.complete && mz.naturalWidth > 0) {
+      for (const m of S.revMuzzles) {
+        const t = now - m.at;
+        if (t < 0 || t >= 160) continue;
+        const f = Math.max(0, Math.min(5, Math.floor(t / (160 / 6))));
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.rotate(m.rot);
+        ctx.drawImage(mz, f * 64, 0, 64, 64, -28, -28, 56, 56);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Camada acima da escuridão: luz aditiva dos projéteis, brilho da arma de
+  // todos os Revenantes e segundas passadas 'lighter' (desligadas em reduced-motion).
+  function revFxGlow(now, sx, sy) {
+    const reduced = MapFx.reduced && MapFx.reduced();
+    const dark = revLabEscuro(now) > 0.002;
+    const shx = sx || 0, shy = sy || 0;
+    ctx.save();
+    if (shx || shy) ctx.translate(shx, shy);
+    const projs = revProjectilesVisiveis(now);
+    const luz = REV_FX.luz;
+    const hasLuz = !!(luz && luz.complete && luz.naturalWidth > 0);
+    // 1) luz aditiva do projétil (96 px, raio 48 = 1 bloco)
+    if (!reduced && hasLuz) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of projs) {
+        ctx.globalAlpha = 0.42 + 0.04 * Math.sin(now * 0.012 + (p.id || 0));
+        ctx.drawImage(luz, p.x - 48, p.y - 48, 96, 96);
+      }
+      ctx.restore();
+    }
+    // 2) brilho da arma: agora desenhado junto com o personagem em drawPlayer
+    // (respeita a ordem de sobreposição dos corpos — ver drawRevWeaponGlow).
+    if (reduced) { ctx.restore(); return; }
+    // 3) 2ª passada do projétil (58 px, α 0,30)
+    const projImg = REV_FX.projetil;
+    if (projImg && projImg.complete && projImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of projs) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = 0.30 + 0.02 * Math.sin(now * 0.014 + (p.id || 0));
+        ctx.drawImage(projImg, -29, -29, 58, 58);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    // 4) rastro acima da escuridão (lighter α 0,88)
+    if (dark) {
+      const rastro = REV_FX.rastro;
+      if (rastro && rastro.complete && rastro.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.88;
+        for (const p of projs) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.drawImage(rastro, -84 * (116 / 128), -21, 84, 42);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+    // 5) muzzle 2ª passada (62 px, α por quadro)
+    const mz = REV_FX.muzzle;
+    const MZ_ALPHA = [0.30, 0.30, 0.26, 0.22, 0.16, 0.10];
+    if (mz && mz.complete && mz.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of S.revMuzzles) {
+        const t = now - m.at;
+        if (t < 0 || t >= 160) continue;
+        const f = Math.max(0, Math.min(5, Math.floor(t / (160 / 6))));
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.rotate(m.rot);
+        ctx.globalAlpha = MZ_ALPHA[f];
+        ctx.drawImage(mz, f * 64, 0, 64, 64, -31, -31, 62, 62);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    // 6) impacto 2ª passada (128 px) + luz aditiva nos primeiros 120 ms
+    const impImg = REV_FX.impacto;
+    const IMP_ALPHA = [0.34, 0.30, 0.26, 0.22, 0.18, 0.14, 0.10, 0.06];
+    if (impImg && impImg.complete && impImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const im of S.revImpacts) {
+        const t = now - im.at;
+        if (t < 0 || t >= 400) continue;
+        const f = Math.min(7, Math.floor(t / 50));
+        ctx.globalAlpha = IMP_ALPHA[f];
+        ctx.drawImage(impImg, f * 128, 0, 128, 128, im.x - 64, im.y - 64, 128, 128);
+      }
+      ctx.restore();
+      if (hasLuz) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const im of S.revImpacts) {
+          const t = now - im.at;
+          if (t < 0 || t >= 120) continue;
+          ctx.globalAlpha = 0.28 * (1 - t / 120);
+          ctx.drawImage(luz, im.x - 60, im.y - 60, 120, 120);
+        }
+        ctx.restore();
+      }
+    }
+    // 7) desintegrar 2ª passada (108 px, α por quadro)
+    const dsImg = REV_FX.desintegrar;
+    const DS_ALPHA = [0.32, 0.30, 0.28, 0.24, 0.20, 0.15, 0.10, 0.05];
+    if (dsImg && dsImg.complete && dsImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const d of S.revDisints) {
+        const t = now - d.at;
+        if (t < 0 || t >= 680) continue;
+        const f = Math.min(7, Math.floor(t / 85));
+        ctx.globalAlpha = DS_ALPHA[f];
+        ctx.drawImage(dsImg, f * 128, 0, 128, 128, d.cx - 54, d.cy - 54, 108, 108);
+      }
+      ctx.restore();
+    }
+    // 8) contorno 2ª passada (lighter α 0,33 / bloom 0,35 no anel)
+    for (const d of S.revDisints) {
+      const ac = revAlphaContorno(revDisintU(d, now));
+      if (ac <= 0) continue;
+      if (d.target === 'brick') {
+        const img = REV_FX.contorno;
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = ac * 0.33;
+          ctx.drawImage(img, (d.x + 0.5) * TILE - 32, (d.y + 0.5) * TILE - 32, 64, 64);
+          ctx.restore();
+        }
+      } else if (d.target === 'bomb') {
+        const ring = revBuildContourRing('rev:bomb', revBombSilhouette());
+        const size = 72;
+        revDrawContourRing(ctx, ring, d.cx - 68 * size / 128, d.cy - 68 * size / 128, size, ac, true);
+      } else if (d.target === 'char') {
+        const rc = revContourRingForChar(d);
+        if (rc) {
+          const size = rc.a.fit.size;
+          revDrawContourRing(ctx, rc.ring, d.x + rc.a.fit.dx * size, d.y + rc.a.fit.dy * size, size, ac, true);
+        }
+      }
+    }
+    ctx.restore();
+  }
   // =========================================================================
   // Canvas da arena — chamas, partículas, ambiente e desenho final da arena
-  // FLAME_PALETTES, drawFlames, drawParticles, drawAmbient(Layer) e drawArena.
+  // drawFlames, drawParticles, drawAmbient(Layer) e drawArena.
   // =========================================================================
-  // Paletas de explosão por personagem: laranja (Robô), gelo (Boneco de Neve)
-  // e magia violeta (Maga). Cada entrada é [centro, meio, borda, transparente].
-  const FLAME_PALETTES = {
-    robo: {
-      core: ['rgba(255, 246, 205, ', 'rgba(255, 190, 70, ', 'rgba(255, 100, 30, ', 'rgba(255, 60, 20, 0)'],
-      blob: ['rgba(255, 236, 165, ', 'rgba(255, 140, 40, ', 'rgba(255, 80, 20, 0)'],
-    },
-    neve: {
-      core: ['rgba(250, 254, 255, ', 'rgba(170, 230, 255, ', 'rgba(86, 166, 255, ', 'rgba(60, 130, 255, 0)'],
-      blob: ['rgba(255, 255, 255, ', 'rgba(130, 210, 255, ', 'rgba(70, 145, 255, 0)'],
-    },
-    maga: {
-      core: ['rgba(255, 240, 255, ', 'rgba(228, 145, 255, ', 'rgba(156, 74, 255, ', 'rgba(100, 40, 220, 0)'],
-      blob: ['rgba(255, 222, 255, ', 'rgba(194, 104, 255, ', 'rgba(112, 52, 232, 0)'],
-    },
-    lancador: {
-      core: ['rgba(255, 252, 220, ', 'rgba(255, 214, 70, ', 'rgba(130, 196, 64, ', 'rgba(86, 140, 40, 0)'],
-      blob: ['rgba(255, 244, 170, ', 'rgba(255, 170, 50, ', 'rgba(96, 150, 54, 0)'],
-    },
-  };
-
   function drawFlames(snap, now) {
     if (!snap.flames.length) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (const f of snap.flames) {
       const left = Math.max(0, f.left);
       if (left <= 0) continue;
       const ch = charInfo(f.char).id;
-      const pal = FLAME_PALETTES[ch] || FLAME_PALETTES.robo;
+      const bombFx = charBombFx(ch);
+      if (!bombFx || !charFxReady(ch, 'blast')) continue;
+      // Explosão própria do personagem (CHAR_BOMB_FX.blastSheet): spritesheet
+      // de `frames` quadros (`frameSize`×`frameSize`, ~480 ms), girado em
+      // múltiplos de 90° conforme a casa para variar o estouro.
+      const img = charFxArt.get(ch + ':blast');
       const grow = Math.min(1, (FLAME_MS - left) / 70);
       const fade = Math.min(1, left / 150);
       const cx = (f.x + 0.5) * TILE;
       const cy = (f.y + 0.5) * TILE;
-      const flick = Math.sin(now * 0.025 + f.x * 2.3 + f.y * 1.7);
-      const rad = TILE * 0.56 * grow * (0.9 + 0.1 * flick) * (0.75 + 0.25 * fade);
-
-      const bombFx = charBombFx(ch);
-      if (bombFx && charFxReady(ch, 'blast')) {
-        // v1.9: explosão própria do personagem (CHAR_BOMB_FX.blastSheet) —
-        // spritesheet de `frames` quadros (`frameSize`×`frameSize`, ~480 ms)
-        // em source-over (fogo + estilhaços + fumaça), girado em múltiplos
-        // de 90° conforme a casa para variar o estouro.
-        const img = charFxArt.get(ch + ':blast');
-        const t = Math.max(0, Math.min(1, 1 - left / FLAME_MS));
-        const fi = Math.min(bombFx.frames - 1, Math.floor(t * bombFx.frames));
-        const size = TILE * 1.18 * (0.86 + 0.14 * grow);
-        const rot = (Math.abs(f.x * 7 + f.y * 13) % 4) * (Math.PI / 2);
-        const alpha = Math.min(1, (FLAME_MS - left) / 30) * fade;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(rot);
-        ctx.globalAlpha = alpha;
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(
-          img,
-          fi * bombFx.frameSize, 0, bombFx.frameSize, bombFx.frameSize,
-          -size / 2, -size / 2, size, size
-        );
-        ctx.restore();
-        continue;
-      }
-      const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad * 1.35);
-      g.addColorStop(0, `${pal.core[0]}${0.95 * fade})`);
-      g.addColorStop(0.35, `${pal.core[1]}${0.88 * fade})`);
-      g.addColorStop(0.7, `${pal.core[2]}${0.55 * fade})`);
-      g.addColorStop(1, pal.core[3]);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rad * 1.35, 0, Math.PI * 2);
-      ctx.fill();
-
-      for (let i = 0; i < 3; i++) {
-        const a = now * 0.012 + i * 2.1 + f.x * 1.3 + f.y * 0.7;
-        const tx = Math.cos(a) * 7 * grow;
-        const ty = Math.sin(a * 1.3) * 6 * grow - 5;
-        const rr2 = rad * (0.42 + 0.1 * Math.sin(a * 2));
-        const g2 = ctx.createRadialGradient(cx + tx, cy + ty, 0, cx + tx, cy + ty, rr2);
-        g2.addColorStop(0, `${pal.blob[0]}${0.8 * fade})`);
-        g2.addColorStop(0.6, `${pal.blob[1]}${0.55 * fade})`);
-        g2.addColorStop(1, pal.blob[2]);
-        ctx.fillStyle = g2;
-        ctx.beginPath();
-        ctx.arc(cx + tx, cy + ty, rr2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (ch === 'neve') {
-        // Cristais de gelo: flocos girando e pequenas lascas quadradas
-        ctx.save();
-        ctx.strokeStyle = `rgba(240, 253, 255, ${0.8 * fade})`;
-        ctx.lineWidth = 1.3;
-        ctx.lineCap = 'round';
-        for (let i = 0; i < 3; i++) {
-          const a = now * 0.004 + i * 2.1 + f.x * 0.9 + f.y * 1.4;
-          const sx = cx + Math.cos(a * 1.7) * rad * 0.55;
-          const sy = cy + Math.sin(a * 1.3) * rad * 0.5;
-          const s = 3.4 * grow;
-          ctx.save();
-          ctx.translate(sx, sy);
-          ctx.rotate(a * 1.4);
-          ctx.beginPath();
-          for (let k = 0; k < 3; k++) {
-            const ang = (k * Math.PI) / 3;
-            ctx.moveTo(Math.cos(ang) * s, Math.sin(ang) * s);
-            ctx.lineTo(-Math.cos(ang) * s, -Math.sin(ang) * s);
-          }
-          ctx.stroke();
-          ctx.restore();
-        }
-        ctx.fillStyle = `rgba(235, 251, 255, ${0.7 * fade})`;
-        for (let i = 0; i < 3; i++) {
-          const a = -now * 0.005 + i * 2.4 + f.x;
-          const sx = cx + Math.cos(a) * rad * 0.75;
-          const sy = cy + Math.sin(a) * rad * 0.75;
-          ctx.save();
-          ctx.translate(sx, sy);
-          ctx.rotate(a);
-          ctx.fillRect(-2.2, -2.2, 4.4, 4.4);
-          ctx.restore();
-        }
-        ctx.restore();
-      } else if (ch === 'maga') {
-        // Runa arcana girando ao redor da explosão
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(now * 0.004 + f.x * 0.7);
-        ctx.strokeStyle = `rgba(255, 225, 255, ${0.72 * fade})`;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.arc(0, 0, rad * 0.86, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = `rgba(255, 235, 255, ${0.85 * fade})`;
-        for (let i = 0; i < 4; i++) {
-          const a = (i * Math.PI) / 2 + 0.4;
-          const sx = Math.cos(a) * rad * 0.86;
-          const sy = Math.sin(a) * rad * 0.86;
-          starPath(sx, sy, 4, 3.4 * grow, 1.1 * grow, a);
-        }
-        ctx.restore();
-      } else if (ch === 'lancador') {
-        // Fallback sem o sheet: brasas amarelas e estilhaços verdes da granada.
-        ctx.fillStyle = `rgba(255, 236, 150, ${0.85 * fade})`;
-        for (let i = 0; i < 4; i++) {
-          const a = now * 0.012 + i * 1.7 + f.x * 1.1 + f.y * 0.6;
-          const sx = cx + Math.cos(a) * rad * 0.66;
-          const sy = cy + Math.sin(a * 1.3) * rad * 0.58;
-          ctx.fillRect(sx - 1.4, sy - 1.4, 2.8, 2.8);
-        }
-        ctx.fillStyle = `rgba(150, 200, 96, ${0.55 * fade})`;
-        for (let i = 0; i < 2; i++) {
-          const a = -now * 0.006 + i * 2.5 + f.x * 0.8 + f.y;
-          ctx.beginPath();
-          ctx.arc(cx + Math.cos(a) * rad * 0.5, cy + Math.sin(a) * rad * 0.45, 2.4 * grow, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        // Faíscas metálicas do Robô
-        ctx.fillStyle = `rgba(255, 240, 190, ${0.85 * fade})`;
-        for (let i = 0; i < 3; i++) {
-          const a = now * 0.01 + i * 2.3 + f.x * 1.1;
-          const sx = cx + Math.cos(a) * rad * 0.6;
-          const sy = cy + Math.sin(a * 1.4) * rad * 0.55;
-          ctx.fillRect(sx - 1.2, sy - 1.2, 2.4, 2.4);
-        }
-      }
+      const t = Math.max(0, Math.min(1, 1 - left / FLAME_MS));
+      const fi = Math.min(bombFx.frames - 1, Math.floor(t * bombFx.frames));
+      const size = TILE * 1.18 * (0.86 + 0.14 * grow);
+      const rot = (Math.abs(f.x * 7 + f.y * 13) % 4) * (Math.PI / 2);
+      const alpha = Math.min(1, (FLAME_MS - left) / 30) * fade;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        img,
+        fi * bombFx.frameSize, 0, bombFx.frameSize, bombFx.frameSize,
+        -size / 2, -size / 2, size, size
+      );
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -11773,6 +15948,102 @@
     return true;
   }
 
+  // Laboratório Abandonado (lab-blizzard): durante o evento a arena fica
+  // totalmente escura — cada jogador só enxerga um raio de 2 casas ao redor
+  // do próprio personagem. A escuridão é desenhada numa camada offscreen
+  // reutilizada e furada com destination-out: visão local (só com
+  // S.local.active), luz do projétil do Revenante (96 px = 1 bloco) e, só
+  // para o próprio jogador, o brilho da sua arma (20/22 px) — o brilho de
+  // outros Revenantes não aparece no escuro. Depois compõe source-over
+  // sobre a arena. Morto/espectador não tem visão local, mas vê as luzes.
+  let darkCv = null;
+  let darkCtx = null;
+  let darkW = 0;
+  let darkH = 0;
+  function ensureDark(wPhys, hPhys) {
+    if (!darkCv) {
+      darkCv = document.createElement('canvas');
+      darkCtx = darkCv.getContext('2d');
+    }
+    if (darkW !== wPhys || darkH !== hPhys) {
+      darkW = darkCv.width = wPhys;
+      darkH = darkCv.height = hPhys;
+    }
+    return darkCtx;
+  }
+  function drawLabVision(now, sx, sy) {
+    const ls = labLocalState(now);
+    if (!ls) return;
+    const dark = Math.max(0, Math.min(1, Number(ls.st.darkness) || 0));
+    if (dark <= 0.002) return;
+    // Os furos de visão e luz acompanham o tremor da câmera (mesmo sx/sy do mundo).
+    const shx = sx || 0, shy = sy || 0;
+    const tiles = ls.lab && ls.lab.visibilityTiles > 0
+      ? Number(ls.lab.visibilityTiles)
+      : (RULES && RULES.LAB_VISIBILITY_TILES > 0 ? RULES.LAB_VISIBILITY_TILES : 2);
+    const wPhys = Math.max(1, Math.round(W * dpr));
+    const hPhys = Math.max(1, Math.round(H * dpr));
+    const d = ensureDark(wPhys, hPhys);
+    if (!d) return;
+    d.setTransform(1, 0, 0, 1, 0, 0);
+    d.globalCompositeOperation = 'source-over';
+    d.globalAlpha = 1;
+    d.clearRect(0, 0, darkW, darkH);
+    d.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // v2: quem não tem visão local (morto ou assistindo) vê a arena apenas
+    // parcialmente escurecida — dá para perceber a nevasca e ver o mapa,
+    // sem a escuridão total que os jogadores vivos enfrentam.
+    const L = S.local;
+    const hasVision = !!(L && L.active);
+    const fillAlpha = hasVision ? dark : dark * 0.55;
+
+    // 1) escuridão (cheia para quem joga; parcial para quem assiste/morreu)
+    d.fillStyle = 'rgba(2, 5, 10, ' + fillAlpha.toFixed(3) + ')';
+    d.fillRect(0, 0, W, H);
+
+    // 2) furos (destination-out: só o alfa da fonte importa)
+    d.globalCompositeOperation = 'destination-out';
+
+    // 2a) visão local (2 casas) — só para jogador vivo/ativo
+    if (hasVision) {
+      const vis = tiles * TILE;
+      const R = vis + 10;
+      const rIn = Math.max(8, vis - 14);
+      const rFull = vis + 6;
+      const cx = Math.max(0, Math.min(W, (Number(L.x) || 0) + shx));
+      const cy = Math.max(0, Math.min(H, (Number(L.y) || 0) + shy));
+      const g = d.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(Math.max(0, Math.min(0.999, rIn / R)), 'rgba(0,0,0,1)');
+      g.addColorStop(Math.max(0, Math.min(0.999, rFull / R)), 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g;
+      d.beginPath();
+      d.arc(cx, cy, R, 0, Math.PI * 2);
+      d.fill();
+    }
+
+    // 2b) luz do projétil (96×96 = raio 1 bloco) em cada projétil em voo
+    const luz = REV_FX.luz;
+    if (luz && luz.complete && luz.naturalWidth > 0) {
+      d.globalAlpha = 1;
+      for (const p of revProjectilesVisiveis(now)) {
+        d.drawImage(luz, p.x + shx - 48, p.y + shy - 48, 96, 96);
+      }
+    }
+
+    // 2c) o brilho da arma do Revenante é desenhado junto com o personagem
+    // (drawPlayer/drawRevWeaponGlow): no escuro só o próprio jogador o vê, e a
+    // escuridão não é mais furada pelo brilho de outros Revenantes.
+    d.globalAlpha = 1;
+    d.globalCompositeOperation = 'source-over';
+    d.setTransform(1, 0, 0, 1, 0, 0);
+
+    // 3) compõe a escuridão sobre a arena
+    ctx.drawImage(darkCv, 0, 0, darkW, darkH, 0, 0, W, H);
+  }
+
   // -------------------------------------------------------------------------
   // Frame completo
   // -------------------------------------------------------------------------
@@ -11837,6 +16108,14 @@
     // v1.8: raio do evento por cima de tudo no tabuleiro (tijolos, paredes e personagens).
     drawBoltFx(now);
     ctx.restore();
+    // Revenante: FX base (contornos, fade, desintegrar, impacto, rastro,
+    // projétil, muzzle) abaixo da escuridão; depois a escuridão offscreen do
+    // laboratório com furos de visão/luz; por fim os brilhos aditivos acima.
+    // sx/sy = mesmo tremor da câmera aplicado ao mundo (brilho da arma, luz e
+    // projétil acompanham o personagem/cenário).
+    revFxBase(now, sx, sy);
+    drawLabVision(now, sx, sy);
+    revFxGlow(now, sx, sy);
     // v1.8: raio da gema até o bloco alvo por cima do tabuleiro (sem tremor para
     // emendar exatamente no trecho desenhado no #mapFx fora da arena).
     drawGemBeams(now, ev);
@@ -11858,7 +16137,7 @@
   let loopOn = false;
   let nextTickAt = 0; // instante ideal do próximo tick (lógica + desenho)
   let cdUiAt = 0; // instante ideal da próxima atualização da UI de CD
-  let arenaFrozen = false; // só overlay de fim de rodada/partida (modal não pausa)
+  let arenaFrozen = false; // desenho congelado (overlay de fim de rodada/partida ou modal na frente)
   let frameBlocked = false;
   let arenaVisible = true, arenaVisibleAt = 0; // isOnScreen(canvas) com throttle
 
@@ -11887,7 +16166,7 @@
   // Overlay de fim de rodada/partida na frente da arena: congela o desenho e a
   // simulação visual até sair (o MapFx e o ambiente já fazem o mesmo).
   // v1.12: modal aberto durante a partida (ajuda, áudio etc.) NÃO entra aqui —
-  // o jogo continua rodando e desenhando atrás do modal; só o overlay bloqueia.
+  // o jogo continua rodando; só o overlay bloqueia.
   function arenaBlocked() {
     // flags em cache (uiCover); fallback síncrono se o observer ainda não foi
     // inicializado (ex.: chamadas fora do init).
@@ -11895,11 +16174,12 @@
     return !uiCover.overlayHidden;
   }
 
-  // Desenho da arena: com o overlay de fim de rodada desenha um último quadro
-  // e congela; retoma no primeiro tick após sair. Modal não interfere. O cap de
-  // 60 Hz é do loop (frame).
+  // Desenho da arena: com o overlay/modal na frente desenha um último quadro
+  // (quando aplicável) e congela; retoma no primeiro tick após sair. Modal
+  // (v1.13) suspende SÓ o desenho da arena — rede, simulação, input, timers,
+  // updateFx, MapFx e áudio seguem normais. O cap de 60 Hz é do loop (frame).
   function draw(now, dtMs) {
-    if (frameBlocked) {
+    if (frameBlocked || uiCover.modal) {
       if (!arenaFrozen) {
         arenaFrozen = true;
         drawArena(now, dtMs);
@@ -11951,6 +16231,9 @@
       // v1.9: ventania da Rajada de Vento — o ganho do loop segue o nível lido
       // do snapshot (0 quando inativa/fora da partida/aba oculta) e para no fade.
       Sound.setGust(gustAudioTarget(now));
+      // Nevasca no Laboratório: leito contínuo de vento/granizo (nevasca_loop.ogg)
+      // seguindo o estado do evento (0 fora da janela/da partida/aba oculta).
+      Sound.setBlizzard(blizzardAudioTarget(now));
       if (arenaVisible) {
         updateFx(dtMs / 1000);
         draw(now, dtMs);
@@ -12036,6 +16319,7 @@
       b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', !canPlay || ready === 0 ? 'true' : 'false');
       if (b.ico) {
+        // v2: por enquanto o botão de plantar bomba volta ao emoji original.
         const glyph = armed ? '☢️' : '💣';
         if (b.ico.textContent !== glyph) b.ico.textContent = glyph;
       }
@@ -12049,7 +16333,9 @@
             ? `Recarregando… NUKE ×${nukeLeft} armado`
             : 'Recarregando bomba…'
         : 'Plantar bomba';
-      const txt = String(ready);
+      // v2: com NUKE armado o contador do próprio botão passa a mostrar a
+      // quantidade de NUKEs (ícone radioativo ×N), não só o title.
+      const txt = armed ? `×${nukeLeft}` : String(ready);
       if (b.count.textContent !== txt) b.count.textContent = txt;
     }
   }
@@ -12072,18 +16358,37 @@
         soundUnlock();
         // v1.9: no celular, durante a mira o toque é tratado pelo joystick de
         // mira (arrastar lança, tocar sem arrastar cancela) — sem clique duplo.
-        if (b.touch && (isLocalAiming() || performance.now() < Aim.ignoreClickUntil)) return;
+        // v1.9.2: segurar o botão já inicia a mira/joystick no pointerdown.
+        if (b.touch && (isLocalAiming() || touchGrabPending() || performance.now() < Aim.ignoreClickUntil)) return;
         sendAbility();
       });
     }
     setupAimStick();
   }
 
+  // v1.9.2: no celular, segurar o botão da habilidade do Lançador já pega a
+  // bomba e transforma o botão no joystick de mira (sem um toque separado).
+  function canStartTouchGrab() {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList.contains('touch')) return false;
+    if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return false;
+    if (S.spectator || !S.you) return false;
+    if (!Net.ws || Net.ws.readyState !== 1) return false;
+    if (!$('overlay').classList.contains('hidden')) return false;
+    if (Aim.touch || isLocalAiming() || Aim.pending) return false;
+    const me = localMe();
+    if (!me || !me.alive || !me.inRound || !isThrowChar(me.char) || me.aimBombId) return false;
+    const now = performance.now();
+    if (localStunned(now)) return false;
+    const elapsed = Math.max(0, now - S.snapAt);
+    return (me.abilityCd || 0) - elapsed <= 0;
+  }
+
   // v1.9: joystick de mira do Lançador no celular. Só existe visualmente
   // enquanto o jogador local está mirando (o botão de habilidade vira o
   // joystick via CSS); arrastar aponta qualquer casa dentro do raio circular
   // de 3 casas (1–3 casas em qualquer direção), soltar fora da zona morta
-  // lança e tocar sem arrastar cancela.
+  // lança e tocar sem arrastar cancela. v1.9.2: o gesto começa já no
+  // pointerdown do botão (segurar → vira joystick → arrastar → soltar).
   function setupAimStick() {
     const wrap = $('touchAbilityWrap');
     const base = $('aimStickBase');
@@ -12146,6 +16451,16 @@
         return;
       }
       const now = performance.now();
+      if (!isLocalAiming() && t.grab) {
+        // v1.9.2: soltou antes de o snapshot confirmar a mira — guarda a
+        // intenção; finishTouchGrabIfReleased decide ao ativar a mira.
+        t.down = false;
+        t.dragging = t.dragging && t.distCells > 0;
+        try {
+          if (wrap.hasPointerCapture && wrap.hasPointerCapture(t.pointerId)) wrap.releasePointerCapture(t.pointerId);
+        } catch (_) { /* ignora */ }
+        return;
+      }
       if (t.dragging && t.distCells > 0) {
         const target = computeAimTarget(now);
         resetTouchAim();
@@ -12154,16 +16469,56 @@
       } else {
         resetTouchAim();
         Aim.ignoreClickUntil = now + 450;
-        sendAbility(); // toque simples sem arrastar = cancelar (sem recarga)
+        sendAbility(); // soltou sem apontar = larga a bomba na mesma casa
       }
     };
     wrap.addEventListener('pointerdown', (e) => {
-      if (!isLocalAiming()) return;
       if (Aim.touch && Aim.touch.pointerId !== e.pointerId) return;
+      if (!isLocalAiming()) {
+        // v1.9.2: segurar o botão de habilidade no celular já pega a bomba e
+        // vira o joystick de mira; o mesmo dedo arrasta e solta para lançar
+        // (ou solta parado para largar a bomba na casa atual).
+        if (!canStartTouchGrab()) return;
+        if (!e.target || !e.target.closest || !e.target.closest('#touchAbility')) return;
+        e.preventDefault();
+        soundUnlock();
+        // Mostra a base já centrada no ponto do toque (joystick flutuante).
+        wrap.classList.add('arming', 'dragging');
+        base.classList.add('active');
+        centerAimBaseAt(e.clientX, e.clientY);
+        const br = base.getBoundingClientRect();
+        const maxR = Math.max(24, (br.width || 96) * 0.34);
+        const now = performance.now();
+        Aim.touch = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          maxR,
+          dead: Math.max(8, maxR * 0.24),
+          dragging: false,
+          dirX: 0,
+          dirY: 0,
+          distCells: 0,
+          grab: true,
+          down: true,
+          startedAt: now,
+        };
+        Aim.ignoreClickUntil = now + 600;
+        try {
+          wrap.setPointerCapture(e.pointerId);
+        } catch (_) { /* ignora */ }
+        updateStick(e);
+        sendAbility(); // pega a bomba e entra em mira (servidor autoritativo)
+        return;
+      }
       e.preventDefault();
       soundUnlock();
+      wrap.classList.add('dragging');
+      base.classList.add('active');
+      // Base flutuante: o centro vai para onde o dedo tocou (como no movimento).
+      centerAimBaseAt(e.clientX, e.clientY);
       const r = base.getBoundingClientRect();
-      const maxR = Math.max(24, r.width * 0.42);
+      const maxR = Math.max(24, r.width * 0.34);
       Aim.touch = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -12178,8 +16533,6 @@
       try {
         wrap.setPointerCapture(e.pointerId);
       } catch (_) { /* ignora */ }
-      wrap.classList.add('dragging');
-      base.classList.add('active');
       updateStick(e);
     });
     wrap.addEventListener('pointermove', (e) => {
@@ -12191,8 +16544,9 @@
     wrap.addEventListener('pointercancel', (e) => endStick(e, false));
     wrap.addEventListener('lostpointercapture', (e) => {
       // lostpointercapture depois de um pointerup normal não deve cancelar o
-      // lançamento já tratado; só limpa se o toque ainda estiver ativo.
-      if (Aim.touch && Aim.touch.pointerId === e.pointerId) resetTouchAim();
+      // lançamento já tratado; só limpa se o toque ainda estiver ativo (ou
+      // seja, se o dedo não soltou de propósito aguardando a confirmação).
+      if (Aim.touch && Aim.touch.pointerId === e.pointerId && Aim.touch.down !== false) resetTouchAim();
     });
     wrap.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -12245,14 +16599,17 @@
       b.el.classList.toggle('aiming-btn', aiming);
       b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
-      if (b.ico.textContent !== ci.abilityIcon) b.ico.textContent = ci.abilityIcon;
+      if (b.ico.dataset.icon !== ci.abilityIcon) {
+        b.ico.dataset.icon = ci.abilityIcon;
+        b.ico.innerHTML = uiIcon(ci.abilityIcon);
+      }
       let status = '';
       if (!canPlay) status = 'Habilidade';
       else if (aiming) status = 'Mirando';
-      else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
+      else if (shieldLeft > 0) status = `Escudo ${Math.ceil(shieldLeft / 1000)}s`;
       else if (cooling) status = `${cdSec}s`;
       else if (freezing) status = 'Bomba congelada';
-      else status = pushable ? 'Ande contra ❄' : 'Pronta';
+      else status = pushable ? 'Ande contra a bomba' : 'Pronta';
       if (b.name) b.name.textContent = aiming ? 'Cancelar mira' : ci.abilityName;
       if (b.cd) {
         // Desktop: tecla "E habilidade" ou tempo restante. Toque: estado legível
@@ -12266,9 +16623,9 @@
               : cooling
                 ? `${cdSec}s`
                 : shieldLeft > 0
-                  ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
+                  ? `Escudo ${Math.ceil(shieldLeft / 1000)}s`
                   : freezing
-                    ? '❄'
+                    ? 'Congelada'
                     : 'E habilidade';
       }
       const title = aiming
@@ -12292,7 +16649,11 @@
   // Camadas fecháveis com Esc, da mais acima para a mais abaixo. Cada entrada
   // diz quando está aberta e como fechar; só a primeira aberta é fechada.
   const ESC_LAYERS = [
+    { id: 'mapPickModal', canClose: () => true, close: () => closeMapPickModal() },
+    { id: 'charPickModal', canClose: () => true, close: () => closeCharPickModal() },
+    { id: 'avatarModal', canClose: () => true, close: () => closeAvatarModal() },
     { id: 'swapNotice', canClose: () => true, close: () => closeSwapNotice(false) },
+    { id: 'updatesModal', canClose: () => true, close: () => closeUpdatesModal() },
     { id: 'helpModal', canClose: () => true, close: () => closeHelp() },
     { id: 'audioModal', canClose: () => true, close: () => closeAudioModal() },
     { id: 'botModal', canClose: () => true, close: () => closeBotModal() },
@@ -12319,7 +16680,18 @@
   const ModalShell = (() => {
     const FOCUSABLE =
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const INITIAL = { leaveModal: '#btnLeaveStay', botModal: '.bot-pick', audioModal: '#audioMaster', helpModal: '#btnHelpClose' };
+    const INITIAL = {
+      leaveModal: '#btnLeaveStay',
+      botModal: '.bot-pick',
+      audioModal: '#audioMaster',
+      helpModal: '#helpModal .wiki',
+      avatarModal: '.pic-opt.is-active',
+      updatesModal: '#updScroll',
+      mapPickModal: (el) =>
+        el.querySelector('.map-pick-opt.active') || el.querySelector('.map-pick-opt:not([disabled])') || el.querySelector('#btnMapPickClose'),
+      charPickModal: (el) =>
+        el.querySelector('.char-pick-opt.active') || el.querySelector('.char-pick-opt:not([disabled])') || el.querySelector('#btnCharPickClose'),
+    };
     const openers = new WeakMap();
     function topModal() {
       for (const l of ESC_LAYERS) {
@@ -12360,7 +16732,7 @@
       const el = $(id);
       if (!el) return;
       let hidden = el.classList.contains('hidden');
-      if (id === 'roomCfgModal' || id === 'botModal') {
+      if (id === 'roomCfgModal' || id === 'botModal' || id === 'mapPickModal' || id === 'charPickModal') {
         el.addEventListener('click', (e) => {
           if (e.target === el) {
             const layer = ESC_LAYERS.find((l) => l.id === id);
@@ -12379,7 +16751,8 @@
             if (el.classList.contains('hidden')) return;
             const a = document.activeElement;
             if (a && el.contains(a)) return;
-            const pref = INITIAL[id] ? el.querySelector(INITIAL[id]) : null;
+            const init = INITIAL[id];
+            const pref = typeof init === 'function' ? init(el) : init ? el.querySelector(init) : null;
             const target = pref || focusables(el)[0];
             if (target) {
               try {
@@ -12418,7 +16791,12 @@
       return;
     }
     soundUnlock();
+    // Com a ajuda aberta (inclusive durante a partida), o teclado fica só no modal.
+    if ($('helpModal') && !$('helpModal').classList.contains('hidden')) return;
     if ($('audioModal') && !$('audioModal').classList.contains('hidden')) return;
+    // Outro modal aberto (perfil, foto, sair...): o teclado fica preso aos
+    // controles dele — Espaço/Enter ativam botões sem plantar bomba no fundo.
+    if (uiCover.modal) return;
     if (S.screen !== 'game') return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -12593,11 +16971,8 @@
     AudioState.load();
     updateSoundBtn();
     Sound.init();
-    preloadBotArt();
-    preloadCharArt();
-    preloadNukeArt();
-    preloadCharFx();
     updateNameChip();
+    initMenuUi();
     initBombUi();
     initAbilityUi();
     fsSetup();
@@ -12619,6 +16994,20 @@
 
     // desbloqueia áudio no primeiro gesto
     window.addEventListener('pointerdown', soundUnlock, { passive: true });
+    // Ação indisponível: tocar num botão/card desabilitado (mapa/personagem
+    // bloqueado, iniciar sem mapa, etc.) devolve o som genérico de indisponível.
+    document.addEventListener('pointerdown', (e) => {
+      const sel = 'button:disabled, [aria-disabled="true"]';
+      const t = e.target;
+      let dis = t && t.closest ? t.closest(sel) : null;
+      if (!dis && typeof document.elementFromPoint === 'function') {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        dis = el && el.closest ? el.closest(sel) : null;
+      }
+      if (!dis) return;
+      soundUnlock();
+      Sound.selUnavailable();
+    }, true);
 
     // topo: nome, som, ajuda
     $('btnName').addEventListener('click', () => openNameModal(false));
@@ -12632,6 +17021,15 @@
     $('btnNameCancel').addEventListener('click', closeNameModal);
     $('nameModal').addEventListener('click', (e) => {
       if (e.target === $('nameModal')) closeNameModal();
+    });
+    $('btnProfilePic').addEventListener('click', openAvatarModal);
+    $('btnAvatarClose').addEventListener('click', () => closeAvatarModal());
+    $('avatarModal').addEventListener('click', (e) => {
+      if (e.target === $('avatarModal')) closeAvatarModal();
+    });
+    $('avatarPics').addEventListener('click', (e) => {
+      const opt = e.target.closest && e.target.closest('[data-profile-pic]');
+      if (opt) selectProfilePicture(opt.getAttribute('data-profile-pic'));
     });
     $('btnSound').addEventListener('click', () => {
       S.soundOn = !S.soundOn;
@@ -12653,11 +17051,11 @@
     if (audioRows) {
       audioRows.addEventListener('input', (e) => {
         const slider = e.target.closest && e.target.closest('[data-audio-slider]');
-        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value);
+        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value, false);
       });
       audioRows.addEventListener('change', (e) => {
         const slider = e.target.closest && e.target.closest('[data-audio-slider]');
-        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value);
+        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value, true);
       });
       audioRows.addEventListener('click', (e) => {
         const mute = e.target.closest && e.target.closest('[data-audio-mute]');
@@ -12669,53 +17067,113 @@
     $('helpModal').addEventListener('click', (e) => {
       if (e.target === $('helpModal')) closeHelp();
     });
-    const btnUpdateLogAll = $('btnUpdateLogAll');
-    if (btnUpdateLogAll) btnUpdateLogAll.addEventListener('click', () => toggleUpdateLogHistory());
-    const updateLogVersions = $('updateLogVersions');
-    if (updateLogVersions) updateLogVersions.addEventListener('toggle', syncUpdateLogExpandAll, true);
-    const btnUpdateLogToggleAll = $('btnUpdateLogToggleAll');
-    if (btnUpdateLogToggleAll) {
-      btnUpdateLogToggleAll.addEventListener('click', () => {
-        renderUpdateLogHistory();
-        if (!updateLogVersions) return;
-        const items = Array.from(updateLogVersions.querySelectorAll('details.update-log-version'));
-        const allOpen = items.length > 0 && items.every((d) => d.open);
-        items.forEach((d) => {
-          d.open = !allOpen;
-        });
-        syncUpdateLogExpandAll();
+    initHelpGuide();
+    initUpdatesUi();
+
+    // v2: menu compacto "⋯" da topbar no celular deitado (tela cheia + ajuda).
+    // A engrenagem continua sendo o único ponto de áudio e o "Sair" fica sempre
+    // visível; tela cheia e ajuda entram neste popover para o cluster caber no
+    // canto superior esquerdo sem roubar altura da arena.
+    const closeGameMenu = () => {
+      const pop = $('gameMenuPop');
+      const btn = $('btnGameMenu');
+      if (pop) pop.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    };
+    if ($('btnGameMenu')) {
+      $('btnGameMenu').addEventListener('click', (e) => {
+        e.stopPropagation();
+        soundUnlock();
+        const pop = $('gameMenuPop');
+        if (!pop) return;
+        const open = pop.classList.contains('hidden');
+        pop.classList.toggle('hidden', !open);
+        $('btnGameMenu').setAttribute('aria-expanded', open ? 'true' : 'false');
       });
     }
+    if ($('btnGameFs')) {
+      $('btnGameFs').addEventListener('click', () => {
+        closeGameMenu();
+        if ($('btnFullscreen')) $('btnFullscreen').click();
+      });
+    }
+    if ($('btnGameHelp')) {
+      $('btnGameHelp').addEventListener('click', () => {
+        closeGameMenu();
+        if ($('btnHelp')) $('btnHelp').click();
+      });
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const pop = $('gameMenuPop');
+      if (!pop || pop.classList.contains('hidden')) return;
+      const t = e.target;
+      if (t && t.closest && (t.closest('#gameMenuPop') || t.closest('#btnGameMenu'))) return;
+      closeGameMenu();
+    });
+    window.addEventListener('resize', closeGameMenu);
+    window.addEventListener('orientationchange', closeGameMenu);
 
     // modal da sala: criar (só visibilidade) no menu e configurações no lobby
     $('roomCfgVis').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-cfg-vis]');
       if (!btn) return;
-      S.roomCfg.visibility = readSettings({ visibility: btn.getAttribute('data-cfg-vis') }).visibility;
+      soundUnlock();
+      const prev = S.roomCfg.visibility;
+      const vis = readSettings({ visibility: btn.getAttribute('data-cfg-vis') }).visibility;
+      S.roomCfg.visibility = vis;
+      if (prev !== vis) Sound.selRoom();
       renderRoomCfgModal();
     });
     $('cfgAllowSpectators').addEventListener('change', (e) => {
       S.roomCfg.allowSpectators = !!e.target.checked;
+      soundUnlock();
+      Sound.selToggle(e.target.checked);
     });
     $('cfgAllowJoin').addEventListener('change', (e) => {
       S.roomCfg.allowJoin = !!e.target.checked;
+      soundUnlock();
+      Sound.selToggle(e.target.checked);
     });
-    $('roomCfgMap').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-cfg-map]');
-      if (!btn) return;
-      const mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
-      if (isMapLocked(mapId)) {
-        toast(`${mapInfo(mapId).name} chegará em breve.`, 2400);
+    $('btnMapPickClose').addEventListener('click', () => closeMapPickModal());
+    if ($('btnMapPickConfirm')) $('btnMapPickConfirm').addEventListener('click', confirmMapPick);
+    $('mapPickModal').addEventListener('click', (e) => {
+      if (e.target === $('mapPickModal')) closeMapPickModal();
+    });
+    // Segurar o card do mapa (~600ms) ativa/desativa o modo difícil: o fogo
+    // se espalha durante o hold; soltar antes cancela.
+    const mapPickGridEl = $('mapPickGrid');
+    mapPickGridEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const opt = e.target.closest && e.target.closest('[data-map-pick]');
+      if (!opt || opt.disabled) {
+        suppressMapClick = false;
         return;
       }
-      S.roomCfg.mapId = allowedMapId(mapId);
-      renderRoomCfgModal();
+      suppressMapClick = false;
+      beginMapHardHold(opt);
     });
-    $('roomCfgDiff').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-cfg-diff]');
-      if (!btn || !S.roomCfg || !S.roomCfg.open) return;
-      S.roomCfg.difficulty = cleanDifficulty(btn.getAttribute('data-cfg-diff'));
-      renderRoomCfgModal();
+    const cancelMapHoldIfReleased = () => {
+      if (mapHardHold) stopMapHardHold(true);
+    };
+    mapPickGridEl.addEventListener('pointerup', cancelMapHoldIfReleased);
+    mapPickGridEl.addEventListener('pointercancel', cancelMapHoldIfReleased);
+    mapPickGridEl.addEventListener('pointerleave', cancelMapHoldIfReleased);
+    mapPickGridEl.addEventListener('pointermove', (e) => {
+      if (!mapHardHold) return;
+      const opt = e.target.closest && e.target.closest('[data-map-pick]');
+      if (opt !== mapHardHold.card) stopMapHardHold(true);
+    });
+    mapPickGridEl.addEventListener('contextmenu', (e) => {
+      if (mapPickStandalone) e.preventDefault();
+    });
+    mapPickGridEl.addEventListener('click', (e) => {
+      if (suppressMapClick) {
+        suppressMapClick = false;
+        return;
+      }
+      const opt = e.target.closest && e.target.closest('[data-map-pick]');
+      if (!opt || opt.disabled) return;
+      pickMap(opt.getAttribute('data-map-pick'));
     });
     const timeSliderEl = $('roomCfgTime');
     const timeSliderBox = $('roomCfgTimeSlider');
@@ -12745,7 +17203,7 @@
     timeSliderEl.addEventListener('input', onTimeSlide);
     timeSliderEl.addEventListener('change', onTimeSlide);
     // clicar num marco (1:30 … 3:00) pula direto para aquele tempo; o
-    // tick.ogg toca dentro de setRoomCfgTime quando o tempo muda de verdade.
+    // sel_tempo.ogg toca dentro de setRoomCfgTime quando o tempo muda de verdade.
     $('roomCfgTimeTicks').addEventListener('click', (e) => {
       const tick = e.target.closest && e.target.closest('[data-cfg-time-tick]');
       if (!tick || !S.roomCfg.open) return;
@@ -12776,6 +17234,36 @@
       setMenuMsg('');
       window.scrollTo(0, 0);
     });
+    // v2.0: rail lateral do menu — Início, Salas, Configurações e Ajuda
+    // (o indicador "Em breve" é estático; Configurações/Ajuda abrem os modais
+    // já existentes, os mesmos dos botões da topbar).
+    $('navHome').addEventListener('click', () => {
+      soundUnlock();
+      closeJoinPanel();
+      setMenuMsg('');
+      syncMenuNav();
+      window.scrollTo(0, 0);
+      const home = $('menuHome');
+      if (home) home.scrollTop = 0;
+    });
+    $('navRooms').addEventListener('click', () => {
+      soundUnlock();
+      openJoinPanel();
+      syncMenuNav();
+      window.scrollTo(0, 0);
+    });
+    $('navSettings').addEventListener('click', () => {
+      soundUnlock();
+      openAudioModal();
+    });
+    $('navHelp').addEventListener('click', () => {
+      openHelp();
+    });
+    // Card de novidades: abre o modal com o histórico completo de atualizações.
+    $('btnMenuNews').addEventListener('click', () => {
+      soundUnlock();
+      openUpdatesModal();
+    });
     $('formJoin').addEventListener('submit', (e) => {
       e.preventDefault();
       submitJoin();
@@ -12788,6 +17276,30 @@
       soundUnlock();
       fetchRooms(true);
     });
+    const joinTabs = $('joinTabs');
+    if (joinTabs) {
+      joinTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest && e.target.closest('[data-rooms-tab]');
+        if (!btn || btn.hidden) return;
+        soundUnlock();
+        selectRoomsTab(btn.getAttribute('data-rooms-tab'));
+      });
+      joinTabs.addEventListener('keydown', (e) => {
+        const btns = Array.from(joinTabs.querySelectorAll('[data-rooms-tab]:not([hidden])'));
+        const idx = btns.indexOf(document.activeElement);
+        if (idx < 0) return;
+        let next = -1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % btns.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + btns.length) % btns.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = btns.length - 1;
+        if (next < 0) return;
+        e.preventDefault();
+        const target = btns[next];
+        target.focus();
+        selectRoomsTab(target.getAttribute('data-rooms-tab'));
+      });
+    }
     $('joinPanel').addEventListener('click', (e) => {
       const enter = e.target.closest && e.target.closest('[data-enter]');
       if (enter) {
@@ -12838,13 +17350,24 @@
 
     // lobby
     $('btnCopyLink').addEventListener('click', copyInvite);
+    // personagem: o cartão-resumo no lobby abre o modal de seleção
+    // (#charPickModal); escolher um personagem aplica e fecha o modal.
     $('charPicker').addEventListener('click', (e) => {
-      const opt = e.target.closest && e.target.closest('[data-char]');
-      if (!opt) return;
+      const btn = e.target.closest && e.target.closest('[data-open-char-pick]');
+      if (!btn) return;
       soundUnlock();
-      Sound.charSelect();
-      selectChar(opt.getAttribute('data-char'));
+      openCharPickModal();
     });
+    $('btnCharPickClose').addEventListener('click', closeCharPickModal);
+    $('charPickModal').addEventListener('click', (e) => {
+      if (e.target === $('charPickModal')) closeCharPickModal();
+    });
+    $('charPickGrid').addEventListener('click', (e) => {
+      const opt = e.target.closest && e.target.closest('[data-char-pick]');
+      if (!opt || opt.disabled) return;
+      selectCharPickDraft(opt.getAttribute('data-char-pick'));
+    });
+    $('btnCharPickConfirm').addEventListener('click', confirmCharPick);
     // troca de vaga: aceitar/recusar o pedido recebido de outro jogador
     // (v1.5.1: notificação flutuante no canto superior direito, sem modal)
     $('btnSwapAccept').addEventListener('click', () => {
@@ -12917,6 +17440,12 @@
       const btn = e.target.closest && e.target.closest('[data-open-settings]');
       if (!btn) return;
       soundUnlock();
+      // Mapa no lobby (card do mapa ou "Escolher mapa") abre o seletor
+      // autônomo direto, sem passar pelas configurações da sala.
+      if (btn.hasAttribute('data-open-map-pick')) {
+        openMapPickModal();
+        return;
+      }
       openEditRoomModal();
     });
 
@@ -13096,7 +17625,7 @@
       if (!document.body.classList.contains('touch')) return;
       if (e.touches && e.touches.length > 1) return;
       const t = e.target;
-      const scrollable = t && t.closest && t.closest('.modal, #screen-lobby, .room-list, .join-layout, .help-grid');
+      const scrollable = t && t.closest && t.closest('.modal, #screen-lobby, .room-list, .join-layout, #menuHome, .join-panel, .invite-mode-wrap');
       if (scrollable) return;
       if (S.screen === 'game' || S.screen === 'menu') e.preventDefault();
     }, { passive: false });
@@ -13111,18 +17640,38 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => {
         if (!h) return;
+        let flagsChanged = false;
+        // HOTFIX: mapas e personagens liberados no servidor — ignora o
+        // `renderHost` do /healthz para nunca bloquear os modais.
+        if (S.renderHost) {
+          S.renderHost = false;
+          flagsChanged = true;
+        }
+        if (Array.isArray(h.lockedCharIds)) {
+          const nextChars = {};
+          for (const id of h.lockedCharIds) if (CHARS[id]) nextChars[id] = true;
+          S.lockedChars = nextChars;
+          flagsChanged = true;
+        }
         if (Array.isArray(h.lockedMapIds)) {
           const next = {};
           for (const id of h.lockedMapIds) next[cleanMapId(id)] = true;
           S.lockedMaps = next;
+          flagsChanged = true;
+        }
+        if (flagsChanged) {
           if (S.roomCfg && S.roomCfg.open) {
-            if (isMapLocked(S.roomCfg.mapId)) S.roomCfg.mapId = DEFAULT_MAP_ID;
+            if (S.roomCfg.mapId && isMapLocked(S.roomCfg.mapId)) S.roomCfg.mapId = DEFAULT_MAP_ID;
             renderRoomCfgModal();
           }
-          if (S.room && S.room.settings && isMapLocked(S.room.settings.mapId)) {
+          if ($('mapPickModal') && !$('mapPickModal').classList.contains('hidden')) renderMapPickModal();
+          if (S.room && S.room.settings && S.room.settings.mapId && isMapLocked(S.room.settings.mapId)) {
             S.room.settings.mapId = DEFAULT_MAP_ID;
-            if (S.screen === 'lobby') renderLobby();
           }
+          if (S.room && S.room.settings) S.room.settings = readSettings(S.room.settings);
+          if ($('charPickModal') && !$('charPickModal').classList.contains('hidden')) renderCharPickModal();
+          S.lobbySig = '';
+          if (S.screen === 'lobby' && S.room && S.you) renderLobby();
         }
         if (!h.version) return;
         const tag = $('versionTag');

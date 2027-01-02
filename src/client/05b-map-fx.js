@@ -22,7 +22,7 @@
   // =========================================================================
   // =========================================================================
   // FX do mapa — estado, orçamento de pixels, gemas secundárias, anéis orbitais e feixes (MapFx)
-  // Fatiado por assunto: 05c cenário (moinho/prado), 05d borboleta, 05e sol/ar, 05f laço principal.
+  // Fatiado por assunto: 05c cenário (moinho/prado), 05d borboleta, 05e sol/ar, 05f laço principal, 05g laboratório.
   // =========================================================================
   let cv = null;
   let c = null;
@@ -92,6 +92,10 @@
   // por dt como o rotor, para vento/pétalas/pólen/borboletas e o balanço das
   // flores congelarem juntos em pausas sem saltos.
   let sceneT = 0;
+  // Relógio do cenário do Laboratório Abandonado (fx.lab, em segundos):
+  // integrado por dt como o sceneT, para feixes/poeira/nevasca congelarem
+  // juntos em pausas sem salto.
+  let labT = 0;
   // Intensidade suavizada da Rajada de Vento (0..1, Campos Gramados): sobe
   // enquanto `event.gust.active` e muda a POSE do cenário (flores mais
   // inclinadas para a esquerda, riscos de vento mais curvados/brilhantes e
@@ -161,6 +165,7 @@
     orbitPhase = [0.7, 2.4, 4.1];
     rotorPhase = fx && fx.windmill && Number.isFinite(fx.windmill.phase0) ? fx.windmill.phase0 : 0.34;
     sceneT = 0;
+    labT = 0;
     gustK = 0;
     gustFoot = null;
     gustFootRound = '';
@@ -170,10 +175,10 @@
     sunKey = '';
     sunDrawnNo = -1;
     cleared = false;
-    // O tier leve só zera quando o tipo de cenário muda (prado ↔ gema):
+    // O tier leve só zera quando o tipo de cenário muda (prado ou gema):
     // handleRoom() reaplica o tema a cada início/fim de rodada, e reiniciar
     // a medição ali impediria o tier de se firmar em aparelho lento.
-    const perfKey = (fx && fx.meadow ? 1 : 0) + '|' + (fx && fx.gem ? 1 : 0) + '|' + (fx && fx.windmill ? 1 : 0);
+    const perfKey = (fx && fx.meadow ? 1 : 0) + '|' + (fx && fx.gem ? 1 : 0) + '|' + (fx && fx.windmill ? 1 : 0) + '|' + (fx && fx.lab ? 1 : 0);
     if (perfKey !== fxPerfKey) {
       fxPerfKey = perfKey;
       // v1.10: no toque começa direto no tier leve (orçamento de 0,6 MPx e
@@ -188,13 +193,14 @@
     paintAge = 0;
     frontDirty = true;
     layoutDirty = true;
-    // v1.11: o #arenaFront (camada aérea) só é usado pelo cenário de Campos
-    // Gramados; nas outras arenas fica oculto (sem textura composta por cima
-    // do tabuleiro). Ao voltar ao prado, show + layoutDirty remede e
-    // redimensiona o canvas de novo.
+    // v1.11: o #arenaFront (camada aérea) é usado pelo cenário de Campos
+    // Gramados e pelos feixes de luz do Laboratório Abandonado; nas outras
+    // arenas fica oculto (sem textura composta por cima do tabuleiro). Ao
+    // voltar ao prado/laboratório, show + layoutDirty remede e redimensiona
+    // o canvas de novo.
     const frontEl = typeof document !== 'undefined' ? $('arenaFront') : null;
     if (frontEl) {
-      const wantFront = !!(fx && fx.meadow);
+      const wantFront = !!(fx && (fx.meadow || fx.lab));
       const disp = wantFront ? '' : 'none';
       if (frontEl.style.display !== disp) frontEl.style.display = disp;
     }
@@ -583,6 +589,7 @@
     charge = 0;
     lastNow = 0;
     sceneT = 0;
+    labT = 0;
     gustK = 0;
     gustFoot = null;
     gustFootRound = '';

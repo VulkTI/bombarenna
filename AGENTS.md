@@ -32,6 +32,10 @@ Nada está concluído só porque `npm test` passou. Antes de finalizar, a mudan�
 - O que foi verificado in-game (cenários, telas, viewports).
 - Limitações de verificação, se houver.
 
+## UI — abas e seletores
+
+- Ao criar ou refazer qualquer aba, chip ou seletor de opção da UI, siga `docs/guia-estilo-abas-ui.md` (linguagem visual, famílias A–D, tokens, estados, acessibilidade e checklist). Nestas áreas novas, o foco é widescreen e ultrawide; mobile fica de fora enquanto não for pedido.
+
 ## Ambiente local
 
 - Projeto em `bomberman/` (Node + WebSocket + Canvas; roda direto com `node server.js`). O cliente é fonte em `src/client/*.js` e `public/game.js` é **gerado** por `npm run build:client` — nunca edite `public/game.js` à mão. Servidor em módulos `src/server/` com `server.js` de fachada; personagens em `shared/characters.js` + `src/server/characters/` (veja `docs/arquitetura.md` e `docs/como-estender.md`).

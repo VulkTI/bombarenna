@@ -8,7 +8,7 @@
       visibility: s.visibility === 'code' || s.visibility === 'private' ? s.visibility : 'public',
       allowSpectators: s.allowSpectators !== false,
       allowJoin: s.allowJoin !== false,
-      mapId: allowedMapId(s.mapId),
+      mapId: cleanRoomMapId(s.mapId),
       timeLimitSec: cleanTimeLimitSec(s.timeLimitSec),
       difficulty: cleanDifficulty(s.difficulty),
     };
@@ -35,6 +35,7 @@
     S.you = { id: msg.you.id, host: !!msg.you.host };
     S.room = roomFromMsg(msg);
     applyMapTheme(S.room.settings.mapId);
+    Sound.preloadMusic();
     const me = S.room.players.find((p) => p.id === msg.you.id);
     const name = me ? me.name : profileName();
     S.session = { code: msg.code, pid: msg.you.id, name };
@@ -71,6 +72,7 @@
     S.you = null;
     S.room = roomFromMsg(msg);
     S.room.requests = [];
+    Sound.preloadMusic();
     S.session = { code: msg.code, pid: null, name: profileName(), spectator: true };
     Net.wantOpen = true;
     S.hudSig = '';
@@ -86,7 +88,6 @@
     updateSpecBanner();
     renderRoomHud();
     scheduleFitArena();
-    toast('👁 Você está assistindo. Boa diversão!', 2200);
   }
 
   // Ao reconectar no meio de uma partida mantemos o último snapshot na tela até o novo chegar.
@@ -102,8 +103,9 @@
       if (!el.classList.contains('hidden')) el.classList.add('hidden');
       return;
     }
-    const n = S.room.spectators || 0;
-    const text = `👁 ASSISTINDO · Sala ${S.room.code}${n ? ` · ${n} espectador${n > 1 ? 'es' : ''}` : ''}`;
+    // v2: o banner fica só com o essencial (ASSISTINDO + código da sala); a
+    // contagem de espectadores saiu e o toast de entrada foi removido.
+    const text = `ASSISTINDO · Sala ${S.room.code}`;
     // v1.10: chamado a cada snapshot (20 Hz); só escreve quando o texto muda.
     if (el.textContent !== text) el.textContent = text;
     if (el.classList.contains('hidden')) el.classList.remove('hidden');
@@ -113,6 +115,7 @@
     if (!S.room || msg.code !== S.room.code) return;
     S.room = roomFromMsg(msg);
     applyMapTheme(S.room.settings.mapId);
+    Sound.preloadMusic();
     // Para não-anfitrião / espectador a lista de pedidos não vem no payload.
     if (!(S.you && S.room.hostId === S.you.id)) S.room.requests = [];
     if (S.you) S.you.host = msg.hostId === S.you.id;
@@ -140,6 +143,34 @@
     }
   }
 
+  // Revenante — projéteis do snapshot: na primeira vez que um id aparece,
+  // fixa a âncora (posição inicial e instante local de spawn) recalculando
+  // para trás a partir de p.x/p.y e do tempo de voo (snap.now − p.at),
+  // evitando jitter entre snapshots; o avanço usa o relógio local do rAF.
+  function syncRevProjectiles(snap, now) {
+    const list = Array.isArray(snap.projectiles) ? snap.projectiles : [];
+    const prev = S.revProjs || [];
+    const out = [];
+    const v = CHARS.revenante.speed;
+    const maxDist = CHARS.revenante.range * TILE;
+    for (const pr of list) {
+      if (!pr || !Number.isFinite(pr.x) || !Number.isFinite(pr.y)) continue;
+      let e = null;
+      for (const old of prev) { if (old.id === pr.id) { e = old; break; } }
+      if (!e) {
+        const dv = DIR_VEC[pr.dir] || DIR_VEC[4];
+        const age = Math.max(0, (Number(snap.now) || 0) - (Number(pr.at) || Number(snap.now) || 0));
+        e = {
+          id: pr.id, dir: pr.dir, dx: dv[0], dy: dv[1],
+          sx: pr.x - dv[0] * v * age, sy: pr.y - dv[1] * v * age,
+          startLocal: now - age, speed: v, maxDist, owner: pr.owner,
+        };
+      }
+      out.push(e);
+    }
+    S.revProjs = out;
+  }
+
   function handleState(snap) {
     const now = performance.now();
     S.snap = snap;
@@ -154,6 +185,11 @@
       S.floaters.length = 0;
       S.boltFx.length = 0;
       S.blinkGhosts.length = 0;
+      S.revProjs = [];
+      S.revMuzzles.length = 0;
+      S.revImpacts.length = 0;
+      S.revDisints.length = 0;
+      S.revFire.clear();
       S.shake = 0;
       S.remote.clear();
     }
@@ -161,6 +197,7 @@
     syncLocal(snap);
     reconcileLocalBombs(snap, now);
     syncMatchAudio(snap);
+    syncRevProjectiles(snap, now);
     processFx(snap, now);
     syncAimState(now);
     // renderHud só refaz o layout (fitArena) quando o HUD muda de verdade;
@@ -223,6 +260,9 @@
 
   function handleAbilityDenied(msg) {
     Sound.synth('deny');
+    // v1.9.2: recusou o toque que segurou o botão de habilidade no celular —
+    // desfaz o joystick pendente (sem bomba alcançável, recarregando etc.).
+    if (Aim.touch && Aim.touch.grab && !isLocalAiming()) resetTouchAim();
     if (msg && msg.msg) toast(msg.msg, 2200);
   }
 

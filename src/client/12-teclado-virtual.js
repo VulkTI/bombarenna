@@ -75,7 +75,7 @@
       }
       ta.remove();
     }
-    if (ok) toast('Link copiado! Mande para os amigos 🎉', 2400);
+    if (ok) toast('Link copiado! Mande para os amigos.', 2400);
     else toast('Copie o link: ' + url, 7000);
   }
 

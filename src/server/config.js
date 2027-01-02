@@ -1,20 +1,47 @@
 'use strict';
 
 const { rules: RULES, maps: MAP_REGISTRY } = require('../../shared');
+const { checkMaps } = require('./map-contract.js');
 const APP_VERSION = require('../../package.json').version;
 
+// Contrato de mapas: o servidor não sobe com mapa fora do padrão (Mapa, Tema,
+// Thumb/arte, Evento(s) únicos e Trilha sonora). `npm run check:maps` mostra
+// os mesmos erros na linha de comando.
+const MAP_CONTRACT_CHECK = checkMaps(MAP_REGISTRY);
+if (!MAP_CONTRACT_CHECK.ok) {
+  throw new Error('Contrato de mapas violado:\n - ' + MAP_CONTRACT_CHECK.errors.join('\n - '));
+}
 
-// A partir da V1.8.0 nenhum mapa fica bloqueado: Campos Gramados foi liberado
-// para todos os jogadores (o bloqueio por ambiente do Render, da V1.7, foi
-// removido). `lockedMapIds` continua no /healthz e no /api/maps (vazio) para
-// compatibilidade, e o servidor ainda respeita a lista caso volte a ter algum.
+
+// A partir da V1.8.0 nenhum mapa fica bloqueado no servidor: Campos Gramados
+// foi liberado para todos os jogadores. `lockedMapIds`/`lockedCharIds` seguem
+// no /healthz e no /api/maps (vazios) para compatibilidade e para o bloqueio
+// de conteúdo futuro (mapas/personagens "Em breve").
+// O servidor do Render é detectado pelas envs automáticas da plataforma
+// (mesmo critério da V1.7) e exposto como `renderHost` no /healthz: o cliente
+// usa esse aviso para bloquear/ofuscar os modais de seleção de mapas e
+// personagens (prévia "Em breve" para gerar hype), sem travar o jogo.
+// HOTFIX: mapas e personagens ficam liberados também no servidor (Render).
+// `renderHost` segue existindo no /healthz por compatibilidade, sempre false.
+const REAL_RENDER_SERVER = false;
 const LOCKED_MAP_IDS = [];
+const LOCKED_CHAR_IDS = [];
 function isMapLocked(id) {
   return LOCKED_MAP_IDS.includes(id);
+}
+function isCharLocked(id) {
+  return LOCKED_CHAR_IDS.includes(id);
 }
 function allowedMapId(id) {
   const clean = MAP_REGISTRY.cleanMapId(id);
   return isMapLocked(clean) ? MAP_REGISTRY.DEFAULT_MAP_ID : clean;
+}
+// Mapa guardado em room.settings: '' (ou null) significa "nenhum mapa
+// escolhido" — a sala nasce assim e o anfitrião escolhe antes de jogar.
+// Ausente/undefined/inválido continua caindo no mapa padrão (compatibilidade).
+function roomMapId(id) {
+  if (id === '' || id === null) return '';
+  return allowedMapId(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -145,9 +172,13 @@ function setFuseMs(v) {
 }
 
 module.exports = {
+  REAL_RENDER_SERVER,
   LOCKED_MAP_IDS,
+  LOCKED_CHAR_IDS,
   isMapLocked,
+  isCharLocked,
   allowedMapId,
+  roomMapId,
   PORT,
   COLS,
   ROWS,

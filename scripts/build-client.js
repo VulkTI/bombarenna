@@ -61,8 +61,8 @@ function generateCharacterTablesSource() {
     const def = manifest.CHARACTERS[id];
     const row = [
       'id: ' + sq(def.id), 'name: ' + sq(def.name), 'icon: ' + sq(def.icon), 'art: ' + sq(def.art),
+      'backgrounds: ' + inlineObj(manifest.BACKGROUND_SLOTS.map((slot) => [slot, sq(def.backgrounds[slot])])),
     ];
-    if (def.canvasArt != null) row.push('canvasArt: ' + sq(def.canvasArt));
     row.push(
       'ability: ' + sq(def.ability.id),
       'abilityKind: ' + sq(manifest.abilityKindOf(def)),
@@ -79,28 +79,22 @@ function generateCharacterTablesSource() {
     out.push('    },');
   }
   out.push('  };');
-  out.push('  // Sprites direcionais próprios (código do jogo: 1=cima, 2=baixo,');
-  out.push('  // 3=esquerda, 4=direita). Personagens com reuse.dirs = single-sprite não');
-  out.push('  // entram aqui: usam canvasArt || art nas 4 direções.');
+  out.push('  // Sprites direcionais próprios de TODOS os personagens (código do jogo:');
+  out.push('  // 1=cima, 2=baixo, 3=esquerda, 4=direita), gerados do manifesto.');
   out.push('  const CHAR_DIR_ARTS = {');
   for (const id of ids) {
     const def = manifest.CHARACTERS[id];
-    const dirs = def.dirArts || {};
-    const vals = manifest.ART_DIRECTIONS.map((d) => dirs[d]);
-    const distinct = new Set(vals).size > 1;
-    if (!distinct) continue;
+    const dirs = def.dirArts;
     const entries = DIR_CODES.map(([code, key]) => [String(code), sq(dirs[key])]);
     out.push('    ' + id + ': ' + inlineObj(entries) + ',');
   }
   out.push('  };');
-  out.push('  // Bomba e explosão próprias (bomb.kind = custom): arte, spritesheet e');
-  out.push('  // geometria declaradas no manifesto; personagens com bomba padrão ficam');
-  out.push('  // de fora e usam o desenho padrão do canvas.');
+  out.push('  // Bomba e explosão próprias de TODOS os personagens: arte, spritesheet');
+  out.push('  // e geometria declaradas no manifesto.');
   out.push('  const CHAR_BOMB_FX = {');
   for (const id of ids) {
     const def = manifest.CHARACTERS[id];
     const b = def.bomb;
-    if (!b || b.kind !== 'custom') continue;
     const entries = [
       ['art', sq(b.art)], ['blastSheet', sq(b.blastSheet)],
       ['frames', String(b.frames)], ['frameSize', String(b.frameSize)],
@@ -135,6 +129,7 @@ function generateCharacterTablesSource() {
   out.push("  const botIconUrl = (lv, ch = 'robo') => botLevelInfo(lv).icons[botCharKey(ch)];");
   out.push('  const charInfo = (id) => CHARS[id] || CHARS[CHAR_ORDER[0]];');
   out.push('  const charArtUrl = (id) => charInfo(id).art;');
+  out.push("  const charBgUrl = (id, slot) => { const b = charInfo(id).backgrounds; return (b && b[slot]) || ''; };");
   out.push('  const charBombFx = (ch) => CHAR_BOMB_FX[charInfo(ch).id] || null;');
   out.push("  const isThrowChar = (ch) => charInfo(ch).abilityKind === 'throw';");
   out.push("  const isFreezeChar = (ch) => charInfo(ch).abilityKind === 'freeze';");

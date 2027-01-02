@@ -15,7 +15,7 @@ const {
   dirDelta, isSupercharged, speedPxPerMs, traceBot, updateTemporaryBuffs,
 } = require('./util.js');
 const { collectPowerup, stopPlayer } = require('./movement.js');
-const { bombAt, nearestCell } = require('./bombs.js');
+const { bombAt, solidBombAt, nearestCell } = require('./bombs.js');
 const registry = require('./characters/registry.js');
 // Garante que os handlers de todos os personagens do manifesto estão registrados.
 require('./characters/abilities/index.js');
@@ -53,6 +53,7 @@ const abilityApi = {
   isSupercharged,
   dirDelta,
   bombAt,
+  solidBombAt,
   collectPowerup,
   speedPxPerMs,
   nearestCell,

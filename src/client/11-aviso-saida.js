@@ -64,22 +64,22 @@
     const msg = $('leaveMsg');
     const ok = $('btnLeaveConfirm');
     if (spect) {
-      if (ico) ico.textContent = '👁';
+      if (ico) ico.innerHTML = uiIcon('eye');
       if (title) title.textContent = 'Sair da transmissão?';
       if (msg) msg.textContent = `Você está assistindo à sala ${code}. Se sair agora, a transmissão é encerrada.`;
       if (ok) ok.textContent = 'Sair da transmissão';
     } else if (inGame && onlyBotsLeftInMatch()) {
-      if (ico) ico.textContent = '🏠';
+      if (ico) ico.innerHTML = uiIcon('refresh');
       if (title) title.textContent = 'Voltar ao lobby?';
       if (msg) msg.textContent = `A partida da sala ${code} só tem você e bots. Ao sair da partida, você volta ao lobby da sala com os bots — a sala continua aberta.`;
       if (ok) ok.textContent = 'Voltar ao lobby';
     } else if (inGame) {
-      if (ico) ico.textContent = '💥';
+      if (ico) ico.innerHTML = uiIcon('bomb');
       if (title) title.textContent = 'Sair da partida?';
       if (msg) msg.textContent = `Você está no meio da partida da sala ${code}. Se sair agora, perde seus pontos e sua vaga — não dá para voltar para esta partida.`;
       if (ok) ok.textContent = 'Sair da partida';
     } else {
-      if (ico) ico.textContent = '🚪';
+      if (ico) ico.innerHTML = uiIcon('door');
       if (title) title.textContent = 'Sair da sala?';
       if (msg) {
         msg.textContent =

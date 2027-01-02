@@ -63,6 +63,8 @@
     const lv = BOT_LEVELS[level] ? level : 'medium';
     const slot = BotPick.slot;
     const botId = BotPick.botId;
+    soundUnlock();
+    Sound.selBot(lv);
     closeBotModal();
     if (botId) {
       sendMsg({ t: 'setBotLevel', id: botId, difficulty: lv });

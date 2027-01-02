@@ -1,0 +1,98 @@
+﻿<!doctype html><meta charset="utf-8"><title>Revenante — fundos de personagem</title><!-- --><style>
+*{box-sizing:border-box}
+body{margin:0;background:#12151c;color:#cfd6e4;font:12px 'Segoe UI',sans-serif;padding:14px}
+h3{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8fa0bd;margin:14px 0 8px}
+.row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px}
+.lbl{font-size:11px;color:#9aa8c0;margin-top:6px;text-align:center}
+.raw{background-size:100% 100%;background-repeat:no-repeat;border-radius:8px;border:1px solid #2a3242}
+/* card seleção simulado */
+.selwrap{display:flex;gap:16px;align-items:flex-start}
+.card{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center;border:1px solid #333d52;box-shadow:0 6px 22px rgba(0,0,0,.5)}
+.sel{width:256px;height:320px}
+.sel .av{position:absolute;left:50%;top:15px;width:86px;height:86px;margin-left:-43px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#3d4c6c,#141b2c 70%);border:2px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.sel .av img{width:74px;height:74px;transform:translateY(4px)}
+.sel .nm{position:absolute;left:0;right:0;top:112px;text-align:center;font:700 17px 'Segoe UI';color:#fff;letter-spacing:.06em}
+.sel .rl{position:absolute;left:0;right:0;top:136px;text-align:center;font:600 10px 'Segoe UI';color:#ff7a6b;letter-spacing:.14em;text-transform:uppercase}
+.sel .ds{position:absolute;left:24px;right:24px;top:158px;text-align:center;font:11px/1.45 'Segoe UI';color:#c3ccdd}
+.sel .chk{position:absolute;right:7px;top:7px;width:20px;height:20px;border-radius:50%;background:#ff3a44;border:2px solid #fff;color:#fff;font:700 12px/16px 'Segoe UI';text-align:center}
+.sel .lock{position:absolute;left:0;right:0;bottom:10px;text-align:center;font:600 10px 'Segoe UI';color:#9fb0cc;letter-spacing:.1em}
+/* lobby simulado */
+.lob{width:384px;height:166px;background-position:center;background-size:cover}
+.lob .av{position:absolute;left:14px;top:49px;width:68px;height:68px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#3d4c6c,#141b2c 70%);border:2px solid rgba(255,255,255,.26);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.lob .av img{width:58px;height:58px;transform:translateY(3px)}
+.lob .hd{position:absolute;left:92px;top:34px;font:700 15px 'Segoe UI';color:#fff;letter-spacing:.04em}
+.lob .sub{position:absolute;left:92px;top:58px;font:11px 'Segoe UI';color:#c3ccdd;width:186px;line-height:1.5}
+.lob .btn{position:absolute;left:286px;top:66px;width:84px;height:32px;border-radius:10px;background:linear-gradient(180deg,#ff4750,#b31424);border:1px solid #ff9a8c;color:#fff;font:700 11px/30px 'Segoe UI';text-align:center;letter-spacing:.04em;box-shadow:0 3px 10px rgba(0,0,0,.45)}
+.lob .hd2{position:absolute;left:22px;top:124px;font:600 9px 'Segoe UI';color:#9fb0cc;letter-spacing:.12em;text-transform:uppercase}
+/* jogador simulado */
+.jog{width:512px;height:80px;background-size:cover;background-position:center}
+.jog .bar{position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,#ff5a4a,#ff2436)}
+.jog .av{position:absolute;left:14px;top:22px;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#3d4c6c,#141b2c 70%);border:2px solid rgba(255,255,255,.28);overflow:hidden}
+.jog .av img{width:34px;height:34px;transform:translate(0px,2px)}
+.jog .nm{position:absolute;left:62px;top:22px;font:700 13px 'Segoe UI';color:#fff}
+.jog .tag{position:absolute;left:62px;top:42px;font:10px 'Segoe UI';color:#a8b6cd}
+.jog .crown{position:absolute;left:170px;top:20px;font:14px 'Segoe UI';color:#ffd24a}
+.jog .drag{position:absolute;left:476px;top:26px;width:26px;height:28px;display:grid;grid-template-columns:repeat(2,4px);gap:4px 6px;justify-content:center;align-content:center}
+.jog .drag i{width:4px;height:4px;border-radius:50%;background:#b8c4d8;opacity:.8}
+/* capas recortadas */
+.cover{border-radius:10px;border:1px solid #2e384b;background-repeat:no-repeat;background-position:center;background-size:cover}
+</style>
+
+<h3>A · Fundos crus (proporção nativa)</h3>
+<div class="row">
+  <div><div class="raw" style="width:320px;height:400px;background-image:url('../../../public/chars/bg/revenante-selecao.svg')"></div><div class="lbl">seleção 320×400</div></div>
+  <div>
+    <div class="raw" style="width:480px;height:208px;background-image:url('../../../public/chars/bg/revenante-lobby.svg')"></div><div class="lbl">lobby 480×208</div>
+    <div style="height:12px"></div>
+    <div class="raw" style="width:640px;height:100px;background-image:url('../../../public/chars/bg/revenante-jogador.svg')"></div><div class="lbl">jogador 640×100</div>
+  </div>
+</div>
+
+<h3>B · Simulação de UI sobre o fundo</h3>
+<div class="row">
+  <div class="selwrap">
+    <div class="card sel" style="background-image:url('../../../public/chars/bg/revenante-selecao.svg')">
+      <div class="av"><img src="../../../public/chars/revenante.svg"></div>
+      <div class="nm">REVENANTE</div>
+      <div class="rl">Assalto · Equilibrado</div>
+      <div class="ds">Soldado de armadura negra com viseira vermelha e blaster de plasma ciano.</div>
+      <div class="chk">✓</div>
+      <div class="lock">SELECIONADO</div>
+    </div>
+  </div>
+  <div class="selwrap">
+    <div>
+      <div class="card lob" style="background-image:url('../../../public/chars/bg/revenante-lobby.svg')">
+        <div class="av"><img src="../../../public/chars/revenante.svg"></div>
+        <div class="hd">Seu personagem</div>
+        <div class="sub">Revenante — assalto blindado com blaster de plasma.</div>
+        <div class="btn">Trocar</div>
+        <div class="hd2">Revenante</div>
+      </div>
+      <div style="height:12px"></div>
+      <div class="card jog" style="background-image:url('../../../public/chars/bg/revenante-jogador.svg')">
+        <div class="bar"></div>
+        <div class="av"><img src="../../../public/chars/revenante.svg"></div>
+        <div class="nm">Revenante</div>
+        <div class="tag">Anfitrião · Pronto</div>
+        <div class="crown">♛</div>
+        <div class="drag"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="lbl" style="text-align:left;margin-left:4px">lobby (384×166) e jogador (512×80) com UI simulada</div>
+    </div>
+  </div>
+</div>
+
+<h3>C · Recortes com background-size: cover (telas estreitas / largas)</h3>
+<div class="row">
+  <div><div class="cover" style="width:300px;height:300px;background-image:url('../../../public/chars/bg/revenante-selecao.svg')"></div><div class="lbl">seleção 300×300</div></div>
+  <div><div class="cover" style="width:360px;height:300px;background-image:url('../../../public/chars/bg/revenante-selecao.svg')"></div><div class="lbl">seleção 360×300</div></div>
+  <div><div class="cover" style="width:320px;height:208px;background-image:url('../../../public/chars/bg/revenante-lobby.svg')"></div><div class="lbl">lobby 320×208</div></div>
+  <div><div class="cover" style="width:620px;height:208px;background-image:url('../../../public/chars/bg/revenante-lobby.svg')"></div><div class="lbl">lobby 620×208</div></div>
+</div>
+<div class="row">
+  <div><div class="cover" style="width:400px;height:100px;background-image:url('../../../public/chars/bg/revenante-jogador.svg')"></div><div class="lbl">jogador 400×100</div></div>
+  <div><div class="cover" style="width:540px;height:100px;background-image:url('../../../public/chars/bg/revenante-jogador.svg')"></div><div class="lbl">jogador 540×100</div></div>
+  <div><div class="cover" style="width:640px;height:160px;background-image:url('../../../public/chars/bg/revenante-jogador.svg')"></div><div class="lbl">jogador 640×160</div></div>
+</div>
+

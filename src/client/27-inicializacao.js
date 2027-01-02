@@ -10,11 +10,8 @@
     AudioState.load();
     updateSoundBtn();
     Sound.init();
-    preloadBotArt();
-    preloadCharArt();
-    preloadNukeArt();
-    preloadCharFx();
     updateNameChip();
+    initMenuUi();
     initBombUi();
     initAbilityUi();
     fsSetup();
@@ -36,6 +33,20 @@
 
     // desbloqueia áudio no primeiro gesto
     window.addEventListener('pointerdown', soundUnlock, { passive: true });
+    // Ação indisponível: tocar num botão/card desabilitado (mapa/personagem
+    // bloqueado, iniciar sem mapa, etc.) devolve o som genérico de indisponível.
+    document.addEventListener('pointerdown', (e) => {
+      const sel = 'button:disabled, [aria-disabled="true"]';
+      const t = e.target;
+      let dis = t && t.closest ? t.closest(sel) : null;
+      if (!dis && typeof document.elementFromPoint === 'function') {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        dis = el && el.closest ? el.closest(sel) : null;
+      }
+      if (!dis) return;
+      soundUnlock();
+      Sound.selUnavailable();
+    }, true);
 
     // topo: nome, som, ajuda
     $('btnName').addEventListener('click', () => openNameModal(false));
@@ -49,6 +60,15 @@
     $('btnNameCancel').addEventListener('click', closeNameModal);
     $('nameModal').addEventListener('click', (e) => {
       if (e.target === $('nameModal')) closeNameModal();
+    });
+    $('btnProfilePic').addEventListener('click', openAvatarModal);
+    $('btnAvatarClose').addEventListener('click', () => closeAvatarModal());
+    $('avatarModal').addEventListener('click', (e) => {
+      if (e.target === $('avatarModal')) closeAvatarModal();
+    });
+    $('avatarPics').addEventListener('click', (e) => {
+      const opt = e.target.closest && e.target.closest('[data-profile-pic]');
+      if (opt) selectProfilePicture(opt.getAttribute('data-profile-pic'));
     });
     $('btnSound').addEventListener('click', () => {
       S.soundOn = !S.soundOn;
@@ -70,11 +90,11 @@
     if (audioRows) {
       audioRows.addEventListener('input', (e) => {
         const slider = e.target.closest && e.target.closest('[data-audio-slider]');
-        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value);
+        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value, false);
       });
       audioRows.addEventListener('change', (e) => {
         const slider = e.target.closest && e.target.closest('[data-audio-slider]');
-        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value);
+        if (slider) setAudioChannel(slider.getAttribute('data-audio-slider'), slider.value, true);
       });
       audioRows.addEventListener('click', (e) => {
         const mute = e.target.closest && e.target.closest('[data-audio-mute]');
@@ -86,53 +106,113 @@
     $('helpModal').addEventListener('click', (e) => {
       if (e.target === $('helpModal')) closeHelp();
     });
-    const btnUpdateLogAll = $('btnUpdateLogAll');
-    if (btnUpdateLogAll) btnUpdateLogAll.addEventListener('click', () => toggleUpdateLogHistory());
-    const updateLogVersions = $('updateLogVersions');
-    if (updateLogVersions) updateLogVersions.addEventListener('toggle', syncUpdateLogExpandAll, true);
-    const btnUpdateLogToggleAll = $('btnUpdateLogToggleAll');
-    if (btnUpdateLogToggleAll) {
-      btnUpdateLogToggleAll.addEventListener('click', () => {
-        renderUpdateLogHistory();
-        if (!updateLogVersions) return;
-        const items = Array.from(updateLogVersions.querySelectorAll('details.update-log-version'));
-        const allOpen = items.length > 0 && items.every((d) => d.open);
-        items.forEach((d) => {
-          d.open = !allOpen;
-        });
-        syncUpdateLogExpandAll();
+    initHelpGuide();
+    initUpdatesUi();
+
+    // v2: menu compacto "⋯" da topbar no celular deitado (tela cheia + ajuda).
+    // A engrenagem continua sendo o único ponto de áudio e o "Sair" fica sempre
+    // visível; tela cheia e ajuda entram neste popover para o cluster caber no
+    // canto superior esquerdo sem roubar altura da arena.
+    const closeGameMenu = () => {
+      const pop = $('gameMenuPop');
+      const btn = $('btnGameMenu');
+      if (pop) pop.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    };
+    if ($('btnGameMenu')) {
+      $('btnGameMenu').addEventListener('click', (e) => {
+        e.stopPropagation();
+        soundUnlock();
+        const pop = $('gameMenuPop');
+        if (!pop) return;
+        const open = pop.classList.contains('hidden');
+        pop.classList.toggle('hidden', !open);
+        $('btnGameMenu').setAttribute('aria-expanded', open ? 'true' : 'false');
       });
     }
+    if ($('btnGameFs')) {
+      $('btnGameFs').addEventListener('click', () => {
+        closeGameMenu();
+        if ($('btnFullscreen')) $('btnFullscreen').click();
+      });
+    }
+    if ($('btnGameHelp')) {
+      $('btnGameHelp').addEventListener('click', () => {
+        closeGameMenu();
+        if ($('btnHelp')) $('btnHelp').click();
+      });
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const pop = $('gameMenuPop');
+      if (!pop || pop.classList.contains('hidden')) return;
+      const t = e.target;
+      if (t && t.closest && (t.closest('#gameMenuPop') || t.closest('#btnGameMenu'))) return;
+      closeGameMenu();
+    });
+    window.addEventListener('resize', closeGameMenu);
+    window.addEventListener('orientationchange', closeGameMenu);
 
     // modal da sala: criar (só visibilidade) no menu e configurações no lobby
     $('roomCfgVis').addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('[data-cfg-vis]');
       if (!btn) return;
-      S.roomCfg.visibility = readSettings({ visibility: btn.getAttribute('data-cfg-vis') }).visibility;
+      soundUnlock();
+      const prev = S.roomCfg.visibility;
+      const vis = readSettings({ visibility: btn.getAttribute('data-cfg-vis') }).visibility;
+      S.roomCfg.visibility = vis;
+      if (prev !== vis) Sound.selRoom();
       renderRoomCfgModal();
     });
     $('cfgAllowSpectators').addEventListener('change', (e) => {
       S.roomCfg.allowSpectators = !!e.target.checked;
+      soundUnlock();
+      Sound.selToggle(e.target.checked);
     });
     $('cfgAllowJoin').addEventListener('change', (e) => {
       S.roomCfg.allowJoin = !!e.target.checked;
+      soundUnlock();
+      Sound.selToggle(e.target.checked);
     });
-    $('roomCfgMap').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-cfg-map]');
-      if (!btn) return;
-      const mapId = cleanMapId(btn.getAttribute('data-cfg-map'));
-      if (isMapLocked(mapId)) {
-        toast(`${mapInfo(mapId).name} chegará em breve.`, 2400);
+    $('btnMapPickClose').addEventListener('click', () => closeMapPickModal());
+    if ($('btnMapPickConfirm')) $('btnMapPickConfirm').addEventListener('click', confirmMapPick);
+    $('mapPickModal').addEventListener('click', (e) => {
+      if (e.target === $('mapPickModal')) closeMapPickModal();
+    });
+    // Segurar o card do mapa (~600ms) ativa/desativa o modo difícil: o fogo
+    // se espalha durante o hold; soltar antes cancela.
+    const mapPickGridEl = $('mapPickGrid');
+    mapPickGridEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const opt = e.target.closest && e.target.closest('[data-map-pick]');
+      if (!opt || opt.disabled) {
+        suppressMapClick = false;
         return;
       }
-      S.roomCfg.mapId = allowedMapId(mapId);
-      renderRoomCfgModal();
+      suppressMapClick = false;
+      beginMapHardHold(opt);
     });
-    $('roomCfgDiff').addEventListener('click', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-cfg-diff]');
-      if (!btn || !S.roomCfg || !S.roomCfg.open) return;
-      S.roomCfg.difficulty = cleanDifficulty(btn.getAttribute('data-cfg-diff'));
-      renderRoomCfgModal();
+    const cancelMapHoldIfReleased = () => {
+      if (mapHardHold) stopMapHardHold(true);
+    };
+    mapPickGridEl.addEventListener('pointerup', cancelMapHoldIfReleased);
+    mapPickGridEl.addEventListener('pointercancel', cancelMapHoldIfReleased);
+    mapPickGridEl.addEventListener('pointerleave', cancelMapHoldIfReleased);
+    mapPickGridEl.addEventListener('pointermove', (e) => {
+      if (!mapHardHold) return;
+      const opt = e.target.closest && e.target.closest('[data-map-pick]');
+      if (opt !== mapHardHold.card) stopMapHardHold(true);
+    });
+    mapPickGridEl.addEventListener('contextmenu', (e) => {
+      if (mapPickStandalone) e.preventDefault();
+    });
+    mapPickGridEl.addEventListener('click', (e) => {
+      if (suppressMapClick) {
+        suppressMapClick = false;
+        return;
+      }
+      const opt = e.target.closest && e.target.closest('[data-map-pick]');
+      if (!opt || opt.disabled) return;
+      pickMap(opt.getAttribute('data-map-pick'));
     });
     const timeSliderEl = $('roomCfgTime');
     const timeSliderBox = $('roomCfgTimeSlider');
@@ -162,7 +242,7 @@
     timeSliderEl.addEventListener('input', onTimeSlide);
     timeSliderEl.addEventListener('change', onTimeSlide);
     // clicar num marco (1:30 … 3:00) pula direto para aquele tempo; o
-    // tick.ogg toca dentro de setRoomCfgTime quando o tempo muda de verdade.
+    // sel_tempo.ogg toca dentro de setRoomCfgTime quando o tempo muda de verdade.
     $('roomCfgTimeTicks').addEventListener('click', (e) => {
       const tick = e.target.closest && e.target.closest('[data-cfg-time-tick]');
       if (!tick || !S.roomCfg.open) return;
@@ -193,6 +273,36 @@
       setMenuMsg('');
       window.scrollTo(0, 0);
     });
+    // v2.0: rail lateral do menu — Início, Salas, Configurações e Ajuda
+    // (o indicador "Em breve" é estático; Configurações/Ajuda abrem os modais
+    // já existentes, os mesmos dos botões da topbar).
+    $('navHome').addEventListener('click', () => {
+      soundUnlock();
+      closeJoinPanel();
+      setMenuMsg('');
+      syncMenuNav();
+      window.scrollTo(0, 0);
+      const home = $('menuHome');
+      if (home) home.scrollTop = 0;
+    });
+    $('navRooms').addEventListener('click', () => {
+      soundUnlock();
+      openJoinPanel();
+      syncMenuNav();
+      window.scrollTo(0, 0);
+    });
+    $('navSettings').addEventListener('click', () => {
+      soundUnlock();
+      openAudioModal();
+    });
+    $('navHelp').addEventListener('click', () => {
+      openHelp();
+    });
+    // Card de novidades: abre o modal com o histórico completo de atualizações.
+    $('btnMenuNews').addEventListener('click', () => {
+      soundUnlock();
+      openUpdatesModal();
+    });
     $('formJoin').addEventListener('submit', (e) => {
       e.preventDefault();
       submitJoin();
@@ -205,6 +315,30 @@
       soundUnlock();
       fetchRooms(true);
     });
+    const joinTabs = $('joinTabs');
+    if (joinTabs) {
+      joinTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest && e.target.closest('[data-rooms-tab]');
+        if (!btn || btn.hidden) return;
+        soundUnlock();
+        selectRoomsTab(btn.getAttribute('data-rooms-tab'));
+      });
+      joinTabs.addEventListener('keydown', (e) => {
+        const btns = Array.from(joinTabs.querySelectorAll('[data-rooms-tab]:not([hidden])'));
+        const idx = btns.indexOf(document.activeElement);
+        if (idx < 0) return;
+        let next = -1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % btns.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + btns.length) % btns.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = btns.length - 1;
+        if (next < 0) return;
+        e.preventDefault();
+        const target = btns[next];
+        target.focus();
+        selectRoomsTab(target.getAttribute('data-rooms-tab'));
+      });
+    }
     $('joinPanel').addEventListener('click', (e) => {
       const enter = e.target.closest && e.target.closest('[data-enter]');
       if (enter) {
@@ -255,13 +389,24 @@
 
     // lobby
     $('btnCopyLink').addEventListener('click', copyInvite);
+    // personagem: o cartão-resumo no lobby abre o modal de seleção
+    // (#charPickModal); escolher um personagem aplica e fecha o modal.
     $('charPicker').addEventListener('click', (e) => {
-      const opt = e.target.closest && e.target.closest('[data-char]');
-      if (!opt) return;
+      const btn = e.target.closest && e.target.closest('[data-open-char-pick]');
+      if (!btn) return;
       soundUnlock();
-      Sound.charSelect();
-      selectChar(opt.getAttribute('data-char'));
+      openCharPickModal();
     });
+    $('btnCharPickClose').addEventListener('click', closeCharPickModal);
+    $('charPickModal').addEventListener('click', (e) => {
+      if (e.target === $('charPickModal')) closeCharPickModal();
+    });
+    $('charPickGrid').addEventListener('click', (e) => {
+      const opt = e.target.closest && e.target.closest('[data-char-pick]');
+      if (!opt || opt.disabled) return;
+      selectCharPickDraft(opt.getAttribute('data-char-pick'));
+    });
+    $('btnCharPickConfirm').addEventListener('click', confirmCharPick);
     // troca de vaga: aceitar/recusar o pedido recebido de outro jogador
     // (v1.5.1: notificação flutuante no canto superior direito, sem modal)
     $('btnSwapAccept').addEventListener('click', () => {
@@ -334,6 +479,12 @@
       const btn = e.target.closest && e.target.closest('[data-open-settings]');
       if (!btn) return;
       soundUnlock();
+      // Mapa no lobby (card do mapa ou "Escolher mapa") abre o seletor
+      // autônomo direto, sem passar pelas configurações da sala.
+      if (btn.hasAttribute('data-open-map-pick')) {
+        openMapPickModal();
+        return;
+      }
       openEditRoomModal();
     });
 
@@ -513,7 +664,7 @@
       if (!document.body.classList.contains('touch')) return;
       if (e.touches && e.touches.length > 1) return;
       const t = e.target;
-      const scrollable = t && t.closest && t.closest('.modal, #screen-lobby, .room-list, .join-layout, .help-grid');
+      const scrollable = t && t.closest && t.closest('.modal, #screen-lobby, .room-list, .join-layout, #menuHome, .join-panel, .invite-mode-wrap');
       if (scrollable) return;
       if (S.screen === 'game' || S.screen === 'menu') e.preventDefault();
     }, { passive: false });
@@ -528,18 +679,38 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => {
         if (!h) return;
+        let flagsChanged = false;
+        // HOTFIX: mapas e personagens liberados no servidor — ignora o
+        // `renderHost` do /healthz para nunca bloquear os modais.
+        if (S.renderHost) {
+          S.renderHost = false;
+          flagsChanged = true;
+        }
+        if (Array.isArray(h.lockedCharIds)) {
+          const nextChars = {};
+          for (const id of h.lockedCharIds) if (CHARS[id]) nextChars[id] = true;
+          S.lockedChars = nextChars;
+          flagsChanged = true;
+        }
         if (Array.isArray(h.lockedMapIds)) {
           const next = {};
           for (const id of h.lockedMapIds) next[cleanMapId(id)] = true;
           S.lockedMaps = next;
+          flagsChanged = true;
+        }
+        if (flagsChanged) {
           if (S.roomCfg && S.roomCfg.open) {
-            if (isMapLocked(S.roomCfg.mapId)) S.roomCfg.mapId = DEFAULT_MAP_ID;
+            if (S.roomCfg.mapId && isMapLocked(S.roomCfg.mapId)) S.roomCfg.mapId = DEFAULT_MAP_ID;
             renderRoomCfgModal();
           }
-          if (S.room && S.room.settings && isMapLocked(S.room.settings.mapId)) {
+          if ($('mapPickModal') && !$('mapPickModal').classList.contains('hidden')) renderMapPickModal();
+          if (S.room && S.room.settings && S.room.settings.mapId && isMapLocked(S.room.settings.mapId)) {
             S.room.settings.mapId = DEFAULT_MAP_ID;
-            if (S.screen === 'lobby') renderLobby();
           }
+          if (S.room && S.room.settings) S.room.settings = readSettings(S.room.settings);
+          if ($('charPickModal') && !$('charPickModal').classList.contains('hidden')) renderCharPickModal();
+          S.lobbySig = '';
+          if (S.screen === 'lobby' && S.room && S.you) renderLobby();
         }
         if (!h.version) return;
         const tag = $('versionTag');

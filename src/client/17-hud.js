@@ -2,8 +2,8 @@
   // HUD da partida
   // =========================================================================
   // v1.5: card do jogador no HUD — ícone do personagem, nome com a coroa do
-  // anfitrião ao lado, vitórias (pontinhos e placar) e estado vivo/eliminado.
-  // Sem indicadores de power-up e sem configurações da sala durante a partida.
+  // anfitrião ao lado, placar (N/target) e o estado excepcional (eliminado ou
+  // aguardando). Sem indicadores de power-up e sem configurações da sala.
   function chipHtml(p, opts) {
     const you = S.you;
     const me = you && p.id === you.id;
@@ -16,26 +16,24 @@
     if (p.bot && p.botLevel) cls.push('bot-' + p.botLevel);
     const target = opts.target || TARGET;
     const ci = charInfo(p.char);
-    const pips = Array.from({ length: target }, (_, i) => `<i class="${i < p.score ? 'on' : ''}"></i>`).join('');
+    // v2 (HUD sem redundância): "Vivo" é o estado padrão e não aparece mais —
+    // o card só mostra a exceção (Eliminado/Aguardando). O placar fica só no
+    // texto "N/target" (os pontinhos repetiam a mesma informação).
     let status = '';
     let bolt = '';
     if (opts.playing) {
       if (!p.inRound) {
         status = '<span class="chip-status wait"><i class="chip-dot" aria-hidden="true"></i>Aguardando</span>';
-      } else if (p.alive) {
-        status = '<span class="chip-status alive"><i class="chip-dot" aria-hidden="true"></i>Vivo</span>';
-      } else {
+      } else if (!p.alive) {
         status = '<span class="chip-status dead"><i class="chip-dot" aria-hidden="true"></i>Eliminado</span>';
       }
-      // v1.9: Robô vivo mostra o CD do raio (12 s): contagem regressiva
-      // enquanto está bloqueado e ⚡ quando já pode absorver outro raio.
+      // v1.9/v2: Robô mostra o CD do raio só durante a recarga (Raio Ns); o
+      // "pronto" permanente em todo card era ruído.
       if (p.inRound && p.alive && ci.id === 'robo') {
         const boltCd = Math.max(0, Number(p.boltCdLeft) || 0);
         if (boltCd > 0) {
           const sec = Math.ceil(boltCd / 1000);
-          bolt = `<span class="chip-bolt cooling" title="CD do raio: ${sec} s (na casa alvo você morre)">⚡ ${sec}s</span>`;
-        } else {
-          bolt = '<span class="chip-bolt ready" title="Raio liberado: fora do CD (pode absorver o próximo raio na casa alvo)">⚡ pronto</span>';
+          bolt = `<span class="chip-bolt cooling" title="CD do raio: ${sec} s (na casa alvo você morre)">Raio ${sec}s</span>`;
         }
       }
     }
@@ -51,7 +49,6 @@
           <span class="chip-name">${esc(p.name)}</span>
           ${p.id === hostId ? `<span class="chip-crown" title="Anfitrião" aria-label="Anfitrião">${CROWN_SVG}</span>` : ''}
           ${p.conn === false ? '<span class="chip-off" title="Desconectado">off</span>' : ''}
-          <span class="pips" aria-label="${p.score} de ${target} vitórias">${pips}</span>
         </span>
         <span class="chip-sub">
           <span class="chip-score" title="${p.score} de ${target} vitórias">${p.score}/${target}</span>

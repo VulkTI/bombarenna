@@ -16,11 +16,11 @@
       return;
     }
     panel.innerHTML =
-      `<div class="req-head">🔔 Pedidos para <b>${esc(room.code)}</b></div>` +
+      `<div class="req-head">Pedidos para <b>${esc(room.code)}</b></div>` +
       reqs
         .map(
           (r) => `<div class="req-item" data-req="${esc(r.id)}">
-        <span class="req-ico" aria-hidden="true">${r.as === 'spectator' ? '👁' : '👤'}</span>
+        <span class="req-ico" aria-hidden="true">${r.as === 'spectator' ? uiIcon('eye') : uiIcon('user')}</span>
         <div class="req-info">
           <b>${esc(r.name)}</b>
           <small>${r.as === 'spectator' ? 'quer assistir à partida' : 'quer entrar na sala'}</small>

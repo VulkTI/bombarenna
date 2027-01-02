@@ -1,0 +1,109 @@
+<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Revenante (cima) — de costas, mochila de energia ciano e blaster erguido apontando para cima">
+  <defs>
+    
+    <linearGradient id="rvc2-armor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#43516e"/><stop offset="0.52" stop-color="#253046"/><stop offset="1" stop-color="#111724"/></linearGradient>
+    <linearGradient id="rvc2-armor2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#323d55"/><stop offset="0.55" stop-color="#1c2436"/><stop offset="1" stop-color="#0c111b"/></linearGradient>
+    <linearGradient id="rvc2-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dbe4f3"/><stop offset="0.5" stop-color="#8a9bb7"/><stop offset="1" stop-color="#44546f"/></linearGradient>
+    <linearGradient id="rvc2-steeld" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7688a5"/><stop offset="0.52" stop-color="#404e69"/><stop offset="1" stop-color="#1b2434"/></linearGradient>
+    <linearGradient id="rvc2-visor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7d64"/><stop offset="0.5" stop-color="#ff2436"/><stop offset="1" stop-color="#9e0d20"/></linearGradient>
+    <linearGradient id="rvc2-hot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6f0"/><stop offset="0.55" stop-color="#ffd2c4"/><stop offset="1" stop-color="#ff9a80"/></linearGradient>
+    <linearGradient id="rvc2-cyan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8feff"/><stop offset="0.4" stop-color="#6ff0ff"/><stop offset="0.78" stop-color="#22b8e8"/><stop offset="1" stop-color="#0b6690"/></linearGradient>
+    <radialGradient id="rvc2-cyancore" cx="42%" cy="36%" r="72%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.36" stop-color="#9ff7ff"/><stop offset="0.76" stop-color="#22b8e8"/><stop offset="1" stop-color="#0a4c6c"/></radialGradient>
+    <radialGradient id="rvc2-redglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ff2e3c" stop-opacity="0.55"/><stop offset="0.55" stop-color="#ff2436" stop-opacity="0.22"/><stop offset="1" stop-color="#ff2436" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rvc2-cyanglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#a8f8ff" stop-opacity="0.7"/><stop offset="0.5" stop-color="#38dcff" stop-opacity="0.26"/><stop offset="1" stop-color="#38dcff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rvc2-gun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#51607e"/><stop offset="0.5" stop-color="#273245"/><stop offset="1" stop-color="#0d121b"/></linearGradient>
+    <linearGradient id="rvc2-gund" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#283349"/><stop offset="1" stop-color="#0b0f17"/></linearGradient>
+    <linearGradient id="rvc2-redgem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb09c"/><stop offset="0.45" stop-color="#ff3a44"/><stop offset="1" stop-color="#9a0c1e"/></linearGradient>
+  </defs>
+  <!-- pernas e botas (vista de costas) -->
+  <rect x="42" y="102.2" width="16" height="13.6" rx="5" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="70" y="102.2" width="16" height="13.6" rx="5" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="36.2" y="112.4" width="25.2" height="7" rx="3.3" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="66.6" y="112.4" width="25.2" height="7" rx="3.3" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.4"/>
+  <path d="M 40 114.6 H 48.6 M 70.4 114.6 H 79 M 50 115.2 H 57.6 M 80.4 115.2 H 88" fill="none" stroke="#9fb0cc" stroke-width="1.7" stroke-linecap="round" opacity="0.6"/>
+  <path d="M 55.6 111.2 V 109 M 72.4 111.2 V 109" fill="none" stroke="#a9b8d2" stroke-width="2.4" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- tronco (costas) -->
+  <path d="M 43 82 C 50 79.4 78 79.4 85 82 L 88 104 C 80 108.6 48 108.6 40 104 Z" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <!-- mochila / célula de energia -->
+  <path d="M 45.6 83 C 51 80.4 77 80.4 82.4 83 L 84.4 102.6 C 78 107.4 50 107.4 43.6 102.6 Z" fill="url(#rvc2-steeld)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 49.6 86.2 C 54 84.4 74 84.4 78.4 86.2 L 79 92.6 C 74 95 54 95 49 92.6 Z" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="2.6" stroke-linejoin="round"/>
+  <rect x="52.6" y="85.8" width="6.6" height="6.6" rx="2" fill="url(#rvc2-cyancore)" stroke="#04141c" stroke-width="1.7"/>
+  <rect x="68.8" y="85.8" width="6.6" height="6.6" rx="2" fill="url(#rvc2-cyancore)" stroke="#04141c" stroke-width="1.7"/>
+  <path d="M 54 87.4 L 55 86.6 M 70.2 87.4 L 71.2 86.6" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.9"/>
+  <path d="M 51 97.8 H 58 M 51.6 100.6 H 57 M 77 97.8 H 70 M 76.4 100.6 H 71" fill="none" stroke="#05070d" stroke-width="1.9" stroke-linecap="round" opacity="0.7"/>
+  <ellipse cx="64" cy="101.6" rx="10" ry="5" fill="url(#rvc2-redglow)" opacity="0.9"/>
+  <rect x="59.6" y="99.4" width="8.8" height="3.2" rx="1.6" fill="#ff3a44" stroke="#3a0508" stroke-width="1.4"/>
+  <path d="M 61.4 101 H 66.6" fill="none" stroke="#ffd2c4" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M 48 84.4 C 53 82.8 61 82.2 68 82.4" fill="none" stroke="#eef3fb" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+  <rect x="60" y="79.6" width="8" height="4" rx="1.8" fill="url(#rvc2-steel)" stroke="#05070d" stroke-width="2.2"/>
+  <!-- cinto e tassets (costas) -->
+  <rect x="41" y="102" width="46" height="6.4" rx="3.2" fill="url(#rvc2-gund)" stroke="#05070d" stroke-width="3"/>
+  <rect x="58.2" y="101.4" width="11.6" height="7.6" rx="2.4" fill="url(#rvc2-steeld)" stroke="#05070d" stroke-width="2.4"/>
+  <path d="M 40.4 103.4 L 50.6 105.6 L 49 114.4 L 36.8 110.8 Z" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M 87.6 103.4 L 77.4 105.6 L 79 114.4 L 91.2 110.8 Z" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.2" stroke-linejoin="round"/>
+
+  <!-- braço esquerdo relaxado -->
+  <path d="M 33.5 91.5 Q 27 96.5 28 104.5" fill="none" stroke="#05070d" stroke-width="13.6" stroke-linecap="round"/>
+  <path d="M 33.5 91.5 Q 27 96.5 28 104.5" fill="none" stroke="url(#rvc2-steel)" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="29" cy="108.4" r="6.8" fill="url(#rvc2-steel)" stroke="#05070d" stroke-width="3.2"/>
+  <path d="M 24.8 106.6 C 27.2 105 31.2 105 33.4 106.8" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.75"/>
+
+  <!-- braço direito erguido com a arma (desenhado antes do elmo) -->
+  <path d="M 98 91.5 Q 110 88 113 78 L 114.7 67" fill="none" stroke="#05070d" stroke-width="13.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 98 91.5 Q 110 88 113 78 L 114.7 67" fill="none" stroke="url(#rvc2-steel)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 101 89.6 Q 109.4 86.6 112.4 79.4" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+  <g transform="translate(115.5 64) rotate(-86) translate(1 -0.5)"><circle cx="26.4" cy="0" r="12" fill="url(#rvc2-cyanglow)"/>
+      <rect x="-15.4" y="-7.2" width="9" height="11.4" rx="2.6" fill="url(#rvc2-gund)" stroke="#05070d" stroke-width="2.8"/>
+      <path d="M -13.6 -4.8 V 1.2" fill="none" stroke="#9fb0cc" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+      <path d="M -4 6 L 1.8 6 L -0.4 14 L -6.6 12.8 Z" fill="url(#rvc2-gund)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="M 1.8 6.4 Q 5.2 6.8 4.8 9.8" fill="none" stroke="#05070d" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="-7.8" y="-8.8" width="19.4" height="14.8" rx="3.6" fill="url(#rvc2-gun)" stroke="#05070d" stroke-width="3.2"/>
+      <rect x="-3.2" y="-11.2" width="11.4" height="3.4" rx="1.5" fill="url(#rvc2-steeld)" stroke="#05070d" stroke-width="2.1"/>
+      <rect x="4.4" y="-13" width="3.2" height="3.4" rx="1.1" fill="url(#rvc2-steel)" stroke="#05070d" stroke-width="1.7"/>
+      <rect x="0.6" y="-6" width="8.2" height="5" rx="1.7" fill="url(#rvc2-cyan)" stroke="#05141c" stroke-width="1.6"/>
+      <path d="M 2.2 -4.7 H 7.2" fill="none" stroke="#f4feff" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+      <path d="M -5.4 -2.2 H -1.2" fill="none" stroke="#b7c5dc" stroke-width="1.4" stroke-linecap="round" opacity="0.5"/>
+      <circle cx="-4.8" cy="2.4" r="1.2" fill="#ff3a44"/>
+      <path d="M 12.6 4 L 21.4 4 L 20 7 L 11.6 7 Z" fill="url(#rvc2-gund)" stroke="#05070d" stroke-width="2.2" stroke-linejoin="round"/>
+      <rect x="11.4" y="-6.2" width="11.8" height="10.4" rx="2.4" fill="url(#rvc2-gun)" stroke="#05070d" stroke-width="3"/>
+      <path d="M 14.2 -2.8 H 19.8 M 14.2 0.4 H 19.2" fill="none" stroke="#05070d" stroke-width="1.9" stroke-linecap="round" opacity="0.85"/>
+      <rect x="22.2" y="-7" width="7.4" height="12.4" rx="3" fill="url(#rvc2-cyan)" stroke="#05070d" stroke-width="2.8"/>
+      <path d="M 24.2 -4.2 V 2.4" fill="none" stroke="#0a5f88" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+      <rect x="26.4" y="-3.4" width="3" height="5.6" rx="1.4" fill="#f4feff"/></g>
+  <circle cx="115.5" cy="64" r="6.8" fill="url(#rvc2-steel)" stroke="#05070d" stroke-width="3.2"/>
+  <path d="M 111.3 62.2 C 113.7 60.6 117.7 60.6 119.9 62.4" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.75"/>
+
+  <!-- ombreiras -->
+  
+    <path d="M 17.5 88.5 C 17.5 80 24.5 75.5 34.5 76.5 C 42 77.5 46.5 82.5 45.5 89.5 C 44.5 95.5 38 99 29.5 98.5 C 22.5 98 17.5 94 17.5 88.5 Z" fill="url(#rvc2-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+    <path d="M 21.6 87.6 C 22.2 82.8 26.6 80 33 80.2" fill="none" stroke="#e8eef9" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+    <path d="M 21.6 92.6 C 24.6 95.8 29.4 97 34 96" fill="none" stroke="#8ea1bf" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+    <path d="M 37.8 84.2 L 41.4 85.6 L 40.4 91.8 L 36.8 90.4 Z" fill="url(#rvc2-cyan)" stroke="#05070d" stroke-width="1.6" stroke-linejoin="round"/>
+  
+    <path d="M 110.5 88.5 C 110.5 80 103.5 75.5 93.5 76.5 C 86 77.5 81.5 82.5 82.5 89.5 C 83.5 95.5 90 99 98.5 98.5 C 105.5 98 110.5 94 110.5 88.5 Z" fill="url(#rvc2-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+    <path d="M 106.4 87.6 C 105.8 82.8 101.4 80 95 80.2" fill="none" stroke="#e8eef9" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+    <path d="M 106.4 92.6 C 103.4 95.8 98.6 97 94 96" fill="none" stroke="#8ea1bf" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+    <path d="M 90.2 84.2 L 86.6 85.6 L 87.6 91.8 L 91.2 90.4 Z" fill="url(#rvc2-cyan)" stroke="#05070d" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- elmo visto de costas: crista, placa dorsal, grade de ventilação e pods laterais -->
+  <rect x="17.4" y="46.4" width="13.4" height="20" rx="5.6" fill="url(#rvc2-steeld)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="97.2" y="46.4" width="13.4" height="20" rx="5.6" fill="url(#rvc2-steeld)" stroke="#05070d" stroke-width="3.4"/>
+  <circle cx="24.2" cy="56.4" r="3" fill="#0a1220" stroke="#05070d" stroke-width="1.4"/>
+  <circle cx="103.8" cy="56.4" r="3" fill="#0a1220" stroke="#05070d" stroke-width="1.4"/>
+  <circle cx="24.2" cy="56.4" r="1.4" fill="#7df3ff"/>
+  <circle cx="103.8" cy="56.4" r="1.4" fill="#7df3ff"/>
+  <path d="M 27 45.5 C 27 32 41 23.5 64 23.5 C 87 23.5 101 32 101 45.5 L 101 62 C 101 73 88.5 80 64 80 C 39.5 80 27 73 27 62 Z" fill="url(#rvc2-armor2)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 50.5 27.8 L 58.8 17.6 L 69.2 17.6 L 77.5 27.8 Z" fill="url(#rvc2-steel)" stroke="#05070d" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M 61.2 20.4 L 66.8 20.4" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.9"/>
+  <path d="M 59.4 28 L 68.6 28 L 67.2 57 L 64 63.4 L 60.8 57 Z" fill="url(#rvc2-steeld)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M 64 30.6 V 59" fill="none" stroke="#d5e0f2" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+  <path d="M 45.6 31.4 C 40.6 36.2 37.4 42 36.2 47.4 M 82.4 31.4 C 87.4 36.2 90.6 42 91.8 47.4" fill="none" stroke="#05070d" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+  <path d="M 35.6 36.4 C 42 30.2 52 28 64 28.2" fill="none" stroke="#b7c6de" stroke-width="2.6" stroke-linecap="round" opacity="0.7"/>
+  <!-- grade de ventilação traseira com brilho ciano -->
+  <path d="M 46.6 64 C 52 62.2 57.2 61.8 59.2 62 L 58.4 71.4 C 54 71.6 49.2 72.6 45.2 74 Z" fill="#0a0f18" stroke="#05070d" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M 81.4 64 C 76 62.2 70.8 61.8 68.8 62 L 69.6 71.4 C 74 71.6 78.8 72.6 82.8 74 Z" fill="#0a0f18" stroke="#05070d" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M 48 66.4 L 57 64.8 M 47.8 69 L 56.8 67.4 M 47.4 71.6 L 55.8 70.2 M 80 66.4 L 71 64.8 M 80.2 69 L 71.2 67.4 M 80.6 71.6 L 72.2 70.2" fill="none" stroke="#6ff0ff" stroke-width="1.7" stroke-linecap="round" opacity="0.8"/>
+  <ellipse cx="64" cy="69" rx="26" ry="9" fill="url(#rvc2-cyanglow)" opacity="0.35"/>
+  <path d="M 38 74.6 C 44 78 53 79.6 64 79.6 C 75 79.6 84 78 90 74.6" fill="none" stroke="#8ea1bf" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+</svg>

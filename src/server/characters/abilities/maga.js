@@ -5,7 +5,7 @@
 module.exports = {
   id: 'blink',
   use(api, { room, p, now, dir, cfg }) {
-    const { nearestCell, dirDelta, COLS, ROWS, T_EMPTY, bombAt, TILE, speedPxPerMs, MOVE_ALLOW_MS, collectPowerup } = api;
+    const { nearestCell, dirDelta, COLS, ROWS, T_EMPTY, solidBombAt, TILE, speedPxPerMs, MOVE_ALLOW_MS, collectPowerup } = api;
     if (now < (p.abilityReadyAt || 0)) {
       return { ok: false, code: 'COOLDOWN', msg: `Habilidade recarregando (${Math.ceil((p.abilityReadyAt - now) / 1000)} s).` };
     }
@@ -17,7 +17,7 @@ module.exports = {
       const x = px + dx * i;
       const y = py + dy * i;
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
-      if (room.map[y][x] === T_EMPTY && !bombAt(room, x, y)) {
+      if (room.map[y][x] === T_EMPTY && !solidBombAt(room, x, y)) {
         tx = x;
         ty = y;
       }

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64" role="img" aria-label="Rastro de plasma ciano do projétil do Revenante, cabeça à direita"><defs>
+<radialGradient id="rt-head" cx="50%" cy="50%" r="50%">
+  <stop offset="0" stop-color="#ffffff" stop-opacity=".72"/>
+  <stop offset=".4" stop-color="#b8fbff" stop-opacity=".5"/>
+  <stop offset=".75" stop-color="#22d8ff" stop-opacity=".2"/>
+  <stop offset="1" stop-color="#0a8fce" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="rt-body" x1="120" y1="32" x2="4" y2="32" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#eaffff" stop-opacity=".88"/>
+  <stop offset=".18" stop-color="#5ff3ff" stop-opacity=".7"/>
+  <stop offset=".5" stop-color="#22d8ff" stop-opacity=".4"/>
+  <stop offset=".8" stop-color="#0a9bd6" stop-opacity=".15"/>
+  <stop offset="1" stop-color="#0a6b8c" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="rt-core" x1="118" y1="32" x2="14" y2="32" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+  <stop offset=".28" stop-color="#c4fdff" stop-opacity=".78"/>
+  <stop offset=".62" stop-color="#5ff3ff" stop-opacity=".4"/>
+  <stop offset="1" stop-color="#19d7ff" stop-opacity="0"/>
+</linearGradient></defs>
+<ellipse cx="112" cy="32" rx="16" ry="15" fill="url(#rt-head)"/>
+<path d="M 122 32 C 109 12 89 8 65 13.5 C 45 18 24 20 3 32 C 24 44 45 46 65 50.5 C 89 56 109 52 122 32 Z" fill="url(#rt-body)"/>
+<path d="M 119 32 C 105 19.5 87 19 66 24.5 C 50 28.7 33 29 16 32 C 33 35 50 35.3 66 39.5 C 87 45 105 44.5 119 32 Z" fill="url(#rt-core)"/>
+<path d="M 115 32 C 103 26.5 88 26.5 71 29.8 C 87 32 103 33.2 115 32 Z" fill="#ffffff" opacity=".8"/>
+<g fill="none" stroke-linecap="round">
+  <path d="M 104 22.5 C 90 18.5 74 19.2 56 23.6" stroke="#b8fbff" stroke-width="1.8" opacity=".7"/>
+  <path d="M 104 41.5 C 90 45.5 74 44.8 56 40.4" stroke="#5ff3ff" stroke-width="1.7" opacity=".65"/>
+  <path d="M 62 15.5 C 49 18.2 36 20.2 22 24.4" stroke="#22d8ff" stroke-width="1.4" opacity=".5"/>
+  <path d="M 62 48.5 C 49 45.8 36 43.8 22 39.6" stroke="#22d8ff" stroke-width="1.4" opacity=".45" stroke-dasharray="9 6"/>
+  <path d="M 30 27 L 39 28.4 M 44 24.5 L 52 25.6" stroke="#eaffff" stroke-width="1.4" opacity=".6"/>
+</g>
+<g fill="#c4fdff">
+  <circle cx="28" cy="19.5" r="1.5" opacity=".8"/>
+  <circle cx="42" cy="49" r="1.2" opacity=".65"/>
+  <circle cx="49" cy="12.5" r="1.05" opacity=".6"/>
+  <circle cx="14" cy="36.5" r="1.15" opacity=".5"/>
+  <circle cx="60" cy="52.5" r=".95" opacity=".5"/>
+</g>
+<g fill="#22d8ff">
+  <circle cx="10" cy="28" r="1.1" opacity=".45"/>
+  <circle cx="31" cy="51" r="1.05" opacity=".45"/>
+  <circle cx="70" cy="9.5" r="1" opacity=".5"/>
+</g></svg>

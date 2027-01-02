@@ -1,0 +1,140 @@
+<svg width="480" height="208" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 208" role="img" aria-label="Fundo do card de personagem no lobby do Revenante — emblema hexagonal de aço, energia ciano e brasas vermelhas">
+  <defs>
+    <linearGradient id="rvl-base" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#111a2c"/>
+      <stop offset="0.42" stop-color="#0a0f1b"/>
+      <stop offset="0.78" stop-color="#060810"/>
+      <stop offset="1" stop-color="#04050a"/>
+    </linearGradient>
+    <radialGradient id="rvl-vig" cx="46%" cy="50%" r="78%">
+      <stop offset="0" stop-color="#02030a" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#02030a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#02030a" stop-opacity="0.68"/>
+    </radialGradient>
+    <radialGradient id="rvl-red" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ff3040" stop-opacity="0.5"/>
+      <stop offset="0.55" stop-color="#ff2436" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#ff2436" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rvl-cyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#5feaff" stop-opacity="0.44"/>
+      <stop offset="0.58" stop-color="#22b8e8" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#22b8e8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rvl-steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#dbe4f3"/>
+      <stop offset="0.5" stop-color="#7c8eac"/>
+      <stop offset="1" stop-color="#38455f"/>
+    </linearGradient>
+    <linearGradient id="rvl-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#27334d"/>
+      <stop offset="0.55" stop-color="#141c2e"/>
+      <stop offset="1" stop-color="#0a0f1a"/>
+    </linearGradient>
+    <linearGradient id="rvl-redline" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe2d8"/>
+      <stop offset="0.45" stop-color="#ff3a44"/>
+      <stop offset="1" stop-color="#7c1020"/>
+    </linearGradient>
+    <linearGradient id="rvl-cyanline" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8feff"/>
+      <stop offset="0.45" stop-color="#38dcff"/>
+      <stop offset="1" stop-color="#0c6f9c"/>
+    </linearGradient>
+    <radialGradient id="rvl-core" cx="42%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.36" stop-color="#9ff7ff"/>
+      <stop offset="0.76" stop-color="#22b8e8"/>
+      <stop offset="1" stop-color="#0a4c6c"/>
+    </radialGradient>
+    <linearGradient id="rvl-veil" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#05070c" stop-opacity="0"/>
+      <stop offset="0.18" stop-color="#05070c" stop-opacity="0.86"/>
+      <stop offset="0.82" stop-color="#05070c" stop-opacity="0.86"/>
+      <stop offset="1" stop-color="#05070c" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- base e vinheta -->
+  <rect width="480" height="208" fill="url(#rvl-base)"/>
+  <rect width="480" height="208" fill="url(#rvl-vig)"/>
+
+  <!-- placas de armadura diagonais no canto superior esquerdo -->
+  <path d="M 0 0 H 116 L 66 46 L 0 62 Z" fill="url(#rvl-plate)" opacity="0.58"/>
+  <path d="M 116 0 L 66 46 M 80 0 L 40 40" fill="none" stroke="#9fb0cc" stroke-width="1.2" opacity="0.28"/>
+  <circle cx="24" cy="16" r="2" fill="#9fb0cc" opacity="0.5"/>
+  <circle cx="98" cy="14" r="2" fill="#9fb0cc" opacity="0.5"/>
+
+  <!-- faixa técnica no topo -->
+  <path d="M 0 20 H 126 L 140 12 H 254" fill="none" stroke="#8a9bb7" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.38"/>
+  <circle cx="126" cy="20" r="2.2" fill="#0a1018" stroke="#38dcff" stroke-width="1.2"/>
+  <circle cx="140" cy="12" r="2" fill="#8a9bb7" opacity="0.7"/>
+  <circle cx="254" cy="12" r="2.4" fill="#0a1018" stroke="#9ff7ff" stroke-width="1.2"/>
+  <path d="M 286 12 l 7 4 0 8 -7 4 -7 -4 0 -8 Z" fill="none" stroke="#8a9bb7" stroke-width="1.2" opacity="0.38"/>
+
+  <!-- emblema hexagonal atrás do avatar -->
+  <circle cx="56" cy="106" r="54" fill="url(#rvl-cyan)" opacity="0.85"/>
+  <circle cx="100" cy="92" r="32" fill="url(#rvl-red)" opacity="0.7"/>
+  <path d="M 60 42 L 113.7 73 L 113.7 135 L 60 166 L 6.3 135 L 6.3 73 Z" fill="none" stroke="#8a9bb7" stroke-width="1.3" opacity="0.42" stroke-dasharray="7 5 2 5"/>
+  <path d="M 60 56 L 101.6 80 L 101.6 128 L 60 152 L 18.4 128 L 18.4 80 Z" fill="url(#rvl-plate)" stroke="url(#rvl-steel)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M 60 64 L 94.6 84 L 94.6 124 L 60 144 L 25.4 124 L 25.4 84 Z" fill="none" stroke="#9fb0cc" stroke-width="1.1" opacity="0.4"/>
+  <path d="M 60 70 L 89.4 87 L 89.4 121 L 60 138 L 30.6 121 L 30.6 87 Z" fill="#0a1322" stroke="url(#rvl-cyanline)" stroke-width="1.9" stroke-linejoin="round"/>
+  <path d="M 60 86 L 75.6 95 L 75.6 113 L 60 122 L 44.4 113 L 44.4 95 Z" fill="#0c1526" stroke="#38dcff" stroke-width="1.2" opacity="0.7"/>
+  <circle cx="60" cy="104" r="6.2" fill="url(#rvl-core)" stroke="#04141c" stroke-width="1.5"/>
+  <circle cx="22.6" cy="82" r="1.8" fill="#9fb0cc"/>
+  <circle cx="97.4" cy="126" r="1.8" fill="#9fb0cc"/>
+  <rect x="4" y="70" width="9" height="70" rx="4" fill="#0c1322" stroke="#2c3a56" stroke-width="1.2"/>
+  <rect x="7.4" y="78" width="2.2" height="54" rx="1.1" fill="url(#rvl-cyanline)" opacity="0.85"/>
+  <circle cx="8.5" cy="74" r="2.4" fill="#8ff5ff"/>
+  <circle cx="8.5" cy="136" r="1.8" fill="#38dcff" opacity="0.85"/>
+
+  <!-- arcos vermelhos no canto superior direito -->
+  <circle cx="464" cy="18" r="36" fill="url(#rvl-red)" opacity="0.9"/>
+  <path d="M 466.1 56.4 A 32 32 0 0 1 466.1 -4.4" fill="none" stroke="url(#rvl-redline)" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 468.3 49.8 A 25 25 0 0 1 468.3 2.2" fill="none" stroke="#ff8670" stroke-width="1.7" stroke-linecap="round" opacity="0.75"/>
+  <path d="M 470.4 43.1 A 18 18 0 0 1 470.4 8.9" fill="none" stroke="#ffd2c4" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+  <path d="M 452 34 l 2.6 -2.4 2.4 2.6 -2.6 2.4 Z" fill="#ffd2c4"/>
+  <path d="M 434 44 l 1 2.9 2.9 1 -2.9 1 -1 2.9 -1 -2.9 -2.9 -1 2.9 -1 Z" fill="#ffb6a6" opacity="0.85"/>
+  <circle cx="446" cy="58" r="1.4" fill="#ff8670" opacity="0.8"/>
+
+  <!-- faixa central calma (zona de texto) -->
+  <rect x="96" y="0" width="280" height="208" fill="url(#rvl-veil)"/>
+  <g fill="none" stroke="#8a9bb7" stroke-width="1" opacity="0.07">
+    <path d="M 146 26 L 161.6 35 L 161.6 53 L 146 62 L 130.4 53 L 130.4 35 Z"/>
+    <path d="M 242 22 L 254.1 29 L 254.1 43 L 242 50 L 229.9 43 L 229.9 29 Z"/>
+    <path d="M 322 34 L 341.1 45 L 341.1 67 L 322 78 L 302.9 67 L 302.9 45 Z"/>
+    <path d="M 204 156 L 216.1 163 L 216.1 177 L 204 184 L 191.9 177 L 191.9 163 Z"/>
+    <path d="M 296 160 L 306 165.8 L 306 177.2 L 296 183 L 286 177.2 L 286 165.8 Z"/>
+    <path d="M 176 108 L 190 116 L 190 132 L 176 140 L 162 132 L 162 116 Z"/>
+  </g>
+  <path d="M 114 186 H 176 L 190 174 H 246" fill="none" stroke="#8a9bb7" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.2"/>
+
+  <!-- lado direito: trilho técnico e vestígios discretos na zona do botão -->
+  <path d="M 420 76 L 440 87.6 L 440 110.4 L 420 122 L 400 110.4 L 400 87.6 Z" fill="none" stroke="#8a9bb7" stroke-width="1" opacity="0.07"/>
+  <path d="M 468 62 H 476 V 150 H 468 Z" fill="none"/>
+  <rect x="467" y="60" width="8" height="90" rx="4" fill="#140c14" stroke="#3c2b38" stroke-width="1.2"/>
+  <rect x="469.6" y="68" width="2.6" height="74" rx="1.3" fill="url(#rvl-redline)" opacity="0.85"/>
+  <circle cx="471" cy="64" r="2.4" fill="#ff6a55"/>
+  <circle cx="471" cy="146" r="1.8" fill="#ff3a44" opacity="0.85"/>
+  <path d="M 350 66 C 372 60 392 48 410 28" fill="none" stroke="#ff8670" stroke-width="1.4" stroke-linecap="round" opacity="0.28"/>
+
+  <!-- cantos inferiores -->
+  <path d="M 0 160 L 46 206 L 0 206 Z" fill="url(#rvl-plate)" opacity="0.62"/>
+  <path d="M 0 174 L 32 206" fill="none" stroke="url(#rvl-cyanline)" stroke-width="1.8" opacity="0.7"/>
+  <path d="M 24 180 L 35.3 186.5 L 35.3 199.5 L 24 206 L 12.7 199.5 L 12.7 186.5 Z" fill="none" stroke="#38dcff" stroke-width="1.4" opacity="0.6"/>
+  <circle cx="24" cy="193" r="2.6" fill="#8ff5ff"/>
+  <path d="M 450 172 L 461.3 178.5 L 461.3 191.5 L 450 198 L 438.7 191.5 L 438.7 178.5 Z" fill="none" stroke="url(#rvl-redline)" stroke-width="1.4" opacity="0.55"/>
+  <circle cx="450" cy="185" r="2.4" fill="#ff6a55"/>
+  <path d="M 480 166 L 438 208" fill="none" stroke="#ff8670" stroke-width="1.2" opacity="0.3"/>
+  <path d="M 0 205.4 H 480" fill="none" stroke="#8a9bb7" stroke-width="1" opacity="0.18"/>
+  <path d="M 120 204 H 360" fill="none" stroke="#9fb0cc" stroke-width="1" opacity="0.12" stroke-dasharray="10 8 2 8"/>
+
+  <!-- brasas e faíscas -->
+  <path d="M 56 180 l 0.9 2.5 2.5 0.9 -2.5 0.9 -0.9 2.5 -0.9 -2.5 -2.5 -0.9 2.5 -0.9 Z" fill="#9ff7ff" opacity="0.85"/>
+  <path d="M 462 106 l 0.9 2.5 2.5 0.9 -2.5 0.9 -0.9 2.5 -0.9 -2.5 -2.5 -0.9 2.5 -0.9 Z" fill="#ffd2c4" opacity="0.8"/>
+  <circle cx="420" cy="44" r="1.4" fill="#ff6a55" opacity="0.75"/>
+  <circle cx="36" cy="52" r="1.4" fill="#38dcff" opacity="0.75"/>
+  <circle cx="438" cy="152" r="1.3" fill="#9fb0cc" opacity="0.5"/>
+  <circle cx="20" cy="146" r="1.3" fill="#9ff7ff" opacity="0.65"/>
+  <circle cx="108" cy="34" r="1.2" fill="#e8feff" opacity="0.5"/>
+</svg>

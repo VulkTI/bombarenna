@@ -19,6 +19,18 @@ function bombAt(room, x, y) {
   return null;
 }
 
+// Bombas que têm caixa de colisão (bloqueiam o andar). v2: a NUKE não tem
+// caixa de colisão — jogadores e bots podem passar por cima dela; ela continua
+// em room.bombs para pavio, explosão, congelamento e plantio.
+function solidBombAt(room, x, y) {
+  for (const b of room.bombs) {
+    if (b.heldBy || b.flying) continue;
+    if (b.kind === 'nuke') continue;
+    if (b.x === x && b.y === y) return b;
+  }
+  return null;
+}
+
 // Casa atual do jogador: o chão sob o centro exato da caixa (px). Vale para
 // humanos e bots (que agora andam por pixel).
 function nearestCell(p) {
@@ -164,6 +176,7 @@ function destroyBrick(room, x, y, now) {
 module.exports = {
   powerupKindSeq,
   bombAt,
+  solidBombAt,
   nearestCell,
   spawnBomb,
   placeBomb,

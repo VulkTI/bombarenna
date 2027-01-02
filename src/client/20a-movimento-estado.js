@@ -355,18 +355,23 @@
     return false;
   }
 
-  function bombAtLocal(snap, cx, cy) {
+  // `ignoreNuke`: a NUKE não tem caixa de colisão (o servidor usa solidBombAt)
+  // — para o andar/colisão local ela é ignorada; para plantio/mira continua
+  // contando como bomba na casa.
+  function bombAtLocal(snap, cx, cy, ignoreNuke) {
     const list = (snap && snap.bombs) || [];
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       // v1.9: bomba na mão do Lançador ou em voo não ocupa o chão.
       if (b.held || b.flying) continue;
+      if (ignoreNuke && b.kind === 'nuke') continue;
       if (b.x === cx && b.y === cy) return true;
     }
     const L = S.local;
     if (L.active) {
       for (let i = 0; i < L.bombs.length; i++) {
         const b = L.bombs[i];
+        if (ignoreNuke && b.kind === 'nuke') continue;
         if (b.x === cx && b.y === cy && !localBombIsHeldOrFlying(snap, b)) return true;
       }
     }

@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="64" viewBox="0 0 384 64" role="img" aria-label="Clarão do disparo do Revenante, 6 quadros de 64 por 64, apontando para a direita"><defs>
+<radialGradient id="mz-halo" cx="50%" cy="50%" r="50%">
+  <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+  <stop offset=".26" stop-color="#c4fdff" stop-opacity=".82"/>
+  <stop offset=".54" stop-color="#5ff3ff" stop-opacity=".48"/>
+  <stop offset=".8" stop-color="#19d7ff" stop-opacity=".18"/>
+  <stop offset="1" stop-color="#0a6b8c" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="mz-cone" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#ffffff"/>
+  <stop offset=".24" stop-color="#eaffff"/>
+  <stop offset=".5" stop-color="#8ff8ff"/>
+  <stop offset=".76" stop-color="#22d8ff"/>
+  <stop offset="1" stop-color="#0a8fce" stop-opacity=".7"/>
+</linearGradient>
+<linearGradient id="mz-petal" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#f2ffff"/>
+  <stop offset=".34" stop-color="#b8fbff"/>
+  <stop offset=".68" stop-color="#5ff3ff"/>
+  <stop offset=".9" stop-color="#22d8ff"/>
+  <stop offset="1" stop-color="#0a8fce"/>
+</linearGradient>
+<linearGradient id="mz-petal2" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#8ff8ff"/>
+  <stop offset=".45" stop-color="#22d8ff"/>
+  <stop offset="1" stop-color="#0a6b8c" stop-opacity=".85"/>
+</linearGradient>
+<radialGradient id="mz-core" cx="46%" cy="50%" r="55%">
+  <stop offset="0" stop-color="#ffffff"/>
+  <stop offset=".48" stop-color="#f2ffff"/>
+  <stop offset=".8" stop-color="#c4fdff"/>
+  <stop offset="1" stop-color="#5ff3ff"/>
+</radialGradient>
+<linearGradient id="mz-wisp" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#19d7ff" stop-opacity=".35"/>
+  <stop offset="1" stop-color="#19d7ff" stop-opacity="0"/>
+</linearGradient></defs><g transform="translate(0 0)">
+<circle cx="37" cy="32" r="25" fill="url(#mz-halo)"/>
+<path d="M 30 31 C 20 24 12 25 5 30 C 12 31.5 18 32 25 32 C 18 32.5 12 33 6 35 C 14 39.5 23 39.5 30 34 Z" fill="#22d8ff" opacity=".7"/>
+<path d="M 61.5 37 L 43.3 36.2 L 50.8 52.8 L 38.5 39.5 L 32 56.5 L 32.8 38.3 L 16.2 45.8 L 29.5 33.5 L 12.5 27 L 30.7 27.8 L 23.2 11.2 L 35.5 24.5 L 42 7.5 L 41.2 25.7 L 57.8 18.2 L 44.5 30.5 Z" fill="#5ff3ff" stroke="#0a6b8c" stroke-width="1.1" stroke-linejoin="round"/>
+<path d="M 52.6 42.5 L 40 36.5 L 40.6 50.5 L 35.9 37.3 L 26.5 47.6 L 32.5 35 L 18.5 35.6 L 31.7 30.9 L 21.4 21.5 L 34 27.5 L 33.4 13.5 L 38.1 26.7 L 47.5 16.4 L 41.5 29 L 55.5 28.4 L 42.3 33.1 Z" fill="#eaffff"/>
+<path d="M 43 27 L 62.5 32 L 43 37 L 48.5 32 Z" fill="#ffffff"/>
+<path d="M 38 25.5 L 52.5 14.5 L 43.4 28 Z" fill="#ffffff" opacity=".95"/>
+<path d="M 38 38.5 L 52.5 49.5 L 43.4 36 Z" fill="#ffffff" opacity=".95"/>
+<path d="M 35 28 L 22 18 L 34 30.8 Z" fill="#b8fbff" opacity=".85"/>
+<path d="M 35 36 L 22 46 L 34 33.2 Z" fill="#b8fbff" opacity=".85"/>
+<ellipse cx="36" cy="32" rx="13" ry="10.5" fill="#ffffff"/>
+<ellipse cx="37" cy="32" rx="8.2" ry="7.6" fill="#ffffff"/>
+<path d="M 26.8 41.7 A 11 11 0 0 1 26.8 22.3" fill="none" stroke="#0a6b8c" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+<g fill="#ffffff">
+  <circle cx="55.5" cy="22" r="1.35"/>
+  <circle cx="58" cy="41" r="1.2"/>
+  <circle cx="47" cy="9.5" r="1.05" opacity=".9"/>
+  <circle cx="49" cy="55" r="1" opacity=".85"/>
+  <circle cx="18" cy="17" r="1.15" opacity=".85"/>
+  <circle cx="15" cy="47" r="1.05" opacity=".8"/>
+</g>
+<g fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round">
+  <path d="M 49 16 L 56 9" opacity=".9"/>
+  <path d="M 50 48 L 58 54.5" opacity=".85"/>
+  <path d="M 55 29 L 63 27.5" opacity=".9"/>
+</g></g><g transform="translate(64 0)">
+<circle cx="37" cy="32" r="25" fill="url(#mz-halo)" opacity=".86"/>
+<!-- leque externo / cone de choque -->
+<path d="M 35 32 L 57 9.5 L 52.5 24.5 L 63 32 L 52.5 39.5 L 57 54.5 Z" fill="#22d8ff" opacity=".48" stroke="#0a6b8c" stroke-width=".9" stroke-linejoin="round"/>
+<!-- raios laterais e traseiros -->
+<path d="M 46.6 15.2 L 40.8 32.4 L 32.1 36.8 L 32.9 27.1 Z" fill="url(#mz-petal2)" stroke="#0a6b8c" stroke-width=".8" stroke-linejoin="round"/>
+<path d="M 46.6 48.8 L 32.9 36.9 L 32.1 27.2 L 40.8 31.6 Z" fill="url(#mz-petal2)" stroke="#0a6b8c" stroke-width=".8" stroke-linejoin="round"/>
+<path d="M 22.1 37.6 L 33.5 29.1 L 36.9 31.6 L 36.2 35.8 Z" fill="#22d8ff" opacity=".72"/>
+<path d="M 22.1 26.4 L 36.2 28.2 L 36.9 32.4 L 33.5 34.9 Z" fill="#22d8ff" opacity=".72"/>
+<!-- raios frontais principais -->
+<path d="M 61.5 18.8 L 43.4 34.3 L 31.8 33.3 L 38.2 23.5 Z" fill="url(#mz-petal)" stroke="#0a6b8c" stroke-width=".9" stroke-linejoin="round"/>
+<path d="M 61.5 45.2 L 38.2 40.5 L 31.8 30.7 L 43.4 29.7 Z" fill="url(#mz-petal)" stroke="#0a6b8c" stroke-width=".9" stroke-linejoin="round"/>
+<path d="M 63 32 L 42.8 40.6 L 28 32 L 42.8 23.4 Z" fill="url(#mz-cone)" stroke="#0a6b8c" stroke-width="1" stroke-linejoin="round"/>
+<!-- núcleo branco-quente -->
+<path d="M 38 32 C 44 28.4 53 28.4 61.5 32 C 53 35.6 44 35.6 38 32 Z" fill="#ffffff" opacity=".96"/>
+<path d="M 51.7 36.3 L 39.4 35 L 43.9 46.5 L 36.1 36.9 L 31.2 48.2 L 32.5 35.9 L 21 40.4 L 30.6 32.6 L 19.3 27.7 L 31.6 29 L 27.1 17.5 L 34.9 27.1 L 39.8 15.8 L 38.5 28.1 L 50 23.6 L 40.4 31.4 Z" fill="#ffffff" opacity=".95"/>
+<ellipse cx="35.5" cy="32" rx="10.4" ry="8.3" fill="url(#mz-core)"/>
+<ellipse cx="34.5" cy="31.4" rx="6.4" ry="5.4" fill="#ffffff"/>
+<path d="M 39 24.5 C 44.5 20.6 50.5 18.2 56 16.2" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
+<path d="M 39 39.5 C 44.5 43.4 50.5 45.8 56 47.8" fill="none" stroke="#c4fdff" stroke-width="1.4" stroke-linecap="round" opacity=".78"/>
+<g fill="#eaffff">
+  <circle cx="60" cy="23" r="1.35"/>
+  <circle cx="60" cy="41" r="1.25"/>
+  <circle cx="51" cy="8" r="1.1"/>
+  <circle cx="51" cy="56" r="1.05"/>
+  <circle cx="22" cy="18" r="1.1" opacity=".85"/>
+  <circle cx="22" cy="46" r="1.05" opacity=".85"/>
+  <circle cx="56.5" cy="30" r=".95"/>
+</g>
+<g fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round">
+  <path d="M 45 12.5 L 49 8" opacity=".85"/>
+  <path d="M 45 51.5 L 49.5 56" opacity=".75"/>
+  <path d="M 60.5 29 L 63 27.5" opacity=".8"/>
+</g></g><g transform="translate(128 0)">
+<circle cx="39" cy="32" r="21" fill="url(#mz-halo)" opacity=".54"/>
+<path d="M 34 32 L 20 25.5 L 27.5 32 L 20 38.5 Z" fill="#22d8ff" opacity=".5"/>
+<path d="M 36 29 C 42 20 51 13.5 62 8.8 C 56.2 17 49.5 24 41 32 Z" fill="url(#mz-petal)" opacity=".97"/>
+<path d="M 36 35 C 42 44 51 50.5 62 55.2 C 56.2 47 49.5 40 41 32 Z" fill="url(#mz-petal)" opacity=".97"/>
+<path d="M 35 32 C 42 25 51 25.5 62.5 32 C 51 38.5 42 39 35 32 Z" fill="url(#mz-cone)" stroke="#0a6b8c" stroke-width=".9" stroke-linejoin="round"/>
+<path d="M 37 32 C 43 28 50 28.2 56.5 32 C 50 35.8 43 36 37 32 Z" fill="#ffffff" opacity=".9"/>
+<path d="M 46.6 35.4 L 38.2 34.2 L 40.9 42.3 L 35.8 35.5 L 32.1 43.1 L 33.3 34.7 L 25.2 37.4 L 32 32.3 L 24.4 28.6 L 32.8 29.8 L 30.1 21.7 L 35.2 28.5 L 38.9 20.9 L 37.7 29.3 L 45.8 26.6 L 39 31.7 Z" fill="#ffffff" opacity=".88"/>
+<ellipse cx="35.5" cy="32" rx="6" ry="5.4" fill="#ffffff"/>
+<path d="M 48.2 13.8 A 22.5 22.5 0 0 1 48.9 49.7" fill="none" stroke="#5ff3ff" stroke-width="2.3" stroke-linecap="round" opacity=".74"/>
+<path d="M 21.1 49.7 A 22.5 22.5 0 0 1 21.1 14.3" fill="none" stroke="#22d8ff" stroke-width="1.8" stroke-linecap="round" opacity=".55"/>
+<path d="M 50 19.5 L 58 11.5 L 54.5 18.5 L 46.5 26 Z" fill="#ffffff" opacity=".72"/>
+<path d="M 50 44.5 L 58 52.5 L 54.5 45.5 L 46.5 38 Z" fill="#ffffff" opacity=".72"/>
+<g fill="#eaffff">
+  <circle cx="61" cy="22" r="1.25"/>
+  <circle cx="60.5" cy="43" r="1.2"/>
+  <circle cx="45" cy="6.8" r="1.05"/>
+  <circle cx="45" cy="57.2" r="1.05"/>
+  <circle cx="19" cy="17.5" r="1" opacity=".8"/>
+  <circle cx="18.5" cy="47" r="1" opacity=".8"/>
+  <circle cx="57" cy="32" r="1" opacity=".8"/>
+</g>
+<g fill="#22d8ff">
+  <circle cx="24" cy="23" r="1.1" opacity=".75"/>
+  <circle cx="23.5" cy="42" r="1.05" opacity=".7"/>
+  <circle cx="51" cy="57" r="1" opacity=".65"/>
+</g></g><g transform="translate(192 0)">
+<circle cx="40" cy="32" r="17" fill="url(#mz-halo)" opacity=".32"/>
+<path d="M 49.6 11.8 A 23.8 23.8 0 0 1 59.4 40.1" fill="none" stroke="#5ff3ff" stroke-width="2.4" stroke-linecap="round" opacity=".8"/>
+<path d="M 54.7 47.9 A 23.8 23.8 0 0 1 22.3 50.8" fill="none" stroke="#5ff3ff" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+<path d="M 16.4 43.9 A 23.8 23.8 0 0 1 15.4 21.9" fill="none" stroke="#22d8ff" stroke-width="1.8" stroke-linecap="round" opacity=".5"/>
+<path d="M 44 32 L 51 29.2 L 62.5 32 L 51 34.8 Z" fill="#8ff8ff" opacity=".95"/>
+<path d="M 47 32 L 62.5 32" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity=".95"/>
+<path d="M 47 20.2 L 54 15.5 L 62.5 12.2 L 56 19.8 L 49 24.2 Z" fill="#5ff3ff" opacity=".86"/>
+<path d="M 47 43.8 L 54 48.5 L 62.5 51.8 L 56 44.2 L 49 39.8 Z" fill="#5ff3ff" opacity=".86"/>
+<path d="M 38 30.2 L 45.5 26.2 L 51 28 L 43 32 Z" fill="#c4fdff" opacity=".82"/>
+<path d="M 38 33.8 L 45.5 37.8 L 51 36 L 43 32 Z" fill="#c4fdff" opacity=".82"/>
+<path d="M 41.1 35.4 L 35.5 33.7 L 31.6 38.1 L 33.3 32.5 L 28.9 28.6 L 34.5 30.3 L 38.4 25.9 L 36.7 31.5 Z" fill="#ffffff" opacity=".62"/>
+<g fill="#eaffff">
+  <circle cx="59" cy="24" r="1.15" opacity=".9"/>
+  <circle cx="60" cy="41.5" r="1.1" opacity=".85"/>
+  <circle cx="35" cy="8.5" r="1.05" opacity=".8"/>
+  <circle cx="33.5" cy="55.5" r="1" opacity=".75"/>
+  <circle cx="16" cy="21" r="1.1" opacity=".7"/>
+  <circle cx="16.5" cy="43" r="1" opacity=".65"/>
+  <circle cx="43.5" cy="33" r=".95" opacity=".8"/>
+</g>
+<g fill="none" stroke="#5ff3ff" stroke-width="1.5" stroke-linecap="round">
+  <path d="M 53 8.5 L 58.5 5" opacity=".75"/>
+  <path d="M 54 55.5 L 60 59" opacity=".7"/>
+  <path d="M 49.5 26 L 55 22.8" opacity=".7" stroke="#eaffff"/>
+  <path d="M 49.5 38 L 55 41.2" opacity=".65" stroke="#eaffff"/>
+</g>
+<g fill="#22d8ff">
+  <circle cx="12" cy="29" r="1.15" opacity=".6"/>
+  <circle cx="13" cy="37" r=".95" opacity=".5"/>
+  <circle cx="58" cy="7.5" r=".95" opacity=".65"/>
+</g></g><g transform="translate(256 0)">
+<circle cx="40" cy="32" r="13" fill="url(#mz-halo)" opacity=".17"/>
+<path d="M 42 26 C 48 21.5 55 17.8 62.5 15.2 C 57.5 21 51 26.2 45 30.2 Z" fill="#22d8ff" opacity=".22"/>
+<path d="M 42 38 C 48 42.5 55 46.2 62.5 48.8 C 57.5 43 51 37.8 45 33.8 Z" fill="#22d8ff" opacity=".2"/>
+<path d="M 56.7 18 A 25 25 0 0 1 60.5 37.2" fill="none" stroke="#5ff3ff" stroke-width="2" stroke-linecap="round" opacity=".58"/>
+<path d="M 46.2 54.8 A 25 25 0 0 1 25 54.5" fill="none" stroke="#5ff3ff" stroke-width="1.8" stroke-linecap="round" opacity=".5"/>
+<path d="M 14.8 45.2 A 25 25 0 0 1 11.2 28.5" fill="none" stroke="#22d8ff" stroke-width="1.6" stroke-linecap="round" opacity=".42"/>
+<path d="M 48 32 L 53.5 30.2 L 61 32 L 53.5 33.8 Z" fill="#8ff8ff" opacity=".7"/>
+<path d="M 52 18 L 57 14.8 L 62 12.6 L 57.5 17.8 L 53 21 Z" fill="#22d8ff" opacity=".66"/>
+<path d="M 52 46 L 57 49.2 L 62 51.4 L 57.5 46.2 L 53 43 Z" fill="#22d8ff" opacity=".62"/>
+<path d="M 39.2 33.8 L 35.5 33.1 L 33.2 36.2 L 33.9 32.5 L 30.8 30.2 L 34.5 30.9 L 36.8 27.8 L 36.1 31.5 Z" fill="#ffffff" opacity=".36"/>
+<g fill="#b8fbff">
+  <circle cx="56" cy="26" r="1.25" opacity=".82"/>
+  <circle cx="57.5" cy="38.5" r="1.15" opacity=".78"/>
+  <circle cx="38" cy="8.5" r="1" opacity=".72"/>
+  <circle cx="34.5" cy="55" r="1" opacity=".66"/>
+  <circle cx="16.5" cy="18" r="1.1" opacity=".62"/>
+  <circle cx="14.5" cy="45" r="1.05" opacity=".58"/>
+  <circle cx="47" cy="56" r=".95" opacity=".6"/>
+  <circle cx="47.5" cy="7" r=".9" opacity=".6"/>
+</g>
+<g fill="none" stroke="#8ff8ff" stroke-width="1.3" stroke-linecap="round">
+  <path d="M 53 7.8 L 57.5 4.5" opacity=".62"/>
+  <path d="M 54.5 56 L 59.5 59" opacity=".55"/>
+  <path d="M 50.5 24.5 L 54.5 22" opacity=".65"/>
+  <path d="M 50.5 39.5 L 54.5 42" opacity=".6"/>
+</g>
+<g fill="#22d8ff">
+  <circle cx="10.5" cy="32" r="1.1" opacity=".48"/>
+  <circle cx="27" cy="12.5" r=".9" opacity=".45"/>
+  <circle cx="25.5" cy="51.5" r=".9" opacity=".42"/>
+</g></g><g transform="translate(320 0)">
+<path d="M 61.7 35.6 A 26 26 0 0 1 57.6 46.5" fill="none" stroke="#5ff3ff" stroke-width="1.5" stroke-linecap="round" opacity=".34"/>
+<path d="M 11 24.8 A 26 26 0 0 1 14.4 17.5" fill="none" stroke="#22d8ff" stroke-width="1.3" stroke-linecap="round" opacity=".28"/>
+<circle cx="39" cy="32" r="11" fill="url(#mz-halo)" opacity=".07"/>
+<g fill="#b8fbff">
+  <circle cx="58" cy="13" r="1.05" opacity=".55"/>
+  <circle cx="60" cy="51" r="1" opacity=".5"/>
+  <circle cx="41" cy="7.5" r=".9" opacity=".48"/>
+  <circle cx="35" cy="56" r=".9" opacity=".42"/>
+  <circle cx="17" cy="15.5" r=".95" opacity=".4"/>
+  <circle cx="13.5" cy="47.5" r=".9" opacity=".36"/>
+  <circle cx="56" cy="31" r=".85" opacity=".45"/>
+  <circle cx="48" cy="22" r=".8" opacity=".4"/>
+</g>
+<g fill="none" stroke="#8ff8ff" stroke-width="1.1" stroke-linecap="round">
+  <path d="M 39 6.5 L 42 4" opacity=".35"/>
+  <path d="M 56.5 3.8 L 60 2.4" opacity=".3"/>
+</g>
+<circle cx="22.5" cy="50.5" r=".85" fill="#22d8ff" opacity=".4"/>
+<circle cx="53.5" cy="56.5" r=".8" fill="#22d8ff" opacity=".35"/></g></svg>

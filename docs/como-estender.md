@@ -2,27 +2,41 @@
 
 Receitas curtas para as mudanças mais comuns, apontando os arquivos certos.
 Antes de qualquer PR: rode `npm run check:client`, `npm run check:characters`,
-`SMOKE_ONLY=__none__` no smoke e o oráculo (`test/refactor/oracle.js`).
+`npm run check:maps`, `SMOKE_ONLY=__none__` no smoke e o oráculo (`test/refactor/oracle.js`).
 
 ---
 
 ## 1. Adicionar um personagem novo
 
-O personagem novo precisa de **todas as peças próprias** (sem reuso de outro
-personagem): 4 sprites direcionais (cima/baixo/esquerda/direita), bomba +
-folha de explosão próprias, habilidade especial (handler no servidor), ícone,
-ícones de bot nas 3 dificuldades, sprites de arena do bot nas 3 dificuldades e
-estratégia de bot. Os 4 personagens atuais (`robo`, `neve`, `maga`, `lancador`)
-são legados e declaram o reuso explicitamente no manifesto (`reuse`, `legacy`).
+A norma é **única e estrita para todo personagem** (sem legado, sem reuso de
+arte e sem bomba padrão): cada um precisa das **16 peças próprias** — card,
+3 fundos de personagem (card de seleção, card "Seu personagem" do lobby e
+card do jogador), 4 sprites direcionais distintos (cima/baixo/esquerda/direita),
+bomba + folha de explosão com 8 quadros, 3 ícones de bot e 3 sprites de arena
+de bot —, além de habilidade especial (handler no servidor) e estratégia de
+bot. Os 4 personagens atuais (`robo`, `neve`, `maga`, `lancador`) seguem
+exatamente a mesma norma; campos legados (`legacy`, `reuse`, `canvasArt`,
+`bomb.kind`) são proibidos no manifesto e nenhum caminho de asset pode ser
+compartilhado entre personagens.
 
-### 1.1 Assets em `public/`
+### 1.1 Assets em `public/` (16 arquivos, caminhos canônicos)
 
-Crie os arquivos (SVG/PNG/WebP) nas pastas existentes:
+Crie os arquivos abaixo — os caminhos são fixos (derivados do `id`):
 
-- `public/chars/<id>.svg` (arte base/frente) + `<id>-cima.svg`, `<id>-esquerda.svg`, `<id>-direita.svg` — ou outros nomes, desde que declarados no manifesto;
-- `public/bombs/<id>-bomba.svg` (bomba) e `public/assets/fx/<id>-blast-sheet.svg` (folha de explosão; declare `frames`, `frameSize`, `center`, `radius`, `fuseTip` em `bomb`);
-- `public/bots/icons/<id>-facil.svg`, `<id>-medio.svg`, `<id>-dificil.svg` (ícones de lobby/HUD);
-- `public/bots/arena/<id>-facil.svg`, `<id>-medio.svg`, `<id>-dificil.svg` (sprites de arena).
+- `public/chars/<id>.svg` — card/frente 128×128 com fundo;
+- `public/chars/bg/<id>-selecao.svg` (320×400), `public/chars/bg/<id>-lobby.svg` (480×208) e `public/chars/bg/<id>-jogador.svg` (640×100) — fundos de personagem obrigatórios (ver `docs/fundos-personagem.md`); o CSS padrão `public/chars/bg/fundos-personagem.css` aplica os 3 automaticamente via `--char-bg` gerado do manifesto;
+- `public/chars/<id>-cima.svg`, `<id>-baixo.svg`, `<id>-esquerda.svg`, `<id>-direita.svg` — sprites direcionais 128×128 transparentes e distintos; o `baixo` é a arte própria de frente do personagem (não é o card com fundo);
+- `public/bombs/<id>-bomba.svg` — bomba 128×128 transparente (centro em `[64, 68]`, raio 42, pavio em `[96, 16]`);
+- `public/assets/fx/<id>-blast-sheet.svg` — spritesheet 1024×128 com 8 quadros de 128×128 (explosão própria);
+- `public/bots/icons/<id>-facil.svg`, `<id>-medio.svg`, `<id>-dificil.svg` — ícones de lobby/HUD 64×64;
+- `public/bots/arena/<id>-facil.svg`, `<id>-medio.svg`, `<id>-dificil.svg` — sprites de arena 128×128 transparentes.
+
+Os SVGs são autocontidos (`width`/`height` iguais ao `viewBox`, `role="img"`,
+`aria-label`; sem `<script>`, `<image>`, `<foreignObject>` ou `href` externo).
+Qualquer SVG fora desses caminhos nas pastas `chars/`, `chars/bg/` (exceto
+`chars/bg/fundos-personagem.css`), `bombs/` (exceto
+`bombs/bomba-atomica.png`), `assets/fx/`, `bots/icons/`, `bots/arena/` ou na
+raiz de `public/bots/` é acusado como órfão pelo validador.
 
 ### 1.2 Manifesto — `shared/characters.js`
 
@@ -32,16 +46,16 @@ Adicione a entrada em `CHARACTERS`; a ordem das chaves é a ordem exibida em
 ```js
 novo: {
   id: 'novo', name: 'Novo', icon: '✨',
-  art: 'chars/novo.svg', canvasArt: 'chars/novo.svg',
-  dirArts: { up: 'chars/novo-cima.svg', down: 'chars/novo.svg', left: 'chars/novo-esquerda.svg', right: 'chars/novo-direita.svg' },
-  reuse: { dirs: null, bomb: null },          // null = peça própria (obrigatório para personagem novo)
-  bomb: { kind: 'custom', art: 'bombs/novo-bomba.svg', blastSheet: 'assets/fx/novo-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
+  art: 'chars/novo.svg',
+  backgrounds: { selecao: 'chars/bg/novo-selecao.svg', lobby: 'chars/bg/novo-lobby.svg', jogador: 'chars/bg/novo-jogador.svg' },
+  dirArts: { up: 'chars/novo-cima.svg', down: 'chars/novo-baixo.svg', left: 'chars/novo-esquerda.svg', right: 'chars/novo-direita.svg' },
+  bomb: { art: 'bombs/novo-bomba.svg', blastSheet: 'assets/fx/novo-blast-sheet.svg', frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16] },
   ability: { id: 'nova-habilidade', name: 'Nome', icon: '✨', short: 'Resumo curto.', desc: 'Descrição com números. Recarga: 6 s.' },
   params: { cooldownMs: 6000, range: 2 },      // params do jogo (cliente + servidor)
   serverFields: ['range', 'cooldownMs'],       // subconjunto que vai para CHARS no servidor (ordem importa)
   env: { cooldownMs: { name: 'ARENA_NOVO_CD_MS', min: 0 } }, // override opcional de teste
   bot: {
-    strategy: 'novo',                          // id da estratégia em src/server/characters/strategies/ (ou 'lancador' p/ reutilizar)
+    strategy: 'novo',                          // id da estratégia em src/server/characters/strategies/ (ou 'lancador' p/ reutilizar a mecânica de arremesso)
     icons: { easy: 'bots/icons/novo-facil.svg', medium: 'bots/icons/novo-medio.svg', hard: 'bots/icons/novo-dificil.svg' },
     arts: { easy: 'bots/arena/novo-facil.svg', medium: 'bots/arena/novo-medio.svg', hard: 'bots/arena/novo-dificil.svg' },
   },
@@ -63,13 +77,16 @@ bot: { strategy: 'lancador', /* icons/arts próprios nas 3 dificuldades */ },
 O cliente lê `abilityKind`/`params` das tabelas geradas: `isThrowChar` liga a
 mira/arremesso e `aimRangeOf` usa `params.range` como raio circular (o
 Lançador tem `range: 3`; o novo pode ter outro valor sem tocar no cliente).
-A bomba/explosão próprias (`bomb.kind: 'custom'`) e os 4 sprites direcionais
-(`dirArts` distintos) entram sozinhos em `CHAR_BOMB_FX`/`CHAR_DIR_ARTS`.
+A bomba/explosão próprias (`bomb`) e os 4 sprites direcionais (`dirArts`
+distintos) entram sozinhos em `CHAR_BOMB_FX`/`CHAR_DIR_ARTS` — todos os
+personagens têm as duas tabelas preenchidas.
 
-`validateManifest()`/`validateCharacter(def, { strictNew: true })` rejeitam
-peça faltando, asset repetido entre personagens, habilidade/estratégia
-duplicada, env fora do padrão etc. `assetPathsOf(def)` lista tudo que
-`check-characters.js` confere em `public/`.
+`validateManifest()`/`validateCharacter(def)` rejeitam peça faltando, caminho
+fora do canônico, campos legados (`legacy`, `reuse`, `canvasArt`,
+`bomb.kind`), asset compartilhado entre personagens, direções/bombas/artes de
+bot repetidas, habilidade duplicada etc. `canonicalAssetsOf(id)` devolve os 16
+caminhos canônicos e `assetPathsOf(def)` lista tudo que `check-characters.js`
+confere em `public/` (incluindo órfãos e o canário de personagem novo).
 
 ### 1.3 Habilidade — `src/server/characters/abilities/<id>.js`
 
@@ -165,10 +182,16 @@ sprites direcionais, bomba/explosão e textos entram sozinhos.
   (`19a-mira-arremesso.js`/`19b-bomba-habilidade.js` usam `isThrowChar`,
   `aimRangeOf(me)` = `params.range` e `resolveClientThrowTarget`); nenhuma
   linha nova no cliente é necessária.
-- **Bomba/explosão custom:** `CHAR_BOMB_FX` + `charBombFx`/`charFxReady`
-  (`22e-canvas-efeitos.js`/`22f-canvas-fogo.js`) e o perfil de efeitos
-  `BOOM_FX_PROFILE` em `21-efeitos-visuais.js`; a arte alternativa desenhada
-  no canvas vem de `CUSTOM_BOMB_FALLBACK` (`22d-canvas-personagens.js`).
+- **Bomba/explosão próprias:** `CHAR_BOMB_FX` + `charBombFx`/`charFxReady`
+  (`22c-canvas-arena.js`/`22d-canvas-personagens.js`/`22f-canvas-fogo.js`) e o
+  perfil de efeitos `BOOM_FX_PROFILE` em `21-efeitos-visuais.js`. O canvas
+  desenha sempre o sprite próprio (bomba e spritesheet de 8 quadros), sem
+  fallback procedural nem paletas de chama por personagem; `preloadCharFx()`
+  pré-rasteriza os SVGs uma vez em canvas offscreen.
+- **Personagens no canvas:** `drawPlayer` usa sempre sprite — bots com
+  `botArtImage(p.botLevel, pchar)` (arena do personagem sorteado) e humanos com
+  `charCanvasArtImage(pchar, facing)` (`CHAR_DIR_ARTS`, 1=cima, 2=baixo,
+  3=esquerda, 4=direita); `preloadCharArt()` carrega as 4 direções de todos.
 - **Habilidade com mecânica nova** (fora de `throw`/`freeze`): adicione o
   helper no bloco gerado por `scripts/build-client.js` e use-o no fragmento
   adequado; `public/index.html` só muda se houver UI nova.
@@ -179,35 +202,60 @@ geradas; também proíbe tabelas literais duplicadas nos fragmentos).
 
 ### 1.6 Checklist final do personagem novo
 
-1. `node scripts/check-characters.js` → OK (inclui canário de peça obrigatória).
+1. `node scripts/check-characters.js` → OK (16 assets canônicos, manifesto,
+   paridade servidor/cliente, órfãos e canário de peça obrigatória).
 2. `npm run test:character` → E2E numa cópia temporária com um personagem novo
    completo (build, cliente, servidor, bot/botlab, HTTP real e rejeições).
-3. `SMOKE_ONLY=__none__` no smoke → 229 ok.
-4. Oráculo idêntico à linha de base (se não mexeu nos legados).
+3. `SMOKE_ONLY=__none__` no smoke → estáticos ok.
+4. Oráculo idêntico à linha de base (mudança visual não altera a simulação).
 5. In-game: criar sala, escolher o personagem, usar a habilidade, ver um bot
    com ele nas 3 dificuldades, conferir console limpo.
 
 ---
 
-## 2. Adicionar um mapa
+## 2. Adicionar um mapa (contrato firmado)
 
-- Dados/registro: `shared/maps.js` (`MAPS`, `DEFAULT_MAP_ID`, `cleanMapId`,
-  `assetUrl`, `mergeTheme`, `normalizeEvent`, `eventFor`) — textos, assets,
-  tema, `event` (`voltaic-gem` ou `null`), fx.
-- Arte em `public/assets/maps/<id>/` (`thumb.jpg`, `lobby-bg.jpg`,
-  `match-ultrawide.jpg`, `match-portrait.jpg`, `theme.json`, `fx/`).
-- Eventos da arena: `src/server/arena-events.js` registra por `kind`
-  (ex.: `EVENT_KINDS['voltaic-gem']`); se o mapa usar um evento novo, registre
-  o `kind` lá e aponte `eventFor(mapId)` para ele.
-- O smoke tem verificações estáticas do registro de mapas; rode
-  `SMOKE_ONLY=__none__`.
+Um mapa só é aceito como válido se entregar o **pacote completo**: Mapa +
+Tema + Thumb/arte + Evento(s) únicos + Trilha sonora. A validação estrutural
+fica em `shared/maps.js` (`validateMap`/`validateMaps`; mapas fora do contrato
+saem de `MAPS` e aparecem em `MAP_ERRORS`) e a checagem em disco (arquivos,
+`theme.json` espelhado, `SOUND_FILES`/`SOUND_GAIN`) em
+`src/server/map-contract.js` — o servidor não sobe com erro e
+`npm run check:maps` (`scripts/check-maps.js`) lista os problemas.
+
+- **Mapa:** entrada em `RAW_MAPS` de `shared/maps.js` com `id` (minúsculas,
+  números e hífen, igual à chave), `name`, `tagline` e `description`.
+- **Tema:** paletas completas `arena` (com `wall` e `brick`), `lobby` e
+  `match` (todas as chaves de `DEFAULT_ARENA`/`DEFAULT_LOBBY`/`DEFAULT_MATCH`)
+  e `public/assets/maps/<id>/theme.json` espelhando o registro (mesmos
+  textos, assets, paletas, `event`/`events`, `music` e `fx`).
+- **Thumb/arte:** `assets.thumb`, `assets.lobbyBg`, `assets.matchUltrawide`
+  e `assets.matchPortrait` em `public/assets/maps/<id>/` (arquivos JPG reais;
+  o thumb aparece no seletor de mapa).
+- **Evento(s) únicos:** `events` com pelo menos um `{ kind, name }` de
+  `EVENT_KINDS`, sem repetir `kind` no mesmo mapa nem em outro mapa; `event`
+  repete `events[0]`. Evento novo também precisa de handler em
+  `src/server/arena-events.js`, snapshot/cliente e bots.
+- **Trilha sonora:** `music: { key, file }` no registro (ex.:
+  `{ key: 'musicVoltaic', file: 'assets/audio/bombarena_arena_voltaica.ogg' }`),
+  arquivo OGG em `public/assets/audio/` e a mesma chave/arquivo em
+  `SOUND_FILES` e com ganho positivo em `SOUND_GAIN` de
+  `src/client/06a-som-config.js`; `Sound.musicTrack()` lê `music.key` do mapa.
+- **Assets/FX:** arte em `public/assets/maps/<id>/` (`fx/` para sprites) e
+  `fx` opcional no registro para os efeitos de ambiente.
+- Rode `npm run check:maps`, `npm run build:client` se tocar o cliente e o
+  smoke; o teste `[18]` cobre o contrato com um mapa válido e variações
+  incompletas (sem thumb, sem tema, sem evento, evento repetido/desconhecido,
+  sem trilha).
 
 ## 3. Adicionar um evento da arena
 
 1. `src/server/arena-events.js`: registre o `kind` em `EVENT_KINDS` com
    `warnMs`, `endGuardMs`, `pick`, `fire` (e regras próprias), usando as
    dependências injetadas por `arena-bridge.js`.
-2. `shared/maps.js`: associe o `kind` ao mapa em `eventFor(mapId)`.
+2. `shared/maps.js`: acrescente o `kind` em `EVENT_KINDS`/`EVENT_DEFAULT_NAMES`
+   e declare `{ kind, name }` em `events` do mapa dono (cada `kind` pertence a
+   um só mapa; `event` repete `events[0]`; o `theme.json` do mapa espelha).
 3. Snapshot/HUD/cliente: `snapshot.js` já expõe `event`; o cliente desenha no
    canvas (`src/client/22c-canvas-arena.js`, `05b-map-fx.js`–`05f-map-fx-frame.js`
    para efeitos por mapa, `21-efeitos-visuais.js`) e o HUD em `17-hud.js`.

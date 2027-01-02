@@ -1,78 +1,124 @@
-<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bot Fácil · Boneco de Neve (arena)">
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Bot Fácil · Boneco de Neve (arena)">
   <defs>
-    <radialGradient id="nf-snow" cx="36%" cy="30%" r="78%">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="0.58" stop-color="#eef9ff"/>
-      <stop offset="0.86" stop-color="#c6e4fb"/>
-      <stop offset="1" stop-color="#8ebce6"/>
-    </radialGradient>
-    <linearGradient id="nf-scarf" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9bfbe6"/>
-      <stop offset="0.5" stop-color="#4ee0c8"/>
-      <stop offset="1" stop-color="#17a394"/>
-    </linearGradient>
-    <linearGradient id="nf-hat" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#3a4358"/>
-      <stop offset="0.45" stop-color="#1b2231"/>
-      <stop offset="1" stop-color="#090c15"/>
-    </linearGradient>
+    <radialGradient id="naf-snow" cx="34%" cy="28%" r="80%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#f8fdff"/><stop offset="0.8" stop-color="#e3f5ff"/><stop offset="1" stop-color="#bde2fb"/></radialGradient>
+    <linearGradient id="naf-hat" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#526289"/><stop offset="0.35" stop-color="#2a3552"/><stop offset="0.72" stop-color="#121a2e"/><stop offset="1" stop-color="#0a0f1c"/></linearGradient>
+    <linearGradient id="naf-brim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#46587f"/><stop offset="0.5" stop-color="#1a2338"/><stop offset="1" stop-color="#080c16"/></linearGradient>
+    <linearGradient id="naf-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffa2a2"/><stop offset="0.5" stop-color="#f24a5c"/><stop offset="1" stop-color="#c23046"/></linearGradient>
+    <linearGradient id="naf-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6b8"/><stop offset="0.45" stop-color="#ffd24d"/><stop offset="1" stop-color="#e59418"/></linearGradient>
+    <linearGradient id="naf-scarf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff958c"/><stop offset="0.45" stop-color="#f04c5b"/><stop offset="1" stop-color="#bf2f46"/></linearGradient>
+    <linearGradient id="naf-carrot" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd580"/><stop offset="0.5" stop-color="#ffa53c"/><stop offset="1" stop-color="#ef7a1c"/></linearGradient>
+    
+    <clipPath id="naf-smile"><path d="M54.6 60.6 Q64 70 73.4 60.6 Q64 63.6 54.6 60.6 Z"/></clipPath>
   </defs>
-  <!-- bracos de graveto: esquerdo relaxado, direito acenando -->
-  <g fill="none" stroke="#6e4525" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M44 72 L19 82"/>
-    <path d="M26 78.8 L14 75.5"/>
-    <path d="M24.5 80.4 L20 91.5"/>
-    <path d="M84 72 L108 57"/>
-    <path d="M100 62.5 L106.5 50.5"/>
-    <path d="M103 59.8 L113.5 61"/>
-  </g>
-  <!-- bolas de neve -->
-  <circle cx="64" cy="92.5" r="27" fill="url(#nf-snow)" stroke="#3f6d9f" stroke-width="3.8"/>
-  <circle cx="64" cy="70" r="22" fill="url(#nf-snow)" stroke="#3f6d9f" stroke-width="3.8"/>
-  <circle cx="64" cy="45" r="19" fill="url(#nf-snow)" stroke="#3f6d9f" stroke-width="3.8"/>
-  <!-- brilho gelado -->
-  <path d="M44 90.5 C48 79.5 55 72.8 64 69" fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="3" stroke-linecap="round"/>
-  <!-- cartola inclinada com fita turquesa -->
-  <g transform="rotate(-7 64 30)">
-    <path d="M50.5 30.5 L48.5 13.5 Q64 9 79.5 13.5 L77.5 30.5 Z" fill="url(#nf-hat)" stroke="#04060c" stroke-width="2.6" stroke-linejoin="round"/>
-    <path d="M52.6 16.4 L51.4 27.4" fill="none" stroke="rgba(190,214,245,0.42)" stroke-width="2.4" stroke-linecap="round"/>
-    <ellipse cx="64" cy="30.5" rx="25" ry="5.8" fill="#0d111c" stroke="rgba(255,255,255,0.22)" stroke-width="1.8"/>
-    <ellipse cx="64" cy="11" rx="12" ry="2.4" fill="rgba(255,255,255,0.15)"/>
-    <path d="M50.2 22 L51 27.6 Q64 24.6 77 27.6 L77.8 22 Q64 25 50.2 22 Z" fill="#4ee0c8" stroke="#0b5a55" stroke-width="1.6" stroke-linejoin="round"/>
-    <rect x="59" y="20.6" width="10" height="8" rx="2" fill="#ffd257" stroke="#8a5a00" stroke-width="1.6"/>
-    <rect x="61.7" y="22.8" width="4.6" height="3.6" rx="0.8" fill="#7a4a00"/>
-  </g>
-  <!-- cachecol turquesa -->
-  <path d="M46 55 C55 60 73 60 82 55 L83 63 C73 68 55 68 45 63 Z" fill="url(#nf-scarf)" stroke="#0b5a55" stroke-width="3"/>
-  <path d="M73.5 63 L81 63 L84 84 L74.5 87 Z" fill="url(#nf-scarf)" stroke="#0b5a55" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M75.5 76 L83 75.2" fill="none" stroke="#d8fff6" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M76 85 v4.5 M79.8 84 v4.5" stroke="#d8fff6" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M50 58.5 C58 61.5 70 61.5 78 58.5" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="2.4" stroke-linecap="round"/>
-  <!-- botoes de carvao -->
-  <circle cx="64" cy="71.5" r="3.4" fill="#1a2233"/>
-  <circle cx="64" cy="82" r="3.6" fill="#1a2233"/>
-  <circle cx="64" cy="93" r="3.8" fill="#1a2233"/>
-  <circle cx="62.8" cy="70.3" r="0.9" fill="#ffffff" opacity="0.5"/>
-  <circle cx="62.8" cy="80.8" r="0.9" fill="#ffffff" opacity="0.5"/>
-  <circle cx="62.8" cy="91.8" r="0.9" fill="#ffffff" opacity="0.5"/>
-  <!-- sobrancelhas relaxadas -->
-  <path d="M53 38.2 Q56.5 36.3 60 38" fill="none" stroke="#1d2a40" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M68 38 Q71.5 36.3 75 38.2" fill="none" stroke="#1d2a40" stroke-width="2.4" stroke-linecap="round"/>
-  <!-- olhos felizes fechados -->
-  <path d="M51.5 44.6 Q56 39.4 60.5 44.6" fill="none" stroke="#161d2c" stroke-width="3.6" stroke-linecap="round"/>
-  <path d="M67.5 44.6 Q72 39.4 76.5 44.6" fill="none" stroke="#161d2c" stroke-width="3.6" stroke-linecap="round"/>
-  <!-- bochechas coradas -->
-  <circle cx="49.5" cy="49" r="3" fill="rgba(255,140,165,0.55)"/>
-  <circle cx="78.5" cy="50" r="3" fill="rgba(255,140,165,0.55)"/>
-  <!-- nariz de cenoura -->
-  <path d="M64 46 L80 48.8 L64 52 Z" fill="#ff9326" stroke="#8a3c00" stroke-width="2.2" stroke-linejoin="round"/>
-  <path d="M67.5 47.6 L74 48.7" stroke="rgba(255,255,255,0.55)" stroke-width="1.6" stroke-linecap="round"/>
-  <!-- sorrisinho de carvao -->
-  <g fill="#1a2233">
-    <circle cx="56.5" cy="52.4" r="1.35"/>
-    <circle cx="60" cy="53.9" r="1.35"/>
-    <circle cx="64" cy="54.4" r="1.35"/>
-    <circle cx="68" cy="53.9" r="1.35"/>
-    <circle cx="71.5" cy="52.4" r="1.35"/>
+  <g>
+    <!-- braços de graveto -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M45 87 L18 84" stroke="#321b0b" stroke-width="7.4"/>
+      <path d="M26 84.8 L20 94" stroke="#321b0b" stroke-width="7.4"/>
+      <path d="M82 84 L107 64" stroke="#321b0b" stroke-width="7.4"/>
+      <path d="M100 69.8 L108.5 57" stroke="#321b0b" stroke-width="7.4"/>
+      <path d="M101.6 68.7 L114.5 67.5" stroke="#321b0b" stroke-width="7.4"/>
+      <path d="M45 87 L18 84" stroke="#956339" stroke-width="4.2"/>
+      <path d="M26 84.8 L20 94" stroke="#956339" stroke-width="4.2"/>
+      <path d="M82 84 L107 64" stroke="#956339" stroke-width="4.2"/>
+      <path d="M100 69.8 L108.5 57" stroke="#956339" stroke-width="4.2"/>
+      <path d="M101.6 68.7 L114.5 67.5" stroke="#956339" stroke-width="4.2"/>
+      <path d="M45 87 L18 84" stroke="#d09a62" stroke-width="1.26" opacity="0.75" transform="translate(-0.5 -1)"/>
+      <path d="M26 84.8 L20 94" stroke="#d09a62" stroke-width="1.26" opacity="0.75" transform="translate(-0.5 -1)"/>
+      <path d="M82 84 L107 64" stroke="#d09a62" stroke-width="1.26" opacity="0.75" transform="translate(-0.5 -1)"/>
+      <path d="M100 69.8 L108.5 57" stroke="#d09a62" stroke-width="1.26" opacity="0.75" transform="translate(-0.5 -1)"/>
+      <path d="M101.6 68.7 L114.5 67.5" stroke="#d09a62" stroke-width="1.26" opacity="0.75" transform="translate(-0.5 -1)"/>
+    </g>
+    <!-- corpo (bola de neve) -->
+    <circle cx="64" cy="92" r="24" fill="url(#naf-snow)" stroke="#27548a" stroke-width="4"/>
+    <path d="M45.8 95.6 Q46.2 87 52.2 81.8" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" opacity="0.9"/>
+    <ellipse cx="50.8" cy="102.2" rx="2.1" ry="3.2" transform="rotate(28 50.8 102.2)" fill="#ffffff" opacity="0.55"/>
+    <path d="M84.4 103.4 A21.4 21.4 0 0 1 75.4 112.5" fill="none" stroke="#c6ebff" stroke-width="2.4" stroke-linecap="round" opacity="0.72"/>
+    <path d="M50.8 108.4 Q54.8 112.4 59.6 111.2" fill="none" stroke="#8fbde8" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+    <path d="M70.6 110.8 Q74.8 113 78.8 111" fill="none" stroke="#8fbde8" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+    <path d="M75.6 90.2 Q78.8 91.8 79.4 95" fill="none" stroke="#9dcaf0" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+    <!-- cabeça (bola de neve) -->
+    <clipPath id="naf-headclip"><circle cx="64" cy="51" r="20.6"/></clipPath>
+    <circle cx="64" cy="51" r="22.5" fill="url(#naf-snow)" stroke="#27548a" stroke-width="4"/>
+    <g clip-path="url(#naf-headclip)">
+      <ellipse cx="64" cy="40.6" rx="25" ry="4.6" fill="#2a5c98" opacity="0.30"/>
+    </g>
+    <path d="M46.4 53.8 Q46.8 46.6 51.4 42.8" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.9"/>
+    <path d="M79 60.4 Q81.6 58.2 82.4 55.2" fill="none" stroke="#a9d4f5" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+    <!-- cartola -->
+    <g transform="rotate(-7 64 36)">
+    <!-- sombra da aba sobre a cabeça -->
+    <ellipse cx="64" cy="32.2" rx="31.2" ry="6.9" fill="url(#naf-brim)" stroke="#04060c" stroke-width="3.2"/>
+    <path d="M36.4 30.6 Q41.2 27.1 51 25.8" fill="none" stroke="#7e98c4" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+    <path d="M77.6 26.2 Q86.2 27.6 91 31" fill="none" stroke="#04060c" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M47.4 31.4 L45.8 15.6 Q45.2 9.4 51.6 8.6 Q64 6.9 76.4 8.6 Q82.8 9.4 82.2 15.6 L80.6 31.4 Q64 36.2 47.4 31.4 Z" fill="url(#naf-hat)" stroke="#04060c" stroke-width="3.4" stroke-linejoin="round"/>
+    <ellipse cx="59.6" cy="11.4" rx="8.2" ry="2" transform="rotate(-4 59.6 11.4)" fill="#cfe2ff" opacity="0.26"/>
+    <path d="M51.4 14.4 Q50 21.4 51 27.4" fill="none" stroke="#a9c6ee" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+    <path d="M76.9 13.6 Q77.6 17 77.2 20.6" fill="none" stroke="#8fb0dd" stroke-width="1.9" stroke-linecap="round" opacity="0.28"/>
+    <path d="M46.6 24.4 Q64 28.6 81.4 24.4 L80.9 30.4 Q64 35 47.1 30.4 Z" fill="url(#naf-band)" stroke="#6b1424" stroke-width="2.3" stroke-linejoin="round"/>
+    <path d="M50.2 26.9 Q64 30.4 77.8 26.9" fill="none" stroke="#ffd0d0" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+    <path d="M50 32.3 Q64 36 78 32.3" fill="none" stroke="#5a0c17" stroke-width="1.5" stroke-linecap="round" opacity="0.45"/>
+    <rect x="57.5" y="24.2" width="13" height="10.2" rx="2.6" fill="url(#naf-gold)" stroke="#6b3d00" stroke-width="2.2"/>
+    <rect x="60.5" y="26.7" width="7" height="5.2" rx="1.2" fill="#6d1220"/>
+    <rect x="63.1" y="26.9" width="1.7" height="4.8" rx="0.7" fill="#ffe08a"/>
+    <path d="M59.3 25.8 Q60.4 25 61.6 25" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.85"/>
+    </g>
+    <!-- rosto -->
+    <!-- olhos fechados sorridentes -->
+    <path d="M49 50.6 Q53.8 44.2 58.6 50.6" fill="none" stroke="#1d2a42" stroke-width="3.9" stroke-linecap="round"/>
+    <path d="M69.4 50.6 Q74.2 44.2 79 50.6" fill="none" stroke="#1d2a42" stroke-width="3.9" stroke-linecap="round"/>
+    <ellipse cx="47.4" cy="56.8" rx="4.3" ry="2.7" fill="#ff7fa8" opacity="0.5"/>
+    <ellipse cx="80.6" cy="56.8" rx="4.3" ry="2.7" fill="#ff7fa8" opacity="0.5"/>
+    <!-- nariz de cenoura -->
+    <path d="M63.6 51.4 Q61.8 55.8 63.6 60.2 Q74 61.8 84.6 60.2 Q88.2 59.8 89.4 59 Q91.2 58.2 89.2 57.2 Q80.4 54.2 71 52.2 Q67 51.3 63.6 51.4 Z" fill="url(#naf-carrot)" stroke="#8a4210" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M66.8 54.1 Q74 55.9 81.4 57.8" fill="none" stroke="#ffe9bd" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+    <path d="M67 58.7 Q75.4 59.9 84 58.5" fill="none" stroke="#a84304" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+    <path d="M71.6 54.6 Q73 56.6 71.8 59.2" fill="none" stroke="#b5520a" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+    <path d="M79.6 56.2 Q80.8 57.6 80 58.9" fill="none" stroke="#b5520a" stroke-width="1.4" stroke-linecap="round" opacity="0.55"/>
+    <!-- sorriso aberto -->
+    <path d="M54.6 60.6 Q64 70 73.4 60.6 Q64 63.6 54.6 60.6 Z" fill="#1a2338"/>
+    <g clip-path="url(#naf-smile)"><ellipse cx="64" cy="65.4" rx="3.6" ry="2.2" fill="#ff8a9c"/></g>
+    <path d="M54.6 60.6 Q64 70 73.4 60.6 Q64 63.6 54.6 60.6 Z" fill="none" stroke="#1a2338" stroke-width="2" stroke-linejoin="round"/>
+    <!-- cachecol -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M98.4 94.8 L100.5 98.9" stroke="#6d1627" stroke-width="4.8"/>
+      <path d="M95.3 96.7 L97.4 100.8" stroke="#6d1627" stroke-width="4.8"/>
+      <path d="M92.2 98.6 L94.3 102.7" stroke="#6d1627" stroke-width="4.8"/>
+      <path d="M98.7 95.1 L100.3 98.6" stroke="#ffe9cd" stroke-width="2.3"/>
+      <path d="M95.6 97 L97.2 100.5" stroke="#ffe9cd" stroke-width="2.3"/>
+      <path d="M92.5 98.9 L94.1 102.4" stroke="#ffe9cd" stroke-width="2.3"/>
+    </g>
+    <clipPath id="naf-tailclip"><path d="M79 77.5 C85.5 76 91 77.5 93.8 81.5 C96 85.5 96.2 90.5 100.4 93.6 L90.2 99.8 C87.4 94.6 83.6 88.2 78 82.5 Z"/></clipPath>
+    <path d="M79 77.5 C85.5 76 91 77.5 93.8 81.5 C96 85.5 96.2 90.5 100.4 93.6 L90.2 99.8 C87.4 94.6 83.6 88.2 78 82.5 Z" fill="url(#naf-scarf)" stroke="#6d1627" stroke-width="3.2" stroke-linejoin="round"/>
+    <g clip-path="url(#naf-tailclip)">
+      <path d="M96.8 89.2 L87 95.2" fill="none" stroke="#ffe9cd" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M98.8 92.6 L89.2 98.4" fill="none" stroke="#ffe9cd" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+      <path d="M83.6 79.4 C86.6 83 88.6 87.4 91.4 92.2" fill="none" stroke="#ffd0cf" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+    </g>
+    <path d="M37.5 63.5 C45 71.8 83 71.8 90.5 63.5 L91.8 74.5 C83.5 84 44.5 84 36.2 74.5 Z" fill="url(#naf-scarf)" stroke="#6d1627" stroke-width="3.2" stroke-linejoin="round"/>
+    <g fill="none" stroke="#a5283c" stroke-width="1.9" stroke-linecap="round" opacity="0.5">
+      <path d="M47.4 68.8 Q48.4 73.4 47 77.8"/>
+      <path d="M55.6 71.4 Q56.2 75.8 55.4 79.8"/>
+      <path d="M63.8 72.2 Q64 76.4 63.8 80.4"/>
+      <path d="M72 71.4 Q71.6 75.8 72.2 79.8"/>
+      <path d="M80.2 68.8 Q79.4 73.4 80.6 77.8"/>
+    </g>
+    <path d="M44.2 69 C53.6 74.6 74.4 74.6 83.8 69" fill="none" stroke="#ffd4d2" stroke-width="2.3" stroke-linecap="round" opacity="0.6"/>
+    <path d="M43.2 79.4 C53 84.2 75 84.2 84.8 79.4" fill="none" stroke="#7d1425" stroke-width="2.1" stroke-linecap="round" opacity="0.45"/>
+    <!-- botões de carvão -->
+    <g>
+      <ellipse cx="66.2" cy="89.6" rx="4.5" ry="3.7" fill="#2a5d9c" opacity="0.26"/>
+      <path d="M61.1 87.7 Q60.7 85.1 62.8 83.6 Q65.4 82.4 68.1 83.6 Q69.7 85 69.2 87.8 Q68.8 90.6 66.2 91.6 Q63.4 91.9 61.8 90.3 Q60.9 89.2 61.1 87.7 Z" fill="#1d2a42" stroke="#1d2a42" stroke-width="1.8" stroke-linejoin="round"/>
+      <circle cx="63.6" cy="85.6" r="1.15" fill="#ffffff" opacity="0.78"/>
+      <circle cx="66.4" cy="88.7" r="0.7" fill="#9fd4ff" opacity="0.75"/>
+      <ellipse cx="65.4" cy="99.8" rx="4.77" ry="3.92" fill="#2a5d9c" opacity="0.26"/>
+      <path d="M60.07 97.93 Q59.64 95.17 61.87 93.58 Q64.62 92.31 67.49 93.58 Q69.18 95.07 68.65 98.04 Q68.23 101 65.47 102.06 Q62.5 102.38 60.81 100.69 Q59.85 99.52 60.07 97.93 Z" fill="#1d2a42" stroke="#1d2a42" stroke-width="1.91" stroke-linejoin="round"/>
+      <circle cx="62.72" cy="95.7" r="1.22" fill="#ffffff" opacity="0.78"/>
+      <circle cx="65.68" cy="98.99" r="0.74" fill="#9fd4ff" opacity="0.75"/>
+      <ellipse cx="64.4" cy="110" rx="5.04" ry="4.14" fill="#2a5d9c" opacity="0.26"/>
+      <path d="M58.83 108.16 Q58.38 105.25 60.74 103.57 Q63.65 102.22 66.67 103.57 Q68.46 105.14 67.9 108.27 Q67.46 111.41 64.54 112.53 Q61.41 112.86 59.62 111.07 Q58.61 109.84 58.83 108.16 Z" fill="#1d2a42" stroke="#1d2a42" stroke-width="2.02" stroke-linejoin="round"/>
+      <circle cx="61.63" cy="105.81" r="1.29" fill="#ffffff" opacity="0.78"/>
+      <circle cx="64.77" cy="109.28" r="0.78" fill="#9fd4ff" opacity="0.75"/>
+    </g>
   </g>
 </svg>

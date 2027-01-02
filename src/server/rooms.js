@@ -24,6 +24,7 @@ function createRoom(code, rawSettings) {
     phase: 'lobby', // lobby | playing | roundEnd | matchEnd
     map: null,
     bombs: [],
+    projectiles: [],
     flames: [],
     powerups: [],
     fx: [],
@@ -96,6 +97,8 @@ function roomsApiPayload() {
           max: MAX_PLAYERS,
           spectators: room.spectators.size,
           hostName: item.hostName,
+          mapId: room.settings.mapId,
+          timeLimitSec: room.settings.timeLimitSec,
           createdAt: room.createdAt,
         });
       }

@@ -9,12 +9,13 @@ organização.
 ```
 shared/                  # dados/regras compartilhados (UMD: navegador + Node)
   characters.js          # MANIFESTO DE PERSONAGENS (fonte única de peças/params)
-  maps.js                # registro de mapas (textos, assets, tema, evento, fx)
+  maps.js                # registro de mapas + contrato (validateMap/validateMaps; Mapa, Tema, Thumb, Eventos únicos, Trilha)
   rules.js               # tabuleiro, tempos, eventos (Raio), regras do NUKE etc.
   index.js               # agrega rules + maps para o servidor
 
 src/server/              # lógica autoritativa em módulos CommonJS
   config.js              # constantes e env (FUSE_MS mutável via getFuseMs/setFuseMs)
+  map-contract.js        # contrato de mapas em disco (arte, theme.json, trilha/OGG, SOUND_FILES)
   state.js               # rooms + seq (contadores de ids)
   util.js                # utilidades puras (dirDelta, isSupercharged, traceBot...)
   nuke.js                # geometria/regras do NUKE (nukeBlastCellsAt, raio dinâmico)
@@ -54,6 +55,7 @@ public/game.js           # GERADO — não editar à mão
 public/index.html        # carrega as 4 tags <script> na ordem (shared/rules, shared/maps, ...)
 
 scripts/check-characters.js  # valida manifesto, assets, servidor, tabelas geradas e canário
+scripts/check-maps.js    # valida o contrato de mapas (estrutura + arquivos + theme.json + trilha)
 test/smoke.js            # teste de fumaça ponta a ponta (WebSocket + HTTP + estáticos)
 test/e2e-new-character.js# E2E: injeta um personagem novo completo numa cópia temporária
 test/refactor/oracle.js  # oráculo determinístico (contratos, botlab, mapas)
@@ -120,11 +122,10 @@ test/refactor/oracle.js  # oráculo determinístico (contratos, botlab, mapas)
   - `CHAR_ORDER` / `BOT_CHAR_IDS` (ordem dos personagens);
   - `CHARS` (identidade, textos, `ability`, `abilityKind` e todos os `params`
     do manifesto);
-  - `CHAR_DIR_ARTS` (sprites direcionais distintos, códigos 1=cima, 2=baixo,
-    3=esquerda, 4=direita; quem tem sprite único fica de fora e usa
-    `canvasArt || art`);
-  - `CHAR_BOMB_FX` (só `bomb.kind === 'custom'`: arte, spritesheet e
-    geometria);
+  - `CHAR_DIR_ARTS` (4 sprites direcionais próprios e distintos de **todos**
+    os personagens, códigos 1=cima, 2=baixo, 3=esquerda, 4=direita);
+  - `CHAR_BOMB_FX` (bomba, spritesheet de 8 quadros e geometria próprios de
+    **todos** os personagens — não existe bomba padrão no canvas);
   - `BOT_LEVELS` (rótulos + artes de arena e ícones por dificuldade).
   O mesmo bloco define os helpers `charInfo`, `charArtUrl`, `charBombFx`,
   `isThrowChar`, `isFreezeChar`, `botLevelInfo`, `botCharKey`, `botArtUrl`,
@@ -135,9 +136,11 @@ test/refactor/oracle.js  # oráculo determinístico (contratos, botlab, mapas)
   `charInfo(char).range`, fallback `DEFAULT_THROW_RANGE = 3`) e
   `resolveClientThrowTarget(snap, px, py, wantX, wantY, range)` — qualquer
   personagem com `ability.kind: 'throw'` ganha mira/arremesso prontos;
-  congelamento usa `isFreezeChar`; o canvas usa `CHAR_DIR_ARTS`,
-  `charBombFx`/`charFxReady` e `CUSTOM_BOMB_FALLBACK`/`BOOM_FX_PROFILE`
-  (`21-efeitos-visuais.js`) para bomba/explosão próprias.
+  congelamento usa `isFreezeChar`; o canvas usa sempre os sprites próprios —
+  `CHAR_DIR_ARTS` (`charCanvasArtImage`/`preloadCharArt`) e
+  `CHAR_BOMB_FX` (`charBombFx`/`charFxReady`/`preloadCharFx`) —, sem desenho
+  procedural nem fallback de bomba; `BOOM_FX_PROFILE` (`21-efeitos-visuais.js`)
+  só ajusta anel/partículas extras por personagem.
 
 ## Shared
 
@@ -147,9 +150,9 @@ test/refactor/oracle.js  # oráculo determinístico (contratos, botlab, mapas)
 - `shared/characters.js` é UMD e é carregado pelo servidor, pelos scripts
   (`build-client.js`, `check-characters.js`, `botlab.js`, testes) e pelos
   scripts de build; o navegador recebe as tabelas já geradas em
-  `public/game.js`. Serve de contrato para personagens: peças obrigatórias,
-  reuso explícito dos legados, assets, parâmetros, env, `ability.kind` e
-  `bot.strategy`.
+  `public/game.js`. Serve de contrato para personagens: norma única e estrita
+  (16 assets próprios nos caminhos canônicos, sem legado/reuso/bomba padrão),
+  parâmetros, env, `ability.kind` e `bot.strategy`.
 
 ## Scripts e verificação
 
@@ -158,7 +161,7 @@ test/refactor/oracle.js  # oráculo determinístico (contratos, botlab, mapas)
 | `npm start` | sobe o jogo oficial (`node server.js`, porta `3000`/`PORT`) |
 | `npm run build:client` | regenera `public/game.js` a partir de `src/client/` |
 | `npm run check:client` | confere se `public/game.js` está em dia (não grava) |
-| `npm run check:characters` | valida manifesto, assets em `public/`, `CHARS` do servidor, registro (handler + estratégia), tabelas geradas do cliente e o canário de personagem novo |
+| `npm run check:characters` | valida manifesto estrito, os 16 assets canônicos de cada personagem em `public/` (dimensões, `role`/`aria-label`, SVG autocontido — inclui os 3 fundos de personagem), órfãos, `CHARS` do servidor, registro (handler + estratégia), tabelas geradas do cliente e o canário de personagem novo |
 | `npm run test:character` | E2E de personagem novo (`node test/e2e-new-character.js`): injeta um personagem completo numa cópia temporária e valida build, contrato, cliente (mira/arremesso com `range` próprio), servidor (habilidade, voo, bot, botlab), HTTP real e rejeições |
 | `npm test` | smoke ponta a ponta (`node test/smoke.js`, porta `3999`) |
 | `node test/refactor/oracle.js --out/--compare` | oráculo determinístico (contratos, botlab, mapas) para comparar antes/depois |

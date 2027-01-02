@@ -459,7 +459,8 @@ async function testRoomWithBots() {
   assert(
     Array.isArray(health.timeLimitOptionsSec) && health.timeLimitOptionsSec.join(',') === '90,120,150,180' &&
       health.defaultTimeLimitSec === 90 && Array.isArray(health.mapIds) && health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados') &&
-      health.mapIds.length === 2 && health.defaultMapId === 'arena-voltaica' &&
+      health.mapIds.includes('laboratorio-abandonado') &&
+      health.mapIds.length === 3 && health.defaultMapId === 'arena-voltaica' &&
       !('gemWarnMs' in health) && !('gemCadenceMs' in health) &&
       health.boltWarnMs === 2000 && health.boltBaseIntervalMs === 5000 && health.boltMinIntervalMs === 2000 &&
       health.boltIntervalDecay === 0.8 && health.boltEndGuardMs === 3000 && health.boltBaseSuperchargedMs === 6000 &&
@@ -473,7 +474,7 @@ async function testRoomWithBots() {
       health.gustMinGapMs === 5000 && health.gustMaxGapMs === 9000 && health.gustMinDurationMs === 2600 &&
       health.gustMaxDurationMs === 4200 && health.gustEndGuardMs === 3000 && health.gustSpeedMin === 0.06 && health.gustSpeedMax === 0.1 &&
       health.gustEnvelopeMs === 900 && health.gustSceneLeadMs === 2000 && health.gustSceneReleaseMs === 2000 && health.gustScenePeak === 2,
-    'v1.9: healthz informa tempo limite (90–180 s, padrão 90), mapas (arena-voltaica + campos-gramados), as constantes do Raio (aviso 2 s, base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150% velocidade, −30% CD, Shock 1 s/3 s/−50%, modo difícil stun 2 s / lentidão 5 s / decaimento 0,6, sem boltWeakBelow, Atordoamento 3 s/1%–20%) e as da Rajada de Vento (direção -1, 12%/5 s, intervalo 5–9 s, duração 2,6–4,2 s, guarda 3 s, pico 0,06–0,10 px/ms, envelope 0,9 s, aceleração do cenário com 2 s de antecedência, pico 2× e 2 s de retorno) — sem gemWarnMs/gemCadenceMs'
+    'v1.9: healthz informa tempo limite (90–180 s, padrão 90), mapas (arena-voltaica + campos-gramados + laboratorio-abandonado), as constantes do Raio (aviso 2 s, base 5 s, piso 2 s, decaimento 0,8, guarda 3 s, Supercharged 6 s, CD fixo do Robô para receber raio 12 s, +150% velocidade, −30% CD, Shock 1 s/3 s/−50%, modo difícil stun 2 s / lentidão 5 s / decaimento 0,6, sem boltWeakBelow, Atordoamento 3 s/1%–20%) e as da Rajada de Vento (direção -1, 12%/5 s, intervalo 5–9 s, duração 2,6–4,2 s, guarda 3 s, pico 0,06–0,10 px/ms, envelope 0,9 s, aceleração do cenário com 2 s de antecedência, pico 2× e 2 s de retorno) — sem gemWarnMs/gemCadenceMs'
   );
   assert(health.clientMove === true && health.pixelMove === true, 'healthz indica movimento por pixel validado no servidor');
   assert(typeof health.spectators === 'number', 'healthz informa o total de espectadores');
@@ -4369,23 +4370,36 @@ async function testV16SharedRulesAndMaps() {
   );
   const gram = MAPS.getMap('campos-gramados');
   const gramTheme = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'campos-gramados', 'theme.json'), 'utf8'));
+  const lab = MAPS.getMap('laboratorio-abandonado');
+  const labTheme = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'laboratorio-abandonado', 'theme.json'), 'utf8'));
   const evVol = MAPS.eventFor('arena-voltaica');
   const evGram = MAPS.eventFor('campos-gramados');
+  const evLab = MAPS.eventFor('laboratorio-abandonado');
   const volEvents = MAPS.eventsFor('arena-voltaica');
   const gramEvents = MAPS.eventsFor('campos-gramados');
+  const labEvents = MAPS.eventsFor('laboratorio-abandonado');
   assert(
-    maps.length === 2 && vol && vol.id === 'arena-voltaica' && vol.name === 'Arena Voltaica' && MAPS.DEFAULT_MAP_ID === 'arena-voltaica' &&
+    maps.length === 3 && vol && vol.id === 'arena-voltaica' && vol.name === 'Arena Voltaica' && MAPS.DEFAULT_MAP_ID === 'arena-voltaica' &&
       MAPS.cleanMapId('arena-voltaica') === 'arena-voltaica' && MAPS.cleanMapId('nao-existe') === 'arena-voltaica' &&
-      MAPS.cleanMapId(null) === 'arena-voltaica' && MAPS.isMapId('arena-voltaica') && MAPS.isMapId('campos-gramados') && !MAPS.isMapId('nao-existe') &&
+      MAPS.cleanMapId(null) === 'arena-voltaica' && MAPS.isMapId('arena-voltaica') && MAPS.isMapId('campos-gramados') &&
+      MAPS.isMapId('laboratorio-abandonado') && !MAPS.isMapId('nao-existe') &&
       themeJson.id === 'arena-voltaica' && themeJson.name === vol.name &&
       gram && gram.id === 'campos-gramados' && gram.name === 'Campos Gramados' && MAPS.cleanMapId('campos-gramados') === 'campos-gramados' &&
       gramTheme.id === 'campos-gramados' && gramTheme.name === gram.name &&
+      lab && lab.id === 'laboratorio-abandonado' && lab.name === 'Laboratório Abandonado' &&
+      MAPS.cleanMapId('laboratorio-abandonado') === 'laboratorio-abandonado' &&
+      labTheme.id === 'laboratorio-abandonado' && labTheme.name === lab.name &&
       ['thumb', 'lobbyBg', 'matchUltrawide', 'matchPortrait'].every((k) => {
         const rel = gram.assets && gram.assets[k];
         return !!rel && /^[\w-]+\.jpg$/.test(rel) && MAPS.assetUrl(gram, k) === '/assets/maps/campos-gramados/' + rel &&
           !!(gramTheme.assets && gramTheme.assets[k] === rel);
-      }) && MAPS.assetUrl(gram, 'thumb') === '/assets/maps/campos-gramados/thumb.jpg',
-    'v1.7.0: shared/maps.js tem 2 mapas (Arena Voltaica padrão + Campos Gramados com arte própria thumb/lobbyBg/matchUltrawide/matchPortrait); ids inválidos caem no padrão; theme.json de ambos bate com o registro'
+      }) && MAPS.assetUrl(gram, 'thumb') === '/assets/maps/campos-gramados/thumb.jpg' &&
+      ['thumb', 'lobbyBg', 'matchUltrawide', 'matchPortrait'].every((k) => {
+        const rel = lab.assets && lab.assets[k];
+        return !!rel && /^[\w-]+\.jpg$/.test(rel) && MAPS.assetUrl(lab, k) === '/assets/maps/laboratorio-abandonado/' + rel &&
+          !!(labTheme.assets && labTheme.assets[k] === rel);
+      }) && MAPS.assetUrl(lab, 'thumb') === '/assets/maps/laboratorio-abandonado/thumb.jpg',
+    'v1.7.0: shared/maps.js tem 3 mapas (Arena Voltaica padrão + Campos Gramados + Laboratório Abandonado, cada um com arte própria thumb/lobbyBg/matchUltrawide/matchPortrait); ids inválidos caem no padrão; theme.json dos três bate com o registro'
   );
   assert(
     gram.fx && gram.fx.sprites && gram.fx.sprites.butterfly === 'fx/butterfly-sheet.webp' && gram.fx.sprites.pollen === 'fx/pollen-sprite.webp' &&
@@ -4418,7 +4432,12 @@ async function testV16SharedRulesAndMaps() {
       !('icon' in evGram) && !('tone' in evGram) && !('pendingLabel' in evGram) && !('nextLabel' in evGram) &&
       MAPS.normalizeEvent({ kind: 'meadow-gust' }).name === 'Rajada de Vento' &&
       MAPS.normalizeEvent({ kind: 'meadow-gust', name: 'Outro Vento' }).name === 'Outro Vento' &&
-      MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust,borboleta-ladra' &&
+      MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust,borboleta-ladra,lab-blizzard' &&
+      evLab && evLab.kind === 'lab-blizzard' && evLab.name === 'Nevasca no Laboratório' &&
+      MAPS.normalizeEvent({ kind: 'lab-blizzard' }).name === 'Nevasca no Laboratório' &&
+      MAPS.normalizeEvent({ kind: 'lab-blizzard', name: 'Outra Nevasca' }).name === 'Outra Nevasca' &&
+      Array.isArray(labEvents) && labEvents.length === 1 && labEvents[0].kind === 'lab-blizzard' && lab.events && lab.events.length === 1 &&
+      JSON.stringify(lab.events) === JSON.stringify(labEvents) &&
       // Contrato de lista de eventos: `event` é o primário/legado (1º de
       // `eventsFor`); Campos Gramados declara Rajada + Borboleta juntas e a
       // Arena Voltaica continua com o Raio sozinho.
@@ -4448,6 +4467,49 @@ async function testV16SharedRulesAndMaps() {
       MAPS.mergeTheme(gramTheme).events.length === 2 && MAPS.mergeTheme(themeJson).events.length === 1 &&
       MAPS.mergeTheme(themeJson).events[0].kind === 'voltaic-gem',
     'v1.9+: Arena Voltaica declara só o evento voltaic-gem "Raio da Arena Voltaica" ({kind,name}, sem icon/tone/labels, gema em fx.gem); Campos Gramados declara os DOIS eventos — meadow-gust "Rajada de Vento" (primário/legado em `event`/`eventFor`) e borboleta-ladra "Borboleta Ladra" ({kind,name}, lista `events`/`eventsFor` espelhada no theme.json e em normalizeEvents/mergeTheme), mantendo paleta verde e ambient meadow; EVENT_KINDS = voltaic-gem,meadow-gust,borboleta-ladra'
+  );
+  // Contrato de mapa firmado: pacote Mapa + Tema + Thumb/arte + Evento(s)
+  // únicos + Trilha sonora. Os dois mapas cumprem; qualquer peça faltando,
+  // evento repetido/desconhecido ou trilha ausente é rejeitado.
+  const mapContract = require('../src/server/map-contract.js');
+  const contractCheck = mapContract.checkMaps(MAPS);
+  const cloneMap = (m) => JSON.parse(JSON.stringify(m));
+  const badNoThumb = cloneMap(vol); delete badNoThumb.assets.thumb;
+  const badNoTheme = cloneMap(vol); delete badNoTheme.match;
+  const badNoEvent = cloneMap(vol); badNoEvent.events = [];
+  const badDupEvent = cloneMap(vol); badDupEvent.events = [badDupEvent.events[0], badDupEvent.events[0]];
+  const badUnknownEvent = cloneMap(vol); badUnknownEvent.events = [{ kind: 'invalido', name: 'X' }]; badUnknownEvent.event = badUnknownEvent.events[0];
+  const badNoMusic = cloneMap(vol); delete badNoMusic.music;
+  const badPrimary = cloneMap(vol); badPrimary.event = { kind: 'meadow-gust', name: 'Rajada de Vento' };
+  const dupMap = cloneMap(gram); dupMap.id = 'mapa-duplicado';
+  const dupAcross = MAPS.validateMaps({ 'arena-voltaica': vol, 'campos-gramados': gram, 'mapa-duplicado': dupMap });
+  assert(
+    contractCheck.ok && contractCheck.errors.length === 0 && MAPS.MAP_ERRORS && Object.keys(MAPS.MAP_ERRORS).length === 0 &&
+      MAPS.validateMap(vol, 'arena-voltaica').ok && MAPS.validateMap(gram, 'campos-gramados').ok &&
+      !MAPS.validateMap(badNoThumb, 'arena-voltaica').ok && !MAPS.validateMap(badNoTheme, 'arena-voltaica').ok &&
+      !MAPS.validateMap(badNoEvent, 'arena-voltaica').ok && !MAPS.validateMap(badDupEvent, 'arena-voltaica').ok &&
+      !MAPS.validateMap(badUnknownEvent, 'arena-voltaica').ok && !MAPS.validateMap(badNoMusic, 'arena-voltaica').ok &&
+      !MAPS.validateMap(badPrimary, 'arena-voltaica').ok &&
+      !MAPS.validateMap(Object.assign(cloneMap(vol), { id: 'outro-id' }), 'arena-voltaica').ok &&
+      !dupAcross.ok && dupAcross.maps['mapa-duplicado'] && dupAcross.maps['mapa-duplicado'].errors.some((e) => /repetido/.test(e)) &&
+      vol.music.key === 'musicVoltaic' && vol.music.file === 'assets/audio/bombarena_arena_voltaica.ogg' &&
+      gram.music.key === 'musicMeadow' && gram.music.file === 'assets/audio/bombarena_campos_gramados.ogg' &&
+      lab.music.key === 'musicLab' && lab.music.file === 'assets/audio/bombarena_laboratorio_abandonado.ogg' &&
+      themeJson.music && themeJson.music.key === vol.music.key && themeJson.music.file === vol.music.file &&
+      gramTheme.music && gramTheme.music.key === gram.music.key && gramTheme.music.file === gram.music.file &&
+      labTheme.music && labTheme.music.key === lab.music.key && labTheme.music.file === lab.music.file &&
+      MAPS.validateMap(lab, 'laboratorio-abandonado').ok &&
+      Array.isArray(themeJson.events) && themeJson.events.length === 1 && JSON.stringify(themeJson.events) === JSON.stringify(volEvents) &&
+      Array.isArray(labTheme.events) && labTheme.events.length === 1 && JSON.stringify(labTheme.events) === JSON.stringify(labEvents) &&
+      JSON.stringify(labTheme.event) === JSON.stringify(evLab) && labTheme.description === lab.description &&
+      themeJson.description === vol.description &&
+      MAPS.MAP_CONTRACT.assets.join(',') === 'thumb,lobbyBg,matchUltrawide,matchPortrait' &&
+      ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg', 'theme.json'].every((rel) =>
+        fs.existsSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'campos-gramados', rel))) &&
+      ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg', 'theme.json'].every((rel) =>
+        fs.existsSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'laboratorio-abandonado', rel))),
+    'contrato de mapas firmado: cada mapa exige Mapa (id/textos), Tema completo + theme.json espelhado, Thumb/arte (4 JPGs), Evento(s) únicos (>=1 kind de EVENT_KINDS, sem repetir no mapa nem entre mapas, event = events[0]) e Trilha sonora (music.key/file existentes e ligados a SOUND_FILES/SOUND_GAIN); Arena Voltaica, Campos Gramados e Laboratório Abandonado cumprem e variações incompletas são rejeitadas' +
+      (contractCheck.ok ? '' : ' — ' + contractCheck.errors.join('; '))
   );
   const wmG = gram.fx && gram.fx.windmill;
   const wmT = gramTheme.fx && gramTheme.fx.windmill;
@@ -4543,7 +4605,7 @@ async function testV16SharedRulesAndMaps() {
   const apiRes = await fetch(BASE + '/api/maps');
   const api = await apiRes.json();
   assert(
-    apiRes.ok && api.ok === true && api.defaultMapId === 'arena-voltaica' && Array.isArray(api.maps) && api.maps.length === 2 &&
+    apiRes.ok && api.ok === true && api.defaultMapId === 'arena-voltaica' && Array.isArray(api.maps) && api.maps.length === 3 &&
       api.maps[0].id === 'arena-voltaica' && api.maps[0].assets && api.maps[0].assets.thumb === 'thumb.jpg' &&
       api.maps[1].id === 'campos-gramados' && api.maps[1].name === 'Campos Gramados' && api.maps[0].event && api.maps[0].event.kind === 'voltaic-gem' &&
       api.maps[1].event && api.maps[1].event.kind === 'meadow-gust' && api.maps[1].event.name === 'Rajada de Vento' &&
@@ -4551,9 +4613,21 @@ async function testV16SharedRulesAndMaps() {
       api.maps[1].events[0].kind === 'meadow-gust' && api.maps[1].events[0].name === 'Rajada de Vento' &&
       api.maps[1].events[1].kind === 'borboleta-ladra' && api.maps[1].events[1].name === 'Borboleta Ladra' &&
       Array.isArray(api.maps[0].events) && api.maps[0].events.length === 1 && api.maps[0].events[0].kind === 'voltaic-gem' &&
-      api.maps[1].assets && api.maps[1].assets.thumb === 'thumb.jpg' && api.maps[1].fx && api.maps[1].fx.sprites && api.maps[1].fx.sprites.butterfly === 'fx/butterfly-sheet.webp',
-    'GET /api/maps devolve o registro de mapas (2 mapas: arena-voltaica com evento voltaic-gem; campos-gramados com os dois eventos — `event`/events[0] meadow-gust "Rajada de Vento" + events[1] borboleta-ladra "Borboleta Ladra" —, ambos com assets e fx.sprites) em JSON'
+      api.maps[1].assets && api.maps[1].assets.thumb === 'thumb.jpg' && api.maps[1].fx && api.maps[1].fx.sprites && api.maps[1].fx.sprites.butterfly === 'fx/butterfly-sheet.webp' &&
+      api.maps[2].id === 'laboratorio-abandonado' && api.maps[2].name === 'Laboratório Abandonado' &&
+      api.maps[2].event && api.maps[2].event.kind === 'lab-blizzard' && api.maps[2].event.name === 'Nevasca no Laboratório' &&
+      Array.isArray(api.maps[2].events) && api.maps[2].events.length === 1 && api.maps[2].events[0].kind === 'lab-blizzard' &&
+      api.maps[2].music && api.maps[2].music.key === 'musicLab' &&
+      api.maps[2].assets && api.maps[2].assets.thumb === 'thumb.jpg' &&
+      api.maps[2].fx && api.maps[2].fx.ambient === 'lab' && api.maps[2].fx.lab && api.maps[2].fx.lab.wide && api.maps[2].fx.lab.portrait,
+    'GET /api/maps devolve o registro de mapas (3 mapas: arena-voltaica com evento voltaic-gem; campos-gramados com os dois eventos — `event`/events[0] meadow-gust "Rajada de Vento" + events[1] borboleta-ladra "Borboleta Ladra" —; laboratorio-abandonado com lab-blizzard "Nevasca no Laboratório", trilha musicLab e fx.lab; todos com assets) em JSON'
   );
+  for (const rel of ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg', 'theme.json']) {
+    const r = await fetch(BASE + '/assets/maps/laboratorio-abandonado/' + rel);
+    const buf = Buffer.from(await r.arrayBuffer());
+    const okType = rel.endsWith('.jpg') ? /image\/jpeg/.test(r.headers.get('content-type') || '') : /application\/json/.test(r.headers.get('content-type') || '');
+    assert(r.ok && okType && buf.length > 1000, 'Laboratório Abandonado: asset próprio servido em /assets/maps/laboratorio-abandonado/' + rel);
+  }
   for (const rel of ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg']) {
     const r = await fetch(BASE + '/assets/maps/campos-gramados/' + rel);
     const buf = Buffer.from(await r.arrayBuffer());
@@ -6456,14 +6530,14 @@ async function testV18ReleaseUnlock() {
     const health = await waitHealth(BASE3, 8000);
     assert(
       health.version === '1.9.1' && Array.isArray(health.lockedMapIds) && health.lockedMapIds.length === 0 &&
-        health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados'),
-      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.9.1 e os dois mapas'
+        health.mapIds.includes('arena-voltaica') && health.mapIds.includes('campos-gramados') && health.mapIds.includes('laboratorio-abandonado'),
+      'v1.8.0: /healthz no Render expõe lockedMapIds vazio (nenhum mapa bloqueado), versão 1.9.1 e os três mapas'
     );
     const mapsRes = await fetch(BASE3 + '/api/maps');
     const mapsJson = await mapsRes.json();
     assert(
       mapsRes.ok && mapsJson.defaultMapId === 'arena-voltaica' && Array.isArray(mapsJson.lockedMapIds) &&
-        mapsJson.lockedMapIds.length === 0 && mapsJson.maps.length === 2,
+        mapsJson.lockedMapIds.length === 0 && mapsJson.maps.length === 3,
       'v1.8.0: /api/maps no Render não bloqueia nenhum mapa (lockedMapIds vazio)'
     );
     const a = await TestClient.connect(url);
@@ -6494,6 +6568,622 @@ async function testV18ReleaseUnlock() {
   }
 }
 
+// [25] Nevasca no Laboratório (evento `lab-blizzard`, Laboratório Abandonado):
+// cronograma (normal: único e FIXO de 15 s em T/2, chegada 2 s antes; difícil:
+// nevascas aleatórias de 10–20 s, frequentes após os 10 s), fases/chegada,
+// fluxo in-process (idle → incoming → closing → blackout → restoring → done),
+// fx labArrive/labStart/labPowerDown/labPowerRestore/labEnd, snapshot
+// event.lab, bots com o mesmo campo de visão de 2 casas na escuridão,
+// contrato do mapa, áudio novo e ganchos do cliente (chegada animada, dock
+// fora da ala leste, geometria adaptativa, selo).
+async function testLabBlizzard() {
+  console.log('\n[25] Nevasca no Laboratório — cronograma (15 s em T/2; difícil 10–20 s), chegada 2 s antes, fases, fx/snapshot, bots cegos, áudio e layout');
+  const S = require('../server.js');
+  const RULES = require('../shared/rules.js');
+  const MAPS = require('../shared/maps.js');
+  const INFO = require('../src/server/arena-info.js');
+  const DANGER = require('../src/server/bots/danger.js');
+  const { botNukeEval } = require('../src/server/bots/nuke.js');
+  const gameJsText = fs.readFileSync(path.join(__dirname, '..', 'public', 'game.js'), 'utf8');
+  const serverJsText = readServerSource();
+  const arenaEventsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'arena-events.js'), 'utf8');
+  const rulesSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'rules.js'), 'utf8');
+  const dangerSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'bots', 'danger.js'), 'utf8');
+  const thinkSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'bots', 'think.js'), 'utf8');
+  const nukeSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'bots', 'nuke.js'), 'utf8');
+  const neveSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'bots', 'neve.js'), 'utf8');
+  const magaSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'characters', 'strategies', 'maga.js'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  const lab = MAPS.getMap('laboratorio-abandonado');
+  const labTheme = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'maps', 'laboratorio-abandonado', 'theme.json'), 'utf8'));
+  const T = S.TILE;
+  const NOW0 = 2000000;
+  const openMap = () => Array.from({ length: S.ROWS }, (_, y) =>
+    Array.from({ length: S.COLS }, (_, x) =>
+      x === 0 || y === 0 || x === S.COLS - 1 || y === S.ROWS - 1 ? S.T_WALL : S.T_EMPTY));
+  const place = (p, x, y) => {
+    p.cx = x; p.cy = y; p.nx = x; p.ny = y; p.prog = 0;
+    p.x = (x + 0.5) * T; p.y = (y + 0.5) * T;
+    p.dir = 0; p.inputDir = 0;
+  };
+  const near = (a, b, eps) => Math.abs(a - b) <= (eps || 1e-6);
+  const work = [];
+
+  try {
+    // A) Constantes, cronograma normal (T/2 fixo, 15 s, chegada 2 s antes) e
+    //    difícil (aleatório 10–20 s, frequente após os 10 s; rng injetável).
+    assert(
+      RULES.LAB_EVENT_MS === 15000 && RULES.LAB_ARRIVE_MS === 2000 && RULES.LAB_DOOR_MS === 1600 &&
+        RULES.LAB_RESTORE_MS === 1600 && RULES.LAB_END_GUARD_MS === 4000 && RULES.LAB_VISIBILITY_TILES === 2 &&
+        RULES.LAB_HARD_FIRST_MIN_MS === 10500 && RULES.LAB_HARD_FIRST_MAX_MS === 13000 &&
+        RULES.LAB_HARD_MIN_MS === 10000 && RULES.LAB_HARD_MAX_MS === 20000 &&
+        RULES.LAB_HARD_GAP_MIN_MS === 2500 && RULES.LAB_HARD_GAP_MAX_MS === 5000 && RULES.LAB_HARD_MAX_EVENTS === 40 &&
+        typeof RULES.buildLabSchedule === 'function' && typeof RULES.labStateAt === 'function' &&
+        !/LAB_FIRST_FRAC|LAB_BLACKOUT_FRAC|LAB_BLACKOUT_MIN_MS|LAB_BLACKOUT_MAX_MS/.test(rulesSrc) &&
+        /const LAB_EVENT_MS = 15000;/.test(rulesSrc) && /const LAB_ARRIVE_MS = 2000;/.test(rulesSrc),
+      'Nevasca no Laboratório: constantes LAB_* em shared/rules.js (evento fixo de 15 s, chegada 2 s antes, porta/volta 1,6 s, guarda 4 s, visão de 2 casas; difícil 10–20 s, intervalo 2,5–5 s, primeira após 10 s) + buildLabSchedule/labStateAt (sem as antigas 30%/28%)'
+    );
+    const evOk = (p, arrive, start) => !!p && p.hard === false && Array.isArray(p.events) && p.events.length === 1 &&
+      p.arriveAt === arrive && p.startAt === start && p.darkAt === start + 1600 && p.restoreAt === start + 13400 &&
+      p.endAt === start + 15000 && p.doorMs === 1600 && p.blackoutMs === 11800 && p.restoreMs === 1600 &&
+      p.events[0].arriveAt === arrive && p.events[0].startAt === start && p.events[0].endAt === p.endAt &&
+      p.endAt <= (start * 2) - 4000;
+    const p90 = RULES.buildLabSchedule(90000);
+    const p120 = RULES.buildLabSchedule(120000);
+    const p150 = RULES.buildLabSchedule(150000);
+    const p180 = RULES.buildLabSchedule(180000);
+    assert(
+      evOk(p90, 43000, 45000) && evOk(p120, 58000, 60000) && evOk(p150, 73000, 75000) && evOk(p180, 88000, 90000),
+      'buildLabSchedule normal: evento ÚNICO e FIXO nos 50% do tempo — 1:30 → chegada 43 s / início 45 s / escuridão 46,6–58,4 s / fim 60 s; 2:00 → 58/60/60–75 s; 2:30 → 73/75/75–90 s; 3:00 → 88/90/90–105 s (sempre 15 s, chegada 2 s antes, fim ≤ T−4 s)'
+    );
+    const p30 = RULES.buildLabSchedule(30000);
+    const p5 = RULES.buildLabSchedule(5000);
+    assert(
+      p30.hard === false && p30.events.length === 1 && p30.arriveAt === 9000 && p30.startAt === 11000 &&
+        p30.darkAt === 12600 && p30.restoreAt === 24400 && p30.endAt === 26000 && p30.blackoutMs === 11800 &&
+        p5.arriveAt === 0 && p5.startAt === 0 && p5.darkAt === 500 && p5.restoreAt === 500 && p5.endAt === 1000 &&
+        p5.doorMs === 500 && p5.restoreMs === 500 && p5.blackoutMs === 0 && p5.events.length === 1,
+      'buildLabSchedule em rodadas curtas: 30 s → início antecipado para 11 s (fim 26 s = T−4 s, ainda 15 s e chegada às 9 s); 5 s → início 0, rampas de 0,5 s, sem escuridão, fim 1 s'
+    );
+    const half = () => 0.5;
+    const h90 = RULES.buildLabSchedule(90000, 'hard', half);
+    const durs = h90.events.map((e) => e.endAt - e.startAt);
+    const gaps = h90.events.slice(1).map((e, i) => e.arriveAt - h90.events[i].endAt);
+    assert(
+      h90.hard === true && h90.events.length === 4 && h90.arriveAt === 9750 && h90.startAt === 11750 &&
+        h90.startAt === h90.events[0].startAt && h90.endAt === 26750 && h90.doorMs === 1600 && h90.restoreMs === 1600 &&
+        JSON.stringify(h90.events.map((e) => e.startAt)) === JSON.stringify([11750, 32500, 53250, 74000]) &&
+        JSON.stringify(durs) === JSON.stringify([15000, 15000, 15000, 11000]) &&
+        JSON.stringify(gaps) === JSON.stringify([3750, 3750, 3750]) &&
+        h90.events.every((e) => e.arriveAt === e.startAt - 2000 && e.darkAt === e.startAt + 1600 &&
+          e.restoreAt === e.endAt - 1600 && e.blackoutMs === e.endAt - e.startAt - 3200) &&
+        h90.events[3].endAt <= 90000 - 4000,
+      'buildLabSchedule difícil (rng fixo 0,5): 90 s → 4 nevascas aleatórias em 11,75 / 32,5 / 53,25 / 74 s, durações 15/15/15/11 s (10–20 s), intervalos de 3,75 s entre o fim e a chegada seguinte, última termina em 85 s ≤ T−4 s; top-level espelha o primeiro evento'
+    );
+    let lcgSeed = 0x1234ABCD;
+    const lcg = () => {
+      lcgSeed = (Math.imul(lcgSeed, 1664525) + 1013904223) >>> 0;
+      return lcgSeed / 4294967296;
+    };
+    const hr1 = RULES.buildLabSchedule(90000, 'hard', lcg);
+    const hr2 = RULES.buildLabSchedule(90000, 'hard', lcg);
+    const hardOk = (h) => h && h.hard === true && Array.isArray(h.events) && h.events.length >= 3 && h.events.length <= 5 &&
+      h.events[0].startAt >= 10500 && h.events[0].startAt <= 13000 && h.events[0].arriveAt === h.events[0].startAt - 2000 &&
+      h.events.every((e, i) => {
+        const dur = e.endAt - e.startAt;
+        if (!(dur >= 10000 && dur <= 20000)) return false;
+        if (e.doorMs !== 1600 || e.restoreMs !== 1600 || e.arriveAt !== e.startAt - 2000) return false;
+        if (i > 0) {
+          const g = e.arriveAt - h.events[i - 1].endAt;
+          if (!(g >= 2500 && g <= 5000)) return false;
+          if (e.startAt - 2000 < h.events[i - 1].endAt) return false;
+        }
+        return true;
+      }) && h.events[h.events.length - 1].endAt <= 90000 - 4000;
+    assert(
+      hardOk(hr1) && hardOk(hr2) &&
+        JSON.stringify(hr1.events.map((e) => e.startAt + ':' + (e.endAt - e.startAt))) !==
+          JSON.stringify(hr2.events.map((e) => e.startAt + ':' + (e.endAt - e.startAt))) &&
+        JSON.stringify(hr1.events) !== JSON.stringify(h90.events),
+      'buildLabSchedule difícil (rng LCG): nevascas frequentes já após os 10 s (3–5 por rodada de 90 s), todas com 10–20 s, intervalo 2,5–5 s entre fim e a próxima chegada, nunca passam de T−4 s; rodadas diferentes variam'
+    );
+    const h30 = RULES.buildLabSchedule(30000, 'hard', half);
+    const h5 = RULES.buildLabSchedule(5000, 'hard', half);
+    assert(
+      h30.hard === true && h30.events.length === 1 && h30.events[0].startAt === 11750 &&
+        h30.events[0].endAt - h30.events[0].startAt === 12100 && h30.events[0].endAt <= 26000 &&
+        h5.hard === true && h5.events.length === 1 && h5.events[0].startAt === 1000 && h5.events[0].endAt === 1000,
+      'buildLabSchedule difícil em rodadas curtas: 30 s → 1 nevasca de 12,1 s (fim 23,85 s); 5 s → 1 evento degenerado sem estourar o tempo'
+    );
+    assert(
+      RULES.buildLabSchedule(90000, 'normal', half).hard === false &&
+        RULES.buildLabSchedule(90000, undefined, half).hard === false &&
+        RULES.buildLabSchedule(90000, 'hard').hard === true,
+      'buildLabSchedule: dificuldade "hard" liga o plano aleatório; "normal"/ausente mantém o evento único de 15 s em T/2'
+    );
+
+    // Fases e rampas (labStateAt), incluindo a chegada (incoming/arriving).
+    const sIdle = RULES.labStateAt(p90, 0);
+    const sPreIn = RULES.labStateAt(p90, 42999);
+    const sIn0 = RULES.labStateAt(p90, 43000);
+    const sInMid = RULES.labStateAt(p90, 44000);
+    const sInEnd = RULES.labStateAt(p90, 44999);
+    const sClose0 = RULES.labStateAt(p90, 45000);
+    const sCloseQ = RULES.labStateAt(p90, 45400);
+    const sCloseHalf = RULES.labStateAt(p90, 45800);
+    const sPreDark = RULES.labStateAt(p90, 46599);
+    const sDark = RULES.labStateAt(p90, 46600);
+    const sDarkMid = RULES.labStateAt(p90, 52500);
+    const sRest0 = RULES.labStateAt(p90, 58400);
+    const sRestMid = RULES.labStateAt(p90, 59200);
+    const sDone = RULES.labStateAt(p90, 60000);
+    assert(
+      sIdle.phase === 'idle' && sIdle.darkness === 0 && sIdle.doorOpen === 1 && sIdle.blizzard === 0 && sIdle.arriving === 0 &&
+        sIdle.eventIndex === 0 && sIdle.eventCount === 1 && sIdle.arriveAt === 43000 &&
+        sPreIn.phase === 'idle' && sPreIn.arriving === 0 && sPreIn.arriveAt === 43000 &&
+        sIn0.phase === 'incoming' && sIn0.arriving === 0 && sIn0.blizzard === 0 && sIn0.darkness === 0 && sIn0.doorOpen === 1 &&
+        sInMid.phase === 'incoming' && near(sInMid.arriving, 0.5) && near(sInMid.blizzard, 0.275) &&
+        sInMid.darkness === 0 && sInMid.doorOpen === 1 && sInEnd.phase === 'incoming' && sInEnd.arriving > 0.999 &&
+        near(sInEnd.blizzard, 0.55, 1e-4) && sInEnd.eventIndex === 0 && sInEnd.eventCount === 1 &&
+        sClose0.phase === 'closing' && sClose0.darkness === 0 && sClose0.doorOpen === 1 && near(sClose0.blizzard, 0.55) &&
+        sClose0.arriving === 0 && sCloseQ.phase === 'closing' && near(sCloseQ.darkness, 0.15625) &&
+        near(sCloseQ.doorOpen, 0.84375) && near(sCloseQ.blizzard, 0.822886, 1e-4) &&
+        sCloseHalf.phase === 'closing' && near(sCloseHalf.darkness, 0.5) && near(sCloseHalf.doorOpen, 0.5) &&
+        sCloseHalf.blizzard === 1 && sPreDark.phase === 'closing' && sPreDark.darkness > 0.999 && sPreDark.doorOpen < 0.001 &&
+        sDark.phase === 'blackout' && sDark.darkness === 1 && sDark.doorOpen === 0 && sDark.blizzard === 1 && sDark.arriving === 0 &&
+        sDarkMid.phase === 'blackout' && sDarkMid.darkness === 1 && sDarkMid.doorOpen === 0 &&
+        sRest0.phase === 'restoring' && sRest0.darkness === 1 && sRest0.doorOpen === 0 && sRest0.blizzard === 1 &&
+        sRestMid.phase === 'restoring' && near(sRestMid.darkness, 0.5) && near(sRestMid.doorOpen, 0.5) &&
+        near(sRestMid.blizzard, 0.5) && sDone.phase === 'done' && sDone.darkness === 0 && sDone.doorOpen === 1 &&
+        sDone.blizzard === 0 && sDone.eventIndex === 1 && sDone.eventCount === 1 &&
+        RULES.labStateAt(null, 12345).phase === 'idle',
+      'labStateAt normal: idle (0–42,999 s) → incoming nos 2 s antes (43–45 s: arriving 0→1 em smoothstep, 0,5 → arriving 0,5 / nevasca 0,275) → closing (45 s: nevasca 0,55; 400 ms → luz 0,156/porta 0,844/nevasca 0,823; 800 ms → 0,5/0,5/1) → blackout (1/0/1) → restoring (0,5/0,5/0,5) → done (0/1/0); sem cronograma → idle'
+    );
+    const hAt = (t) => RULES.labStateAt(h90, t);
+    assert(
+      hAt(5000).phase === 'idle' && hAt(5000).eventIndex === 0 && hAt(5000).startAt === 11750 &&
+        hAt(10000).phase === 'incoming' && near(hAt(10000).arriving, 0.04296875) && hAt(11750).phase === 'closing' &&
+        hAt(11750).eventIndex === 0 && near(hAt(11750).blizzard, 0.55) && hAt(26750).phase === 'idle' &&
+        hAt(26750).eventIndex === 1 && hAt(28000).phase === 'idle' && hAt(28000).eventIndex === 1 &&
+        hAt(28000).arriveAt === 30500 && hAt(28000).startAt === 32500 && hAt(31000).phase === 'incoming' &&
+        hAt(31000).eventIndex === 1 && near(hAt(31000).arriving, 0.15625) && near(hAt(31000).blizzard, 0.0859375) &&
+        hAt(32500).phase === 'closing' && hAt(32500).eventIndex === 1 && hAt(47500).phase === 'idle' &&
+        hAt(47500).eventIndex === 2 && hAt(50000).phase === 'idle' && hAt(50000).eventIndex === 2 &&
+        hAt(50000).startAt === 53250 && hAt(85000).phase === 'done' && hAt(85000).eventIndex === 4 &&
+        hAt(85000).eventCount === 4 && hAt(100000).phase === 'done' && hAt(100000).eventIndex === 4,
+      'labStateAt difícil: percorre events[] — no fim de uma nevasca volta a idle apontando o próximo evento (eventIndex 1 em 26,75 s e 28 s, arriveAt 30,5 s, startAt 32,5 s); incoming do 2º evento em 31 s (arriving 0,156); idle entre eventos (eventIndex 2 em 47,5 s e 50 s) e done/eventIndex 4 depois da última'
+    );
+    assert(
+      /'lab-blizzard'/.test(arenaEventsSrc) && /Nevasca no Laboratório/.test(arenaEventsSrc) &&
+        /function labCues\(plan\)/.test(arenaEventsSrc) && /function tickLab\(room, ev, now\)/.test(arenaEventsSrc) &&
+        /k: 'labArrive'/.test(arenaEventsSrc) && /k: 'labStart'/.test(arenaEventsSrc) && /k: 'labPowerDown'/.test(arenaEventsSrc) &&
+        /k: 'labPowerRestore'/.test(arenaEventsSrc) && /k: 'labEnd'/.test(arenaEventsSrc) &&
+        /buildPlan: \(sched, rng, difficulty\) => RULES\.buildLabSchedule\(sched\.limitMs, difficulty, rng\)/.test(arenaEventsSrc) &&
+        /endGuardMs: RULES\.LAB_END_GUARD_MS/.test(arenaEventsSrc) &&
+        /function labSnapshot\(ev, now\)/.test(serverJsText) && /lab: labSnapshot\(ev, now\)/.test(serverJsText) &&
+        /visibilityTiles: RULES\.LAB_VISIBILITY_TILES/.test(serverJsText) && /arriving: r3\(st\.arriving \|\| 0\)/.test(serverJsText) &&
+        /eventIndex: st\.eventIndex \|\| 0/.test(serverJsText) && /arriveIn: rem\(Number\(st\.arriveAt\) \|\| 0\)/.test(serverJsText),
+      'servidor: evento lab-blizzard no EVENT_KINDS; tickLab/labCues emitem 5 fx por nevasca em ordem (labArrive, labStart, labPowerDown, labPowerRestore, labEnd); buildPlan repassa (sched, rng, difficulty) a buildLabSchedule; guarda LAB_END_GUARD_MS; labSnapshot expõe arriving/eventIndex/eventCount/arriveIn/hard/plan'
+    );
+
+    // B) Rodada real de 1:30 no Laboratório Abandonado (normal): chegada,
+    //    fases, fx em ordem e snapshot.
+    const room = S.createRoom('B25A', { visibility: 'private', allowSpectators: false, mapId: 'laboratorio-abandonado', timeLimitSec: 90 });
+    work.push(room.code);
+    const h1 = S.addHuman(room, 'h1', 'h1', null, 'maga');
+    const h2 = S.addHuman(room, 'h2', 'h2', null, 'neve');
+    S.startMatch(room, NOW0);
+    room.map = openMap(); room.bombs = []; room.flames = []; room.powerups = []; room.fx = [];
+    place(h1, 6, 6); place(h2, 8, 6);
+    const ev = room.events;
+    const plan = ev.plan;
+    assert(
+      room.settings.mapId === 'laboratorio-abandonado' && ev.kind === 'lab-blizzard' &&
+        Array.isArray(ev.kinds) && ev.kinds.join(',') === 'lab-blizzard' && ev.hard === false &&
+        plan && JSON.stringify(plan) === JSON.stringify(p90) && ev.idx === 0 && ev.warnMs === 0 && ev.startedAt === NOW0,
+      'sala do Laboratório Abandonado (normal 1:30) inicia com o evento único lab-blizzard e ev.plan = buildLabSchedule(90 s) (hard false, evento de 15 s em T/2)'
+    );
+    const snap0 = S.snapshot(room, NOW0);
+    const lab0 = snap0.event.lab;
+    assert(
+      snap0.event.kind === 'lab-blizzard' && snap0.event.name === 'Nevasca no Laboratório' &&
+        Array.isArray(snap0.event.events) && snap0.event.events.length === 1 && snap0.event.events[0].kind === 'lab-blizzard' &&
+        snap0.event.done === false && snap0.event.gust === null && snap0.event.thief === null &&
+        Array.isArray(snap0.event.thieves) && snap0.event.thieves.length === 0 && snap0.event.strikes.placed === 0 && snap0.event.strikes.total === 0 &&
+        lab0 && lab0.phase === 'idle' && lab0.darkness === 0 && lab0.doorOpen === 1 && lab0.blizzard === 0 && lab0.arriving === 0 &&
+        lab0.visibilityTiles === 2 && lab0.hard === false && lab0.eventIndex === 0 && lab0.eventCount === 1 &&
+        lab0.arriveIn === 43000 && lab0.startsIn === 45000 && lab0.darkIn === 46600 && lab0.restoreIn === 58400 &&
+        lab0.endIn === 60000 && lab0.plan.hard === false && lab0.plan.events.length === 1 &&
+        lab0.plan.arriveAt === 43000 && lab0.plan.startAt === 45000 && lab0.plan.endAt === 60000,
+      'snapshot inicial: event.lab { phase idle, darkness 0, doorOpen 1, blizzard 0, arriving 0, visibilityTiles 2, hard false, eventIndex 0, eventCount 1, arriveIn 43000, startsIn 45000, darkIn 46600, restoreIn 58400, endIn 60000, plan { hard false, events[1] } }'
+    );
+    const fxKinds = () => room.fx.filter((f) => /^lab/.test(f.k)).map((f) => f.k).join(',');
+    const labAt = (t) => S.snapshot(room, NOW0 + t).event.lab;
+    S.updateArenaEvents(room, NOW0 + 42999);
+    assert(fxKinds() === '' && ev.idx === 0 && labAt(42999).phase === 'idle' && labAt(42999).arriveIn === 1 && labAt(42999).arriving === 0,
+      '1 ms antes da chegada (42,999 s) nada aconteceu: sem fx, idx 0, fase idle, arriveIn 1, arriving 0');
+    S.updateArenaEvents(room, NOW0 + 43000);
+    assert(fxKinds() === 'labArrive' && ev.idx === 1 && labAt(43000).phase === 'incoming' && labAt(43000).arriving === 0 &&
+      labAt(43000).startsIn === 2000 && labAt(43000).arriveIn === 0,
+      'em 43 s (2 s antes do evento): fx labArrive emitido e fase incoming (aviso, animação e som de chegada; ainda sem porta fechando)');
+    S.updateArenaEvents(room, NOW0 + 44000);
+    const labInMid = labAt(44000);
+    assert(
+      fxKinds() === 'labArrive' && ev.idx === 1 && labInMid.phase === 'incoming' && labInMid.arriving === 0.5 &&
+        labInMid.blizzard === 0.275 && labInMid.darkness === 0 && labInMid.doorOpen === 1 && labInMid.startsIn === 1000,
+      'meio da chegada (44 s): incoming com arriving 0,5, nevasca 0,275 (sobe para 0,55 até o início), porta aberta e luz total'
+    );
+    S.updateArenaEvents(room, NOW0 + 45000);
+    assert(fxKinds() === 'labArrive,labStart' && ev.idx === 2 && labAt(45000).phase === 'closing' &&
+      labAt(45000).blizzard === 0.55 && labAt(45000).arriving === 0 && labAt(45000).startsIn === 0,
+      'em 45 s (metade exata dos 90 s): fx labStart emitido, fase closing, nevasca já em 0,55 emendando a chegada no loop');
+    S.updateArenaEvents(room, NOW0 + 45800);
+    const labMid = labAt(45800);
+    assert(
+      fxKinds() === 'labArrive,labStart' && ev.idx === 2 &&
+        labMid.phase === 'closing' && labMid.darkness === 0.5 && labMid.doorOpen === 0.5 && labMid.blizzard === 1 &&
+        labMid.startsIn === 0 && labMid.darkIn === 800 && labMid.restoreIn === 12600 && labMid.endIn === 14200,
+      'metade do fechamento (45,8 s): escuridão 0,5, porta 0,5, nevasca 1, darkIn 800, restoreIn 12600, endIn 14200'
+    );
+    S.updateArenaEvents(room, NOW0 + 46599);
+    assert(fxKinds() === 'labArrive,labStart' && ev.idx === 2 && labAt(46599).phase === 'closing', '1 ms antes do apagão (46,599 s) a porta ainda está fechando');
+    S.updateArenaEvents(room, NOW0 + 46600);
+    const snapDark = S.snapshot(room, NOW0 + 46600);
+    assert(
+      fxKinds() === 'labArrive,labStart,labPowerDown' && ev.idx === 3 &&
+        snapDark.event.lab.phase === 'blackout' && snapDark.event.lab.darkness === 1 && snapDark.event.lab.doorOpen === 0 &&
+        snapDark.event.lab.blizzard === 1 && snapDark.event.lab.arriving === 0 && snapDark.event.lab.visibilityTiles === 2 &&
+        snapDark.event.lab.restoreIn === 11800 && snapDark.event.lab.endIn === 13400 && snapDark.event.lab.darkIn === 0,
+      'em 46,6 s: fx labPowerDown emitido; escuridão total (1), porta fechada (0), nevasca 1, visão 2 casas, restoreIn 11800, endIn 13400'
+    );
+    S.updateArenaEvents(room, NOW0 + 56600);
+    const darkMid = labAt(56600);
+    assert(
+      fxKinds() === 'labArrive,labStart,labPowerDown' && darkMid.phase === 'blackout' && darkMid.darkness === 1 &&
+        darkMid.restoreIn === 1800 && darkMid.endIn === 3400 && h1.alive && h2.alive,
+      '10 s depois do apagão (56,6 s): continua blackout total, restoreIn 1800, endIn 3400, jogadores no miolo seguem vivos'
+    );
+    S.updateArenaEvents(room, NOW0 + 58400);
+    assert(fxKinds() === 'labArrive,labStart,labPowerDown,labPowerRestore' && ev.idx === 4 &&
+      labAt(58400).phase === 'restoring' && labAt(58400).restoreIn === 0 && labAt(58400).endIn === 1600,
+      'em 58,4 s: fx labPowerRestore emitido e fase restoring (energia voltando, porta reabrindo)');
+    S.updateArenaEvents(room, NOW0 + 59200);
+    const restMid = labAt(59200);
+    assert(
+      restMid.phase === 'restoring' && restMid.darkness === 0.5 && restMid.doorOpen === 0.5 && restMid.blizzard === 0.5 &&
+        restMid.restoreIn === 0 && restMid.endIn === 800,
+      'metade da volta (59,2 s): escuridão 0,5, porta 0,5, nevasca 0,5, restoreIn 0, endIn 800'
+    );
+    S.updateArenaEvents(room, NOW0 + 59999);
+    assert(fxKinds() === 'labArrive,labStart,labPowerDown,labPowerRestore' && ev.idx === 4, '1 ms antes do fim (59,999 s) o fx labEnd ainda não saiu');
+    S.updateArenaEvents(room, NOW0 + 60000);
+    const snapDone = S.snapshot(room, NOW0 + 60000);
+    assert(
+      fxKinds() === 'labArrive,labStart,labPowerDown,labPowerRestore,labEnd' && ev.idx === 5 &&
+        snapDone.event.lab.phase === 'done' && snapDone.event.lab.darkness === 0 && snapDone.event.lab.doorOpen === 1 &&
+        snapDone.event.lab.blizzard === 0 && snapDone.event.lab.arriveIn === 0 && snapDone.event.lab.startsIn === 0 &&
+        snapDone.event.lab.restoreIn === 0 && snapDone.event.lab.endIn === 0 && snapDone.event.lab.eventIndex === 1 &&
+        snapDone.event.done === true && h1.alive && h2.alive &&
+        plan.startAt === 45000 && plan.endAt === 60000 && plan.endAt - plan.startAt === 15000,
+      'em 60 s (exatos T/2 + 15 s): fx labEnd emitido; fase done (luz 1, porta 1, nevasca 0); o 4º anel também fechou (done true) e os jogadores no miolo seguem vivos');
+    S.updateArenaEvents(room, NOW0 + 62000);
+    assert(
+      fxKinds() === 'labArrive,labStart,labPowerDown,labPowerRestore,labEnd' && ev.idx === 5 &&
+        labAt(62000).phase === 'done' && labAt(62000).eventIndex === 1,
+      'depois do fim (62 s) o evento não reemite fx e permanece done'
+    );
+
+    // C) Tick atrasado (rodada de 2:00): emite os 5 fx em ordem de uma vez.
+    const roomB = S.createRoom('B25B', { visibility: 'private', allowSpectators: false, mapId: 'laboratorio-abandonado', timeLimitSec: 120 });
+    work.push(roomB.code);
+    const b1 = S.addHuman(roomB, 'b1', 'b1', null, 'robo');
+    S.startMatch(roomB, NOW0);
+    roomB.map = openMap(); roomB.bombs = []; roomB.flames = []; roomB.powerups = []; roomB.fx = [];
+    place(b1, 7, 6);
+    S.updateArenaEvents(roomB, NOW0 + p120.endAt + 500);
+    assert(
+      JSON.stringify(roomB.events.plan) === JSON.stringify(p120) &&
+        roomB.fx.filter((f) => /^lab/.test(f.k)).map((f) => f.k).join(',') === 'labArrive,labStart,labPowerDown,labPowerRestore,labEnd' &&
+        roomB.events.idx === 5 && S.snapshot(roomB, NOW0 + p120.endAt + 500).event.lab.phase === 'done',
+      'tick atrasado depois de 2:00: um único update emite labArrive, labStart, labPowerDown, labPowerRestore e labEnd em ordem e encerra em done (evento fixo 60–75 s)'
+    );
+
+    // D) Modo difícil in-process: plano aleatório 10–20 s, frequente, com
+    //    eventos múltiplos, fx por nevasca e snapshot hard/eventIndex.
+    const roomH = S.createRoom('B25H', { visibility: 'private', allowSpectators: false, mapId: 'laboratorio-abandonado', timeLimitSec: 90, difficulty: 'hard' });
+    work.push(roomH.code);
+    const hh1 = S.addHuman(roomH, 'hh1', 'hh1', null, 'robo');
+    const hh2 = S.addHuman(roomH, 'hh2', 'hh2', null, 'maga');
+    S.startMatch(roomH, NOW0);
+    roomH.map = openMap(); roomH.bombs = []; roomH.flames = []; roomH.powerups = []; roomH.fx = [];
+    place(hh1, 6, 6); place(hh2, 8, 6);
+    const evH = roomH.events;
+    const hEvents = evH.plan && Array.isArray(evH.plan.events) ? evH.plan.events : [];
+    const nH = hEvents.length;
+    assert(
+      roomH.settings.difficulty === 'hard' && evH.kind === 'lab-blizzard' && evH.hard === true &&
+        evH.plan && evH.plan.hard === true && nH >= 3 && nH <= 5 &&
+        hEvents[0].startAt >= 10500 && hEvents[0].startAt <= 13000 &&
+        hEvents.every((e) => {
+          const dur = e.endAt - e.startAt;
+          return dur >= 10000 && dur <= 20000 && e.arriveAt === e.startAt - 2000 && e.doorMs === 1600 && e.restoreMs === 1600;
+        }) &&
+        hEvents.slice(1).every((e, i) => {
+          const g = e.arriveAt - hEvents[i].endAt;
+          return g >= 2500 && g <= 5000;
+        }) && hEvents[nH - 1].endAt <= 90000 - 4000,
+      'sala difícil (90 s): evento lab-blizzard com plano hard aleatório — 3–5 nevascas de 10–20 s, primeira entre 10,5 e 13 s, intervalos de 2,5–5 s, fim ≤ T−4 s'
+    );
+    const snapH0 = S.snapshot(roomH, NOW0).event.lab;
+    assert(
+      snapH0.phase === 'idle' && snapH0.hard === true && snapH0.eventIndex === 0 && snapH0.eventCount === nH &&
+        snapH0.arriveIn === hEvents[0].arriveAt && snapH0.startsIn === hEvents[0].startAt &&
+        snapH0.plan.hard === true && snapH0.plan.events.length === nH && snapH0.plan.events[0].startAt === hEvents[0].startAt,
+      'snapshot difícil inicial: event.lab hard true, eventIndex 0, eventCount = nº de nevascas, arriveIn/startsIn da primeira, plan com events[] serializado'
+    );
+    const fxH = () => roomH.fx.filter((f) => /^lab/.test(f.k)).map((f) => f.k).join(',');
+    const hLabAt = (t) => S.snapshot(roomH, NOW0 + t).event.lab;
+    const e0 = hEvents[0];
+    S.updateArenaEvents(roomH, NOW0 + e0.arriveAt);
+    assert(fxH() === 'labArrive' && evH.idx === 1 && hLabAt(e0.arriveAt).phase === 'incoming' && hLabAt(e0.arriveAt).eventIndex === 0,
+      'difícil: em arriveAt da 1ª nevasca sai labArrive e a fase vira incoming (eventIndex 0)');
+    S.updateArenaEvents(roomH, NOW0 + e0.startAt);
+    assert(fxH() === 'labArrive,labStart' && evH.idx === 2 && hLabAt(e0.startAt).phase === 'closing' && hLabAt(e0.startAt).eventIndex === 0,
+      'difícil: em startAt da 1ª nevasca sai labStart (closing, eventIndex 0)');
+    S.updateArenaEvents(roomH, NOW0 + e0.darkAt);
+    const hDark = hLabAt(e0.darkAt);
+    assert(
+      fxH() === 'labArrive,labStart,labPowerDown' && evH.idx === 3 &&
+        hDark.phase === 'blackout' && hDark.darkness === 1 && hDark.doorOpen === 0 && hDark.eventIndex === 0 && hDark.eventCount === nH &&
+        hDark.restoreIn === e0.restoreAt - e0.darkAt && hDark.endIn === e0.endAt - e0.darkAt,
+      'difícil: em darkAt da 1ª nevasca sai labPowerDown (blackout total, eventIndex 0, restoreIn/endIn da 1ª nevasca)'
+    );
+    const e1 = hEvents[1];
+    const tIn1 = e1.startAt - 1000;
+    S.updateArenaEvents(roomH, NOW0 + tIn1);
+    const hIn1 = hLabAt(tIn1);
+    assert(
+      fxH() === 'labArrive,labStart,labPowerDown,labPowerRestore,labEnd,labArrive' && evH.idx === 6 &&
+        hIn1.phase === 'incoming' && hIn1.eventIndex === 1 && hIn1.arriving === 0.5 && hIn1.blizzard === 0.275 &&
+        hIn1.startsIn === 1000 && hIn1.darkIn === e1.darkAt - tIn1 && hIn1.restoreIn === e1.restoreAt - tIn1 &&
+        hIn1.endIn === e1.endAt - tIn1 && hh1.alive && hh2.alive,
+      'difícil: pulo até 1 s antes da 2ª nevasca emite os fx restantes da 1ª (labPowerRestore, labEnd) + labArrive da 2ª; snapshot incoming com eventIndex 1, arriving 0,5, startsIn 1000 e contagens da 2ª nevasca'
+    );
+    const lastH = hEvents[nH - 1];
+    S.updateArenaEvents(roomH, NOW0 + lastH.endAt + 1000);
+    const hAllFx = Array.from({ length: nH }, () => 'labArrive,labStart,labPowerDown,labPowerRestore,labEnd').join(',');
+    const hDone = hLabAt(lastH.endAt + 1000);
+    assert(
+      fxH() === hAllFx && evH.idx === 5 * nH && hDone.phase === 'done' && hDone.eventIndex === nH && hDone.eventCount === nH &&
+        hDone.darkness === 0 && hDone.doorOpen === 1 && hDone.blizzard === 0 && hDone.endIn === 0,
+      'difícil: até 1 s depois da última nevasca saem todos os 5×N fx em ordem (labArrive…labEnd por nevasca) e o evento termina em done (eventIndex = eventCount = N)'
+    );
+
+    // E) Bots enxergam o MESMO campo de visão de 2 casas dos jogadores durante
+    //    a escuridão da nevasca (desvio: chamas/bombas/inimigos/itens além de
+    //    2 casas Euclidianas não entram nas decisões).
+    const roomC = S.createRoom('B25C', { visibility: 'private', allowSpectators: false, mapId: 'laboratorio-abandonado', timeLimitSec: 90 });
+    work.push(roomC.code);
+    const c1 = S.addHuman(roomC, 'c1', 'c1', null, 'maga');
+    const c2 = S.addHuman(roomC, 'c2', 'c2', null, 'neve');
+    S.startMatch(roomC, NOW0);
+    roomC.map = openMap(); roomC.bombs = []; roomC.flames = []; roomC.powerups = []; roomC.fx = [];
+    place(c1, 7, 6); place(c2, 11, 6);
+    const tDark = NOW0 + p90.darkAt + 1000;
+    const tAfter = NOW0 + p90.endAt + 1000;
+    assert(
+      DANGER.botBlindRadius(roomC, c1, NOW0) === 0 && DANGER.botBlindRadius(roomC, c1, tDark) === 2 &&
+        DANGER.botBlindRadius(roomC, c1, tAfter) === 0 && DANGER.botBlindRadius(roomC, null, tDark) === 0 &&
+        DANGER.botBlindRadius({ events: null }, c1, tDark) === 0 &&
+        DANGER.botSeesCell(c1, 9, 6, 2) === true && DANGER.botSeesCell(c1, 5, 6, 2) === true &&
+        DANGER.botSeesCell(c1, 9, 7, 2) === false && DANGER.botSeesCell(c1, 9, 8, 2) === false &&
+        DANGER.botSeesCell(c1, 5, 4, 2) === false && DANGER.botSeesCell(c1, 8, 7, 2) === true &&
+        DANGER.botSeesCell(c1, 12, 8, 0) === true,
+      'botBlindRadius: 0 fora do evento e depois, 2 (LAB_VISIBILITY_TILES) durante a escuridão; botSeesCell: raio circular Euclidiano de 2 casas (aceita (2,0) e (1,1), rejeita (2,1) e (2,2); blind 0 = vê tudo)'
+    );
+    assert(
+      DANGER.botNearestEnemy(roomC, c1, NOW0) === c2 && DANGER.botNearestEnemy(roomC, c1, tDark) === null &&
+        DANGER.botNearestEnemy(roomC, c1, tAfter) === c2,
+      'botNearestEnemy: durante a escuridão ignora inimigo a 4 casas (retorna null); antes e depois o enxerga'
+    );
+    place(c2, 9, 6);
+    const nearSeen = DANGER.botNearestEnemy(roomC, c1, tDark) === c2;
+    place(c2, 9, 8);
+    const diagSeen = DANGER.botNearestEnemy(roomC, c1, tDark) === null;
+    place(c2, 11, 6);
+    assert(nearSeen && diagSeen,
+      'botNearestEnemy na escuridão: enxerga inimigo a 2 casas na linha (9,6), mas não o da diagonal 2×2 (9,8) — mesmo alcance do buraco de visão dos jogadores');
+    const tBomb = NOW0 + 49555;
+    roomC.bombs = [{ id: 501, x: 8, y: 6, explodeAt: NOW0 + 49555, range: 1, kind: 'normal', ownerId: 'c2' }];
+    const dBomb = DANGER.dangerMap(roomC, null, tDark, c1, null);
+    const dVis = DANGER.dangerMap(roomC, null, NOW0, c1, null);
+    assert(
+      dBomb[6][8] === tBomb && dBomb[6][7] === tBomb && dVis[6][8] === tBomb,
+      'dangerMap: bomba visível a 1 casa (8,6) continua marcando perigo durante a escuridão (cela e explosão em 1 casa)'
+    );
+    roomC.bombs = [{ id: 502, x: 9, y: 7, explodeAt: tBomb, range: 2, kind: 'normal', ownerId: 'c2' }];
+    const dBombFar = DANGER.dangerMap(roomC, null, tDark, c1, null);
+    const dVisFar = DANGER.dangerMap(roomC, null, NOW0, c1, null);
+    assert(
+      dVisFar[7][9] === tBomb && dBombFar[7][9] === Infinity,
+      'dangerMap: bomba escondida a √5 casas (9,7) marca perigo antes da escuridão, mas é ignorada totalmente durante ela'
+    );
+    roomC.bombs = [];
+    const exB = { id: 503, x: 9, y: 7, explodeAt: NOW0 + 49888, range: 1, kind: 'normal' };
+    assert(DANGER.dangerMap(roomC, exB, tDark, c1, null)[7][9] === NOW0 + 49888,
+      'dangerMap: a bomba fantasma do próprio bot (extraBomb) é sempre considerada, mesmo além de 2 casas');
+    roomC.flames = [{ x: 9, y: 7, until: tDark + 400, kind: 'normal' }, { x: 9, y: 6, until: tDark + 300, kind: 'normal' }];
+    const dFlame = DANGER.dangerMap(roomC, null, tDark, c1, null);
+    assert(dFlame[7][9] !== tDark && dFlame[6][9] === tDark,
+      'dangerMap: chama ativa escondida (9,7) é ignorada na escuridão; chama visível (9,6) bloqueia a casa agora');
+    roomC.flames = [];
+    roomC.powerups = [{ x: 9, y: 7, type: 'bomb' }];
+    const dangerPu = DANGER.dangerMap(roomC, null, tDark, c1, null);
+    const puBefore = DANGER.botNearestPowerupCell(roomC, c1, dangerPu, NOW0);
+    const puHide = DANGER.botNearestPowerupCell(roomC, c1, dangerPu, tDark);
+    roomC.powerups = [{ x: 9, y: 6, type: 'bomb' }];
+    const puShow = DANGER.botNearestPowerupCell(roomC, c1, dangerPu, tDark);
+    assert(
+      puBefore && puBefore.x === 9 && puBefore.y === 7 && puHide === null && puShow && puShow.x === 9 && puShow.y === 6,
+      'botNearestPowerupCell: power-up escondido (9,7) é buscado fora da escuridão, ignorado durante ela; o visível (9,6) é enxergado'
+    );
+    place(c2, 11, 6);
+    roomC.powerups = [{ x: 11, y: 6, type: 'bomb' }];
+    const nukeVis = botNukeEval(roomC, c1, NOW0, 11.5 * T, 6.5 * T, 2);
+    const nukeBlind = botNukeEval(roomC, c1, tDark, 11.5 * T, 6.5 * T, 2);
+    place(c2, 9, 6);
+    const nukeNear = botNukeEval(roomC, c1, tDark, 9.5 * T, 6.5 * T, 2);
+    roomC.powerups = [];
+    place(c2, 11, 6);
+    assert(
+      nukeVis.enemies >= 1 && nukeVis.lost >= 1 && nukeBlind.enemies === 0 && nukeBlind.lost === 0 && nukeNear.enemies >= 1,
+      'botNukeEval: na escuridão não mira inimigo/power-up escondido distante (enemies 0 / lost 0), mas continua mirando o inimigo visível a 2 casas'
+    );
+    assert(
+      /function botBlindRadius\(room, p, now\)/.test(dangerSrc) &&
+        /return st && st\.darkness >= 0\.5 \? RULES\.LAB_VISIBILITY_TILES : 0;/.test(dangerSrc) &&
+        /function botSeesCell\(p, x, y, blind\)/.test(dangerSrc) &&
+        /const blind = p \? botBlindRadius\(room, p, now\) : 0;/.test(dangerSrc) &&
+        /b !== extraBomb && !botSeesCell\(p, b\.x, b\.y, blind\)/.test(dangerSrc) &&
+        /const blind = botBlindRadius\(room, p, now\);/.test(dangerSrc) &&
+        /if \(blind > 0 && !botSeesCell\(p, q\.cx, q\.cy, blind\)\) continue;/.test(dangerSrc) &&
+        /if \(blind > 0 && !botSeesCell\(p, u\.x, u\.y, blind\)\) continue;/.test(dangerSrc) &&
+        /function botNearestEnemy\(room, p, now\)/.test(dangerSrc) &&
+        /botNearestEnemy\(room, p, now\)/.test(thinkSrc) &&
+        /botBlindRadius/.test(nukeSrc) && /botSeesCell/.test(nukeSrc) && /botFaceDir\(room, p, now\)/.test(nukeSrc) &&
+        /botBlindRadius/.test(neveSrc) && /botSeesCell/.test(neveSrc) && /botBlindRadius/.test(magaSrc) && /botSeesCell/.test(magaSrc),
+      'fontes dos bots: helper botBlindRadius/botSeesCell em danger.js e filtros aplicados em dangerMap (bombas/chamas, exceto extraBomb), botNavigatePath/botWantsBomb/botNearestPowerupCell/botNearestEnemy (+ think.js), nuke.js (botNukeEval/botChooseNuke/botFaceDir), neve.js e strategies/maga.js'
+    );
+
+    // Mapas sem o evento: event.lab fica null.
+    const roomV = S.createRoom('B25V', { visibility: 'private', allowSpectators: false, mapId: 'arena-voltaica', timeLimitSec: 90 });
+    work.push(roomV.code);
+    S.addHuman(roomV, 'v1', 'v1', null, 'maga');
+    S.startMatch(roomV, NOW0);
+    const snapV = S.snapshot(roomV, NOW0);
+    assert(
+      snapV.event.lab === null && INFO.arenaEventInfo(roomV, NOW0).lab === null &&
+        INFO.labSnapshot(roomV.events, NOW0) === null && INFO.labSnapshot(null, NOW0) === null &&
+        INFO.labSnapshot({ kind: 'lab-blizzard' }, NOW0) === null,
+      'mapas sem lab-blizzard (Arena Voltaica) expõem event.lab null; labSnapshot devolve null sem evento/plano'
+    );
+
+    // F) Contrato do mapa: fx.lab (porta, feixes, salas, poça), paleta, arte e trilha.
+    const geoOk = (g, w, h) => g && Array.isArray(g.art) && g.art[0] === w && g.art[1] === h &&
+      g.door && ['x', 'y', 'w', 'h'].every((k) => Number.isFinite(g.door[k])) && g.door.w > 0 && g.door.h > 0 &&
+      Array.isArray(g.shafts) && g.shafts.length >= 2 && g.shafts.every((s) => Array.isArray(s.pts) && s.pts.length >= 4 &&
+        s.pts.every((pt) => Array.isArray(pt) && pt.length === 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) && s.alpha > 0 && s.alpha <= 1) &&
+      Array.isArray(g.rooms) && g.rooms.length === 3 && g.rooms.every((r) => Array.isArray(r.rect) && r.rect.length === 4 &&
+        r.rect.every(Number.isFinite) && r.rect[2] > 0 && r.rect[3] > 0 &&
+        Array.isArray(r.color) && r.color.length === 3 && r.color.every((c) => c >= 0 && c <= 255) && r.alpha > 0 && r.flicker >= 0) &&
+      g.pool && ['x', 'y', 'rx', 'ry'].every((k) => Number.isFinite(g.pool[k])) && g.pool.rx > 0 && g.pool.ry > 0;
+    const labDir = path.join(__dirname, '..', 'public', 'assets', 'maps', 'laboratorio-abandonado');
+    const jpgOk = (rel) => {
+      const b = fs.readFileSync(path.join(labDir, rel));
+      return b.length > 10000 && b[0] === 0xff && b[1] === 0xd8;
+    };
+    const labMusic = fs.readFileSync(path.join(__dirname, '..', 'public', lab.music.file));
+    assert(
+      lab.fx && lab.fx.ambient === 'lab' && !lab.fx.gem && !lab.fx.meadow && !lab.fx.windmill && !lab.fx.sun && !lab.fx.sprites &&
+        Array.isArray(lab.fx.lab.board) && lab.fx.lab.board[0] === 720 && lab.fx.lab.board[1] === 624 && lab.fx.lab.frame === 12 &&
+        geoOk(lab.fx.lab.wide, 2048, 864) && geoOk(lab.fx.lab.portrait, 1080, 1920) &&
+        ['cryo', 'corridor', 'robot'].every((id, i) => lab.fx.lab.wide.rooms[i].id === id && lab.fx.lab.portrait.rooms[i].id === id) &&
+        lab.fx.lab.wide.door.x === 954 && lab.fx.lab.wide.door.y === 312 &&
+        lab.fx.lab.wide.rooms.every((r) => r.rect[0] >= 720 + lab.fx.lab.frame) &&
+        lab.fx.lab.wide.rooms[0].rect[1] + lab.fx.lab.wide.rooms[0].rect[3] <= lab.fx.lab.wide.rooms[1].rect[1] &&
+        lab.fx.lab.wide.rooms[1].rect[1] + lab.fx.lab.wide.rooms[1].rect[3] <= lab.fx.lab.wide.rooms[2].rect[1] &&
+        lab.fx.lab.portrait.door.x === 600 && lab.fx.lab.portrait.door.y === 688 &&
+        lab.fx.lab.portrait.rooms[0].rect[1] + lab.fx.lab.portrait.rooms[0].rect[3] <= -12 &&
+        lab.fx.lab.portrait.rooms[1].rect[1] >= 624 + lab.fx.lab.frame &&
+        lab.fx.lab.portrait.rooms[2].rect[1] >= lab.fx.lab.portrait.rooms[1].rect[1] + lab.fx.lab.portrait.rooms[1].rect[3] &&
+        JSON.stringify(lab.fx.lab) === JSON.stringify(labTheme.fx.lab) && labTheme.fx.ambient === 'lab' &&
+        lab.arena && lab.arena.floor === '#0d2233' && lab.arena.wall && lab.arena.wall.mid === '#263a4e' && lab.arena.brick && lab.arena.brick.top === '#a9def2' &&
+        lab.lobby && lab.lobby.accent === '#6fe0ff' && lab.lobby.bg === '#050d16' && lab.match && lab.match.accent === '#6fe0ff' &&
+        lab.match.hudSurface === 'rgba(6, 16, 26, 0.82)' &&
+        ['thumb.jpg', 'lobby-bg.jpg', 'match-ultrawide.jpg', 'match-portrait.jpg'].every(jpgOk) &&
+        labMusic.length > 1000000 && labMusic.toString('latin1', 0, 4) === 'OggS',
+      'contrato do Laboratório Abandonado: fx.ambient lab, fx.lab em unidades do tabuleiro 720×624 (moldura 12; salão = arena): na paisagem a ala leste (criogenia/corredor/robótica) fica à direita com porta leste em (954,312) e, no retrato, criogenia acima + corredor/robótica abaixo com porta em (600,688); ≥2 feixes, 3 salas com luz própria e poça externa; paleta azul-gelo/âmbar; 4 JPGs e a trilha OGG "Ecos da Geleira" em disco'
+    );
+
+    // G) Ganchos do cliente: MapFx adaptativo (ala cabe na tela), chegada da
+    //    nevasca (animação + SFX), escuridão de 2 casas, selo, áudio e layout.
+    assert(
+      /function drawLabVision\(now\)/.test(gameJsText) && /const alpha = dark;/.test(gameJsText) && !/const alpha = 0\.97 \* dark;/.test(gameJsText) &&
+        /drawLabVision\(now\);/.test(gameJsText) && /function labLocalState\(now\)/.test(gameJsText) &&
+        /function blizzardAudioTarget\(now\)/.test(gameJsText) && /Sound\.setBlizzard\(blizzardAudioTarget\(now\)\);/.test(gameJsText) &&
+        /function drawLab\(now, dt, frozen\)/.test(gameJsText) && /const hasLab = !!\(fx && fx\.lab\);/.test(gameJsText) &&
+        /if \(hasLab\) drawLab\(now, dt, false\);/.test(gameJsText) && /if \(hasLab\) drawLab\(now, 0, true\);/.test(gameJsText) &&
+        /const wantFront = !!\(fx && \(fx\.meadow \|\| fx\.lab\)\);/.test(gameJsText) &&
+        /function labView\(lab\)/.test(gameJsText) && /const rect = arenaRectCache \|\|/.test(gameJsText) &&
+        /let labGeoCache = null;/.test(gameJsText) &&
+        /const ax = \(x\) => \(x <= bw \? x : bw \+ \(x - bw\) \* kx\);/.test(gameJsText) &&
+        /const ay = \(y\) => \(y <= bh \? y : bh \+ \(y - bh\) \* ky\);/.test(gameJsText) &&
+        /const clampPoolX = \(pool\) =>/.test(gameJsText) && /wingKx: kx, wingKy: ky,/.test(gameJsText) &&
+        /c\.translate\(V\.ox, V\.oy\);/.test(gameJsText) && /c\.scale\(V\.ux, V\.uy\);/.test(gameJsText) &&
+        /function drawLabFoundation\(V\)/.test(gameJsText) && /function drawLabHallFrame\(V\)/.test(gameJsText) &&
+        /function drawLabCryo\(rect, t, frozen, light\)/.test(gameJsText) && /function drawLabCorridor\(rect, t, frozen, powerK\)/.test(gameJsText) &&
+        /function drawLabRobot\(rect, t, frozen\)/.test(gameJsText) && /function drawLabDoor\(door, doorOpen, t, frozen\)/.test(gameJsText) &&
+        /if \(V\.g\.door\) drawLabDoor\(V\.g\.door, doorOpen, t, frozen\);/.test(gameJsText) &&
+        /withAirCtx\(true, rect, \(\) => drawLabShafts\(V, t, frozen, shaftK, true\)\)/.test(gameJsText) &&
+        /function withLabOut\(V, fn\)/.test(gameJsText) && /withLabOut\(V, \(\) => \{/.test(gameJsText) && /c\.clip\('evenodd'\);/.test(gameJsText) &&
+        /function drawLabSky\(V, t, frozen, storm\)/.test(gameJsText) && /function drawLabFog\(V, t, frozen, storm\)/.test(gameJsText) &&
+        /function drawLabArrival\(V, t, frozen, arriving\)/.test(gameJsText) &&
+        /function drawLabWeather\(V, t, frozen, blizzard, arriving\)/.test(gameJsText) &&
+        /const arriving = Math\.max\(0, Math\.min\(1, Number\(st\.arriving\) \|\| 0\)\);/.test(gameJsText) &&
+        /0\.18 \+ 0\.82 \* blizzard \+ 0\.16 \* arriving/.test(gameJsText) &&
+        /rgba\(3, 7, 14, ' \+ \(0\.52 \* dark\)/.test(gameJsText) && /rgba\(2, 5, 11, ' \+ \(0\.62 \* dark\)/.test(gameJsText) &&
+        /drawLabSky\(V, t, frozen, storm\);/.test(gameJsText) && /drawLabWeather\(V, t, frozen, blizzard, arriving\);/.test(gameJsText),
+      'cliente (cenário/visão): MapFx do laboratório ancorado no retângulo real de #arena (labView/arenaRectCache, escala em unidades do tabuleiro 720×624), com geometria ADAPTATIVA (ala leste comprimida em kx na paisagem, ky/poça limitada no retrato via ax/ay/clampPoolX), exterior sempre animado com frente de chegada (drawLabArrival) e nevasca recortada FORA do laboratório (withLabOut/evenodd); overlay drawLabVision com alfa = escuridão cheia, alimentado por labLocalState'
+    );
+    assert(
+      /musicLab:\s*'assets\/audio\/bombarena_laboratorio_abandonado\.ogg'/.test(gameJsText) && /musicLab:\s*0\.25/.test(gameJsText) &&
+        /MUSIC_TRACK_KEYS = new Set\(\['music', 'musicMeadow', 'musicVoltaic', 'musicLab'\]\)/.test(gameJsText) &&
+        /blizzard:\s*'assets\/audio\/nevasca_loop\.ogg'/.test(gameJsText) && /blizzard:\s*0\.56/.test(gameJsText) &&
+        /labArrive:\s*'assets\/audio\/nevasca_chegando\.ogg'/.test(gameJsText) && /labArrive: 0\.85, labDoor: 0\.9, labPowerDown: 0\.8, labPowerRestore: 0\.7,/.test(gameJsText) &&
+        /labDoor:\s*'assets\/audio\/porta_lab_fechar\.ogg'/.test(gameJsText) && /laboratorio_energia_cair\.ogg/.test(gameJsText) &&
+        /laboratorio_energia_voltar\.ogg/.test(gameJsText) && /selMapLab:\s*'assets\/audio\/sel_mapa_laboratorio\.ogg'/.test(gameJsText) &&
+        /blizzardGain\(level\)\s*\{/.test(gameJsText) && /setBlizzard\(level\)\s*\{/.test(gameJsText) && /stopBlizzard\(fade\)\s*\{/.test(gameJsText) &&
+        /if \(name === 'blizzard' && this\.blizzardWanted && !this\.blizzardNode\) this\.setBlizzard\(this\.blizzardLevel\);/.test(gameJsText) &&
+        /labArrive\(\) \{ this\.play\('labArrive'\); \}/.test(gameJsText) &&
+        /labDoor\(\) \{ this\.play\('labDoor'\); \}/.test(gameJsText) && /labPowerDown\(\) \{ this\.play\('labPowerDown'\); \}/.test(gameJsText) &&
+        /labPowerRestore\(\) \{ this\.play\('labPowerRestore'\); \}/.test(gameJsText) &&
+        /f\.k === 'labArrive'[\s\S]{0,320}?Sound\.labArrive\(\)/.test(gameJsText) &&
+        /f\.k === 'labStart'[\s\S]{0,260}?Sound\.labDoor\(\)/.test(gameJsText) &&
+        /f\.k === 'labPowerDown'[\s\S]{0,160}?Sound\.labPowerDown\(\)/.test(gameJsText) &&
+        /f\.k === 'labPowerRestore'[\s\S]{0,120}?Sound\.labPowerRestore\(\)/.test(gameJsText) &&
+        /f\.k === 'labEnd'/.test(gameJsText) && /SOUND_ASSET_VERSION = '9'/.test(gameJsText) &&
+        /labPhase !== 'done' && labPhase !== 'idle' && labPhase !== 'incoming'/.test(gameJsText) && !/Nevasca em/.test(gameJsText) && !/Nevasca chegando/.test(gameJsText) &&
+        /Nevasca! Porta fechando/.test(gameJsText) &&
+        /Escuridão · luz em \$\{sec\(rem\(st\.restoreAt\)\)\}s/.test(gameJsText) && /Luz voltando/.test(gameJsText),
+      'cliente (som/HUD): trilha musicLab (0,25), loop de nevasca (blizzard 0,56; setBlizzard/stopBlizzard/blizzardGain), SFX novos labArrive (nevasca_chegando, ganho 0,85) e labDoor/labPowerDown/labPowerRestore nos fx labArrive/labStart/labPowerDown/labPowerRestore, assets ?v=9, e selo de nevasca sem contagem regressiva para a próxima nevasca nem aviso em texto na chegada (só animação + som; fases do selo começam em "Nevasca! Porta fechando…" e contagem só para a luz voltar)'
+    );
+    assert(
+      /getAttribute\('data-ambient'\) === 'lab'/.test(gameJsText) && /--lab-arena-w/.test(gameJsText) &&
+        /used \+= dock\.offsetHeight \+ 8;/.test(gameJsText) &&
+        /html\[data-ambient="lab"\] body:not\(\.touch\) #screen-game \{ max-width: 1720px; \}/.test(styleCss) &&
+        /html\[data-ambient="lab"\] body:not\(\.touch\) \.game-main \{/.test(styleCss) &&
+        /flex-direction: column;[\s\S]{0,120}?align-items: flex-start;/.test(styleCss.slice(styleCss.indexOf('html[data-ambient="lab"] body:not(.touch) .game-main'))) &&
+        /html\[data-ambient="lab"\] body:not\(\.touch\) \.bomb-dock \{[\s\S]{0,220}?flex-direction: row;/.test(styleCss) &&
+        /width: var\(--lab-arena-w, auto\);/.test(styleCss),
+      'layout desktop do Laboratório: #screen-game alarga (1720 px), .game-main vira coluna (arena à esquerda com a ala leste ao lado) e o dock de habilidade/bomba vira faixa horizontal abaixo da arena (largura --lab-arena-w,--lab-arena-w entra no --arena-chrome do fitArena) — botões fora da entrada/ala leste'
+    );
+    const audioDir = path.join(__dirname, '..', 'public', 'assets', 'audio');
+    const oggInfo = (f) => {
+      const b = fs.readFileSync(path.join(audioDir, f));
+      return { size: b.length, ogg: b.toString('latin1', 0, 4) === 'OggS' };
+    };
+    const oggLoop = oggInfo('nevasca_loop.ogg');
+    const oggDoor = oggInfo('porta_lab_fechar.ogg');
+    const oggArr = oggInfo('nevasca_chegando.ogg');
+    assert(
+      oggLoop.ogg && oggLoop.size > 150000 && oggDoor.ogg && oggDoor.size > 25000 && oggArr.ogg && oggArr.size > 33000,
+      'áudio refeito em disco: nevasca_loop.ogg (leito polar v2, ~174 KB), porta_lab_fechar.ogg (porta pneumática de duas folhas v2, ~31 KB) e nevasca_chegando.ogg (frente de vento, ~40 KB) — todos OGG Vorbis válidos'
+    );
+  } finally {
+    for (const code of work) S.rooms.delete(code);
+  }
+}
+
 async function main() {
   const serverPath = path.join(__dirname, '..', 'server.js');
   const child = spawn(process.execPath, [serverPath], {
@@ -6516,7 +7206,7 @@ async function main() {
     assert(/property="og:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz og:image com URL absoluta da capa (com cache-busting ?v=2)');
     assert(/name="twitter:card" content="summary_large_image"/.test(htmlText) && /name="twitter:image" content="https:\/\/bombarenna\.onrender\.com\/og\/bombarena-og\.jpg\?v=2"/.test(htmlText), 'HTML traz Twitter Card summary_large_image');
     assert(/interactive-widget=resizes-content/.test(htmlText), 'viewport pede para o teclado redimensionar o conteúdo no celular');
-    assert(/style\.css\?v=64/.test(htmlText) && /game\.js\?v=64/.test(htmlText), 'assets do HTML usam cache-busting ?v=64 (v1.9.1)');
+    assert(/style\.css\?v=91/.test(htmlText) && /game\.js\?v=79/.test(htmlText), 'assets do HTML usam cache-busting (style.css ?v=91, game.js ?v=79)');
     assert(/id="versionTag"[^>]*>v1\.9\.1<\/span>/.test(htmlText), 'fallback da versão no HTML é v1.9.1');
     assert(/id="botModal"/.test(htmlText) && /data-bot-level="easy"/.test(htmlText) && /data-bot-level="medium"/.test(htmlText) && /data-bot-level="hard"/.test(htmlText), 'HTML tem o seletor de bot com as 3 dificuldades');
     assert(!/id="btnAddBot"/.test(htmlText), 'botão “Adicionar bot” removido do HTML (vaga livre abre o seletor)');
@@ -6527,106 +7217,237 @@ async function main() {
     );
     assert(/id="abilityBtn"/.test(htmlText) && /id="touchAbility"/.test(htmlText) && /id="abilityIcon"/.test(htmlText), 'HTML tem botão de habilidade no desktop e no toque');
     assert(/id="leaveModal"/.test(htmlText) && /id="btnLeaveConfirm"/.test(htmlText), 'HTML tem o modal de confirmação de saída');
-    assert(/bots\/bot-facil\.svg/.test(htmlText) && /bots\/bot-medio\.svg/.test(htmlText) && /bots\/bot-dificil\.svg/.test(htmlText), 'seletor de bot usa as artes personalizadas de cada nível');
-    assert(/Toque Congelante/.test(htmlText) && /Salto Arcano/.test(htmlText) && /Campo de Força/.test(htmlText), 'ajuda documenta as habilidades dos 3 personagens');
-    assert(/absorve <b>1 explosão<\/b>/.test(htmlText) && /a recarga de 5 s só começa quando a bomba congelada explode/.test(htmlText), 'ajuda da v1.4.1 explica o escudo de 1 explosão e a recarga do congelamento');
-    assert(/personagem aleatório/.test(htmlText) && /arrastar/i.test(htmlText) && /cartola/.test(htmlText), 'ajuda da v1.4.1 cita personagem aleatório dos bots, arrastar cards e a cartola do Boneco de Neve');
+    assert(/bots\/icons\/robo-facil\.svg/.test(htmlText) && /bots\/icons\/robo-medio\.svg/.test(htmlText) && /bots\/icons\/robo-dificil\.svg/.test(htmlText), 'seletor de bot usa os ícones personalizados de cada nível');
+    // Ajuda (wiki): guia rápido em estrutura de wiki com o tema visual do jogo
+    // (variáveis --th-*, Baloo 2 + Nunito e abas com ícones), índice lateral,
+    // 5 páginas com mídia em lazy-load, seletores de personagem/arena e
+    // pesquisa. O histórico de novidades fica no modal próprio (#updatesModal).
+    const helpHtml = htmlText.slice(htmlText.indexOf('id="helpModal"'), htmlText.indexOf('id="updatesModal"'));
+    const helpCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+    const helpJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'game.js'), 'utf8');
     assert(
-      /para trocar a dificuldade de um bot que já está no lobby, clique no ícone dele no card/.test(htmlText),
-      'ajuda da v1.4.2.6 explica que clicar no ícone do bot no card troca a dificuldade'
+      /id="helpModal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="helpTitle"/.test(helpHtml) &&
+        /class="modal-card wiki" tabindex="-1"/.test(helpHtml) &&
+        /id="helpTitle">Bombarena <span class="wiki-wordmark-em">Wiki<\/span><\/h2>/.test(helpHtml) && /id="btnHelpClose"/.test(helpHtml) &&
+        /<nav class="wiki-nav" aria-label="Índice da wiki">/.test(helpHtml) &&
+        (helpHtml.match(/class="wiki-nav-link[^"]*"[^>]*data-help-tab="/g) || []).length === 5 &&
+        (helpHtml.match(/class="wiki-tab-ico"/g) || []).length === 5 && (helpHtml.match(/aria-current="page"/g) || []).length === 1 &&
+        (helpHtml.match(/data-help-panel="/g) || []).length === 5 &&
+        ['basico', 'poderes', 'personagens', 'arenas', 'salas'].every((t) => new RegExp(`class="wiki-nav-link[^"]*"[^>]*data-help-tab="${t}"`).test(helpHtml) && new RegExp(`data-help-panel="${t}"`).test(helpHtml)) &&
+        ['robo', 'neve', 'maga', 'lancador', 'revenante'].every((c) => new RegExp(`data-help-tab="personagens" data-help-goto-char="${c}"`).test(helpHtml)) &&
+        ['arena-voltaica', 'campos-gramados', 'laboratorio-abandonado'].every((m) => new RegExp(`data-help-tab="arenas" data-help-goto-map="${m}"`).test(helpHtml) && new RegExp(`/assets/maps/${m}/thumb\\.jpg`).test(helpHtml)) &&
+        (helpHtml.match(/class="wiki-sub-ico/g) || []).length === 8 &&
+        /data-help-link="personagens"/.test(helpHtml) &&
+        /id="helpSearch"[^>]*type="search"/.test(helpHtml) && /id="helpSearchResults"[^>]*role="listbox"/.test(helpHtml) &&
+        /\.wiki\s*\{[\s\S]{0,900}width:\s*min\(1680px, 94vw, 155vh\);/.test(helpCss) &&
+        /\.wiki\s*\{[\s\S]{0,900}height:\s*min\(940px, 90vh\);/.test(helpCss) &&
+        /--wk-accent:\s*var\(--th-accent\);/.test(helpCss) && /--wk-border:\s*var\(--th-border\);/.test(helpCss) &&
+        /font-family:\s*var\(--font-title\);/.test(helpCss) && /font-family:\s*var\(--font-body\);/.test(helpCss) &&
+        /\.wiki-nav\s*\{/.test(helpCss) && /\.wiki-content\s*\{/.test(helpCss) && /\.wikitable\s*\{/.test(helpCss) &&
+        /\.wiki-thumb\s*\{/.test(helpCss) && /\.help-pin\s*\{/.test(helpCss) && /\.wiki-tab-ico\s*\{/.test(helpCss) && /\.wiki-chip-ico\s*\{/.test(helpCss) &&
+        /helpModal: '#helpModal \.wiki'/.test(helpJs) &&
+        !/\.news-notice\s*\{/.test(helpCss) && !/@keyframes newsNoticeIn/.test(helpCss),
+      'ajuda: modal em estrutura de wiki com o tema visual do jogo (tokens --th-*, Baloo 2/Nunito, largura widescreen/ultrawide), índice lateral com 5 abas de ícone, sub-links de personagens/arenas com ícones, pesquisa e foco inicial no próprio diálogo'
+    );
+    {
+      const helpDir = path.join(__dirname, '..', 'public', 'assets', 'help');
+      const media = [
+        'basico.gif', 'cadeia.gif', 'poderes.gif', 'nuke.gif',
+        'char-robo.gif', 'char-neve.gif', 'char-maga.gif', 'char-lancador.gif', 'char-revenante.gif',
+        'arena-voltaica.gif', 'arena-voltaica-ana.gif', 'campos-gramados-vento.gif', 'campos-gramados-borboleta.gif',
+        'laboratorio-abandonado-nevasca.gif', 'lobby.png',
+      ];
+      const mediaOk = media.every((name) => {
+        const p = path.join(helpDir, name);
+        return fs.existsSync(p) && fs.statSync(p).size > 50000 && new RegExp(`data-src="/assets/help/${name.replace('.', '\\.')}(?:\\?[^"]*)?"`).test(helpHtml);
+      });
+      assert(
+        mediaOk && !/<img[^>]+\ssrc="\/assets\/help\//.test(helpHtml),
+        'ajuda: 14 GIFs de gameplay + screenshot do lobby em public/assets/help, todos carregados sob demanda (data-src)'
+      );
+      const gifSizes = media.filter((n) => n.endsWith('.gif')).map((n) => {
+        const b = fs.readFileSync(path.join(helpDir, n));
+        return { n, w: b.readUInt16LE(6), h: b.readUInt16LE(8) };
+      });
+      assert(
+        gifSizes.every((g) => g.w === 500 && g.h >= 250 && g.h <= 420),
+        'ajuda: GIFs de gameplay têm 500 px de largura (proporção widescreen, sem molduras mobile)'
+      );
+    }
+    assert(
+      !/id="updateLog"/.test(helpHtml) && !/id="btnUpdateLogAll"/.test(helpHtml) && !/update-log/.test(helpHtml) &&
+        !/id="newsNotice"/.test(htmlText) && !/Novidades a caminho!/.test(htmlText) &&
+        /id="btnMenuNews"[^>]*title="Novidades e atualizações"/.test(htmlText) &&
+        /id="updatesModal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="updatesTitle"/.test(htmlText),
+      'ajuda sem update log; card de novidades abre o modal próprio #updatesModal (sem o aviso #newsNotice)'
     );
     assert(
-      /só empurra a bomba congelada quando você anda contra ela/.test(htmlText) && /1 casa a cada 0,75 s/.test(htmlText) &&
-        /ficar parado ao lado ou só olhar para ela não empurra/.test(htmlText),
-      'ajuda explica que o Boneco de Neve só empurra a bomba congelada andando contra ela, a cada 0,75 s (v1.4.2.6)'
+      /Seja o <b>último de pé<\/b>/.test(helpHtml) && /<b>3 pontos<\/b>/.test(helpHtml) &&
+        /Se o tempo acabar com 2 ou mais vivos, cada sobrevivente ganha 1 ponto/.test(helpHtml) &&
+        /andar na <b>diagonal<\/b>/.test(helpHtml) && /explode após <b>~2 s<\/b>/.test(helpHtml) && /<kbd>E<\/kbd>/.test(helpHtml) &&
+        /A explosão da primeira bomba detona a segunda na hora/.test(helpHtml),
+      'ajuda · Primeiros passos: objetivo (último de pé, 3 pontos, empate no tempo), mover com diagonal, plantar (~2 s), habilidade e reação em cadeia'
     );
     assert(
-      /se a bomba estiver travada numa quina, o empurrão desliza para o lado livre conforme o lado em que você encosta/.test(htmlText),
-      'ajuda da v1.4.2.6 explica o empurrão desviado quando a bomba congelada está travada numa quina'
-    );
-    // Revisão precision/Neve (sem bump de versão): NUKE imune ao Toque
-    // Congelante e precisão como fonte única da dificuldade dos bots.
-    assert(
-      /imune ao Toque Congelante/.test(htmlText) && /a <b>bomba nuclear é imune<\/b>/.test(htmlText) &&
-        /Não dá para congelar a bomba nuclear/.test(htmlText) && !/congelada pelo Boneco de Neve, fica cravada no alvo/.test(htmlText) &&
-        !/congela uma bomba próxima por 3 s/.test(htmlText),
-      'ajuda: bomba nuclear é imune ao Toque Congelante (não congela nem empurra; aviso sem gastar a habilidade) e o texto antigo de NUKE congelada saiu'
+      /<th>\+bomba<\/th><td>Uma bomba <b>extra guardada<\/b>[\s\S]{0,160}Não recarrega<\/td>/.test(helpHtml) &&
+        /<th>\+alcance<\/th><td><b>\+1 casa<\/b> nas chamas\.<\/td><td><b>10 s<\/b><\/td><td>Até <b>3×<\/b>/.test(helpHtml) &&
+        /<th>\+velocidade<\/th><td>Deixa você mais rápido\.<\/td><td><b>7 s<\/b><\/td><td>Até <b>3×<\/b>/.test(helpHtml),
+      'ajuda · Bombas e power-ups: tabela com +bomba (extra guardada, não recarrega), +alcance (+1 casa/10 s, até 3×) e +velocidade (7 s, até 3×)'
     );
     assert(
-      /Cada nível vale por uma <b>precisão<\/b> \(0 a 1\): <b>Fácil 0,35<\/b>, <b>Médio 0,60<\/b> e <b>Difícil 0,80<\/b>/.test(htmlText) &&
-        /todos andam na mesma velocidade dos humanos/.test(htmlText),
-      'ajuda: bots valem por uma precisão (Fácil 0,35 · Médio 0,60 · Difícil 0,80) e andam na mesma velocidade dos humanos'
+      /Além da bomba comum, o botão de bomba pode armar uma <b>NUKE<\/b> — até <b>3 cargas<\/b>/.test(helpHtml) &&
+        /<b>raio 2<\/b> \(\+0,25 por carga de \+alcance, até 2,75\)/.test(helpHtml) &&
+        /segure<\/b> o botão por <b>0,45 s<\/b>/.test(helpHtml) && /toque rápido cancela e planta uma bomba comum/.test(helpHtml) &&
+        /imune ao congelamento e não pode ser empurrada/.test(helpHtml) &&
+        /<div class="wiki-infobox-title">NUKE<\/div>/.test(helpHtml) && /2 \(até 2,75 com \+alcance\)/.test(helpHtml),
+      'ajuda · NUKE: até 3 cargas, segurar 0,45 s com prévia, raio 2 (+0,25 por +alcance até 2,75), toque rápido planta bomba comum, imune a congelamento e empurrão'
     );
     assert(
-      /Não existe mais botão de troca/.test(htmlText) && /arraste o card/.test(htmlText) && /o ícone ⠿ é sempre o último à direita do card/.test(htmlText) &&
-        /arrastando tanto o card do jogador quanto o do bot/.test(htmlText),
-      'ajuda da v1.4.2 explica o arraste de cards (sem botão de troca, com bots nos dois sentidos e ⠿ por último)'
+      ['Robô', 'Boneco de Neve', 'Maga', 'Lançador', 'Revenante'].every((n) => new RegExp(`>${n}<\\/button>`).test(helpHtml)) &&
+        (helpHtml.match(/class="wiki-chip-ico/g) || []).length === 8 &&
+        ['robo', 'neve', 'maga', 'lancador', 'revenante'].every((c) => new RegExp(`data-help-char-btn="${c}"[^>]*aria-pressed="(?:true|false)"`).test(helpHtml) && new RegExp(`data-help-char="${c}"`).test(helpHtml)) &&
+        /<h2 class="wiki-h2">Resumo das habilidades<\/h2>/.test(helpHtml),
+      'ajuda · Personagens: 5 abas com ícone (Robô, Boneco de Neve, Maga, Lançador e Revenante) trocam a ficha com GIF e a tabela comparativa'
     );
     assert(
-      /joystick analógico/.test(htmlText) && /anda devagar/.test(htmlText) && /velocidade máxima/.test(htmlText) &&
-        /nunca atravessa/.test(htmlText) && /contorna a quina/.test(htmlText),
-      'ajuda da v1.4.2 explica o joystick analógico e o movimento que desliza/contorna colisões'
+      /Cria um escudo que <b>absorve 1 explosão<\/b> e se estilhaça[\s\S]{0,80}2,5 s/.test(helpHtml) &&
+        /Campo de Força<\/td><td><kbd>E<\/kbd><\/td><td>5 s<\/td><td>[^<]*não segura a NUKE/.test(helpHtml) &&
+        /Congela uma <b>bomba comum<\/b> por 3 s[\s\S]{0,140}<b>1 casa a cada 0,75 s<\/b>/.test(helpHtml) &&
+        /5 s, contados quando a bomba explode<\/td>/.test(helpHtml) && /Não funciona na NUKE/.test(helpHtml) &&
+        /Teleporta até <b>3 casas<\/b> na direção do olhar, <b>atravessando<\/b> paredes, tijolos e bombas/.test(helpHtml) &&
+        /Salto Arcano<\/td><td><kbd>E<\/kbd><\/td><td>8 s<\/td>/.test(helpHtml) &&
+        /Pega uma <b>bomba comum<\/b> da sua casa ou vizinha[\s\S]{0,260}até 3 casas de distância e <b>clique<\/b>[\s\S]{0,80}arremessar em arco[\s\S]{0,160}cancela e solta a bomba no chão/.test(helpHtml) &&
+        /Arremesso<\/td><td><kbd>E<\/kbd><\/td><td>7 s, contados a partir do arremesso<\/td>/.test(helpHtml),
+      'ajuda · habilidades: Robô (escudo de 1 explosão, 2,5 s, CD 5 s, não segura NUKE), Neve (congela 3 s, empurra 1 casa/0,75 s, CD 5 s após explodir), Maga (salto 3 casas, CD 8 s) e Lançador (pega bomba, mira, arco até 3 casas, E cancela, CD 7 s)'
     );
     assert(
-      /ícone de sair da tela cheia/.test(htmlText) && /a página não rola/.test(htmlText) && /em pé ou deitado/.test(htmlText),
-      'ajuda da v1.4.2 fala do ícone de sair da tela cheia no celular e da página que não rola em pé/deitado'
-    );
-    assert(/id="btnFullscreen"/.test(htmlText), 'topbar tem o botão de tela cheia');
-    assert(
-      /id="btnFullscreen"[^>]*>[\s\S]*?class="fs-ico fs-enter"[\s\S]*?class="fs-ico fs-exit"[\s\S]*?<\/button>/.test(htmlText) &&
-        !/id="btnFullscreen"[^>]*>[^<]*[⛶🗗]/.test(htmlText),
-      'botão de tela cheia usa SVGs inline de entrar e sair (sem glifo de emoji que some no celular)'
-    );
-    // v1.5.0: engrenagem/modal de áudio, rótulo da habilidade no toque, HUD sem selo da sala e ajuda do NUKE
-    assert(
-      /id="btnSettings"/.test(htmlText) && /id="audioModal"/.test(htmlText) && /id="audioMaster"/.test(htmlText) &&
-        /id="audioMusic"/.test(htmlText) && /id="audioSfx"/.test(htmlText) && /data-audio-slider="master"/.test(htmlText) &&
-        /data-audio-mute="master"/.test(htmlText) && /data-audio-mute="music"/.test(htmlText) && /data-audio-mute="sfx"/.test(htmlText),
-      'v1.5.0: HTML tem engrenagem e modal de áudio com volume geral/música/efeitos e mudo por faixa'
+      /data-help-map="arena-voltaica"[^>]*aria-pressed="true"/.test(helpHtml) && /data-help-map="campos-gramados"[^>]*aria-pressed="false"/.test(helpHtml) &&
+        /data-help-map="laboratorio-abandonado"[^>]*aria-pressed="false"/.test(helpHtml) &&
+        /data-help-map-view="arena-voltaica"/.test(helpHtml) && /data-help-map-view="campos-gramados"/.test(helpHtml) &&
+        /data-help-map-view="laboratorio-abandonado"/.test(helpHtml) &&
+        /<div class="wiki-infobox-title">Raio<\/div>/.test(helpHtml) &&
+        /<div class="wiki-infobox-title">Nevasca no Laboratório<\/div>/.test(helpHtml) &&
+        /<b>2 casas<\/b>/.test(helpHtml),
+      'ajuda · Arenas: abas com a miniatura do mapa (Arena Voltaica, Campos Gramados e Laboratório Abandonado) trocando GIFs, texto e infobox'
     );
     assert(
-      /id="touchAbilityName"/.test(htmlText) && /id="touchAbilityCd"/.test(htmlText) && /class="touch-ability-label"/.test(htmlText),
-      'v1.5.0: botão de habilidade no toque tem nome/status da habilidade abaixo do botão (touch-ability-label)'
+      /<b>símbolo branco do raio<\/b> por <b>2 s<\/b>[\s\S]{0,80}<b>4 vizinhas<\/b>/.test(helpHtml) && /<th>Na casa marcada<\/th><td>Quem não é Robô <b>morre<\/b>[\s\S]{0,240}<b>choque<\/b>/.test(helpHtml) &&
+        /vira <b>Supercharged<\/b> por <b>6 s<\/b>[\s\S]{0,220}<b>12 s<\/b> sem poder receber outro raio/.test(helpHtml) &&
+        /<b>Normal<\/b>, a primeira marcação aparece a partir de <b>1\/4 do tempo<\/b>[\s\S]{0,140}<b>Difícil<\/b>, a partir de <b>1\/6<\/b>[\s\S]{0,120}encurtam até <b>2 s<\/b>/.test(helpHtml),
+      'ajuda · Arena Voltaica: raio (marcação 2 s, vizinhos = choque), Robô Supercharged 6 s com espera de 12 s, Normal 1/4 e Difícil 1/6 até 2 s'
     );
     assert(
-      !/id="gameRoomBadge"/.test(htmlText) && /<\/button>\s*<small class="ability-key" id="abilityCd">/.test(htmlText),
-      'v1.5.0: selo de informações da sala saiu do jogo e o rótulo de tecla (abilityCd) fica fora do botão de habilidade'
+      /sopra para a <b>esquerda<\/b>[\s\S]{0,160}<b>Segure para a direita<\/b>/.test(helpHtml) &&
+        /<b>rouba a bomba comum<\/b>[\s\S]{0,160}<b>pavio pausa<\/b>[\s\S]{0,200}<b>sem fuga<\/b>/.test(helpHtml) &&
+        /<b>Difícil:<\/b> voa e age mais rápido/.test(helpHtml) && /O que ela não pega:<\/b> NUKE e bombas congeladas ficam onde estão/.test(helpHtml) &&
+        /se o alvo morrer ou sair, ela desiste e volta ao poleiro/.test(helpHtml),
+      'ajuda · Campos Gramados: rajada de vento para a esquerda (segurar direita ou obstáculos resistem) e borboleta ladra (rouba bomba, pausa o pavio, armadilha sem fuga, Difícil mais rápida, desiste se o alvo sai)'
     );
     assert(
-      /<small class="ability-key" id="abilityCd">E habilidade<\/small>/.test(htmlText) &&
-        /<small id="touchAbilityCd">E habilidade<\/small>/.test(htmlText),
-      'v1.5.1.1: o rótulo abaixo do botão de habilidade mostra "E habilidade"'
+      /<h2 class="wiki-h2">Fechamento em anéis \(em todas as arenas\)<\/h2>[\s\S]{0,420}<b>1\/3 do tempo<\/b>[\s\S]{0,200}1 bloco por lado por vez[\s\S]{0,100}<b>5×5<\/b>[\s\S]{0,120}pisca por <b>3 s<\/b>/.test(helpHtml),
+      'ajuda · Arenas: nota compartilhada do fechamento em anéis (1/3 do tempo, 1 bloco por lado por vez, miolo 5×5, borda vermelha pisca 3 s antes)'
     );
     assert(
-      /<span class="bomb-hint"(?: id="bombHint")?><kbd>Espaço<\/kbd> plantar bomba<\/span>/.test(htmlText) &&
-        !/class="bomb-hint"[^>]*>(?:(?!<\/span>)[\s\S])*<kbd>E<\/kbd>/.test(htmlText),
-      'v1.5.1.1: a dica do botão de bomba não repete "E habilidade" (sem duplicata nos botões de ação)'
+      /data-src="\/assets\/help\/lobby\.png"/.test(helpHtml) && /width="820" height="1378"/.test(helpHtml) && /aspect-ratio: 820 \/ 1378/.test(helpHtml) && (helpHtml.match(/class="help-pin"/g) || []).length === 6 &&
+        ['Pública', 'Código', 'Privada'].every((t) => helpHtml.includes(t)) && /4 caracteres/.test(helpHtml) &&
+        /Clique numa <b>vaga livre<\/b> para virar um bot: <b>Fácil<\/b>, <b>Médio<\/b> ou <b>Difícil<\/b>/.test(helpHtml) &&
+        /Arraste os cards<\/b> para trocar de vaga: com bot é na hora; com outro jogador, ele aceita ou recusa/.test(helpHtml) &&
+        /Só o <b>anfitrião<\/b> \(coroa\) muda mapa, dificuldade \(Normal ou Difícil\), tempo limite \(1:30 a 3:00\)/.test(helpHtml) &&
+        /segure um mapa por um instante<\/b> para ativar o <b>Modo difícil<\/b>/.test(helpHtml) &&
+        /~25 s/.test(helpHtml) && /As salas ficam na memória do servidor/.test(helpHtml),
+      'ajuda · Salas e partida: screenshot do lobby com 6 pins numerados e tabela (Pública/Código/Privada, personagens, vagas/bots e arrastar cards, anfitrião, iniciar/espectadores/reconexão ~25 s)'
     );
     assert(
-      /segure o botão de bomba por 0,45 s/.test(htmlText) && /círculo de raio 2 casas/.test(htmlText) && /até <b>3<\/b> cargas/.test(htmlText) &&
-        /\+0,25 casa por carga de \+alcance/.test(htmlText) && /até <b>2,75 casas<\/b>/.test(htmlText) &&
-        /pixel exato/.test(htmlText) && /prévia ao vivo/.test(htmlText) && /toque rápido/.test(htmlText) &&
-        /bomba comum/.test(htmlText) && !/0,7 s/.test(htmlText) && !/\+0,5 casa/.test(htmlText) && !/3,5 casas/.test(htmlText),
-      'v2: ajuda explica o NUKE (segurar 0,45 s, centro no pixel exato, prévia ao vivo durante a carga, toque rápido planta bomba comum, círculo base de raio 2 que cresce +0,25 casa por +alcance até 2,75 e até 3 cargas)'
+      /function initHelpGuide\(\)/.test(helpJs) && /function selectHelpTab\(id\)/.test(helpJs) &&
+        /function selectHelpChar\(id\)/.test(helpJs) && /function selectHelpMap\(id\)/.test(helpJs) &&
+        /function loadHelpMedia\(root\)/.test(helpJs) && /function renderHelpSearch\(\)/.test(helpJs) &&
+        /function goHelpSearch\(idx\)/.test(helpJs) && /data-help-search-item/.test(helpJs) &&
+        /function openUpdatesModal\(\)/.test(helpJs) && /function closeUpdatesModal\(\)/.test(helpJs) && /function initUpdatesUi\(\)/.test(helpJs) &&
+        /\$\('btnMenuNews'\)\.addEventListener\('click', \(\) => \{\s*soundUnlock\(\);\s*openUpdatesModal\(\);\s*\}\);/.test(helpJs) &&
+        /initUpdatesUi\(\);/.test(helpJs) && !/showNewsNotice/.test(helpJs) &&
+        /function openHelp\(\) \{\s*const modal = \$\('helpModal'\);\s*if \(!modal\) return;\s*modal\.classList\.remove\('hidden'\);\s*resetHelpSearch\(\);\s*selectHelpTab\(helpActiveTab\);\s*\}/.test(helpJs) &&
+        !/openHelp\(\);\s*toggleUpdateLogHistory\(true\)/.test(helpJs),
+      'ajuda: navegação wiki delegada, lazy-load das mídias (data-src), busca com teclado (setas/Enter/Esc), seleção de personagem/arena e card de novidades abrindo o modal próprio (sem abrir a ajuda)'
     );
-    assert(
-      /recarga de 8 s/.test(htmlText) && !/recarga de 4,5 s/.test(htmlText),
-      'v1.5.3: ajuda da Maga informa a recarga de 8 s'
-    );
-    assert(
-      /o <b>anfitrião<\/b> também pode <b>remover jogadores humanos<\/b>/.test(htmlText),
-      'v1.5.3: ajuda informa que o anfitrião pode remover jogadores humanos no lobby pelo ✕'
-    );
-    assert(
-      /Cada acúmulo é limitado a <b>3×<\/b>/.test(htmlText) && /o HUD não mostra mais indicadores de power-ups/.test(htmlText) &&
-        /O apelido de todos os jogadores \(humanos e bots\) aparece sobre a peça durante a partida/.test(htmlText) && /nomes longos truncados/.test(htmlText) && /seta acima indica o jogador local/.test(htmlText),
-      'v1.5.0/v1.6.2/v1.8.1: ajuda explica o teto de 3× nos acúmulos, o HUD sem indicadores de power-ups e o apelido de todos os jogadores (humanos e bots) visível sobre a peça, truncado e com seta do local'
-    );
-    assert(
-      /engrenagem <b>⚙<\/b> no canto superior direito abre as configurações de áudio/.test(htmlText) &&
-        /volume geral<\/b>, <b>música<\/b> e <b>efeitos sonoros<\/b>/.test(htmlText),
-      'v1.5.0: ajuda explica a engrenagem de configurações de áudio (volume geral, música e efeitos sonoros)'
-    );
+    // Perfil: modal de nome + foto (fotinha à esquerda do campo de nome) e
+    // telinha de escolha da foto por cima — só os ícones, sem nomes.
+    {
+      const profileHtml = htmlText.slice(htmlText.indexOf('id="nameModal"'), htmlText.indexOf('id="roomCfgModal"'));
+      const pickerSlice = helpJs.slice(helpJs.indexOf('function renderAvatarPicker()'), helpJs.indexOf('function openAvatarModal()'));
+      const escSlice = helpJs.slice(helpJs.indexOf('const ESC_LAYERS = ['), helpJs.indexOf('function closeTopEscLayer()'));
+      assert(
+        /id="nameModal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="nameTitle"/.test(profileHtml) &&
+          /id="nameTitle">Nome e foto de perfil<\/h2>/.test(profileHtml) &&
+          /id="formName"/.test(profileHtml) && /id="inputName"[^>]*maxlength="14"/.test(profileHtml) &&
+          /<button class="profile-pic-btn" id="btnProfilePic" type="button"[^>]*aria-haspopup="dialog"[^>]*aria-controls="avatarModal"/.test(profileHtml) &&
+          /<img id="profileAvatarImg" src="\/chars\/robo\.svg"/.test(profileHtml) &&
+          /id="btnNameSave"/.test(profileHtml) && /id="btnNameCancel"/.test(profileHtml) && /id="nameMsg"/.test(profileHtml) &&
+          profileHtml.indexOf('id="btnProfilePic"') > profileHtml.indexOf('id="formName"') &&
+          profileHtml.indexOf('id="btnProfilePic"') < profileHtml.indexOf('id="inputName"') &&
+          !/profile-avatar-edit|profile-pic-hint|profile-col-label|profile-pic-txt/.test(profileHtml) &&
+          /id="avatarModal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="avatarTitle"/.test(profileHtml) &&
+          /id="avatarTitle">Escolha sua foto<\/h2>/.test(profileHtml) && /id="avatarPics"[^>]*role="group"/.test(profileHtml) && /id="btnAvatarClose"/.test(profileHtml) &&
+          profileHtml.indexOf('id="avatarModal"') > profileHtml.indexOf('id="nameModal"'),
+        'perfil: #nameModal virou "Nome e foto de perfil" com a fotinha (#btnProfilePic) à esquerda do campo de nome e #avatarModal por cima (só ícones)'
+      );
+      assert(
+        /\.profile-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*flex-end;/.test(helpCss) &&
+          /\.profile-pic-btn\s*\{[^}]*width:\s*56px;[^}]*height:\s*56px;/.test(helpCss) &&
+          /\.profile-card\s*\{[\s\S]{0,300}var\(--th-accent-soft\)/.test(helpCss) &&
+          /\.avatar-modal\s*\{[^}]*z-index:\s*calc\(var\(--z-modal\) \+ 1\);/.test(helpCss) &&
+          /\.pic-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/.test(helpCss) &&
+          /\.pic-opt\.is-active\s*\{/.test(helpCss) && /\.pic-check\s*\{/.test(helpCss),
+        'perfil: fotinha redonda de 56 px alinhada ao campo de nome (.profile-row), seletor por cima com z-index acima dos modais e grade de 4 fotos com estado ativo'
+      );
+      assert(
+        /function renderProfileAvatar\(\)/.test(helpJs) && /function renderAvatarPicker\(\)/.test(helpJs) &&
+          /function openAvatarModal\(\)/.test(helpJs) && /function closeAvatarModal\(silent\)/.test(helpJs) && /function selectProfilePicture\(raw\)/.test(helpJs) &&
+          /data-profile-pic="\$\{esc\(id\)\}"[^>]*aria-label="Foto de perfil \$\{i \+ 1\}"/.test(pickerSlice) &&
+          /charArtUrl\(id\)/.test(pickerSlice) && !/\.name\b|\.icon\b|Rob[oô]|Boneco|Maga|Lan[çc]ador/.test(pickerSlice) &&
+          /const chosenPic = profileDraftChar \? normalizeProfileChar\(profileDraftChar\) : null;/.test(helpJs) &&
+          /if \(chosenPic && chosenPic !== normalizeProfileChar\(S\.profile\.char\)\) selectChar\(chosenPic\);/.test(helpJs) &&
+          /\{ id: 'avatarModal', canClose: \(\) => true, close: \(\) => closeAvatarModal\(\) \},\s*\{ id: 'swapNotice'/.test(escSlice) &&
+          /avatarModal: '\.pic-opt\.is-active'/.test(helpJs) &&
+          /\$\('btnProfilePic'\)\.addEventListener\('click', openAvatarModal\)/.test(helpJs) &&
+          /\$\('avatarPics'\)\.addEventListener\('click',[\s\S]{0,180}selectProfilePicture\(/.test(helpJs) &&
+          /if \(uiCover\.modal\) return;\s*\n\s*if \(S\.screen !== 'game'\) return;/.test(helpJs),
+        'perfil: seletor renderiza só os ícones (sem nomes), escolha vira rascunho e salvar aplica selectChar; avatarModal fecha primeiro no Esc, recebe foco inicial e clique na foto abre por cima'
+      );
+    }
+    // Criar Sala: rework visual escopado no modo create (#roomCfgModal .room-cfg-card.is-create).
+    {
+      const cfgHtml = htmlText.slice(htmlText.indexOf('id="roomCfgModal"'), htmlText.indexOf('id="botModal"'));
+      const renderSlice = helpJs.slice(helpJs.indexOf('function renderRoomCfgModal()'), helpJs.indexOf('function confirmRoomCfg()'));
+      assert(
+        (cfgHtml.match(/class="vis-check"/g) || []).length === 3 &&
+          ['public', 'code', 'private'].every((v) => new RegExp(`data-cfg-vis="${v}"[\\s\\S]{0,560}?class="vis-check"[^>]*>[\\s\\S]{0,180}?#i-check`).test(cfgHtml)) &&
+          /const roomCfgCard = \$\('roomCfgModal'\) && \$\('roomCfgModal'\)\.querySelector\('\.room-cfg-card'\);\s*\n\s*if \(roomCfgCard\) roomCfgCard\.classList\.toggle\('is-create', createMode\);/.test(renderSlice),
+        'criar sala: selo de seleção (.vis-check com i-check) nas 3 opções de visibilidade e card marcado com .is-create só no modo criar'
+      );
+      assert(
+        /\.create-only\s*\{\s*display:\s*none;\s*\}/.test(helpCss) &&
+          /\.vis-check\s*\{\s*display:\s*none;\s*\}/.test(helpCss) &&
+          /\.room-cfg-card\.is-create\s*\{[\s\S]{0,420}?"mark"\s*\n\s*"eyebrow"[\s\S]{0,420}?var\(--th-accent-soft\)[\s\S]{0,420}?var\(--th-border-strong\)/.test(helpCss) &&
+          /\.room-cfg-card\.is-create > \.create-mark\s*\{[\s\S]{0,300}?border-radius: 21px;/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.cfg-label::after\s*\{[\s\S]{0,160}?linear-gradient\(90deg, var\(--th-border\), transparent\)/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-picker\s*\{[\s\S]{0,200}?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\[data-cfg-vis="public"\]\s*\{\s*--vis-c:\s*var\(--th-success\);\s*\}/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\[data-cfg-vis="code"\]\s*\{\s*--vis-c:\s*var\(--th-accent\);\s*\}/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\[data-cfg-vis="private"\]\s*\{\s*--vis-c:\s*var\(--th-danger\);\s*\}/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\s*\{[\s\S]{0,500}?min-height: 236px;[\s\S]{0,300}?border-radius: 24px;/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\.active::before\s*\{\s*width:\s*56%;/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\.active\s*\{[\s\S]{0,300}?border-color:\s*var\(--vis-c\)/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-check\s*\{[\s\S]{0,200}?display:\s*grid;/.test(helpCss) &&
+          /\.room-cfg-card\.is-create \.vis-opt\.active \.vis-check \.icon\s*\{\s*opacity:\s*1;/.test(helpCss) &&
+          /\.room-cfg-card\.is-create > \.room-cfg-actions\s*\{[\s\S]{0,300}?border-radius: 22px;/.test(helpCss) &&
+          /\.room-cfg-card\.is-create #btnRoomCfgConfirm\s*\{[\s\S]{0,400}?var\(--th-accent\)/.test(helpCss) &&
+          /@media \(max-width: 760px\) and \(min-height: 481px\)\s*\{\s*\.room-cfg-card\.is-create\s*\{/.test(helpCss) &&
+          /@media \(max-height: 480px\)\s*\{\s*\.room-cfg-card\.is-create\s*\{/.test(helpCss) &&
+          !/create-preview|create-tip|roomCfgPreview|roomCfgPv/.test(htmlText + helpJs) &&
+          /\.room-cfg-card \.vis-opt \{ padding: 14px 13px 12px; \}/.test(helpCss),
+        'criar sala: rework visual escopado em .room-cfg-card.is-create (topo centralizado com selo, rótulo em divisor, 3 cartões-pôster com medalhão e check, bandeja com CTA âmbar; sem recursos novos) sem alterar o modo editar'
+      );
+    }
     const ogRes = await fetch(BASE + '/og/bombarena-og.jpg');
     const ogBody = await ogRes.arrayBuffer();
     assert(ogRes.ok && /image\/jpeg/.test(ogRes.headers.get('content-type') || '') && ogBody.byteLength > 20000, 'capa OG é servida como image/jpeg');
@@ -6638,26 +7459,22 @@ async function main() {
       coverBytes.slice(1, 4).toString() === 'PNG' && coverBytes.readUInt32BE(16) === 1672 && coverBytes.readUInt32BE(20) === 941,
       'capa em /og/bombarena.png é a nova arte 1672×941'
     );
-    for (const lv of ['facil', 'medio', 'dificil']) {
-      const artRes = await fetch(BASE + `/bots/bot-${lv}.svg`);
-      assert(artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || ''), `arte do bot ${lv} é servida como SVG`);
-    }
-    // v1.5.2: artes (128×128) e ícones (64×64) dos bots Boneco de Neve e Maga
-    // em todas as dificuldades, além da arte PNG da bomba nuclear.
-    for (const ch of ['neve', 'maga', 'lancador']) {
+    // v2 (norma estrita): as 4 personagens têm arena (128×128) e ícone (64×64)
+    // próprios em todos os níveis; a antiga pasta raiz de bots/ foi eliminada.
+    for (const ch of ['robo', 'neve', 'maga', 'lancador']) {
       for (const lv of ['facil', 'medio', 'dificil']) {
-        const artRes = await fetch(BASE + `/bots/${ch}-${lv}.svg`);
+        const artRes = await fetch(BASE + `/bots/arena/${ch}-${lv}.svg`);
         const artBody = await artRes.text();
         const artOk = artRes.ok && /image\/svg\+xml/.test(artRes.headers.get('content-type') || '') &&
-          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Boneco de Neve|Maga|Lançador)"/.test(artBody) &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(artBody) && /aria-label="Bot (Fácil|Médio|Difícil) · (Robô|Boneco de Neve|Maga|Lançador) \(arena\)"/.test(artBody) &&
           !/<script|<image|href="http|xlink:href/.test(artBody);
-        assert(artOk, `v1.5.2: arte do bot ${ch} ${lv} é SVG 128×128 autocontido e com aria-label`);
+        assert(artOk, `v2: sprite de arena do bot ${ch} ${lv} é SVG 128×128 autocontido e com aria-label`);
         const icoRes = await fetch(BASE + `/bots/icons/${ch}-${lv}.svg`);
         const icoBody = await icoRes.text();
         const icoOk = icoRes.ok && /image\/svg\+xml/.test(icoRes.headers.get('content-type') || '') &&
-          /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Boneco de Neve|da Maga|do Lançador) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
+          /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoBody) && /aria-label="Ícone (do Robô|do Boneco de Neve|da Maga|do Lançador) — bot (Fácil|Médio|Difícil)"/.test(icoBody) &&
           !/<script|<image|href="http|xlink:href/.test(icoBody);
-        assert(icoOk, `v1.5.2: ícone do bot ${ch} ${lv} é SVG 64×64 autocontido e com aria-label`);
+        assert(icoOk, `v2: ícone do bot ${ch} ${lv} é SVG 64×64 autocontido e com aria-label`);
       }
     }
     const nukeImgRes = await fetch(BASE + '/bombs/bomba-atomica.png');
@@ -6667,36 +7484,36 @@ async function main() {
         nukeImgBody.slice(1, 4).toString() === 'PNG' && nukeImgBody.readUInt32BE(16) === 1254 && nukeImgBody.readUInt32BE(20) === 1254,
       'v1.5.2: arte da bomba nuclear (Bomba Atômica.png, 1254×1254) é servida em /bombs/bomba-atomica.png'
     );
-    // v1.9.1: granada personalizada do Lançador e spritesheet da explosão própria.
-    {
-      const grenadeRes = await fetch(BASE + '/bombs/lancador-granada.svg');
-      const grenadeBody = await grenadeRes.text();
+    // v2 (norma estrita): bomba, spritesheet de explosão e 4 sprites direcionais
+    // próprios para TODAS as personagens, nos caminhos canônicos.
+    for (const ch of ['robo', 'neve', 'maga', 'lancador']) {
+      const bombRes = await fetch(BASE + `/bombs/${ch}-bomba.svg`);
+      const bombBody = await bombRes.text();
       assert(
-        grenadeRes.ok && /image\/svg\+xml/.test(grenadeRes.headers.get('content-type') || '') &&
-          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(grenadeBody) &&
-          /<svg[\s\S]*<\/svg>/.test(grenadeBody) &&
-          !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(grenadeBody),
-        'v1.9.1: granada do Lançador é servida como SVG 128×128 autocontido em /bombs/lancador-granada.svg'
+        bombRes.ok && /image\/svg\+xml/.test(bombRes.headers.get('content-type') || '') &&
+          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(bombBody) &&
+          /<svg[\s\S]*<\/svg>/.test(bombBody) &&
+          !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(bombBody),
+        `v2: bomba própria de ${ch} é servida como SVG 128×128 autocontido em /bombs/${ch}-bomba.svg`
       );
-      const blastRes = await fetch(BASE + '/assets/fx/lancador-blast-sheet.svg');
+      const blastRes = await fetch(BASE + `/assets/fx/${ch}-blast-sheet.svg`);
       const blastBody = await blastRes.text();
       assert(
         blastRes.ok && /image\/svg\+xml/.test(blastRes.headers.get('content-type') || '') &&
           /<svg[^>]*width="1024"[^>]*height="128"[^>]*viewBox="0 0 1024 128"/.test(blastBody) &&
           /<svg[\s\S]*<\/svg>/.test(blastBody) &&
           !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(blastBody),
-        'v1.9.1: spritesheet da explosão do Lançador é servido como SVG 1024×128 (8 quadros 128×128) autocontido em /assets/fx/lancador-blast-sheet.svg'
+        `v2: spritesheet da explosão de ${ch} é servido como SVG 1024×128 (8 quadros 128×128) autocontido em /assets/fx/${ch}-blast-sheet.svg`
       );
-      for (const slug of ['cima', 'esquerda', 'direita']) {
-        const dirRes = await fetch(BASE + `/chars/lancador-${slug}.svg`);
+      for (const slug of ['cima', 'baixo', 'esquerda', 'direita']) {
+        const dirRes = await fetch(BASE + `/chars/${ch}-${slug}.svg`);
         const dirBody = await dirRes.text();
         assert(
           dirRes.ok && /image\/svg\+xml/.test(dirRes.headers.get('content-type') || '') &&
             /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(dirBody) &&
-            dirBody.includes(`aria-label="Lançador (${slug})"`) &&
-            /<g transform="translate\(/.test(dirBody) &&
+            /aria-label="[^"]+"/.test(dirBody) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(dirBody),
-          `v1.9.1: variante direcional do Lançador (${slug}) é servida como SVG 128×128 autocontido em /chars/lancador-${slug}.svg`
+          `v2: sprite direcional de ${ch} (${slug}) é servido como SVG 128×128 autocontido em /chars/${ch}-${slug}.svg`
         );
       }
     }
@@ -6708,19 +7525,34 @@ async function main() {
           /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(body) && /<svg[\s\S]*<\/svg>/.test(body),
         `arte do personagem ${ch} é servida como SVG 128×128 com width/height explícitos`
       );
-      if (ch === 'neve') assert(/id="hat"/.test(body) && /url\(#hat\)/.test(body), 'arte do Boneco de Neve ganha cartola (v1.4.1)');
     }
     const gameJsText = await (await fetch(BASE + '/game.js')).text();
     const serverSource = readServerSource();
     const arenaEventsSource = readArenaSource();
     const mapsSrc0 = fs.readFileSync(path.join(__dirname, '..', 'shared', 'maps.js'), 'utf8');
     assert(
-      !/REAL_RENDER_SERVER/.test(serverSource) && /const LOCKED_MAP_IDS = \[\];/.test(serverSource) &&
-        /lockedMapIds: LOCKED_MAP_IDS/.test(serverSource) && /mapId: allowedMapId\(s\.mapId\)/.test(serverSource) &&
-        /if \(raw\.mapId !== undefined\) next\.mapId = allowedMapId\(raw\.mapId\)/.test(serverSource) &&
-        !/onrender\.com/i.test(gameJsText) && /lockedMaps: \{\}/.test(gameJsText) &&
-        /for \(const id of h\.lockedMapIds\) next\[cleanMapId\(id\)\] = true;/.test(gameJsText),
-      'v1.8.0: Campos Gramados liberado — servidor sem bloqueio por Render (LOCKED_MAP_IDS vazio) e cliente sem pré-bloqueio por host onrender.com, mantendo allowedMapId, lockedMaps e a leitura de lockedMapIds do /healthz'
+      /const REAL_RENDER_SERVER =/.test(serverSource) && /const LOCKED_MAP_IDS = \[\];/.test(serverSource) &&
+        /const LOCKED_CHAR_IDS = \[\];/.test(serverSource) && /lockedMapIds: LOCKED_MAP_IDS/.test(serverSource) &&
+        /renderHost: REAL_RENDER_SERVER/.test(serverSource) && /lockedCharIds: LOCKED_CHAR_IDS/.test(serverSource) &&
+        /function roomMapId\(id\)/.test(serverSource) && /mapId: roomMapId\(s\.mapId\)/.test(serverSource) &&
+        /if \(raw\.mapId !== undefined\) next\.mapId = roomMapId\(raw\.mapId\)/.test(serverSource) &&
+        /onrender\.com/i.test(gameJsText) && /lockedMaps: \{\}/.test(gameJsText) && /lockedChars: \{\}/.test(gameJsText) &&
+        /for \(const id of h\.lockedMapIds\) next\[cleanMapId\(id\)\] = true;/.test(gameJsText) &&
+        /for \(const id of h\.lockedCharIds\)/.test(gameJsText),
+      'v1.10: nenhum mapa/personagem existente bloqueado no servidor (LOCKED_MAP_IDS/LOCKED_CHAR_IDS vazios), /healthz e /api/maps expõem renderHost + lockedCharIds para o cliente ofuscar os modais de seleção no Render; sala nasce sem mapa (roomMapId) e o cliente pré-detecta host onrender.com'
+    );
+    const cssLobby = await (await fetch(BASE + '/style.css')).text();
+    assert(
+      /if \(!MAP_REGISTRY\.isMapId\(room\.settings\.mapId\)\) \{\s*send\(ws, \{ t: 'error', code: 'NO_MAP'/.test(serverSource) &&
+        /function renderMapPickModal\(\)/.test(gameJsText) && /function pickMap\(/.test(gameJsText) &&
+        /function renderCharPickModal\(\)/.test(gameJsText) && /function pickChar\(/.test(gameJsText) &&
+        /function renderCharTrigger\(/.test(gameJsText) &&
+        /id="mapPickModal"/.test(htmlText) && /id="charPickModal"/.test(htmlText) &&
+        !/id="roomCfgMap"/.test(htmlText) && /id="lobbySettings"/.test(htmlText) && /id="mapPickGrid"/.test(htmlText) && /id="charPickGrid"/.test(htmlText) &&
+        /\.pick-card\s*\{/.test(cssLobby) && /\.pick-lock\s*\{/.test(cssLobby) && /\.char-pick-grid\s*\{/.test(cssLobby) &&
+        /\.map-pick-grid\s*\{/.test(cssLobby) && /\.room-map-summary\s*\{/.test(cssLobby) && /\.char-pick-opt\.locked/.test(cssLobby) &&
+        /z-index:\s*calc\(var\(--z-modal\) \+ 1\)/.test(cssLobby),
+      'v1.10: modais de seleção de mapas (#mapPickModal) e personagens (#charPickModal) com cards C1 ofuscados/bloqueados (cadeado + "Em breve"), resumo do mapa nas configurações e cartão-resumo do personagem no lobby; servidor recusa iniciar partida sem mapa escolhido (NO_MAP)'
     );
     assert(
       ['active: new Set()', 'this.active.delete(handle);', 'stopAll(fade) {', "defeatNode = this.play('loseGame')", 'Sound.stopAll(0);', 'Sound.stopDefeat(0);', 'Sound.stopVictory(0);', 'isMapLocked(cfg.mapId)', 'isMapLocked(mapId)'].every((needle) => gameJsText.includes(needle)),
@@ -6736,7 +7568,11 @@ async function main() {
       /: !canPlay\s*\?\s*'E habilidade'/.test(gameJsText) && /: 'E habilidade';/.test(gameJsText),
       'v1.5.1.1: o cliente escreve "E habilidade" no rótulo da tecla quando a habilidade está disponível (sem "E" solto)'
     );
-    assert(/drawSnowmanArt/.test(gameJsText) && /drawMageArt/.test(gameJsText) && /drawFrozenOverlay/.test(gameJsText) && /FLAME_PALETTES/.test(gameJsText), 'cliente desenha personagens, bomba congelada e explosões com visuais próprios');
+    assert(/const CHAR_DIR_ARTS = \{/.test(gameJsText) && /const CHAR_BOMB_FX = \{/.test(gameJsText) &&
+      /function charCanvasArtImage\(ch, facing\)/.test(gameJsText) && /function drawCharBombArt\(/.test(gameJsText) &&
+      /function drawFlames\(/.test(gameJsText) && /function drawFrozenOverlay\(/.test(gameJsText) &&
+      !/drawSnowmanArt|drawMageArt|FLAME_PALETTES|CUSTOM_BOMB_FALLBACK|canvasArt/.test(gameJsText),
+      'cliente desenha todos os personagens por sprites próprios, bomba/explosão próprias e bomba congelada (sem arte procedural legada)');
     assert(
       /swapRequest/.test(gameJsText) && /swapDecision/.test(gameJsText) && /swapDone/.test(gameJsText) &&
         !/data-swap-slot/.test(gameJsText) && !/swapSlot/.test(gameJsText) && !/slot-swap-ico/.test(gameJsText) &&
@@ -6890,7 +7726,7 @@ async function main() {
       'v1.4.2: botão de tela cheia alterna a classe is-fullscreen sem sobrescrever os SVGs'
     );
     assert(
-      /function fitLayout\(\)/.test(gameJsText) && /touchmove/.test(gameJsText) && /\.modal, #screen-lobby, \.room-list, \.join-layout, \.help-grid/.test(gameJsText) &&
+      /function fitLayout\(\)/.test(gameJsText) && /touchmove/.test(gameJsText) && /\.modal, #screen-lobby, \.room-list, \.join-layout, #menuHome, \.join-panel, \.invite-mode-wrap/.test(gameJsText) &&
         /window\.addEventListener\('orientationchange'/.test(gameJsText),
       'v1.4.2: cliente trava a rolagem no toque e refaz o layout ao girar/mudar o tamanho'
     );
@@ -6903,7 +7739,8 @@ async function main() {
       /drawBlinkGhosts/.test(gameJsText) && /blinkGhosts/.test(gameJsText) && /snapLocalTo/.test(gameJsText) && /'shard'/.test(gameJsText) && /shieldBreak/.test(gameJsText) && /shieldEnd/.test(gameJsText),
       'cliente tem VFX/teleporte da Maga, estilhaços do escudo e sincronização do Salto Arcano'
     );
-    assert(/cartola/.test(gameJsText) && /drawSnowmanArt/.test(gameJsText), 'desenho do Boneco de Neve no canvas inclui a cartola');
+    assert(/function drawBlinkGhosts\(now\) \{[\s\S]{0,1600}?charCanvasArtImage\('maga', g\.dir\)/.test(gameJsText) && !/drawMageArt/.test(gameJsText),
+      'vulto do Salto Arcano usa o sprite direcional da Maga (sem desenho procedural)');
     assert(
       /t: 'moveSlot'/.test(gameJsText) && /data-drag-id/.test(gameJsText) && /slot-drag-ghost/.test(gameJsText) && /slotMoved/.test(gameJsText),
       'cliente arrasta cards do lobby (moveSlot) e trata slotMoved'
@@ -7081,12 +7918,12 @@ async function main() {
         /arts: \{[\s\S]*?robo: 'bots\/arena\/robo-facil\.svg',[\s\S]*?neve: 'bots\/arena\/neve-facil\.svg',[\s\S]*?maga: 'bots\/arena\/maga-facil\.svg',[\s\S]*?lancador: 'bots\/arena\/lancador-facil\.svg',/.test(gameJsText) &&
         /arts: \{[\s\S]*?robo: 'bots\/arena\/robo-medio\.svg',[\s\S]*?neve: 'bots\/arena\/neve-medio\.svg',[\s\S]*?maga: 'bots\/arena\/maga-medio\.svg',[\s\S]*?lancador: 'bots\/arena\/lancador-medio\.svg',/.test(gameJsText) &&
         /arts: \{[\s\S]*?robo: 'bots\/arena\/robo-dificil\.svg',[\s\S]*?neve: 'bots\/arena\/neve-dificil\.svg',[\s\S]*?maga: 'bots\/arena\/maga-dificil\.svg',[\s\S]*?lancador: 'bots\/arena\/lancador-dificil\.svg',/.test(gameJsText) &&
-        /icons: \{[\s\S]*?robo: 'bots\/bot-facil\.svg', neve: 'bots\/icons\/neve-facil\.svg',[\s\S]*?maga: 'bots\/icons\/maga-facil\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-facil\.svg',/.test(gameJsText) &&
-        /icons: \{[\s\S]*?robo: 'bots\/bot-medio\.svg', neve: 'bots\/icons\/neve-medio\.svg',[\s\S]*?maga: 'bots\/icons\/maga-medio\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-medio\.svg',/.test(gameJsText) &&
-        /icons: \{[\s\S]*?robo: 'bots\/bot-dificil\.svg', neve: 'bots\/icons\/neve-dificil\.svg',[\s\S]*?maga: 'bots\/icons\/maga-dificil\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-dificil\.svg',/.test(gameJsText) &&
+        /icons: \{[\s\S]*?robo: 'bots\/icons\/robo-facil\.svg', neve: 'bots\/icons\/neve-facil\.svg',[\s\S]*?maga: 'bots\/icons\/maga-facil\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-facil\.svg',/.test(gameJsText) &&
+        /icons: \{[\s\S]*?robo: 'bots\/icons\/robo-medio\.svg', neve: 'bots\/icons\/neve-medio\.svg',[\s\S]*?maga: 'bots\/icons\/maga-medio\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-medio\.svg',/.test(gameJsText) &&
+        /icons: \{[\s\S]*?robo: 'bots\/icons\/robo-dificil\.svg', neve: 'bots\/icons\/neve-dificil\.svg',[\s\S]*?maga: 'bots\/icons\/maga-dificil\.svg',[\s\S]*?lancador: 'bots\/icons\/lancador-dificil\.svg',/.test(gameJsText) &&
         /const botArtUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.arts\[botCharKey\(ch\)\]/.test(gameJsText) &&
         /const botIconUrl = \(lv, ch = 'robo'\) => botLevelInfo\(lv\)\.icons\[botCharKey\(ch\)\]/.test(gameJsText),
-      'v1.5.2.4: BOT_LEVELS usa sprites sem fundo (bots/arena/*.svg) no canvas e mantém os ícones do lobby/HUD (bots/ e bots/icons/)'
+      'v2: BOT_LEVELS usa sprites sem fundo (bots/arena/*.svg) no canvas e ícones próprios de todos os personagens no lobby/HUD (bots/icons/)'
     );
     for (const ch of ['robo', 'neve', 'maga', 'lancador']) {
       for (const lv of ['facil', 'medio', 'dificil']) {
@@ -7102,9 +7939,10 @@ async function main() {
     assert(
       /const art = p\.isBot \? botIconUrl\(p\.botLevel, ci\.id\) : charArtUrl\(p\.char\)/.test(gameJsText) &&
         /p\.bot\s*\?\s*`<img src="\$\{esc\(botIconUrl\(p\.botLevel, ci\.id\)\)\}"/.test(gameJsText) &&
-        /if \(p\.bot\) \{\s*const art = botArtImage\(p\.botLevel, pchar\);/.test(gameJsText) &&
+        /let art = p\.bot \? botArtImage\(p\.botLevel, pchar\) : null;/.test(gameJsText) &&
+        /if \(!art \|\| !art\.complete \|\| !art\.naturalWidth\) art = charCanvasArtImage\(pchar, facing\);/.test(gameJsText) &&
         /for \(const lv of Object\.keys\(BOT_LEVELS\)\) \{\s*for \(const ch of BOT_CHAR_IDS\) botArtImage\(lv, ch\);/.test(gameJsText),
-      'v1.5.2: cards/HUD de bots usam o ícone do personagem×dificuldade e o canvas usa a arte do personagem sorteado (inclusive Neve/Maga)'
+      'v2: cards/HUD de bots usam o ícone do personagem×dificuldade; no canvas o bot usa o sprite de arena e o humano o sprite direcional'
     );
     // v1.5.0: áudio com estado persistido, barramentos separados e modal de volumes
     assert(
@@ -7114,8 +7952,7 @@ async function main() {
         /AudioState\.load\(\);\s*\n\s*updateSoundBtn\(\);\s*\n\s*Sound\.init\(\)/.test(gameJsText),
       'v1.5.0: áudio carrega o estado salvo antes de iniciar o som, com barramentos de efeitos/música/UI e modal de volumes'
     );
-    // v1.5.2.4: som_desligar.ogg removido, mudo das faixas sem som_ligar.ogg,
-    // e cada passo das barras de volume toca tick.ogg no volume da faixa.
+    // v1.5.2.4: som_desligar.ogg removido e mudo das faixas sem som_ligar.ogg.
     assert(
       !/soundOff:/.test(gameJsText) && !/som_desligar\.ogg/.test(gameJsText) &&
         /soundOn: 'assets\/audio\/som_ligar\.ogg'/.test(gameJsText) && /soundOn: 0\.65/.test(gameJsText),
@@ -7126,16 +7963,49 @@ async function main() {
         /function toggleAudioMute\(ch\) \{[\s\S]*?audioChanged\(false\);\s*\n\s*\}/.test(gameJsText),
       'v1.5.2.4: áudio só toca som_ligar.ogg quando o som volta a ligar; botões de mudo das faixas não tocam UI'
     );
+    // v1.11: prévia das barras de volume com volume_preview.ogg (uma voz,
+    // intervalo mínimo de 100 ms e prévia trailing), sem tick.ogg; faders
+    // depois da dinâmica e compressor apenas no barramento de efeitos.
     assert(
-      /previewTick\(ch\) \{[\s\S]*?const master = AudioState\.masterTarget\(\);[\s\S]*?const channel = ch === 'music' \? AudioState\.musicTarget\(\) : ch === 'sfx' \? AudioState\.sfxTarget\(\) : 1;[\s\S]*?src\.connect\(g\);[\s\S]*?g\.connect\(dest\);/.test(gameJsText) &&
-        /function setAudioChannel\(ch, value\) \{[\s\S]*?if \(prev === v\) return;[\s\S]*?audioChanged\(false\);\s*\n\s*Sound\.previewTick\(ch\);/.test(gameJsText),
-      'v1.5.2.4: setAudioChannel toca tick.ogg (previewTick) uma vez por passo real da barra, no volume da faixa geral/música/efeitos'
+      !/previewTick/.test(gameJsText) &&
+        /volumePreview:\s*'assets\/audio\/volume_preview\.ogg'/.test(gameJsText) &&
+        /const AUDIO_PREVIEW_MIN_GAP = 0\.10;/.test(gameJsText) &&
+        /previewLevel\(ch\) \{[\s\S]*?const master = AudioState\.masterTarget\(\);[\s\S]*?const channel = ch === 'music' \? AudioState\.musicTarget\(\) : ch === 'sfx' \? AudioState\.sfxTarget\(\) : 1;[\s\S]*?return cue \* master \* channel;/.test(gameJsText) &&
+        /playPreview\(ch\) \{[\s\S]*?src\.buffer = buf;[\s\S]*?src\.connect\(g\);[\s\S]*?g\.connect\(ctx\.destination\);/.test(gameJsText) &&
+        /previewVolume\(ch\) \{[\s\S]*?now - this\.previewLastAt >= AUDIO_PREVIEW_MIN_GAP[\s\S]*?this\.previewTimer = setTimeout/.test(gameJsText),
+      'v1.11: Sound.previewVolume usa volume_preview.ogg no volume da faixa (fora do compressor), no máximo uma voz a cada 100 ms com prévia trailing; tick.ogg não é mais prévia'
     );
     assert(
-      /audioRows\.addEventListener\('input'[\s\S]*?setAudioChannel\(slider\.getAttribute\('data-audio-slider'\), slider\.value\)/.test(gameJsText) &&
-        /audioRows\.addEventListener\('change'[\s\S]*?setAudioChannel\(slider\.getAttribute\('data-audio-slider'\), slider\.value\)/.test(gameJsText) &&
-        /Cada passo da barra toca um tique no volume escolhido/.test(htmlText),
-      'v1.5.2.4: barras de volume (input/change) acionam setAudioChannel e o modal avisa que cada passo toca um tique'
+      /function setAudioChannel\(ch, value, commit\) \{[\s\S]*?updateAudioRow\(ch\);[\s\S]*?Sound\.applyAudio\(0\.05\);[\s\S]*?Sound\.previewVolume\(ch\);[\s\S]*?scheduleAudioSave\(\);[\s\S]*?if \(commit\) \{[\s\S]*?Sound\.applyAudio\(0\.05, true\);[\s\S]*?flushAudioSave\(\);/.test(gameJsText) &&
+        /audioRows\.addEventListener\('input'[\s\S]*?setAudioChannel\(slider\.getAttribute\('data-audio-slider'\), slider\.value, false\)/.test(gameJsText) &&
+        /audioRows\.addEventListener\('change'[\s\S]*?setAudioChannel\(slider\.getAttribute\('data-audio-slider'\), slider\.value, true\)/.test(gameJsText) &&
+        /AudioState\.save\(\);\s*\n\s*\}, 200\);/.test(gameJsText) &&
+        /Ao arrastar uma barra, uma prévia curta toca no volume escolhido/.test(htmlText) && !/Cada passo da barra toca um tique/.test(htmlText),
+      'v1.11: barras de volume coalescem o áudio por frame, adiam a persistência no arrasto, tocam a prévia curta e aplicam/gravam de verdade no change; modal não fala mais em tique'
+    );
+    assert(
+      /const MASTER_GAIN = 0\.85;/.test(gameJsText) &&
+        /masterTarget\(\) \{\s*if \(!S\.soundOn\) return 0;\s*return this\.master \/ 100;/.test(gameJsText) &&
+        /const sfxTrim = ctx\.createGain\(\);\s*sfxTrim\.gain\.value = MASTER_GAIN;[\s\S]*?const comp = ctx\.createDynamicsCompressor\(\);[\s\S]*?sfxTrim\.connect\(comp\);[\s\S]*?sfxFader\.connect\(master\);/.test(gameJsText) &&
+        /const music = ctx\.createGain\(\);[\s\S]*?const musicTrim = ctx\.createGain\(\);\s*musicTrim\.gain\.value = MASTER_GAIN;\s*music\.connect\(musicTrim\);\s*musicTrim\.connect\(master\);/.test(gameJsText) &&
+        /rampParam\(param, value, dur\) \{[\s\S]*?cancelAndHoldAtTime\(t\)[\s\S]*?linearRampToValueAtTime\(v, t \+ d\);/.test(gameJsText) &&
+        /applyAudio\(tau, immediate\) \{[\s\S]*?if \(immediate\) \{[\s\S]*?this\.flushAudio\(d\);[\s\S]*?requestAnimationFrame\(run\)/.test(gameJsText),
+      'v1.11: compressor só no sfxBus depois do trim fixo 0.85; faders do usuário (geral/música/efeitos) depois da dinâmica; masterTarget = master/100; rampas ancoradas com cancelAndHoldAtTime e applyAudio coalescido por rAF'
+    );
+    assert(
+      /Sound\.mapFrame\(turningOff \? 'water' : 'fire'\)/.test(gameJsText) &&
+        /if \(cancel && wasAnim\) Sound\.stopCue\('mapFrame', 0\.06\)/.test(gameJsText) &&
+        /Sound\.selTime\(\)/.test(gameJsText) && /Sound\.selChar\(id\)/.test(gameJsText) &&
+        /Sound\.selMap\(nextId\)/.test(gameJsText) && /Sound\.selRoom\(vis\)/.test(gameJsText) &&
+        /Sound\.selBot\(lv\)/.test(gameJsText) && /Sound\.selTab\(\)/.test(gameJsText) &&
+        /Sound\.selPill\(\)/.test(gameJsText) && /Sound\.selToggle\(e\.target\.checked\)/.test(gameJsText) &&
+        /Sound\.uiConfirm\(\)/.test(gameJsText) && /Sound\.selUnavailable\(\)/.test(gameJsText) &&
+        /mapFrame\(kind\) \{\s*return this\.cue\(kind === 'water' \? 'waterFrame' : 'fireFrame', 'mapFrame'\);/.test(gameJsText) &&
+        /selChar\(id\) \{[\s\S]*?selCharNeve[\s\S]*?selCharMaga[\s\S]*?selCharLancador[\s\S]*?selCharRobo/.test(gameJsText) &&
+        /selMap\(id\) \{\s*return this\.cue\(cleanMapId\(id\) === 'campos-gramados' \? 'selMapMeadow' : cleanMapId\(id\) === 'laboratorio-abandonado' \? 'selMapLab' : 'selMapVoltaic', 'selMap'\);/.test(gameJsText) &&
+        /selRoom\(\) \{\s*return this\.cue\('selRoom', 'selRoom'\);/.test(gameJsText) &&
+        /selBot\(level\) \{[\s\S]*?selBotEasy[\s\S]*?selBotHard[\s\S]*?selBotMedium/.test(gameJsText),
+      'v1.11: fogo/água da moldura com cancelamento por fade; cues únicos por grupo para personagem, mapa, sala, bot, aba, pílula, toggle, tempo, confirmar e indisponível'
     );
     // v1.5.1: VFX de buffs e contorno automático de qualquer borda de bloco
     // (sem a restrição de "só perto da borda da arena"), pixel a pixel, com
@@ -7335,7 +8205,20 @@ async function main() {
     );
     const sonsDir = path.join(__dirname, '..', 'public', 'assets', 'audio');
     const sonFiles = fs.readdirSync(sonsDir).filter((f) => f.endsWith('.ogg'));
-    let sonsOk = sonFiles.length === 25 && sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
+    const novosOggs = [
+      'fogo_moldura.ogg', 'agua_moldura.ogg',
+      'sel_personagem_robo.ogg', 'sel_personagem_neve.ogg', 'sel_personagem_maga.ogg', 'sel_personagem_lancador.ogg',
+      'sel_mapa_arena_voltaica.ogg', 'sel_mapa_campos_gramados.ogg', 'sel_mapa_laboratorio.ogg',
+      'bombarena_laboratorio_abandonado.ogg', 'nevasca_loop.ogg', 'nevasca_chegando.ogg', 'porta_lab_fechar.ogg',
+      'laboratorio_energia_cair.ogg', 'laboratorio_energia_voltar.ogg',
+      'sel_sala.ogg',
+      'sel_bot_facil.ogg', 'sel_bot_medio.ogg', 'sel_bot_dificil.ogg',
+      'sel_aba.ogg', 'sel_pilula.ogg', 'sel_toggle_on.ogg', 'sel_toggle_off.ogg', 'sel_tempo.ogg',
+      'ui_confirmar.ogg', 'sel_indisponivel.ogg', 'volume_preview.ogg',
+      'bombarena_arena_voltaica.ogg',
+    ];
+    let sonsOk = sonFiles.length === 53 && novosOggs.every((f) => sonFiles.includes(f)) &&
+      sonFiles.includes('alerta_troca.ogg') && sonFiles.includes('tick.ogg') &&
       sonFiles.includes('som_ligar.ogg') && !sonFiles.includes('som_desligar.ogg') &&
       sonFiles.includes('raio_atingir.ogg') && sonFiles.includes('trovao.ogg') &&
       sonFiles.includes('rajada_vento.ogg') &&
@@ -7345,7 +8228,7 @@ async function main() {
       if (!r.ok || !/audio\/ogg/.test(r.headers.get('content-type') || '')) sonsOk = false;
       await r.arrayBuffer();
     }
-    assert(sonsOk, 'os 25 OGG de public/assets/audio (sem som_desligar.ogg, com tick.ogg, alerta_troca.ogg, raio_atingir.ogg, trovao.ogg, rajada_vento.ogg e a trilha própria bombarena_campos_gramados.ogg) ficam disponíveis em /assets/audio/*.ogg');
+    assert(sonsOk, 'os 53 OGG de public/assets/audio (com sel_sala.ogg único para Pública, Código e Privada, e trilha/nevasca/chegada/SFX do Laboratório Abandonado) ficam disponíveis em /assets/audio/*.ogg');
     // Trilha própria de Campos Gramados ("Brisa entre Flores"): OGG Vorbis
     // 44,1 kHz estéreo com 48 compassos a 108 BPM = 4 704 000 amostras exatas
     // (106,667 s em loop perfeito). O header de identificação Vorbis traz
@@ -7373,6 +8256,59 @@ async function main() {
       meadowHdr && meadowCh === 2 && meadowRate === 44100 && meadowEnd === meadowOggBody.length &&
         meadowLastGranule === (48 * 4 * 60 * 44100) / 108,
       'trilha própria de Campos Gramados (bombarena_campos_gramados.ogg): OGG Vorbis 44,1 kHz estéreo com 48 compassos a 108 BPM = 4 704 000 amostras (106,667 s), header OggS e páginas íntegras até o fim'
+    );
+    // Trilha própria da Arena Voltaica ("Tempestade Âmbar"): OGG Vorbis 44,1 kHz
+    // estéreo com 60 compassos a 135 BPM = 4 704 000 amostras exatas (106,667 s
+    // em loop perfeito), mesma duração da trilha de Campos Gramados.
+    const voltaicOggRes = await fetch(BASE + '/assets/audio/bombarena_arena_voltaica.ogg');
+    const voltaicOggBody = Buffer.from(await voltaicOggRes.arrayBuffer());
+    const voltaicHdr = voltaicOggRes.ok && /audio\/ogg/.test(voltaicOggRes.headers.get('content-type') || '') &&
+      voltaicOggBody.length > 1000000 && voltaicOggBody.toString('latin1', 0, 4) === 'OggS';
+    let voltaicRate = 0, voltaicCh = 0, voltaicLastGranule = -1, voltaicEnd = -1;
+    if (voltaicHdr) {
+      const idOff = 27 + voltaicOggBody[26];
+      voltaicCh = voltaicOggBody[idOff + 11];
+      voltaicRate = voltaicOggBody.readUInt32LE(idOff + 12);
+      for (let off = 0; off + 27 <= voltaicOggBody.length; ) {
+        if (voltaicOggBody.toString('latin1', off, off + 4) !== 'OggS') break;
+        const nseg = voltaicOggBody[off + 26];
+        let lac = 0;
+        for (let i = 0; i < nseg; i++) lac += voltaicOggBody[off + 27 + i];
+        voltaicLastGranule = Number(voltaicOggBody.readBigInt64LE(off + 6));
+        off += 27 + nseg + lac;
+        voltaicEnd = off;
+      }
+    }
+    const voltaicSong = path.join(__dirname, '..', 'sons', 'fontes', 'arena_voltaica.song');
+    const voltaicGen = path.join(__dirname, '..', 'sons', 'fontes', 'gerar_musica_voltaica.py');
+    const voltaicSongText = fs.existsSync(voltaicSong) ? fs.readFileSync(voltaicSong, 'utf8') : '';
+    assert(
+      voltaicHdr && voltaicCh === 2 && voltaicRate === 44100 && voltaicEnd === voltaicOggBody.length &&
+        voltaicLastGranule === (60 * 4 * 60 * 44100) / 135 &&
+        fs.existsSync(voltaicGen) && /title:\s*BombArena - Arena Voltaica/.test(voltaicSongText) &&
+        /bpm:\s*135/.test(voltaicSongText),
+      'trilha própria da Arena Voltaica (bombarena_arena_voltaica.ogg): OGG Vorbis 44,1 kHz estéreo com 60 compassos a 135 BPM = 4 704 000 amostras (106,667 s), páginas íntegras, score e gerador reproduzível em sons/fontes/'
+    );
+    // Prévia de volume: mono, 44,1 kHz, 60 ms (2 646 amostras), pico ~−12 dBFS.
+    const previewOggRes = await fetch(BASE + '/assets/audio/volume_preview.ogg');
+    const previewOggBody = Buffer.from(await previewOggRes.arrayBuffer());
+    let previewCh = 0, previewRate = 0, previewGranule = -1;
+    if (previewOggRes.ok && previewOggBody.toString('latin1', 0, 4) === 'OggS') {
+      const idOff = 27 + previewOggBody[26];
+      previewCh = previewOggBody[idOff + 11];
+      previewRate = previewOggBody.readUInt32LE(idOff + 12);
+      for (let off = 0; off + 27 <= previewOggBody.length; ) {
+        if (previewOggBody.toString('latin1', off, off + 4) !== 'OggS') break;
+        const nseg = previewOggBody[off + 26];
+        let lac = 0;
+        for (let i = 0; i < nseg; i++) lac += previewOggBody[off + 27 + i];
+        previewGranule = Number(previewOggBody.readBigInt64LE(off + 6));
+        off += 27 + nseg + lac;
+      }
+    }
+    assert(
+      previewOggRes.ok && previewCh === 1 && previewRate === 44100 && previewGranule === 2646,
+      'prévia de volume (volume_preview.ogg): OGG Vorbis 44,1 kHz mono de 60 ms (2 646 amostras)'
     );
     // v1.9: ventania da Rajada de Vento (Campos Gramados) — OGG próprio em
     // loop exato de 5,0 s (220 500 amostras, 44,1 kHz mono, Vorbis), fonte
@@ -7417,7 +8353,7 @@ async function main() {
         /function gustAudioTarget\(now\) \{\s*if \(typeof document !== 'undefined' && document\.hidden\) return 0;\s*const snap = S\.snap;\s*if \(S\.screen !== 'game' \|\| !snap \|\| snap\.phase !== 'playing'\) return 0;\s*const g = snap\.event && snap\.event\.gust;\s*if \(!g \|\| !g\.active\) return 0;\s*const elapsed = Math\.max\(0, now - S\.snapAt\);\s*const rem = \(g\.left \|\| 0\) - elapsed;\s*if \(rem <= 0\) return 0;[\s\S]*?return gustEnv\(age, dur\) \* \(0\.55 \+ 0\.45 \* power\);/.test(gameJsText) &&
         /Sound\.setGust\(gustAudioTarget\(now\)\);/.test(gameJsText) &&
         /setGust\(level\) \{[\s\S]*?AudioState\.sfxAudible\(\)[\s\S]*?src\.loop = true;[\s\S]*?g\.connect\(this\.sfxBus \|\| this\.master\);[\s\S]*?g\.setTargetAtTime\(this\.gustGain\(lvl\), t, 0\.07\);/.test(gameJsText) &&
-        /stopAllLoops\(fade\) \{\s*this\.stopMusic\(fade\);\s*this\.stopVictory\(fade\);\s*this\.stopDefeat\(fade\);\s*this\.stopGust\(fade\);\s*\}/.test(gameJsText) &&
+        /stopAllLoops\(fade\) \{\s*this\.stopMusic\(fade\);\s*this\.stopVictory\(fade\);\s*this\.stopDefeat\(fade\);\s*this\.stopGust\(fade\);\s*this\.stopBlizzard\(fade\);\s*\}/.test(gameJsText) &&
         /if \(name === 'gust' && this\.gustWanted && !this\.gustNode\) this\.setGust\(this\.gustLevel\);/.test(gameJsText) &&
         /document\.addEventListener\('visibilitychange', \(\) => \{\s*if \(document\.hidden\) \{\s*releaseAllInputs\(\);(?:\s*\/\/[^\n]*)*\s*Sound\.setGust\(0\);/.test(gameJsText),
       'v1.9: ventania da Rajada de Vento no cliente — SOUND_FILES/SOUND_GAIN.gust (rajada_vento.ogg, ganho 0.6), gustAudioTarget lê event.gust.active/left/durationMs/power e zera fora de playing/aba oculta, o loop único fica no sfxBus (respeita volumes/mudo), setGust é chamado todo quadro, stopAllLoops para o som e visibilitychange silencia a aba oculta'
@@ -7537,7 +8473,7 @@ async function main() {
     const traversal = await fetch(BASE + '/assets/audio/%2e%2e/%2e%2e/%2e%2e/server.js');
     assert(traversal.status === 403 || traversal.status === 404 || traversal.status === 400, 'rota /assets/audio não escapa da pasta de áudio');
     await traversal.arrayBuffer();
-    const audioFiles = []; // (coleta acima já validou todos os 25 OGGs)
+    const audioFiles = []; // (coleta acima já validou todos os 46 OGGs)
     const cssText = await (await fetch(BASE + '/style.css')).text();
     const visStates = ['public', 'code', 'private'].map((v) => ({
       html: new RegExp(`data-cfg-vis="${v}"`).test(htmlText),
@@ -7549,9 +8485,9 @@ async function main() {
     // completa dos eventos de abertura de paredes fixas e de paredes azuis.
     assert(
       /<div class="map-bg" id="mapBg"/.test(htmlText) && /id="roundClock"/.test(htmlText) &&
-        /id="roomCfgMap"/.test(htmlText) && /id="roomCfgTime"/.test(htmlText) &&
-        /<script src="\/shared\/rules\.js\?v=64"><\/script>\s*<script src="\/shared\/maps\.js\?v=64"><\/script>\s*<script src="update-log\.js\?v=64"><\/script>\s*<script src="game\.js\?v=64">/.test(htmlText),
-      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletores de mapa/tempo (#roomCfgMap/#roomCfgTime) e carrega /shared/rules.js + /shared/maps.js + update-log.js (com ?v=64) antes de game.js'
+        /id="roomCfgTime"/.test(htmlText) && /id="roomCfgPermSection"/.test(htmlText) && /data-open-map-pick/.test(gameJsText) &&
+        /<script src="\/shared\/rules\.js\?v=65"><\/script>\s*<script src="\/shared\/maps\.js\?v=65"><\/script>\s*<script src="update-log\.js\?v=64"><\/script>\s*<script src="game\.js\?v=79">/.test(htmlText),
+      'v1.9: HTML tem fundo do mapa (#mapBg), relógio da rodada (#roundClock), seletor de tempo/permissões no modal da sala (#roomCfgTime/#roomCfgPermSection) — mapa fica no card do lobby — e carrega /shared/rules.js + /shared/maps.js + update-log.js antes de game.js (?v=79)'
     );
     assert(
       !/openingWall|unwall|wallGhosts|emitWallWarnDust|openFixedWall/.test(gameJsText + '\n' + serverSource + '\n' + arenaEventsSource) &&
@@ -7573,12 +8509,14 @@ async function main() {
     assert(
       /musicMeadow:\s*'assets\/audio\/bombarena_campos_gramados\.ogg'/.test(gameJsText) &&
         /musicMeadow:\s*0\.25/.test(gameJsText) &&
-        /musicTrack\(\)\s*\{\s*return cleanMapId\(activeMapId\(\)\) === 'campos-gramados' \? 'musicMeadow' : 'music';/.test(gameJsText) &&
+        /musicVoltaic:\s*'assets\/audio\/bombarena_arena_voltaica\.ogg'/.test(gameJsText) &&
+        /musicVoltaic:\s*0\.25/.test(gameJsText) &&
+        /musicTrack\(\)\s*\{\s*const map = MAPS \? MAPS\.getMap\(activeMapId\(\)\) : null;[\s\S]*?const key = map && map\.music && typeof map\.music\.key === 'string' \? map\.music\.key : '';[\s\S]*?return key \|\| 'music';/.test(gameJsText) &&
         /onBufferReady\(name\)\s*\{[\s\S]*?name === this\.musicTrack\(\) && this\.musicWanted && !this\.musicNode\) this\.startMusic\(\)/.test(gameJsText) &&
         /startMusic\(\)\s*\{\s*this\.musicWanted = true;\s*const key = this\.musicTrack\(\);[\s\S]*?if \(this\.musicNode && this\.musicKey === key\) return;[\s\S]*?this\.stopNode\(old, 0\);[\s\S]*?this\.musicKey = key;\s*this\.musicNode = this\.makeLoop\(key, 0\.25\);/.test(gameJsText) &&
         /stopMusic\(fade\)\s*\{\s*this\.musicWanted = false;\s*this\.musicKey = null;\s*this\.musicNode = this\.stopNode\(this\.musicNode/.test(gameJsText) &&
         /music:\s*0\.25/.test(gameJsText),
-      'trilha por mapa: SOUND_FILES/SOUND_GAIN têm musicMeadow (bombarena_campos_gramados.ogg, ganho 0.25), musicTrack() escolhe a faixa pelo mapa ativo (campos-gramados → musicMeadow; demais → music), onBufferReady só inicia a faixa do mapa atual, startMusic mantém a faixa entre rodadas e troca sem sobreposição (corta a antiga com fade 0) e stopMusic limpa a chave'
+      'trilha por mapa: SOUND_FILES/SOUND_GAIN têm musicMeadow e musicVoltaic (ganho 0.25), musicTrack() lê music.key do mapa ativo no registro (Arena Voltaica → musicVoltaic; Campos Gramados → musicMeadow; fallback music), onBufferReady só inicia a faixa do mapa atual, startMusic mantém a faixa entre rodadas e troca sem sobreposição (corta a antiga com fade 0) e stopMusic limpa a chave'
     );
     assert(
       /buildRoundSchedule\(room\.settings\.timeLimitSec \* 1000\)/.test(serverSource) &&
@@ -7642,27 +8580,32 @@ async function main() {
       /function openCreateRoomModal/.test(gameJsText) && /mode: 'create'/.test(gameJsText) && /mode: 'edit'/.test(gameJsText) &&
         /function showRoomCfgModal/.test(gameJsText) && /Que tipo de sala você quer\?/.test(gameJsText) &&
         /'Criar sala' : 'Salvar alterações'/.test(gameJsText) &&
-        /\$\('roomCfgMapSection'\)/.test(gameJsText) && /\$\('roomCfgTimeSection'\)/.test(gameJsText) && /\$\('roomCfgPermSection'\)/.test(gameJsText) &&
+        /\$\('roomCfgGrid'\)/.test(gameJsText) && /\$\('roomCfgTimeSection'\)/.test(gameJsText) && /\$\('roomCfgPermSection'\)/.test(gameJsText) &&
+        !/roomCfgMapSection|roomCfgDiffSection|roomCfgDiff'\)/.test(gameJsText) &&
         /if \(createMode\) return;/.test(gameJsText) && /if \(cfg\.mode === 'create'\)/.test(gameJsText) &&
-        /if \(mapSec\) mapSec\.classList\.toggle\('hidden', createMode\)/.test(gameJsText) &&
-        /mode: 'create',\s*visibility: 'public',\s*allowSpectators: true,\s*allowJoin: true,\s*mapId: lastUsedMap\(\),/.test(gameJsText) &&
+        /if \(gridSec\) gridSec\.classList\.toggle\('hidden', createMode\)/.test(gameJsText) &&
+        /mode: 'create',\s*visibility: 'public',\s*allowSpectators: true,\s*allowJoin: true,\s*mapId: newRoomMapId\(\),/.test(gameJsText) &&
         !/Escolha um mapa para criar a sala\./.test(gameJsText) &&
         /btnMenuCreate'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*soundUnlock\(\);\s*openCreateRoomModal\(\);/.test(gameJsText) &&
         /btnInviteCreate'\)\.addEventListener\('click',[\s\S]{0,200}?openCreateRoomModal\(\);/.test(gameJsText) &&
-        /id="roomCfgMapSection"/.test(htmlText) && /id="roomCfgTimeSection"/.test(htmlText) && /id="roomCfgPermSection"/.test(htmlText) &&
-        /mapId: cfg\.mapId && MAPS && MAPS\.isMapId\(cfg\.mapId\) \? cfg\.mapId : lastUsedMap\(\),/.test(gameJsText),
-      'v1.7.1: "Criar Sala" e "Criar com convite" abrem o modal no modo criar só com a visibilidade (Pública/Código/Privada); mapa, tempo e permissões ficam ocultos e o mapa entra com o último usado (padrão Arena Voltaica), sem bloqueio "Escolha um mapa" — tudo se ajusta no lobby (⚙ Configurações da sala)'
+        /id="roomCfgGrid"/.test(htmlText) && /id="roomCfgTimeSection"/.test(htmlText) && /id="roomCfgPermSection"/.test(htmlText) &&
+        !/id="roomCfgMapSection"/.test(htmlText) && !/id="roomCfgDiffSection"/.test(htmlText) &&
+        /const picked = cfg\.mapId && MAPS && MAPS\.isMapId\(cfg\.mapId\) \? allowedMapId\(cfg\.mapId\) : '';/.test(gameJsText) &&
+        /mapId: picked \|\| \(S\.renderHost \? lastUsedMap\(\) : ''\),/.test(gameJsText),
+      'v1.10: "Criar Sala" e "Criar com convite" abrem o modal no modo criar só com a visibilidade (Pública/Código/Privada); tempo e permissões (#roomCfgGrid) ficam ocultos e a sala nasce SEM mapa (mapId vazio) fora do Render — no Render entra o último usado/padrão para o jogo seguir com os modais bloqueados; o anfitrião escolhe o mapa no card do lobby (#mapPickModal) e o modal de configurações não tem seções de mapa nem dificuldade'
     );
     assert(
       /const LAST_MAP_KEY = 'bombarena_last_map'/.test(gameJsText) && /function lastUsedMap\(\)/.test(gameJsText) &&
         /function rememberMap\(mapId\)/.test(gameJsText) && /storeSessionSet\(LAST_MAP_KEY, id\)/.test(gameJsText) &&
-        /mapId: lastUsedMap\(\),\s*timeLimitSec: DEFAULT_TIME_LIMIT_SEC,/.test(gameJsText) &&
-        /visibility: cfg\.visibility,\s*mapId: cfg\.mapId && MAPS && MAPS\.isMapId\(cfg\.mapId\) \? cfg\.mapId : lastUsedMap\(\),/.test(gameJsText) &&
-        /rememberMap\(cfg\.mapId\)/.test(gameJsText) && /rememberMap\(settings\.mapId\)/.test(gameJsText) &&
+        /function newRoomMapId\(\) \{\s*return S\.renderHost \? lastUsedMap\(\) : '';\s*\}/.test(gameJsText) &&
+        /if \(cfg\.mapId\) rememberMap\(cfg\.mapId\);/.test(gameJsText) &&
+        /if \(settings\.mapId\) rememberMap\(settings\.mapId\);/.test(gameJsText) &&
+        /if \(mapId === '' \|\| mapId === null\) return '';/.test(gameJsText) &&
+        /mapId: cleanRoomMapId\(s\.mapId\)/.test(gameJsText) &&
         /S\.pendingCreate = cfg/.test(gameJsText) && /if \(S\.pendingCreate\)/.test(gameJsText) &&
         /const DEFAULT_TIME_LIMIT_SEC = RULES \? RULES\.DEFAULT_TIME_LIMIT_SEC : 90;/.test(gameJsText) &&
         /id="roundClock"[^>]*>⏱ 1:30</.test(htmlText),
-      'v1.7.1: criar sala não pergunta o mapa — entra o último mapa usado (sessionStorage, bombarena_last_map; padrão Arena Voltaica) e o anfitrião troca no lobby em ⚙ Configurações da sala; criar/editar atualiza o salvo; sem nome salvo a criação é retomada depois'
+      'v1.10: mapa vazio na criação (fora do Render), último mapa usado só é lembrado quando há mapa válido; sem nome salvo a criação é retomada depois; leitura de settings preserva mapId vazio'
     );
     const primaryHover = (cssText.match(/\.btn\.primary:hover:not\(:disabled\)\s*\{[^}]*\}/) || [''])[0];
     assert(
@@ -7696,7 +8639,7 @@ async function main() {
         /Empate no tempo — cada sobrevivente ganhou \+1 ponto\./.test(gameJsText) &&
         /Empate no tempo \(\+1 por sobrevivente\) — próxima rodada em \$\{sec\}s/.test(gameJsText) &&
         /cada jogador vivo ganha 1 ponto e a rodada empata/.test(gameJsText) &&
-        /Se o tempo zerar com 2 ou mais jogadores vivos, a rodada termina em <b>empate por tempo<\/b> e <b>cada sobrevivente ganha 1 ponto<\/b>/.test(htmlText),
+        /Se o tempo acabar com 2 ou mais vivos, cada sobrevivente ganha 1 ponto/.test(htmlText),
       'v1.6.0 final: mensagem "Empate se zerar com 2+ vivos" removida; lobby, overlay, contagem, selo, relógio e ajuda explicam que cada sobrevivente ganha +1 ponto no empate por tempo'
     );
     assert(
@@ -7731,6 +8674,15 @@ async function main() {
         !/crystal-tile|rune-cell|crystal:|rune:/.test(mapsSrc) &&
         /sprites: \{[\s\S]{0,200}butterfly: 'fx\/butterfly-sheet\.webp'/.test(mapsSrc) && /function fxAssetUrl/.test(mapsSrc),
       'v1.9: shared/maps.js registra Campos Gramados com arte própria, fx.sprites e o evento meadow-gust "Rajada de Vento", a Arena Voltaica com os sprites da gema (idle/carga/descarga) + bolt-* (sem crystal/rune) e o evento voltaic-gem "Raio da Arena Voltaica" (gema x/y/portraitY 11,5%/12,5%, ambient storm)'
+    );
+    assert(
+      /function validateMap/.test(mapsSrc) && /function validateMaps/.test(mapsSrc) && /MAP_CONTRACT/.test(mapsSrc) &&
+        /music: \{ key: 'musicVoltaic', file: 'assets\/audio\/bombarena_arena_voltaica\.ogg' \}/.test(mapsSrc) &&
+        /music: \{ key: 'musicMeadow', file: 'assets\/audio\/bombarena_campos_gramados\.ogg' \}/.test(mapsSrc) &&
+        /checkMaps\(MAP_REGISTRY\)/.test(serverSource) && /require\('\.\/map-contract\.js'\)/.test(serverSource) &&
+        /function checkMaps/.test(serverSource) && /function checkMapFiles/.test(serverSource) &&
+        /function readClientSoundConfig/.test(serverSource),
+      'contrato de mapas: shared/maps.js valida Mapa + Tema + Thumb/arte + Evento(s) únicos + Trilha sonora (validateMap/validateMaps, music por mapa) e o servidor confere arquivos/theme.json/SOUND_FILES no boot via src/server/map-contract.js'
     );
     assert(
       /EVENT_KINDS/.test(arenaEventsSource) && /'voltaic-gem'/.test(arenaEventsSource) && /'meadow-gust'/.test(arenaEventsSource) && /Rajada de Vento/.test(arenaEventsSource) &&
@@ -7878,8 +8830,8 @@ async function main() {
       /--z-notice:\s*68;/.test(cssText) && /--r-pill:\s*999px;/.test(cssText) && /--dur-150:\s*0\.15s;/.test(cssText) &&
         /z-index:\s*var\(--z-modal\)/.test(cssText) && /border-radius:\s*var\(--r-round\)/.test(cssText) &&
         /var\(--dur-150\) var\(--ease\)/.test(cssText) && !/z-index:\s*\d+;/.test(cssText) &&
-        /style\.css\?v=64/.test(htmlText) && /game\.js\?v=64/.test(htmlText) && /shared\/rules\.js\?v=64/.test(htmlText) && /shared\/maps\.js\?v=64/.test(htmlText),
-      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets ?v=64)'
+        /style\.css\?v=91/.test(htmlText) && /game\.js\?v=79/.test(htmlText) && /shared\/rules\.js\?v=65/.test(htmlText) && /shared\/maps\.js\?v=65/.test(htmlText),
+      'v1.9: escalas de z-index, raio e duração em tokens no :root (mesmos valores computados, assets com cache-busting)'
     );
     assert(
       /const ESC_LAYERS = \[/.test(gameJsText) && /function closeTopEscLayer\(\)/.test(gameJsText) && /closeTopEscLayer\(\);/.test(gameJsText) &&
@@ -7887,43 +8839,118 @@ async function main() {
       'v1.6.2 (organização): camadas fecháveis com Esc em uma única tabela (ESC_LAYERS + closeTopEscLayer), fechando só a camada do topo'
     );
     assert(
-      /id="helpModal"[\s\S]*?id="updateLog"[\s\S]*?Update log — V1\.9[\s\S]*?<\/ul>\s*<div class="update-log-history hidden" id="updateLogHistory">[\s\S]*?<\/div>\s*<\/div>\s*<div class="help-grid">/.test(htmlText) &&
-        /\.update-log\s*\{/.test(cssText) && /\.update-log-title\s*\{/.test(cssText) &&
-        /\.map-opt\.locked,\s*\.map-opt\.locked:hover\s*\{/.test(cssText) &&
+      /\.map-opt\.locked,\s*\.map-opt\.locked:hover\s*\{/.test(cssText) &&
         /\.map-opt-thumb\.locked img\s*\{[\s\S]*?filter:\s*blur\(4px\)/.test(cssText) &&
         /\.map-opt\.locked \.map-opt-check \{ display: none; \}/.test(cssText),
-      'v1.8.0: ajuda tem bloco Update log — V1.8 e o card de mapa mantém o estilo de bloqueio (cadeado/aviso Em breve, miniatura desfocada e clique desabilitado) para eventual mapa bloqueado — no lançamento nenhum mapa está bloqueado'
+      'v1.8.0: o card de mapa mantém o estilo de bloqueio (cadeado/aviso Em breve, miniatura desfocada e clique desabilitado) para eventual mapa bloqueado — no lançamento nenhum mapa está bloqueado'
     );
     {
       const updateLogJsText = fs.readFileSync(path.join(__dirname, '..', 'public', 'update-log.js'), 'utf8');
       const updateLogMdText = fs.readFileSync(path.join(__dirname, '..', 'docs', 'update-log-jogador.md'), 'utf8');
       const pkgText = fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8');
-      const historySource = gameJsText.slice(gameJsText.indexOf('function appendUpdateInline'), gameJsText.indexOf('function openBotModal'));
+      const updatesSource = gameJsText.slice(gameJsText.indexOf('const UPDATE_THEMES = {'), gameJsText.indexOf('function openBotModal'));
+      const updModalHtml = htmlText.slice(htmlText.indexOf('<div class="modal updates-modal hidden"'), htmlText.indexOf('id="toast"'));
+      const logWin = {};
+      new Function('window', updateLogJsText)(logWin);
+      const logData = logWin.BOMBARENA_UPDATE_LOG || {};
+      const versions = Array.isArray(logData.versions) ? logData.versions : [];
+      const themeRe = /'(V\d+(?:\.\d+)+)': \{ slug: '([a-z0-9-]+)', a: '(#[0-9a-f]{6})', a2: '(#[0-9a-f]{6})', bg1: '(#[0-9a-f]{6})', bg2: '(#[0-9a-f]{6})', ink: '(#[0-9a-f]{6})', pattern: '([a-z]+)' \}/g;
+      const themes = Array.from(updatesSource.matchAll(themeRe)).map((m) => ({
+        ver: m[1], slug: m[2], a: m[3], a2: m[4], bg1: m[5], bg2: m[6], ink: m[7], pattern: m[8],
+      }));
+      const themeByVer = new Map(themes.map((t) => [t.ver, t]));
+      const patterns = ['rings', 'grid', 'rays', 'dots', 'circuit', 'stars', 'hazard', 'rain', 'waves', 'garden', 'target'];
+      const bannerDir = path.join(__dirname, '..', 'public', 'assets', 'updates');
+      const bannersOk = themes.length > 0 && themes.every((t) => {
+        const file = path.join(bannerDir, `banner-${t.slug}.svg`);
+        if (!fs.existsSync(file)) return false;
+        const svg = fs.readFileSync(file, 'utf8');
+        return svg.length > 3000 && /<svg[^>]*width="1500"[^>]*height="360"[^>]*viewBox="0 0 1500 360"/.test(svg) && /<\/svg>\s*$/.test(svg) && !/<script|<image|href="http|xlink:href/.test(svg);
+      });
+      const genericBanner = fs.existsSync(path.join(bannerDir, 'banner-generico.svg')) ? fs.readFileSync(path.join(bannerDir, 'banner-generico.svg'), 'utf8') : '';
+      // Todo item do update log precisa cair no formato **<ícone> <título>:** <texto>.
+      const iconRe = /^([^\sA-Za-zÀ-ÿ0-9*`]+)\s*/u;
+      const parseOk = versions.length > 0 && versions.every((v) => Array.isArray(v.items) && v.items.length > 0 && v.items.every((it) => {
+        const m = String((it && it.text) || '').trim().match(/^\*\*([^*]+)\*\*\s*:?\s*([\s\S]*)$/);
+        if (!m) return false;
+        const head = m[1].trim();
+        const im = head.match(iconRe);
+        return !!(im && im[1].trim() && head.slice(im[0].length).replace(/[\s:;.–—-]+$/, '').trim());
+      }));
       assert(
-        /id="btnUpdateLogAll"[^>]*aria-expanded="false"[^>]*aria-controls="updateLogHistory"/.test(htmlText) &&
-          /id="updateLogHistory"[^>]*>[\s\S]*?id="btnUpdateLogToggleAll"[\s\S]*?id="updateLogVersions"/.test(htmlText) &&
+        /<script src="update-log\.js\?v=64"><\/script>/.test(htmlText) &&
+          !/id="updateLog"|id="updateLogHistory"|id="btnUpdateLogAll"|id="newsNotice"/.test(htmlText) &&
           /window\.BOMBARENA_UPDATE_LOG\s*=\s*\{/.test(updateLogJsText) &&
           /"version":\s*"V1\.8\.1"/.test(updateLogJsText) && /"version":\s*"V1\.1\.0"/.test(updateLogJsText) &&
           (updateLogJsText.match(/"version":\s*"V\d/g) || []).length === (updateLogMdText.match(/^## V\d/gm) || []).length &&
-          /"update-log":\s*"node scripts\/build-update-log\.js"/.test(pkgText) &&
-          /function renderUpdateLogHistory\(\)/.test(historySource) && /function appendUpdateInline\(parent, text\)/.test(historySource) &&
-          /document\.createElement\('details'\)/.test(historySource) && /details\.open = true/.test(historySource) &&
-          /appendUpdateInline\(/.test(historySource) && !/\.innerHTML\s*=/.test(historySource) &&
-          /addEventListener\('click', \(\) => toggleUpdateLogHistory\(\)\)/.test(gameJsText) &&
-          /addEventListener\('toggle', syncUpdateLogExpandAll, true\)/.test(gameJsText) &&
-          /\.update-log-versions\s*\{[\s\S]*?max-height:\s*min\(48vh, 460px\);[\s\S]*?overflow-y:\s*auto;/.test(cssText) &&
-          /\.update-log-version\s*\{/.test(cssText) && /\.update-log-sublist\s*\{/.test(cssText) &&
-          /\.update-log-list code\s*\{/.test(cssText),
-        'update log completo na ajuda: botão "Ver todas as atualizações" expande o histórico gerado de docs/update-log-jogador.md (update-log.js) com todas as versões em acordeão (mais recente aberta), renderização segura sem innerHTML, rolagem interna e script npm run update-log'
+          /"update-log":\s*"node scripts\/build-update-log\.js"/.test(pkgText),
+        'update log: public/update-log.js e docs continuam gerados por npm run update-log, carregados antes do game.js e sem bloco dormente no HTML'
+      );
+      assert(
+        /^<div class="modal updates-modal hidden" id="updatesModal" role="dialog" aria-modal="true" aria-labelledby="updatesTitle">/.test(updModalHtml) &&
+          /id="updatesTitle">Novidades <span class="upd-wordmark-em">Bombarena<\/span><\/h2>/.test(updModalHtml) &&
+          /id="updCountPill"/.test(updModalHtml) && /id="updVerPill"/.test(updModalHtml) && /id="btnUpdatesClose"/.test(updModalHtml) &&
+          /<aside class="upd-rail"[^>]*>/.test(updModalHtml) && /id="updRailCount"/.test(updModalHtml) && /id="updList"/.test(updModalHtml) &&
+          /<section class="upd-stage" id="updStage"/.test(updModalHtml) && /class="upd-stage-bg"/.test(updModalHtml) &&
+          /<div class="upd-scroll" id="updScroll" tabindex="0"/.test(updModalHtml) && /id="updFoot"/.test(updModalHtml) &&
+          /id="btnUpdPrev"/.test(updModalHtml) && /id="btnUpdNext"/.test(updModalHtml) && /id="updPos"[^>]*aria-live="polite"/.test(updModalHtml) &&
+          /id="updPrevVer"/.test(updModalHtml) && /id="updNextVer"/.test(updModalHtml) &&
+          /id="updScroll"[\s\S]{0,700}id="btnUpdPrev"[\s\S]{0,400}id="updPos"[\s\S]{0,400}id="btnUpdNext"/.test(updModalHtml),
+        'novidades: HTML do modal próprio #updatesModal (topo com marca/versão/fechar, rail da linha do tempo, palco com rolagem e rodapé fixo de navegação)'
+      );
+      assert(
+        themes.length === versions.length && themes.length >= 31 &&
+          versions.every((v) => themeByVer.has(v.version) && patterns.includes(themeByVer.get(v.version).pattern)) &&
+          patterns.every((p) => new RegExp(`\\.upd-shell\\[data-upd-pattern="${p}"\\] \\.upd-stage-bg::before`).test(cssText)) &&
+          /'V1\.9\.1': \{ slug: 'precisao', a: '#7fe6ff', a2: '#ffd166', bg1: '#11122e', bg2: '#1a1c4a', ink: '#04202c', pattern: 'target' \}/.test(updatesSource) &&
+          /'V1\.1\.0': \{ slug: 'arena-ritmo', a: '#ffb347', a2: '#ff6b5e', bg1: '#1d0e12', bg2: '#30150f', ink: '#2a1204', pattern: 'rings' \}/.test(updatesSource) &&
+          /const UPDATE_THEME_FALLBACK = \{ slug: 'generico',/.test(updatesSource),
+        'novidades: tema próprio (cor de destaque, secundária, fundo, tinta e padrão) para todas as versões do update-log.js, com fallback genérico e os 11 padrões CSS data-upd-pattern'
+      );
+      assert(
+        bannersOk && genericBanner.length > 3000 && /<svg[^>]*width="1500"[^>]*height="360"[^>]*viewBox="0 0 1500 360"/.test(genericBanner) &&
+          !/<script|<image|href="http|xlink:href/.test(genericBanner) && fs.readdirSync(bannerDir).filter((f) => /^banner-.+\.svg$/.test(f)).length === themes.length + 1,
+        'novidades: um banner SVG 1500×360 próprio por versão em public/assets/updates/ + banner-generico.svg de fallback (sem scripts ou imagens externas)'
+      );
+      assert(
+        /function splitUpdateItem\(text\) \{[\s\S]{0,900}UPDATE_ICON_RE/.test(updatesSource) && parseOk &&
+          /function appendUpdateInline\(parent, text\)/.test(updatesSource) &&
+          /function buildUpdatesRail\(\) \{[\s\S]{0,400}if \(!list\) return false;/.test(updatesSource) &&
+          /upd-item-art/.test(updatesSource) && /dataset\.updIdx/.test(updatesSource) && /aria-current/.test(updatesSource) &&
+          /function renderUpdateScreen\(entry, index, total\) \{[\s\S]{0,400}if \(!scroll\) return;/.test(updatesSource) &&
+          /upd-hero-art/.test(updatesSource) && /appendUpdateInline\(p, item\.body\)/.test(updatesSource) && /upd-sublist/.test(updatesSource) &&
+          /function selectUpdate\(index, opts\) \{[\s\S]{0,400}updIndex = next;/.test(updatesSource) &&
+          /--u-a/.test(updatesSource) && /--u-a2/.test(updatesSource) && /--u-bg1/.test(updatesSource) && /--u-bg2/.test(updatesSource) && /--u-ink/.test(updatesSource) &&
+          /dataset\.updPattern = theme\.pattern/.test(updatesSource) && /dataset\.updTheme = entry\.version/.test(updatesSource) &&
+          /function openUpdatesModal\(\)/.test(updatesSource) && /function closeUpdatesModal\(\)/.test(updatesSource) && /function initUpdatesUi\(\)/.test(updatesSource) &&
+          /ArrowDown/.test(updatesSource) && /Home/.test(updatesSource) && /End/.test(updatesSource) &&
+          /e\.target === modal/.test(updatesSource) && /btnUpdatesClose/.test(updatesSource) && /btnUpdPrev/.test(updatesSource) && /btnUpdNext/.test(updatesSource) &&
+          /upd-toc-item/.test(updatesSource) && !/\.innerHTML\s*=|insertAdjacentHTML/.test(updatesSource) && !/eval\(|new Function/.test(updatesSource),
+        'novidades: renderizador seguro em DOM (sem innerHTML) — separa ícone/título/corpo de todos os itens, monta rail com mini-banners, herói com banner, cartões, sublistas, índice, tema por CSS vars, navegação por teclado (setas/Home/End) e troca de versão'
+      );
+      assert(
+        /\.upd-shell\s*\{[\s\S]{0,1400}width:\s*min\(1960px, 95vw, 172vh\);/.test(cssText) &&
+          /\.upd-shell\s*\{[\s\S]{0,1400}height:\s*min\(1020px, 92vh\);/.test(cssText) &&
+          /--u-a:\s*#ffb02e;/.test(cssText) && /--u-a2:\s*#a77bff;/.test(cssText) && /--u-bg1:\s*#0f1026;/.test(cssText) && /--u-bg2:\s*#1c1a44;/.test(cssText) && /--u-ink:\s*#291a02;/.test(cssText) &&
+          /\.upd-top\s*\{/.test(cssText) && /\.upd-rail\s*\{/.test(cssText) && /\.upd-item\s*\{/.test(cssText) && /\.upd-item\.is-active\s*\{/.test(cssText) &&
+          /\.upd-hero\s*\{/.test(cssText) && /\.upd-hero-art\s*\{/.test(cssText) && /\.upd-body\s*\{/.test(cssText) && /\.upd-card\s*\{/.test(cssText) && /\.upd-card\.is-current\s*\{/.test(cssText) &&
+          /\.upd-toc-item\.is-active\s*\{/.test(cssText) && /\.upd-foot\s*\{/.test(cssText) && /\.upd-nav\s*\{/.test(cssText) &&
+          /@keyframes updPop\b/.test(cssText) && /@keyframes updScreenIn\b/.test(cssText) && /@keyframes updCardFlash\b/.test(cssText) &&
+          !/\.update-log\b|\.news-notice\b|@keyframes newsNotice/.test(cssText) &&
+          /@media \(max-height: 760px\)[\s\S]{0,600}\.upd-hero/.test(cssText),
+        'novidades: CSS próprio do modal (shell widescreen/ultrawide 1960×1020 limitado a 95vw/92vh, tema por variáveis, rail com mini-banners, herói/banner, cartões, índice, rodapé e animações), sem sobras do update-log/aviso antigos'
+      );
+      assert(
+        /\{ id: 'updatesModal', canClose: \(\) => true, close: \(\) => closeUpdatesModal\(\) \}/.test(gameJsText) &&
+          /updatesModal: '#updScroll'/.test(gameJsText) &&
+          /closeTopEscLayer\(\);/.test(gameJsText) &&
+          /renderUpdateScreen\(entry, next, total\);/.test(updatesSource),
+        'novidades: Esc fecha pelo ESC_LAYERS, foco preso e inicial em #updScroll pelo ModalShell e devolução do foco ao abridor'
       );
       const forbidden = /Render|MapFx|RNG|px\/ms|sessionStorage|\btier\b|sprites?|canvas|\bOGG\b|WebKit|Open Graph|manifest|\bcommit\b|\bbranch\b|README|servidor oficial|\btestes?\b|\bHUD\b|\bmodais?\b|\bmodal\b|jingle|\bfade\b|\bbuffs?\b|\bsessão\b|\blayout\b|\bmobile\b|analógico|\bHz\b|dano negado|\bcarregamento\b|\bviewport\b|\bSVG\b|\bPNG\b|\bWebP\b|\bWebAudio\b|\bDOM\b/i;
-      const latestBlockHtml = htmlText.slice(htmlText.indexOf('id="updateLog"'), htmlText.indexOf('id="updateLogHistory"'));
-      const latestBlockText = latestBlockHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       assert(
-        /"source":\s*"docs\/update-log-jogador\.md"/.test(updateLogJsText) &&
-          !forbidden.test(updateLogJsText) && !forbidden.test(latestBlockText) &&
-          /Ajustes e correções/.test(latestBlockText),
-        'update log do jogador: bloco atual e histórico completo sem termos internos ou referências de desenvolvimento (com Campos Gramados liberado na V1.8.0, os nomes do mapa e dos eventos podem aparecer)'
+        /"source":\s*"docs\/update-log-jogador\.md"/.test(updateLogJsText) && !forbidden.test(updateLogJsText),
+        'update log do jogador: histórico completo sem termos internos ou referências de desenvolvimento (com Campos Gramados liberado na V1.8.0, os nomes do mapa e dos eventos podem aparecer)'
       );
     }
 
@@ -7976,7 +9003,7 @@ async function main() {
         /return \{ x: \(cw - rw\) \/ 2, y: \(ch - rh\) \/ 2, w: rw, h: rh, cw, ch \};/.test(gameJsText) &&
         /coverRect\(portrait \? 9 \/ 16 : 2048 \/ 864\)/.test(gameJsText) && !/coverRect\(portrait \? 9 \/ 16 : 16 \/ 9\)/.test(gameJsText) &&
         /const hubY = rc\.y \+ \(art\.baseY - wm\.hub \* art\.h\) \* rc\.h;/.test(gameJsText) &&
-        /if \(hasGem \|\| \(!hasWindmill && !hasMeadow\)\) return clear\(\);/.test(gameJsText) && /drawWindmill\(0, true\)/.test(gameJsText) &&
+        /if \(hasGem \|\| \(!hasWindmill && !hasMeadow && !hasLab\)\) return clear\(\);/.test(gameJsText) && /drawWindmill\(0, true\)/.test(gameJsText) &&
         /if \(!hasGem && hasWindmill\) \{ lastNow = 0; return; \}/.test(gameJsText),
       'v1.8.0: Campos Gramados anima o rotor do moinho no MapFx (sprite windmillRotor ancorado pela arte cover 2048×864 (21:9)/9:16, giro por dt limitado e multiplicado por gustRotorRate na Rajada (moinho a 5× no pico, contra 2× do resto do cenário), congelado em modal/overlay, parado em prefers-reduced-motion e limpo fora do jogo), mantendo a gema da Arena Voltaica intacta'
     );
@@ -8009,7 +9036,7 @@ async function main() {
       assert(
         /meadow: \{[\s\S]{0,200}windDir: -1/.test(mapsSrc) && /swayWideL: 'fx\/meadow-sway-wide-l\.webp'/.test(mapsSrc) &&
           /const hasMeadow = !!\(fx && fx\.meadow\);/.test(gameJsText) &&
-          /if \(!hasGem && !hasWindmill && !hasMeadow\) return clear\(\);/.test(gameJsText) &&
+          /if \(!hasGem && !hasWindmill && !hasMeadow && !hasLab\) return clear\(\);/.test(gameJsText) &&
           /if \(!hasGem && hasMeadow\) \{ lastNow = 0; return; \}/.test(gameJsText) &&
           /if \(hasMeadow\) drawMeadow\(0, true\);/.test(gameJsText) &&
           /if \(hasMeadow\) drawMeadow\(dt, false\);/.test(gameJsText) &&
@@ -8081,7 +9108,7 @@ async function main() {
         /const FX_GEM_HOT_PACE = 20;/.test(gameJsText) && !/FX_DECO_BUDGET/.test(gameJsText) &&
         /const dpr = Math\.max\(0\.5, Math\.min\(rawDpr, Math\.sqrt\(budget \/ \(w \* h\)\)\)\);/.test(gameJsText) &&
         /const fdpr = Math\.max\(0\.5, Math\.min\(rawDpr, Math\.sqrt\(fbudget \/ \(fw \* fh\)\)\)\);/.test(gameJsText) &&
-        /if \(hasMeadow && !hasGem\) \{/.test(gameJsText) && /now - lastPaint < pace\) return;/.test(gameJsText) &&
+        /if \(\(hasMeadow \|\| hasLab\) && !hasGem\) \{/.test(gameJsText) && /now - lastPaint < pace\) return;/.test(gameJsText) &&
         /frameEma \+= \(g - frameEma\) \* 0\.06;/.test(gameJsText) && /if \(slowAcc > 1200 && fxLoadTier === 0\) \{/.test(gameJsText) &&
         /if \(fxLoadTier === 1 && calmAcc > 6000\) \{/.test(gameJsText) &&
         /const perfKey = \(fx && fx\.meadow \? 1 : 0\)/.test(gameJsText) && /if \(perfKey !== fxPerfKey\) \{/.test(gameJsText) &&
@@ -8144,7 +9171,7 @@ async function main() {
       );
       assert(
         /function gemPaceInfo\(now, ev, snapAt, strikeMs\)/.test(gameJsText) && /const gemPace = hasGem \? gemPaceInfo\(now, ev, S\.snapAt, strikeAt\) : null;/.test(gameJsText) &&
-          /if \(hasMeadow \|\| hasGem\) \{/.test(gameJsText) && /if \(hasMeadow && !hasGem\) \{/.test(gameJsText) &&
+          /if \(hasMeadow \|\| hasGem \|\| hasLab\) \{/.test(gameJsText) && /if \(\(hasMeadow \|\| hasLab\) && !hasGem\) \{/.test(gameJsText) &&
           /else if \(hasGem && !gemPace\.hot\) \{/.test(gameJsText) &&
           /const pace = fxLoadTier \? FX_LOW_PACE : FX_MEADOW_PACE;/.test(gameJsText) &&
           /if \(lastPaint > 0 && now - lastPaint < pace\) return;/.test(gameJsText) &&
@@ -8328,6 +9355,7 @@ async function main() {
       ['22', testV18ReleaseUnlock],
       ['23', testV2ThiefButterfly],
       ['24', testV19Lancador],
+      ['25', testLabBlizzard],
     ];
     for (const [name, fn] of tests) {
       if (!only.length || only.includes(name)) await fn();
@@ -8368,7 +9396,7 @@ async function testV2ThiefButterfly() {
 
   // A) Estático: contrato do evento, constantes e ganchos do cliente/servidor.
   assert(
-    MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust,borboleta-ladra' &&
+    MAPS.EVENT_KINDS.join(',') === 'voltaic-gem,meadow-gust,borboleta-ladra,lab-blizzard' &&
       MAPS.eventFor('campos-gramados').kind === 'meadow-gust' && MAPS.eventFor('campos-gramados').name === 'Rajada de Vento' &&
       Array.isArray(MAPS.eventsFor('campos-gramados')) && MAPS.eventsFor('campos-gramados').length === 2 &&
       MAPS.eventsFor('campos-gramados').map((e) => e.kind).join(',') === 'meadow-gust,borboleta-ladra' &&
@@ -8595,15 +9623,15 @@ async function testV2ThiefButterfly() {
       'modo difícil (servidor/regras): cleanDifficulty/DIFFICULTY_OPTIONS e constantes THIEF_HARD_* em shared/rules.js; makeSettings/settings (só lobby)/roomsApiPayload/healthz/startRound em server.js; createRoundEvents marca ev.hard/ev.difficulty antes dos planos, arenaEventInfo expõe difficulty; v1.8.1: a IA de armadilha (thiefTrapScore/item.trap/trapRun + bônus de jogador moscando e sem fuga via thiefPlayerIdle/thiefEscapeSteps) vale nos DOIS modos (normal e difícil) e o alvo do raio no difícil só cai em T_EMPTY dentro do miolo (pickBoltTarget); ev.hard fica só com cronograma/tuning hard, saída pós-largada e recarga do bote'
     );
     assert(
-      /id="roomCfgDiffSection"/.test(htmlSrc) && /id="roomCfgDiff"/.test(htmlSrc) &&
-        /data-cfg-diff="normal"/.test(htmlSrc) && /data-cfg-diff="hard"/.test(htmlSrc) && /id="roomCfgDiffHint"/.test(htmlSrc) &&
+      !/id="roomCfgDiffSection"/.test(htmlSrc) && !/id="roomCfgDiff"/.test(htmlSrc) &&
+        !/data-cfg-diff=/.test(htmlSrc) && !/id="roomCfgDiffHint"/.test(htmlSrc) &&
         /difficulty: 'normal'/.test(gameJsText) && /difficulty: cleanDifficulty\(s\.difficulty\)/.test(gameJsText) &&
-        /roomCfgDiffSection/.test(gameJsText) && /roomCfgDiff'\)\.addEventListener\('click'/.test(gameJsText) &&
-        /Modo difícil/.test(gameJsText) && /Modo normal/.test(gameJsText) &&
+        !/roomCfgDiffSection/.test(gameJsText) && !/roomCfgDiff'\)\.addEventListener\('click'/.test(gameJsText) &&
+        /state-badge \$\{s\.difficulty === 'hard' \? 'diff-hard' : 'diff-normal'\}/.test(gameJsText) &&
         /\.diff-picker\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(cssSrc) &&
         /\.diff-opt\.active\[data-cfg-diff="normal"\]/.test(cssSrc) && /\.diff-opt\.active\[data-cfg-diff="hard"\]/.test(cssSrc) &&
         /\.diff-picker\s*\{\s*grid-template-columns:\s*1fr;\s*\}/.test(cssSrc) && /\.state-badge\.diff-hard/.test(cssSrc),
-      'modo difícil (UI): seção #roomCfgDiffSection com botões data-cfg-diff normal/hard e hint #roomCfgDiffHint no modal da sala, estilos .diff-picker/.diff-opt (2 colunas, ativo normal/difícil, empilhado no mobile), DEFAULT_SETTINGS/readSettings/confirmRoomCfg com difficulty e selo de dificuldade no lobby'
+      'modo difícil (UI): modal de configurações sem seção de dificuldade (#roomCfgDiffSection/#roomCfgDiff/#roomCfgDiffHint removidos da interface), difficulty segue preservado em DEFAULT_SETTINGS/readSettings/confirmRoomCfg, estilos .diff-picker/.diff-opt seguem no CSS e o selo de dificuldade aparece no lobby'
     );
   }
 
@@ -10987,21 +12015,17 @@ async function testV19Lancador() {
         'v1.9.1: asset public/chars/lancador.svg (128×128, viewBox, sem script/imagem externa)'
       );
       for (const lv of ['facil', 'medio', 'dificil']) {
-        const botSvg = fs.readFileSync(path.join(root, 'public', 'bots', `lancador-${lv}.svg`), 'utf8');
         const icoSvg = fs.readFileSync(path.join(root, 'public', 'bots', 'icons', `lancador-${lv}.svg`), 'utf8');
         const arenaSvg = fs.readFileSync(path.join(root, 'public', 'bots', 'arena', `lancador-${lv}.svg`), 'utf8');
         assert(
-          /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(botSvg) &&
-            /aria-label="Bot (Fácil|Médio|Difícil) · Lançador"/.test(botSvg) &&
-            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(botSvg) &&
-            /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoSvg) &&
+          /<svg[^>]*width="64"[^>]*height="64"[^>]*viewBox="0 0 64 64"/.test(icoSvg) &&
             /aria-label="Ícone do Lançador — bot (Fácil|Médio|Difícil)"/.test(icoSvg) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(icoSvg) &&
             /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(arenaSvg) &&
             /aria-label="Bot (Fácil|Médio|Difícil) · Lançador \(arena\)"/.test(arenaSvg) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(arenaSvg) &&
             !/<circle[^>]*\br="60"/.test(arenaSvg),
-          `v1.9.1: assets do Lançador ${lv} (bot 128×128, ícone 64×64, arena 128×128 sem fundo circular)`
+          `v2: assets do Lançador ${lv} (ícone 64×64, arena 128×128 sem fundo circular; sem arte raiz legada)`
         );
       }
       const gameJs = fs.readFileSync(path.join(root, 'public', 'game.js'), 'utf8');
@@ -11012,13 +12036,13 @@ async function testV19Lancador() {
       const botlabSrc = fs.readFileSync(path.join(root, 'scripts', 'botlab.js'), 'utf8');
       const updLog = fs.readFileSync(path.join(root, 'public', 'update-log.js'), 'utf8');
       {
-        const bombSvg = fs.readFileSync(path.join(root, 'public', 'bombs', 'lancador-granada.svg'), 'utf8');
+        const bombSvg = fs.readFileSync(path.join(root, 'public', 'bombs', 'lancador-bomba.svg'), 'utf8');
         const blastSvg = fs.readFileSync(path.join(root, 'public', 'assets', 'fx', 'lancador-blast-sheet.svg'), 'utf8');
         assert(
           /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(bombSvg) &&
             /<svg[\s\S]*<\/svg>/.test(bombSvg) &&
             !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(bombSvg),
-          'v1.9.1: asset public/bombs/lancador-granada.svg (granada 128×128, viewBox, sem script/imagem externa)'
+          'v2: asset public/bombs/lancador-bomba.svg (bomba 128×128, viewBox, sem script/imagem externa)'
         );
         assert(
           /<svg[^>]*width="1024"[^>]*height="128"[^>]*viewBox="0 0 1024 128"/.test(blastSvg) &&
@@ -11027,28 +12051,27 @@ async function testV19Lancador() {
           'v1.9.1: asset public/assets/fx/lancador-blast-sheet.svg (spritesheet 1024×128, 8 quadros 128×128, sem script/imagem externa)'
         );
         assert(
-          /lancador: \{ art: 'bombs\/lancador-granada\.svg', blastSheet: 'assets\/fx\/lancador-blast-sheet\.svg', frames: 8, frameSize: 128,/.test(gameJs) &&
+          /lancador: \{ art: 'bombs\/lancador-bomba\.svg', blastSheet: 'assets\/fx\/lancador-blast-sheet\.svg', frames: 8, frameSize: 128,/.test(gameJs) &&
             /const CHAR_BOMB_FX = \{/.test(gameJs) &&
             /function preloadCharFx\(\)/.test(gameJs) && /preloadCharFx\(\);/.test(gameJs) &&
             /function charFxReady\(ch, slot\)/.test(gameJs),
-          'v1.9.1 cliente: carrega a granada e o spritesheet da explosão do Lançador (CHAR_BOMB_FX gerado do manifesto + preloadCharFx genérico)'
+          'v2 cliente: carrega bomba e spritesheet de explosão do Lançador (CHAR_BOMB_FX gerado do manifesto + preloadCharFx genérico)'
         );
         assert(
-          /function drawCharBombArt\(cx, cy, r, ch, flashing\) \{[\s\S]{0,420}?charFxReady\(ch, 'bomb'\)/.test(gameJs) &&
-            /const bombFx = charBombFx\(ch\);[\s\S]{0,80}?if \(bombFx && charFxReady\(ch, 'blast'\)\)/.test(gameJs) &&
-            /lancador: \{\s*core: \[/.test(gameJs) &&
+          /function drawCharBombArt\(cx, cy, r, ch, flashing\) \{[\s\S]{0,420}?charFxReady\(id, 'bomb'\)/.test(gameJs) &&
+            /const bombFx = charBombFx\(ch\);[\s\S]{0,80}?if \(!bombFx \|\| !charFxReady\(ch, 'blast'\)\) continue;/.test(gameJs) &&
             /fi \* bombFx\.frameSize, 0, bombFx\.frameSize, bombFx\.frameSize/.test(gameJs) &&
             /const BOOM_FX_PROFILE = \{[\s\S]{0,200}?default: \{\s*ring: '255, 196, 92'/.test(gameJs) &&
             /lancador: \{\s*ring: '255, 214, 72'[\s\S]{0,260}?colors: \['#ffe27a', '#ffb23f', '#9ccc65', '#4f7a34'\]/.test(gameJs) &&
-            /else if \(ch === 'lancador'\) \{[\s\S]{0,300}?estilhaços verdes da granada/.test(gameJs),
-          'v1.9.1 cliente: drawCharBombArt desenha a bomba própria do personagem (granada do Lançador), FLAME_PALETTES tem paleta lancador e drawFlames usa o sheet da explosão (com fallback procedural e perfil de explosão amarelo-esverdeado)'
+            !/FLAME_PALETTES|CUSTOM_BOMB_FALLBACK/.test(gameJs),
+          'v2 cliente: drawCharBombArt desenha a bomba própria de todos os personagens, drawFlames usa o spritesheet próprio (sem paletas/fallbacks procedurais) e BOOM_FX_PROFILE mantém o perfil de explosão do Lançador'
         );
         assert(
           /function charFxRasterize\(img\)/.test(gameJs) &&
             /cv\.width = w;\s*cv\.height = h;[\s\S]{0,220}?c\.drawImage\(img, 0, 0, w, h\);/.test(gameJs) &&
             /img\.onload = \(\) => \{\s*const cv = charFxRasterize\(img\);\s*if \(cv\) charFxArt\.set\(key, cv\);/.test(gameJs) &&
             /if \(img && img\.tagName === 'CANVAS'\) return true;/.test(gameJs),
-          'v1.9.1 cliente: granada e explosão do Lançador são pré-rasterizadas uma vez em canvas offscreen (sem re-rasterizar o SVG a cada quadro)'
+          'v2 cliente: bombas e explosões próprias são pré-rasterizadas uma vez em canvas offscreen (sem re-rasterizar o SVG a cada quadro)'
         );
       }
       assert(
@@ -11087,12 +12110,22 @@ async function testV19Lancador() {
             `v1.9.1: variante direcional ${slug} do Lançador é a mesma arte base (corpo/boné iguais) com o rosto deslocado em ${tr}`
           );
         }
+        const baixoPath = path.join(root, 'public', 'chars', 'lancador-baixo.svg');
+        const baixoSvg = fs.existsSync(baixoPath) ? fs.readFileSync(baixoPath, 'utf8').replace(/\r\n/g, '\n') : '';
         assert(
-          /const CHAR_DIR_ARTS = \{\s*lancador: \{ 1: 'chars\/lancador-cima\.svg', 2: 'bots\/arena\/lancador-medio\.svg', 3: 'chars\/lancador-esquerda\.svg', 4: 'chars\/lancador-direita\.svg' \},/.test(gameJs) &&
-            /function charCanvasArtImage\(ch, facing\) \{[\s\S]{0,260}?let url = \(dirs && dirs\[facing\]\) \|\| ci\.canvasArt \|\| ci\.art;/.test(gameJs) &&
-            /function preloadCharArt\(\) \{[\s\S]{0,260}?if \(dirs\) \{\s*for \(const dir of Object\.keys\(dirs\)\) charCanvasArtImage\(ch, Number\(dir\)\);/.test(gameJs) &&
-            /if \(!artDrawn && charInfo\(pchar\)\.canvasArt\) \{\s*const art = charCanvasArtImage\(pchar, facing\);\s*if \(art && art\.complete && art\.naturalWidth > 0\) \{\s*const fit = BOT_ART_FIT\[pchar\] \|\| BOT_ART_FIT\.robo;\s*ctx\.drawImage\(art, x \+ fit\.dx \* fit\.size, by \+ fit\.dy \* fit\.size, fit\.size, fit\.size\);\s*artDrawn = true;/.test(gameJs),
-          'v1.9.1 cliente: qualquer personagem com canvasArt/CHAR_DIR_ARTS (ex.: Lançador) escolhe a variante da arte pela direção (cima/esquerda/direita; baixo = arte base) e pré-carrega as 4 variantes'
+          baixoSvg &&
+            /<svg[^>]*width="128"[^>]*height="128"[^>]*viewBox="0 0 128 128"/.test(baixoSvg) &&
+            baixoSvg.includes('aria-label="Lançador (baixo)"') &&
+            baixoSvg.replace(/aria-label="[^"]*"/, '') === baseSvg.replace(/aria-label="[^"]*"/, '') &&
+            !/<script|<image|href="http:\/\/|href="https:\/\/|xlink:href/.test(baixoSvg),
+          'v2: variante direcional baixo do Lançador é a arte de frente própria (mesma arte base da arena, preservando o visual) em chars/lancador-baixo.svg'
+        );
+        assert(
+          /const CHAR_DIR_ARTS = \{[\s\S]*?robo: \{ 1: 'chars\/robo-cima\.svg', 2: 'chars\/robo-baixo\.svg', 3: 'chars\/robo-esquerda\.svg', 4: 'chars\/robo-direita\.svg' \},[\s\S]*?neve: \{ 1: 'chars\/neve-cima\.svg', 2: 'chars\/neve-baixo\.svg', 3: 'chars\/neve-esquerda\.svg', 4: 'chars\/neve-direita\.svg' \},[\s\S]*?maga: \{ 1: 'chars\/maga-cima\.svg', 2: 'chars\/maga-baixo\.svg', 3: 'chars\/maga-esquerda\.svg', 4: 'chars\/maga-direita\.svg' \},[\s\S]*?lancador: \{ 1: 'chars\/lancador-cima\.svg', 2: 'chars\/lancador-baixo\.svg', 3: 'chars\/lancador-esquerda\.svg', 4: 'chars\/lancador-direita\.svg' \},/.test(gameJs) &&
+            /function charCanvasArtImage\(ch, facing\) \{[\s\S]{0,260}?const url = dirs && \(dirs\[facing\] \|\| dirs\[2\]\);/.test(gameJs) &&
+            /function preloadCharArt\(\) \{[\s\S]{0,260}?for \(const dir of \[1, 2, 3, 4\]\) charCanvasArtImage\(ch, dir\);/.test(gameJs) &&
+            /let art = p\.bot \? botArtImage\(p\.botLevel, pchar\) : null;\s*if \(!art \|\| !art\.complete \|\| !art\.naturalWidth\) art = charCanvasArtImage\(pchar, facing\);/.test(gameJs),
+          'v2 cliente: CHAR_DIR_ARTS tem as 4 direções próprias de TODOS os personagens (inclusive Lançador com lancador-baixo.svg) e o cliente escolhe o sprite pela direção, pré-carregando as 4'
         );
       }
       assert(
@@ -11156,10 +12189,10 @@ async function testV19Lancador() {
       );
       assert(
         /id="aimStick"/.test(htmlText) && /id="bombHint"/.test(htmlText) && /id="touchAbilityWrap"/.test(htmlText) &&
-          /Update log — V1\.9\.1/.test(htmlText) && /id="versionTag"[^>]*>v1\.9\.1<\/span>/.test(htmlText) &&
-          /style\.css\?v=64/.test(htmlText) && /Lançador/.test(htmlText) &&
+          /id="versionTag"[^>]*>v1\.9\.1<\/span>/.test(htmlText) &&
+          /style\.css\?v=91/.test(htmlText) && /Lançador/.test(htmlText) &&
           /const ownsCd = b\.mine && b\.kind !== 'extra';/.test(gameJs) && !/aimLocked/.test(gameJs),
-        'v1.9.1 HTML: markup do joystick/mira, hint, update log V1.9.1, fallback v1.9.1, assets ?v=64 e ajuda cita o Lançador'
+        'v1.9.1 HTML: markup do joystick/mira, hint, fallback v1.9.1, assets com cache-busting e ajuda cita o Lançador'
       );
       assert(
         /BOMBARENA_UPDATE_LOG/.test(updLog) && /V1\.9\.1/.test(updLog) && /Lançador/.test(updLog) &&

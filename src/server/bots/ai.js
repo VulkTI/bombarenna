@@ -49,6 +49,11 @@ function makeBotAi(level) {
     nukeEvalAt: 0,
     // v1.9: Lançador — mirada em andamento { bombId, tx, ty, at, startedAt }
     throwAim: null,
+    // Revenante — mira do Tiro Desintegrador em andamento e deslocamento
+    // tático para uma casa com linha de tiro limpa no adversário
+    revAimDir: 0,
+    revAimAt: 0,
+    revSeek: null,       // { tx, ty, at, targetId } — indo para a casa de tiro
     // fuga
     fleeing: false,
     slipped: false,

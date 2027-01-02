@@ -63,6 +63,7 @@
       b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', !canPlay || ready === 0 ? 'true' : 'false');
       if (b.ico) {
+        // v2: por enquanto o botão de plantar bomba volta ao emoji original.
         const glyph = armed ? '☢️' : '💣';
         if (b.ico.textContent !== glyph) b.ico.textContent = glyph;
       }
@@ -76,7 +77,9 @@
             ? `Recarregando… NUKE ×${nukeLeft} armado`
             : 'Recarregando bomba…'
         : 'Plantar bomba';
-      const txt = String(ready);
+      // v2: com NUKE armado o contador do próprio botão passa a mostrar a
+      // quantidade de NUKEs (ícone radioativo ×N), não só o title.
+      const txt = armed ? `×${nukeLeft}` : String(ready);
       if (b.count.textContent !== txt) b.count.textContent = txt;
     }
   }
@@ -99,18 +102,37 @@
         soundUnlock();
         // v1.9: no celular, durante a mira o toque é tratado pelo joystick de
         // mira (arrastar lança, tocar sem arrastar cancela) — sem clique duplo.
-        if (b.touch && (isLocalAiming() || performance.now() < Aim.ignoreClickUntil)) return;
+        // v1.9.2: segurar o botão já inicia a mira/joystick no pointerdown.
+        if (b.touch && (isLocalAiming() || touchGrabPending() || performance.now() < Aim.ignoreClickUntil)) return;
         sendAbility();
       });
     }
     setupAimStick();
   }
 
+  // v1.9.2: no celular, segurar o botão da habilidade do Lançador já pega a
+  // bomba e transforma o botão no joystick de mira (sem um toque separado).
+  function canStartTouchGrab() {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList.contains('touch')) return false;
+    if (S.screen !== 'game' || !S.snap || S.snap.phase !== 'playing') return false;
+    if (S.spectator || !S.you) return false;
+    if (!Net.ws || Net.ws.readyState !== 1) return false;
+    if (!$('overlay').classList.contains('hidden')) return false;
+    if (Aim.touch || isLocalAiming() || Aim.pending) return false;
+    const me = localMe();
+    if (!me || !me.alive || !me.inRound || !isThrowChar(me.char) || me.aimBombId) return false;
+    const now = performance.now();
+    if (localStunned(now)) return false;
+    const elapsed = Math.max(0, now - S.snapAt);
+    return (me.abilityCd || 0) - elapsed <= 0;
+  }
+
   // v1.9: joystick de mira do Lançador no celular. Só existe visualmente
   // enquanto o jogador local está mirando (o botão de habilidade vira o
   // joystick via CSS); arrastar aponta qualquer casa dentro do raio circular
   // de 3 casas (1–3 casas em qualquer direção), soltar fora da zona morta
-  // lança e tocar sem arrastar cancela.
+  // lança e tocar sem arrastar cancela. v1.9.2: o gesto começa já no
+  // pointerdown do botão (segurar → vira joystick → arrastar → soltar).
   function setupAimStick() {
     const wrap = $('touchAbilityWrap');
     const base = $('aimStickBase');
@@ -173,6 +195,16 @@
         return;
       }
       const now = performance.now();
+      if (!isLocalAiming() && t.grab) {
+        // v1.9.2: soltou antes de o snapshot confirmar a mira — guarda a
+        // intenção; finishTouchGrabIfReleased decide ao ativar a mira.
+        t.down = false;
+        t.dragging = t.dragging && t.distCells > 0;
+        try {
+          if (wrap.hasPointerCapture && wrap.hasPointerCapture(t.pointerId)) wrap.releasePointerCapture(t.pointerId);
+        } catch (_) { /* ignora */ }
+        return;
+      }
       if (t.dragging && t.distCells > 0) {
         const target = computeAimTarget(now);
         resetTouchAim();
@@ -181,16 +213,56 @@
       } else {
         resetTouchAim();
         Aim.ignoreClickUntil = now + 450;
-        sendAbility(); // toque simples sem arrastar = cancelar (sem recarga)
+        sendAbility(); // soltou sem apontar = larga a bomba na mesma casa
       }
     };
     wrap.addEventListener('pointerdown', (e) => {
-      if (!isLocalAiming()) return;
       if (Aim.touch && Aim.touch.pointerId !== e.pointerId) return;
+      if (!isLocalAiming()) {
+        // v1.9.2: segurar o botão de habilidade no celular já pega a bomba e
+        // vira o joystick de mira; o mesmo dedo arrasta e solta para lançar
+        // (ou solta parado para largar a bomba na casa atual).
+        if (!canStartTouchGrab()) return;
+        if (!e.target || !e.target.closest || !e.target.closest('#touchAbility')) return;
+        e.preventDefault();
+        soundUnlock();
+        // Mostra a base já centrada no ponto do toque (joystick flutuante).
+        wrap.classList.add('arming', 'dragging');
+        base.classList.add('active');
+        centerAimBaseAt(e.clientX, e.clientY);
+        const br = base.getBoundingClientRect();
+        const maxR = Math.max(24, (br.width || 96) * 0.34);
+        const now = performance.now();
+        Aim.touch = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          maxR,
+          dead: Math.max(8, maxR * 0.24),
+          dragging: false,
+          dirX: 0,
+          dirY: 0,
+          distCells: 0,
+          grab: true,
+          down: true,
+          startedAt: now,
+        };
+        Aim.ignoreClickUntil = now + 600;
+        try {
+          wrap.setPointerCapture(e.pointerId);
+        } catch (_) { /* ignora */ }
+        updateStick(e);
+        sendAbility(); // pega a bomba e entra em mira (servidor autoritativo)
+        return;
+      }
       e.preventDefault();
       soundUnlock();
+      wrap.classList.add('dragging');
+      base.classList.add('active');
+      // Base flutuante: o centro vai para onde o dedo tocou (como no movimento).
+      centerAimBaseAt(e.clientX, e.clientY);
       const r = base.getBoundingClientRect();
-      const maxR = Math.max(24, r.width * 0.42);
+      const maxR = Math.max(24, r.width * 0.34);
       Aim.touch = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -205,8 +277,6 @@
       try {
         wrap.setPointerCapture(e.pointerId);
       } catch (_) { /* ignora */ }
-      wrap.classList.add('dragging');
-      base.classList.add('active');
       updateStick(e);
     });
     wrap.addEventListener('pointermove', (e) => {
@@ -218,8 +288,9 @@
     wrap.addEventListener('pointercancel', (e) => endStick(e, false));
     wrap.addEventListener('lostpointercapture', (e) => {
       // lostpointercapture depois de um pointerup normal não deve cancelar o
-      // lançamento já tratado; só limpa se o toque ainda estiver ativo.
-      if (Aim.touch && Aim.touch.pointerId === e.pointerId) resetTouchAim();
+      // lançamento já tratado; só limpa se o toque ainda estiver ativo (ou
+      // seja, se o dedo não soltou de propósito aguardando a confirmação).
+      if (Aim.touch && Aim.touch.pointerId === e.pointerId && Aim.touch.down !== false) resetTouchAim();
     });
     wrap.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -272,14 +343,17 @@
       b.el.classList.toggle('aiming-btn', aiming);
       b.el.style.setProperty('--p', pQ.toFixed(3));
       b.el.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
-      if (b.ico.textContent !== ci.abilityIcon) b.ico.textContent = ci.abilityIcon;
+      if (b.ico.dataset.icon !== ci.abilityIcon) {
+        b.ico.dataset.icon = ci.abilityIcon;
+        b.ico.innerHTML = uiIcon(ci.abilityIcon);
+      }
       let status = '';
       if (!canPlay) status = 'Habilidade';
       else if (aiming) status = 'Mirando';
-      else if (shieldLeft > 0) status = `🛡 ${Math.ceil(shieldLeft / 1000)}s`;
+      else if (shieldLeft > 0) status = `Escudo ${Math.ceil(shieldLeft / 1000)}s`;
       else if (cooling) status = `${cdSec}s`;
       else if (freezing) status = 'Bomba congelada';
-      else status = pushable ? 'Ande contra ❄' : 'Pronta';
+      else status = pushable ? 'Ande contra a bomba' : 'Pronta';
       if (b.name) b.name.textContent = aiming ? 'Cancelar mira' : ci.abilityName;
       if (b.cd) {
         // Desktop: tecla "E habilidade" ou tempo restante. Toque: estado legível
@@ -293,9 +367,9 @@
               : cooling
                 ? `${cdSec}s`
                 : shieldLeft > 0
-                  ? `🛡 ${Math.ceil(shieldLeft / 1000)}s`
+                  ? `Escudo ${Math.ceil(shieldLeft / 1000)}s`
                   : freezing
-                    ? '❄'
+                    ? 'Congelada'
                     : 'E habilidade';
       }
       const title = aiming

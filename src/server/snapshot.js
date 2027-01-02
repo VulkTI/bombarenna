@@ -121,6 +121,18 @@ function snapshot(room, now) {
     }),
     flames: room.flames.map((f) => ({ x: f.x, y: f.y, left: Math.max(0, f.until - now), char: f.char || 'robo' })),
     powerups: room.powerups.map((u) => ({ x: u.x, y: u.y, k: u.k })),
+    // Projéteis do Revenante (Tiro Desintegrador): só aparece quando há algum
+    // em voo, para manter o snapshot idêntico sem Revenante em campo.
+    projectiles: room.projectiles && room.projectiles.length
+      ? room.projectiles.map((pr) => ({
+          id: pr.id,
+          x: Math.round(pr.x * 100) / 100,
+          y: Math.round(pr.y * 100) / 100,
+          dir: pr.dir,
+          owner: pr.ownerId,
+          at: pr.at,
+        }))
+      : undefined,
     winnerId: room.winnerId,
     championId: room.championId,
     lastRoundReason: room.lastRoundReason || null,

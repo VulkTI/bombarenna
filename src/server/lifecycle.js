@@ -93,6 +93,7 @@ function startRound(room, now) {
   room.phase = 'playing';
   room.map = generateMap();
   room.bombs = [];
+  room.projectiles = [];
   room.flames = [];
   room.powerups = [];
   room.fx = [];
@@ -200,6 +201,7 @@ function abortToLobby(room) {
   room.phase = 'lobby';
   room.map = null;
   room.bombs = [];
+  room.projectiles = [];
   room.flames = [];
   room.powerups = [];
   room.fx = [];

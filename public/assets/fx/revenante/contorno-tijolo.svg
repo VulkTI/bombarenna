@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Contorno ciano brilhante de tijolo desintegrando, interior transparente"><defs>
+<linearGradient id="ct-line" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#eaffff"/>
+  <stop offset=".28" stop-color="#5ff3ff"/>
+  <stop offset=".62" stop-color="#22d8ff"/>
+  <stop offset="1" stop-color="#8ff8ff"/>
+</linearGradient>
+<linearGradient id="ct-glow" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#5ff3ff"/>
+  <stop offset=".5" stop-color="#19d7ff"/>
+  <stop offset="1" stop-color="#0a9bd6"/>
+</linearGradient></defs>
+<g fill="none">
+  <rect x="16" y="16" width="96" height="96" rx="10" ry="10" stroke="url(#ct-glow)" stroke-width="26" opacity=".11"/>
+  <rect x="16" y="16" width="96" height="96" rx="10" ry="10" stroke="url(#ct-glow)" stroke-width="18" opacity=".2"/>
+  <rect x="16" y="16" width="96" height="96" rx="10" ry="10" stroke="url(#ct-glow)" stroke-width="12" opacity=".36"/>
+  <rect x="16" y="16" width="96" height="96" rx="10" ry="10" stroke="url(#ct-line)" stroke-width="8.4" opacity=".62"/>
+  <rect x="16" y="16" width="96" height="96" rx="10" ry="10" stroke="url(#ct-line)" stroke-width="6" opacity=".98"/>
+  <rect x="16" y="16" width="96" height="96" rx="10" ry="10" stroke="#eaffff" stroke-width="2.1" opacity=".96"/>
+  <!-- detalhe interno de energia (não preenche o interior) -->
+  <rect x="28" y="28" width="72" height="72" rx="5" ry="5" stroke="#19d7ff" stroke-width="1.4" stroke-dasharray="7 6" opacity=".42"/>
+  <rect x="106.5" y="38" width="11" height="24" rx="3" fill="#c4fdff" opacity=".82"/>
+  <rect x="10.5" y="66" width="11" height="24" rx="3" fill="#5ff3ff" opacity=".78"/>
+</g>
+<path d="M 16 28 Q 16 16 28 16" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".95"/><path d="M 100 16 Q 112 16 112 28" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".95"/><path d="M 112 100 Q 112 112 100 112" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".95"/><path d="M 28 112 Q 16 112 16 100" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".95"/>
+<g fill="none" stroke-linecap="round" stroke="#0a6b8c" stroke-width="1.2" opacity=".55">
+  <path d="M 42 16 L 54 16 M 64 112 L 78 112 M 16 56 L 16 66 M 112 78 L 112 90"/>
+</g>
+<g fill="#eaffff">
+  <path d="M 116.1 23 L 111.7 23.1 L 110 27.1 L 109.9 22.7 L 105.9 21 L 110.3 20.9 L 112 16.9 L 112.1 21.3 Z" opacity=".95"/>
+  <path d="M 20.3 103.8 L 17.3 103 L 15.2 105.3 L 16 102.3 L 13.7 100.2 L 16.7 101 L 18.8 98.7 L 18 101.7 Z" opacity=".8"/>
+</g></svg>

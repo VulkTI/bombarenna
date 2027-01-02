@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Luz radial ciano do projétil do Revenante, raio de um bloco"><defs>
+<radialGradient id="lz-proj" cx="50%" cy="50%" r="50%">
+  <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+  <stop offset=".12" stop-color="#eaffff" stop-opacity="1"/>
+  <stop offset=".28" stop-color="#b8fbff" stop-opacity=".98"/>
+  <stop offset=".45" stop-color="#5ff3ff" stop-opacity=".9"/>
+  <stop offset=".6" stop-color="#22d8ff" stop-opacity=".76"/>
+  <stop offset=".74" stop-color="#19c4f2" stop-opacity=".55"/>
+  <stop offset=".86" stop-color="#0ea6dc" stop-opacity=".28"/>
+  <stop offset=".95" stop-color="#0a8fce" stop-opacity=".08"/>
+  <stop offset="1" stop-color="#0a6b8c" stop-opacity="0"/>
+</radialGradient></defs><circle cx="128" cy="128" r="128" fill="url(#lz-proj)"/></svg>

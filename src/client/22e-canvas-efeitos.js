@@ -21,7 +21,11 @@
       ctx.beginPath();
       ctx.ellipse(g.x, g.y + 15.5, 16 + t * 6, 5.6 + t * 2, 0, 0, Math.PI * 2);
       ctx.stroke();
-      drawMageArt({}, g.x, g.y - rise, g.dir, 0, [206, 140, 255], now);
+      const art = charCanvasArtImage('maga', g.dir);
+      if (art && art.complete && art.naturalWidth > 0) {
+        const fit = BOT_ART_FIT.maga || BOT_ART_FIT.robo;
+        ctx.drawImage(art, g.x + fit.dx * fit.size, g.y - rise + fit.dy * fit.size, fit.size, fit.size);
+      }
       ctx.restore();
     }
   }
@@ -116,7 +120,13 @@
   function drawBoltAuras(p, x, by, now) {
     const elapsed = Math.max(0, now - S.snapAt);
     const scLeft = p.supercharged ? Math.max(0, (p.supercharged.left || 0) - elapsed) : 0;
-    const shockLeft = Math.max(0, (p.shockLeft || 0) - elapsed);
+    // v2: stun do Tiro Desintegrador (Revenante) usa só stunLeft — mostra as
+    // mesmas estrelas prateadas do Shock para indicar os 1 s de atordoamento.
+    const shockLeft = Math.max(
+      0,
+      (p.shockLeft || 0) - elapsed,
+      (p.stunLeft || 0) - elapsed,
+    );
     const dazeLeft = Math.max(0, (p.dazeLeft || 0) - elapsed);
     const cdLeft = Math.max(0, (p.boltCdLeft || 0) - elapsed);
     if (scLeft <= 0 && shockLeft <= 0 && dazeLeft <= 0 && cdLeft <= 0) return;
@@ -424,165 +434,27 @@
 
   function drawPlayer(p, x, y, moving, frac, now, dirOverride, byOverride, nameX, nameNy) {
     const isMe = S.you && p.id === S.you.id;
-    const rgb = hexToRgb(p.color);
     const facing = dirOverride != null ? dirOverride : p.dir;
-
-    // anel do jogador local
-    if (isMe) {
-      ctx.strokeStyle = 'rgba(255, 208, 100, 0.85)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.ellipse(x, y + 15.5, 17, 6.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    // sombra
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 15.5, 13, 4.8, 0, 0, Math.PI * 2);
-    ctx.fill();
 
     const bob = moving ? -Math.abs(Math.sin(frac * Math.PI)) * 2.4 : Math.sin(now * 0.004 + (p.slot || 0) * 1.7) * 1.1;
     const by = byOverride != null ? byOverride : y + bob;
-    const swing = moving ? Math.sin(frac * Math.PI * 2) * 2.4 : 0;
 
     // v1.5: efeitos visuais de +velocidade / +alcance (atrás do personagem)
     drawPlayerBuffs(p, x, y, by, now);
 
-    // Bots: arte própria de cada personagem × dificuldade, no mesmo porte do
-    // jogador e SEM brilho/halo (só a sombra padrão acima). Se a imagem ainda
-    // não carregou, cai no desenho normal do canvas.
-    // v1.4.1: bots com personagem aleatório (Robô/Neve/Maga) usam a arte do
-    // personagem sorteado; v1.5.2: cada combinação tem arte própria em
-    // public/bots/<personagem>-<dificuldade>.svg.
-    let artDrawn = false;
+    // Personagens são SEMPRE desenhados pela arte própria em sprite: bots usam
+    // a arte de arena do personagem × dificuldade (botArtImage) e humanos usam
+    // o sprite direcional do personagem (CHAR_DIR_ARTS, 1=cima..4=direita).
     const pchar = charInfo(p.char).id;
-    // Porte de cada arte de bot para bater com o personagem desenhado no
-    // canvas (mesma altura/topo e pés na mesma linha, sem brilho).
-    const BOT_ART_FIT = {
-      robo: { size: 48, dx: -0.5, dy: -0.62 },
-      neve: { size: 56, dx: -0.5, dy: -0.61 },
-      maga: { size: 66, dx: -0.525, dy: -0.665 },
-      lancador: { size: 58, dx: -0.5, dy: -0.63 },
-    };
-    if (p.bot) {
-      const art = botArtImage(p.botLevel, pchar);
-      if (art && art.complete && art.naturalWidth > 0) {
-        const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
-        ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
-        artDrawn = true;
-      }
+    const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
+    let art = p.bot ? botArtImage(p.botLevel, pchar) : null;
+    if (!art || !art.complete || !art.naturalWidth) art = charCanvasArtImage(pchar, facing);
+    if (art && art.complete && art.naturalWidth > 0) {
+      ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
     }
-    // v1.9: personagens com arte de canvas própria (canvasArt no manifesto,
-    // ex.: Lançador) usam o sprite transparente de arena (mesmo porte dos
-    // bots) e as variantes direcionais (CHAR_DIR_ARTS), para o olhar
-    // acompanhar a direção (1=cima, 2=baixo, 3=esquerda, 4=direita).
-    if (!artDrawn && charInfo(pchar).canvasArt) {
-      const art = charCanvasArtImage(pchar, facing);
-      if (art && art.complete && art.naturalWidth > 0) {
-        const fit = BOT_ART_FIT[pchar] || BOT_ART_FIT.robo;
-        ctx.drawImage(art, x + fit.dx * fit.size, by + fit.dy * fit.size, fit.size, fit.size);
-        artDrawn = true;
-      }
-    }
-    if (!artDrawn && pchar === 'neve') {
-      drawSnowmanArt(p, x, by, facing, swing, now);
-      artDrawn = true;
-    } else if (!artDrawn && pchar === 'maga') {
-      drawMageArt(p, x, by, facing, swing, rgb, now);
-      artDrawn = true;
-    }
-
-    if (!artDrawn) {
-    // pés
-    ctx.fillStyle = '#121828';
-    ctx.beginPath();
-    ctx.ellipse(x - 6, y + 13.5 + swing * 0.5, 5.4, 3.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(x + 6, y + 13.5 - swing * 0.5, 5.4, 3.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // corpo
-    const g = ctx.createRadialGradient(x - 6, by - 8, 2, x, by, 21);
-    g.addColorStop(0, `rgb(${Math.min(255, rgb[0] + 105)}, ${Math.min(255, rgb[1] + 105)}, ${Math.min(255, rgb[2] + 105)})`);
-    g.addColorStop(0.45, p.color);
-    g.addColorStop(1, `rgb(${Math.round(rgb[0] * 0.52)}, ${Math.round(rgb[1] * 0.52)}, ${Math.round(rgb[2] * 0.52)})`);
-    ctx.fillStyle = g;
-    rr(x - 14, by - 17, 28, 32, 13);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // cinto
-    ctx.fillStyle = 'rgba(10, 14, 30, 0.32)';
-    rr(x - 10, by + 8, 20, 3.6, 1.8);
-    ctx.fill();
-
-    // viseira (olha na direção do movimento)
-    let dx = 0;
-    let dy = 1;
-    if (facing === 1) {
-      dx = 0; dy = -1;
-    } else if (facing === 3) {
-      dx = -1; dy = 0;
-    } else if (facing === 4) {
-      dx = 1; dy = 0;
-    }
-    const vx = x + dx * 4.5;
-    const vy = by - 4 + dy * 3.2;
-    ctx.fillStyle = '#f6f9ff';
-    ctx.beginPath();
-    ctx.ellipse(vx, vy, 11, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(10, 14, 30, 0.65)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    const ox = dx * 2.6;
-    const oy = dy * 1.8 + 0.6;
-    ctx.fillStyle = '#101528';
-    ctx.beginPath();
-    ctx.arc(vx - 4.1 + ox, vy + oy, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(vx + 4.1 + ox, vy + oy, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.beginPath();
-    ctx.arc(vx - 4.8 + ox, vy - 0.8 + oy, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(vx + 3.4 + ox, vy - 0.8 + oy, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-
-    // brilho do capacete
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(x, by - 3, 11.5, Math.PI * 1.12, Math.PI * 1.5);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-
-    // Robô: antena metálica com luz na cor do jogador
-    ctx.strokeStyle = '#b9c4df';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x + 1.5, by - 17);
-    ctx.lineTo(x + 3, by - 23.5);
-    ctx.stroke();
-    ctx.fillStyle = p.color || '#ffcf5c';
-    ctx.beginPath();
-    ctx.arc(x + 3.2, by - 24.6, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(8, 11, 24, 0.75)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.beginPath();
-    ctx.arc(x + 2.4, by - 25.4, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-    }
+    // v2: brilho da arma do Revenante logo após o próprio corpo — quem for
+    // desenhado depois (personagem na frente) cobre o brilho junto.
+    drawRevWeaponGlow(p, x, by, facing, now);
 
     // Escudo do Robô: bolha de força translúcida enquanto estiver ativo —
     // vale para o jogador e para os bots (todos usam a mesma habilidade).
@@ -636,4 +508,455 @@
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  // =========================================================================
+  // Revenante — VFX do Tiro Desintegrador
+  // Âncoras do cano, contornos ciano (anel oco pré-renderizado), projéteis,
+  // rastro, luz, muzzle, impacto e desintegração com fade (ver docs/revenante/vfx.md).
+  // =========================================================================
+  const REV_DIR_ANCHOR = {
+    4: { cap: [106, 87], tip: [110.5, 87], rot: 0, vx: 1, vy: 0 },
+    3: { cap: [21, 87], tip: [17, 87], rot: Math.PI, vx: -1, vy: 0 },
+    1: { cap: [115.5, 36], tip: [115.5, 32.5], rot: -Math.PI / 2, vx: 0, vy: -1 },
+    2: { cap: [111, 117.5], tip: [111, 121.5], rot: Math.PI / 2, vx: 0, vy: 1 },
+  };
+  function revMuzzleAnchor(x, by, dir, fit) {
+    const f = fit || BOT_ART_FIT.revenante;
+    const A = REV_DIR_ANCHOR[dir] || REV_DIR_ANCHOR[4];
+    const s = f.size / 128;
+    const bx = x + f.dx * f.size;
+    const byy = by + f.dy * f.size;
+    const capX = bx + A.cap[0] * s, capY = byy + A.cap[1] * s;
+    const tipX = bx + A.tip[0] * s, tipY = byy + A.tip[1] * s;
+    return { capX, capY, tipX, tipY, rot: A.rot, spawnX: tipX + A.vx * 10, spawnY: tipY + A.vy * 10 };
+  }
+  function revRotOf(dir) { return (REV_DIR_ANCHOR[dir] || REV_DIR_ANCHOR[4]).rot; }
+  function revDisintU(d, now) { return Math.max(0, Math.min(1, (now - d.at) / 680)); }
+  function revFadeAlvo(u) { return Math.pow(1 - u, 1.3); }
+  function revSmoothstep(a, b, x) {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  }
+  function revAlphaContorno(u) { return 1 - revSmoothstep(0.30, 0.90, u); }
+  function revLabEscuro(now) {
+    const ls = labLocalState(now);
+    if (!ls) return 0;
+    return Math.max(0, Math.min(1, Number(ls.st.darkness) || 0));
+  }
+  function revProjectilesVisiveis(now) {
+    const out = [];
+    for (const e of S.revProjs || []) {
+      const dist = Math.max(0, Math.min(e.maxDist, (now - e.startLocal) * e.speed));
+      out.push({
+        id: e.id, x: e.sx + e.dx * dist, y: e.sy + e.dy * dist,
+        dir: e.dir, rot: revRotOf(e.dir), dx: e.dx, dy: e.dy,
+      });
+    }
+    return out;
+  }
+  // v2: brilho da arma desenhado JUNTO com o personagem (em drawPlayer, logo
+  // após o sprite) — assim ele respeita a ordem de desenho: se o corpo do
+  // Revenante está atrás de outro personagem, quem está na frente cobre o
+  // brilho também. No escuro do Laboratório, só o próprio Revenante vê o
+  // brilho da sua arma (os dos outros não denunciam ninguém); para quem não
+  // tem visão local (morto/espectador) a arena fica só parcialmente escura e
+  // os brilhos aparecem normalmente.
+  function drawRevWeaponGlow(p, x, by, facing, now) {
+    if (charInfo(p.char).id !== 'revenante') return;
+    const dark = revLabEscuro(now) > 0.002;
+    if (dark) {
+      const hasVision = !!(S.local && S.local.active);
+      const own = !!(hasVision && S.you && p.id === S.you.id);
+      if (hasVision && !own) return;
+    }
+    const brilho = REV_FX.brilho;
+    if (!brilho || !brilho.complete || !brilho.naturalWidth) return;
+    const m = revMuzzleAnchor(x, by, facing, BOT_ART_FIT.revenante);
+    const firing = now < ((S.revFire && S.revFire.get(p.id)) || 0);
+    const reduced = MapFx.reduced && MapFx.reduced();
+    const core = firing ? 22 : 18, halo = firing ? 38 : 30;
+    ctx.save();
+    ctx.globalAlpha *= firing ? 1 : 0.95;
+    ctx.drawImage(brilho, m.capX - core / 2, m.capY - core / 2, core, core);
+    if (!reduced) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = firing ? 0.34 : 0.26;
+      ctx.drawImage(brilho, m.capX - halo / 2, m.capY - halo / 2, halo, halo);
+    }
+    ctx.restore();
+  }
+
+  // ---- Contornos ciano (Receita A do vfx.md §5): anel oco pré-renderizado ----
+  const REV_CONTOUR_PAD = 20;
+  const _revTintCache = new Map();
+  const _revRingCache = new Map();
+  let _revBombSil = null;
+  function revTintedSilhouette(imgKey, img, color) {
+    const k = imgKey + '|' + color;
+    let c = _revTintCache.get(k);
+    if (c) return c;
+    try {
+      c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.drawImage(img, 0, 0, 128, 128);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = color;
+      g.fillRect(0, 0, 128, 128);
+    } catch (_) { return null; }
+    if (_revTintCache.size > 48) _revTintCache.clear();
+    _revTintCache.set(k, c);
+    return c;
+  }
+  function revBombSilhouette() {
+    if (_revBombSil) return _revBombSil;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(64, 68, 31, 0, Math.PI * 2); g.fill();
+      g.save();
+      g.translate(78, 38);
+      g.rotate(-0.65);
+      g.fillRect(-7, -14, 14, 16);
+      g.restore();
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 8;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(82, 32);
+      g.quadraticCurveTo(92, 20, 98, 16);
+      g.stroke();
+      _revBombSil = c;
+    } catch (_) { _revBombSil = null; }
+    return _revBombSil;
+  }
+  function revBuildContourRing(imgKey, img) {
+    if (!img) return null;
+    if (_revRingCache.has(imgKey)) return _revRingCache.get(imgKey);
+    try {
+      const N = 128 + REV_CONTOUR_PAD * 2;
+      const c = document.createElement('canvas');
+      c.width = N; c.height = N;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      const cyan = revTintedSilhouette(imgKey, img, '#22d8ff');
+      const core = revTintedSilhouette(imgKey, img, '#c4fdff');
+      if (!cyan || !core) return null;
+      const OFF = [
+        [1, 0], [-1, 0], [0, 1], [0, -1],
+        [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071],
+      ];
+      const R = 5.2, R2 = 2.3;
+      g.save();
+      g.shadowColor = 'rgba(34,216,255,0.95)';
+      g.shadowBlur = 12;
+      for (const [ox, oy] of OFF) g.drawImage(cyan, REV_CONTOUR_PAD + ox * R, REV_CONTOUR_PAD + oy * R);
+      g.restore();
+      for (const [ox, oy] of OFF) g.drawImage(core, REV_CONTOUR_PAD + ox * R2, REV_CONTOUR_PAD + oy * R2);
+      g.globalCompositeOperation = 'destination-out';
+      g.drawImage(cyan, REV_CONTOUR_PAD, REV_CONTOUR_PAD);
+      g.globalCompositeOperation = 'source-over';
+      if (_revRingCache.size > 48) { _revRingCache.clear(); _revTintCache.clear(); }
+      _revRingCache.set(imgKey, c);
+      return c;
+    } catch (_) { return null; }
+  }
+  function revDrawContourRing(ctx2, ring, bx, byy, size, alpha, bloom) {
+    if (!ring || alpha <= 0) return;
+    const s = size / 128;
+    const pad = REV_CONTOUR_PAD * s;
+    const full = (128 + REV_CONTOUR_PAD * 2) * s;
+    ctx2.save();
+    ctx2.globalAlpha *= alpha;
+    ctx2.drawImage(ring, bx - pad, byy - pad, full, full);
+    if (bloom) {
+      ctx2.globalCompositeOperation = 'lighter';
+      ctx2.globalAlpha *= 0.35;
+      ctx2.drawImage(ring, bx - pad, byy - pad, full, full);
+    }
+    ctx2.restore();
+  }
+  function revDisintArt(d) {
+    const ch = charInfo(d.char).id;
+    const fit = BOT_ART_FIT[ch] || BOT_ART_FIT.robo;
+    const face = d.dir >= 1 && d.dir <= 4 ? d.dir : 2;
+    let img = d.bot ? botArtImage(d.botLevel, ch) : null;
+    if (!img || !img.complete || !img.naturalWidth) img = charCanvasArtImage(ch, face);
+    return { ch, fit, img };
+  }
+  function revContourRingForChar(d) {
+    const a = revDisintArt(d);
+    if (!a.img || !a.img.complete || !a.img.naturalWidth) return null;
+    const key = a.img.src || (a.ch + ':' + (d.dir || 2));
+    return { a, ring: revBuildContourRing(key, a.img) };
+  }
+
+  // Camada base (abaixo da escuridão do laboratório): contornos → alvos em
+  // fade → desintegrar → impacto → rastro → projétil → muzzle.
+  function revFxBase(now, sx, sy) {
+    const disints = S.revDisints;
+    const shx = sx || 0, shy = sy || 0;
+    // Tremor da câmera: a camada de FX acompanha o mesmo deslocamento do mundo.
+    ctx.save();
+    if (shx || shy) ctx.translate(shx, shy);
+    // 1) contornos
+    for (const d of disints) {
+      const ac = revAlphaContorno(revDisintU(d, now));
+      if (ac <= 0) continue;
+      if (d.target === 'brick') {
+        const img = REV_FX.contorno;
+        if (img && img.complete && img.naturalWidth > 0) {
+          const bx = (d.x + 0.5) * TILE, byy = (d.y + 0.5) * TILE;
+          ctx.save();
+          ctx.globalAlpha *= ac;
+          ctx.drawImage(img, bx - 32, byy - 32, 64, 64);
+          ctx.restore();
+        }
+      } else if (d.target === 'bomb') {
+        const ring = revBuildContourRing('rev:bomb', revBombSilhouette());
+        const size = 72;
+        const bx = d.cx - 68 * size / 128;
+        const byy = d.cy - 68 * size / 128;
+        revDrawContourRing(ctx, ring, bx, byy, size, ac, false);
+      } else if (d.target === 'char') {
+        const rc = revContourRingForChar(d);
+        if (rc) {
+          const size = rc.a.fit.size;
+          const bx = d.x + rc.a.fit.dx * size, byy = d.y + rc.a.fit.dy * size;
+          revDrawContourRing(ctx, rc.ring, bx, byy, size, ac, false);
+        }
+      }
+    }
+    // 2) alvos em fade (redesenhados na camada de FX porque o mundo já os
+    // removeu). Personagem atingido NÃO some: fica atordoado por 1 s e o
+    // mundo continua desenhando ele normalmente — aqui roda só o contorno e
+    // a sheet de desintegrar, sem fade-out do alvo.
+    for (const d of disints) {
+      if (d.target === 'char') continue;
+      const fa = revFadeAlvo(revDisintU(d, now));
+      if (fa <= 0.001) continue;
+      if (d.target === 'brick') {
+        ctx.save();
+        ctx.globalAlpha *= fa;
+        const prevBoardCtx = boardCtxProxy.current;
+        boardCtxProxy.current = null;
+        try { drawBrick(d.x, d.y); } finally { boardCtxProxy.current = prevBoardCtx; }
+        ctx.restore();
+      } else if (d.target === 'bomb') {
+        ctx.save();
+        ctx.globalAlpha *= fa;
+        drawCharBombArt(d.cx, d.cy, 15.5, charInfo(d.char).id, false);
+        if (d.frozen) drawFrozenOverlay(d.cx, d.cy, 15.5, 999, now);
+        ctx.restore();
+      }
+    }
+    // 3) desintegrar-sheet.svg (108 px, 8 quadros de 85 ms, 680 ms)
+    const dsImg = REV_FX.desintegrar;
+    if (dsImg && dsImg.complete && dsImg.naturalWidth > 0) {
+      for (const d of disints) {
+        const t = now - d.at;
+        if (t < 0 || t >= 680) continue;
+        const f = Math.min(7, Math.floor(t / 85));
+        ctx.drawImage(dsImg, f * 128, 0, 128, 128, d.cx - 54, d.cy - 54, 108, 108);
+      }
+    }
+    // 4) impacto-sheet.svg (120 px, 8 quadros de 50 ms, 400 ms)
+    const impImg = REV_FX.impacto;
+    if (impImg && impImg.complete && impImg.naturalWidth > 0) {
+      for (const im of S.revImpacts) {
+        const t = now - im.at;
+        if (t < 0 || t >= 400) continue;
+        const f = Math.min(7, Math.floor(t / 50));
+        ctx.drawImage(impImg, f * 128, 0, 128, 128, im.x - 60, im.y - 60, 120, 120);
+      }
+    }
+    const projs = revProjectilesVisiveis(now);
+    const reduced = MapFx.reduced && MapFx.reduced();
+    // 5) rastro.svg (84×42, cabeça no centro do projétil)
+    const rastro = REV_FX.rastro;
+    if (!reduced && rastro && rastro.complete && rastro.naturalWidth > 0) {
+      for (const p of projs) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha *= 0.85;
+        ctx.drawImage(rastro, -84 * (116 / 128), -21, 84, 42);
+        ctx.restore();
+      }
+    }
+    // 6) projetil.svg (56×56)
+    const projImg = REV_FX.projetil;
+    if (projImg && projImg.complete && projImg.naturalWidth > 0) {
+      for (const p of projs) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.drawImage(projImg, -28, -28, 56, 56);
+        ctx.restore();
+      }
+    }
+    // 7) muzzle-sheet.svg (56×56, 6 quadros de 26,67 ms, 160 ms)
+    const mz = REV_FX.muzzle;
+    if (mz && mz.complete && mz.naturalWidth > 0) {
+      for (const m of S.revMuzzles) {
+        const t = now - m.at;
+        if (t < 0 || t >= 160) continue;
+        const f = Math.max(0, Math.min(5, Math.floor(t / (160 / 6))));
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.rotate(m.rot);
+        ctx.drawImage(mz, f * 64, 0, 64, 64, -28, -28, 56, 56);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Camada acima da escuridão: luz aditiva dos projéteis, brilho da arma de
+  // todos os Revenantes e segundas passadas 'lighter' (desligadas em reduced-motion).
+  function revFxGlow(now, sx, sy) {
+    const reduced = MapFx.reduced && MapFx.reduced();
+    const dark = revLabEscuro(now) > 0.002;
+    const shx = sx || 0, shy = sy || 0;
+    ctx.save();
+    if (shx || shy) ctx.translate(shx, shy);
+    const projs = revProjectilesVisiveis(now);
+    const luz = REV_FX.luz;
+    const hasLuz = !!(luz && luz.complete && luz.naturalWidth > 0);
+    // 1) luz aditiva do projétil (96 px, raio 48 = 1 bloco)
+    if (!reduced && hasLuz) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of projs) {
+        ctx.globalAlpha = 0.42 + 0.04 * Math.sin(now * 0.012 + (p.id || 0));
+        ctx.drawImage(luz, p.x - 48, p.y - 48, 96, 96);
+      }
+      ctx.restore();
+    }
+    // 2) brilho da arma: agora desenhado junto com o personagem em drawPlayer
+    // (respeita a ordem de sobreposição dos corpos — ver drawRevWeaponGlow).
+    if (reduced) { ctx.restore(); return; }
+    // 3) 2ª passada do projétil (58 px, α 0,30)
+    const projImg = REV_FX.projetil;
+    if (projImg && projImg.complete && projImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of projs) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = 0.30 + 0.02 * Math.sin(now * 0.014 + (p.id || 0));
+        ctx.drawImage(projImg, -29, -29, 58, 58);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    // 4) rastro acima da escuridão (lighter α 0,88)
+    if (dark) {
+      const rastro = REV_FX.rastro;
+      if (rastro && rastro.complete && rastro.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.88;
+        for (const p of projs) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.drawImage(rastro, -84 * (116 / 128), -21, 84, 42);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+    // 5) muzzle 2ª passada (62 px, α por quadro)
+    const mz = REV_FX.muzzle;
+    const MZ_ALPHA = [0.30, 0.30, 0.26, 0.22, 0.16, 0.10];
+    if (mz && mz.complete && mz.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of S.revMuzzles) {
+        const t = now - m.at;
+        if (t < 0 || t >= 160) continue;
+        const f = Math.max(0, Math.min(5, Math.floor(t / (160 / 6))));
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.rotate(m.rot);
+        ctx.globalAlpha = MZ_ALPHA[f];
+        ctx.drawImage(mz, f * 64, 0, 64, 64, -31, -31, 62, 62);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    // 6) impacto 2ª passada (128 px) + luz aditiva nos primeiros 120 ms
+    const impImg = REV_FX.impacto;
+    const IMP_ALPHA = [0.34, 0.30, 0.26, 0.22, 0.18, 0.14, 0.10, 0.06];
+    if (impImg && impImg.complete && impImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const im of S.revImpacts) {
+        const t = now - im.at;
+        if (t < 0 || t >= 400) continue;
+        const f = Math.min(7, Math.floor(t / 50));
+        ctx.globalAlpha = IMP_ALPHA[f];
+        ctx.drawImage(impImg, f * 128, 0, 128, 128, im.x - 64, im.y - 64, 128, 128);
+      }
+      ctx.restore();
+      if (hasLuz) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const im of S.revImpacts) {
+          const t = now - im.at;
+          if (t < 0 || t >= 120) continue;
+          ctx.globalAlpha = 0.28 * (1 - t / 120);
+          ctx.drawImage(luz, im.x - 60, im.y - 60, 120, 120);
+        }
+        ctx.restore();
+      }
+    }
+    // 7) desintegrar 2ª passada (108 px, α por quadro)
+    const dsImg = REV_FX.desintegrar;
+    const DS_ALPHA = [0.32, 0.30, 0.28, 0.24, 0.20, 0.15, 0.10, 0.05];
+    if (dsImg && dsImg.complete && dsImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const d of S.revDisints) {
+        const t = now - d.at;
+        if (t < 0 || t >= 680) continue;
+        const f = Math.min(7, Math.floor(t / 85));
+        ctx.globalAlpha = DS_ALPHA[f];
+        ctx.drawImage(dsImg, f * 128, 0, 128, 128, d.cx - 54, d.cy - 54, 108, 108);
+      }
+      ctx.restore();
+    }
+    // 8) contorno 2ª passada (lighter α 0,33 / bloom 0,35 no anel)
+    for (const d of S.revDisints) {
+      const ac = revAlphaContorno(revDisintU(d, now));
+      if (ac <= 0) continue;
+      if (d.target === 'brick') {
+        const img = REV_FX.contorno;
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = ac * 0.33;
+          ctx.drawImage(img, (d.x + 0.5) * TILE - 32, (d.y + 0.5) * TILE - 32, 64, 64);
+          ctx.restore();
+        }
+      } else if (d.target === 'bomb') {
+        const ring = revBuildContourRing('rev:bomb', revBombSilhouette());
+        const size = 72;
+        revDrawContourRing(ctx, ring, d.cx - 68 * size / 128, d.cy - 68 * size / 128, size, ac, true);
+      } else if (d.target === 'char') {
+        const rc = revContourRingForChar(d);
+        if (rc) {
+          const size = rc.a.fit.size;
+          revDrawContourRing(ctx, rc.ring, d.x + rc.a.fit.dx * size, d.y + rc.a.fit.dy * size, size, ac, true);
+        }
+      }
+    }
+    ctx.restore();
   }

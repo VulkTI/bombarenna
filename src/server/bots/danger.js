@@ -6,10 +6,32 @@ const { cleanChar } = require('../characters.js');
 const { dirDelta, isRobotBoltLocked, isSupercharged, key, stepMsForPlayer, traceBot } = require('../util.js');
 const { BOT_ARENA_AVOID_MS, BOT_ARENA_TRANSIT_EXTRA_MS, BOT_EXIT_MARGIN_MS, BOT_LEVELS, BOT_RING_PLANT_BUFFER, BOT_RING_PLANT_QUIET_MS } = require('./traits.js');
 const { boxCells, dirFromVec } = require('../movement.js');
-const { bombAt, placeBomb } = require('../bombs.js');
+const { bombAt, solidBombAt, placeBomb } = require('../bombs.js');
 const { botDeadline, botLv } = require('./ai.js');
 const { rules: RULES, maps: MAP_REGISTRY } = require('../../../shared');
 
+
+// Visão dos bots na nevasca do Laboratório (`lab-blizzard`): durante a
+// escuridão (darkness >= 0.5) eles enxergam só RULES.LAB_VISIBILITY_TILES
+// casas ao redor de si — o mesmo buraco de visão dos jogadores. Fora do
+// evento ou em outros mapas devolve 0 (sem limite).
+function botBlindRadius(room, p, now) {
+  if (!room || !room.events || !p) return 0;
+  const ev = room.events;
+  const kinds = Array.isArray(ev.kinds) ? ev.kinds : null;
+  const hasLab = kinds ? kinds.indexOf('lab-blizzard') >= 0 : ev.kind === 'lab-blizzard';
+  if (!hasLab || !ev.plan) return 0;
+  const st = RULES.labStateAt(ev.plan, Math.max(0, (Number(now) || 0) - (Number(ev.startedAt) || 0)));
+  return st && st.darkness >= 0.5 ? RULES.LAB_VISIBILITY_TILES : 0;
+}
+// A entidade na casa (x, y) está dentro do campo de visão `blind` (0 = tudo)?
+// Raio circular de `blind` casas, como o buraco de visão desenhado no cliente.
+function botSeesCell(p, x, y, blind) {
+  if (!(blind > 0)) return true;
+  if (!p || p.cx == null || p.cy == null) return true;
+  const dx = x - p.cx, dy = y - p.cy;
+  return dx * dx + dy * dy <= blind * blind + 1e-9;
+}
 
 function botArenaQuiet(room, p, now) {
   const ev = room.events;
@@ -163,15 +185,21 @@ function dangerMap(room, extraBomb, now, p, excludeBombId) {
   // v1.8: Robô Supercharged é imune a explosões de bombas comuns (inclusive
   // as próprias) e atravessa essas chamas; só Nuke e anéis o ameaçam.
   const immuneCommon = !!(p && cleanChar(p.char) === 'robo' && isSupercharged(p, now));
+  // Nevasca do Laboratório: na escuridão só entram no mapa de perigo as
+  // chamas e bombas visíveis dentro do campo de visão de 2 casas (a bomba
+  // fantasma plantada pelo próprio bot é sempre visível).
+  const blind = p ? botBlindRadius(room, p, now) : 0;
   // Chamas ativas bloqueiam a casa agora (não são "explosão futura"): marca o
   // instante atual, então nunca contam como destino seguro e são desviadas.
   for (const f of room.flames) {
     if (immuneCommon && f.kind !== 'nuke') continue;
+    if (blind > 0 && !botSeesCell(p, f.x, f.y, blind)) continue;
     if (f.until > now && now < d[f.y][f.x]) d[f.y][f.x] = now;
   }
   const bombs = extraBomb ? room.bombs.concat([extraBomb]) : room.bombs;
   for (const b of bombs) {
     if (excludeBombId != null && b.id === excludeBombId) continue;
+    if (blind > 0 && b !== extraBomb && !botSeesCell(p, b.x, b.y, blind)) continue;
     // Imune só enquanto o Supercharged ainda estiver ativo no instante da
     // explosão: se o efeito acabar antes do pavio, a bomba comum volta a ferir
     // (plantar perto dela confiando na imunidade que expira era morte certa).
@@ -243,7 +271,7 @@ function botEscapeInfo(room, p, now, nukeNext) {
       const ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       if (room.map[ny][nx] !== T_EMPTY) continue;
-      if (bombAt(room, nx, ny)) continue;
+      if (solidBombAt(room, nx, ny)) continue;
       const k = key(nx, ny);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -309,7 +337,7 @@ function botFleePath(room, p, now, danger) {
     const nx = scx + dx, ny = scy + dy;
     if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
     if (room.map[ny][nx] !== T_EMPTY) continue;
-    if (bombAt(room, nx, ny)) continue;
+    if (solidBombAt(room, nx, ny)) continue;
     const k = key(nx, ny);
     if (seen.has(k)) continue;
     // Chega na vizinha em 1 passo; ela precisa continuar segura por mais um
@@ -343,7 +371,7 @@ function botFleePath(room, p, now, danger) {
         const nx = cur.x + dx, ny = cur.y + dy;
         if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
         if (room.map[ny][nx] !== T_EMPTY) continue;
-        if (bombAt(room, nx, ny)) continue;
+        if (solidBombAt(room, nx, ny)) continue;
         const k = key(nx, ny);
         if (seen.has(k)) continue;
         const arrive = now + (cur.d + 1) * stepMs;
@@ -383,7 +411,7 @@ function botFleePath(room, p, now, danger) {
           const [dx, dy] = dirDelta(dir);
           const x = cur.x + dx, y = cur.y + dy;
           if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
-          if (room.map[y][x] !== T_EMPTY || bombAt(room, x, y)) continue;
+          if (room.map[y][x] !== T_EMPTY || solidBombAt(room, x, y)) continue;
           const k = key(x, y);
           if (seen.has(k)) continue;
           seen.add(k);
@@ -406,7 +434,7 @@ function botFleePath(room, p, now, danger) {
       const [dx, dy] = dirDelta(dir);
       const nx = scx + dx, ny = scy + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-      if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+      if (room.map[ny][nx] !== T_EMPTY || solidBombAt(room, nx, ny)) continue;
       if ((botOpenNeighbors(room, nx, ny) <= 1) !== deadEnds) continue;
       const arenaOk = arenaDanger[ny][nx] > arenaCut;
       if (bArenaOk && !arenaOk) continue;
@@ -415,7 +443,7 @@ function botFleePath(room, p, now, danger) {
       for (let i = 2; i <= 4; i++) {
         const mx = scx + dx * i, my = scy + dy * i;
         if (mx < 0 || my < 0 || mx >= COLS || my >= ROWS) break;
-        if (room.map[my][mx] !== T_EMPTY || bombAt(room, mx, my)) break;
+        if (room.map[my][mx] !== T_EMPTY || solidBombAt(room, mx, my)) break;
         if (arenaDanger[my][mx] <= arenaCut) break; // não alonga a fuga pelo anel
         if (botOpenNeighbors(room, mx, my) <= 1) break;
         const mt = cellT(mx, my);
@@ -475,10 +503,12 @@ function botNavigatePath(room, p, danger, lv, now) {
   const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
   const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
+  const blind = botBlindRadius(room, p, now);
   const enemyAdj = new Set();
   if (cfg.chase > 0) {
     for (const q of room.players.values()) {
       if (q === p || !q.inRound || !q.alive) continue;
+      if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
       for (let dir = 1; dir <= 4; dir++) {
         const [dx, dy] = dirDelta(dir);
         const nx = q.cx + dx, ny = q.cy + dy;
@@ -488,7 +518,11 @@ function botNavigatePath(room, p, danger, lv, now) {
       }
     }
   }
-  const powerups = new Set(room.powerups.map((u) => key(u.x, u.y)));
+  const powerups = new Set();
+  for (const u of room.powerups) {
+    if (blind > 0 && !botSeesCell(p, u.x, u.y, blind)) continue;
+    powerups.add(key(u.x, u.y));
+  }
   const nodes = [{ x: p.cx, y: p.cy, d: 0, parent: -1 }];
   const seen = new Set([key(p.cx, p.cy)]);
   let head = 0;
@@ -512,7 +546,7 @@ function botNavigatePath(room, p, danger, lv, now) {
         const nx = cur.x + dx, ny = cur.y + dy;
         if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
         if (room.map[ny][nx] !== T_EMPTY) continue;
-        if (bombAt(room, nx, ny)) continue;
+        if (solidBombAt(room, nx, ny)) continue;
         if (danger[ny][nx] <= deadline) continue;
         if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/evento especial
         const k = key(nx, ny);
@@ -559,7 +593,7 @@ function botWanderPath(room, p, danger, now) {
         const nx = cur.x + dx, ny = cur.y + dy;
         if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
         if (room.map[ny][nx] !== T_EMPTY) continue;
-        if (bombAt(room, nx, ny)) continue;
+        if (solidBombAt(room, nx, ny)) continue;
         if (danger[ny][nx] <= deadline) continue;
         if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/evento especial
         const k = key(nx, ny);
@@ -587,7 +621,7 @@ function botWanderPath(room, p, danger, now) {
 function botReachPath(room, p, danger, now, tx, ty) {
   if (p.cx === tx && p.cy === ty) return [];
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
-  if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
+  if (room.map[ty][tx] !== T_EMPTY || solidBombAt(room, tx, ty)) return null;
   const deadline = botDeadline(now) + BOT_EXIT_MARGIN_MS + stepMsForPlayer(p, now);
   const arenaDanger = arenaDangerMap(room, p, now);
   const arenaCut = now + BOT_ARENA_AVOID_MS;
@@ -609,7 +643,7 @@ function botReachPath(room, p, danger, now, tx, ty) {
       const nx = cur.x + dx, ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       if (room.map[ny][nx] !== T_EMPTY) continue;
-      if (bombAt(room, nx, ny)) continue;
+      if (solidBombAt(room, nx, ny)) continue;
       if (danger[ny][nx] <= deadline) continue;
       if (arenaDanger[ny][nx] <= arenaCut) continue; // próximo anel/evento especial
       const k = key(nx, ny);
@@ -625,9 +659,11 @@ function botReachPath(room, p, danger, now, tx, ty) {
 // A bomba comum vale a pena? Inimigo dentro do alcance (caixa tocando qualquer
 // casa da linha de fogo) ou tijolo logo à frente (abre caminho/power-up).
 function botWantsBomb(room, p, now) {
+  const blind = botBlindRadius(room, p, now);
   const enemies = [];
   for (const q of room.players.values()) {
     if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
     enemies.push(q);
   }
   // v1.8: Robô Supercharged é agressivo — planta cedo quando há um adversário
@@ -696,7 +732,7 @@ function botReachableCells(room, p, danger, now, maxDist) {
       const nx = cur.x + dx, ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       if (room.map[ny][nx] !== T_EMPTY) continue;
-      if (bombAt(room, nx, ny)) continue;
+      if (solidBombAt(room, nx, ny)) continue;
       if (danger[ny][nx] <= deadline) continue;
       const k = key(nx, ny);
       if (seen.has(k)) continue;
@@ -724,7 +760,7 @@ function botPlanFlee(room, p, now, danger, immediate) {
       const [dx, dy] = dirDelta(dir);
       const nx = p.cx + dx, ny = p.cy + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-      if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+      if (room.map[ny][nx] !== T_EMPTY || solidBombAt(room, nx, ny)) continue;
       // o deslize é uma saída lateral pior, nunca para uma casa que fecha em cima
       if (danger[ny][nx] <= now + 2 * stepMs + BOT_EXIT_MARGIN_MS + 400) continue;
       if (arenaDanger[ny][nx] <= now + BOT_ARENA_AVOID_MS) continue;
@@ -754,11 +790,13 @@ function botPlanFlee(room, p, now, danger, immediate) {
 // inalcançável e vale a pena pular parede/tijolo até ele).
 function botNearestPowerupCell(room, p, danger, now) {
   const deadline = botDeadline(now);
+  const blind = botBlindRadius(room, p, now);
   let best = null;
   let bd = 999;
   for (const u of room.powerups) {
+    if (blind > 0 && !botSeesCell(p, u.x, u.y, blind)) continue;
     if (danger[u.y][u.x] <= deadline) continue;
-    if (bombAt(room, u.x, u.y)) continue;
+    if (solidBombAt(room, u.x, u.y)) continue;
     const d = Math.abs(u.x - p.cx) + Math.abs(u.y - p.cy);
     if (d >= 1 && d < bd) { bd = d; best = u; }
   }
@@ -841,7 +879,7 @@ function botArenaBreakout(room, p, now, arenaDanger) {
       const nx = cur.x + dx, ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
       if (room.map[ny][nx] !== T_EMPTY) continue;
-      if (bombAt(room, nx, ny)) continue;
+      if (solidBombAt(room, nx, ny)) continue;
       const k = key(nx, ny);
       if (seen.has(k)) continue;
       const na = now + (cur.d + 1) * stepMs;
@@ -897,7 +935,7 @@ function botArenaBreakout(room, p, now, arenaDanger) {
 // efeito atual está perto de acabar e a potência nova é >= a atual.
 function botBoltCellClear(room, tx, ty, at, now) {
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return false;
-  if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return false;
+  if (room.map[ty][tx] !== T_EMPTY || solidBombAt(room, tx, ty)) return false;
   for (const f of room.flames) {
     if (f.until > now && f.x === tx && f.y === ty) return false;
   }
@@ -959,12 +997,15 @@ function botBoltSeekTarget(room, p, now, danger) {
   return null;
 }
 
-// Adversário vivo mais próximo (distância Manhattan em casas).
-function botNearestEnemy(room, p) {
+// Adversário vivo mais próximo (distância Manhattan em casas). Na escuridão
+// da nevasca (now informado) só considera adversários dentro da visão de 2 casas.
+function botNearestEnemy(room, p, now) {
   let best = null;
   let bd = Infinity;
+  const blind = now != null ? botBlindRadius(room, p, now) : 0;
   for (const q of room.players.values()) {
     if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
     const d = Math.abs(q.cx - p.cx) + Math.abs(q.cy - p.cy);
     if (d < bd) { bd = d; best = q; }
   }
@@ -980,7 +1021,7 @@ function botHuntPath(room, p, danger, now, tgt) {
       if (Math.abs(dx) + Math.abs(dy) > 2) continue;
       const tx = tgt.cx + dx, ty = tgt.cy + dy;
       if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) continue;
-      if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) continue;
+      if (room.map[ty][tx] !== T_EMPTY || solidBombAt(room, tx, ty)) continue;
       const path = botReachPath(room, p, danger, now, tx, ty);
       if (path == null) continue;
       const score = path.length + (Math.abs(dx) + Math.abs(dy)) * 0.01;
@@ -991,6 +1032,8 @@ function botHuntPath(room, p, danger, now, tgt) {
 }
 
 module.exports = {
+  botBlindRadius,
+  botSeesCell,
   botArenaQuiet,
   projectedBoundsAt,
   boltAreaForStrike,

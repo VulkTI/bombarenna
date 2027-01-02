@@ -10,6 +10,7 @@ const { updateArenaEvents } = require('./arena-bridge.js');
 const { broadcastRoom } = require('./rooms.js');
 const { abortToLobby, startRound } = require('./lifecycle.js');
 const { killCheck, processExplosions } = require('./effects.js');
+const { updateRevProjectiles } = require('./characters/abilities/revenante.js');
 const { dropHeldBomb, sweepLancadorState, updateFlyingBombs } = require('./abilities.js');
 const { broadcastState } = require('./snapshot.js');
 const { updateBotContinuous } = require('./bots/think.js');
@@ -39,6 +40,8 @@ function tickRoom(room, now) {
     room.flames = room.flames.filter((f) => f.until > now);
     updateFlyingBombs(room, now);
     processExplosions(room, now);
+    // 2.5) projéteis do Revenante: voo, colisão e desintegração do alvo
+    updateRevProjectiles(room, now);
 
     // 3) mortes e powerups queimados
     killCheck(room, now);

@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Bombarena — gerador do sprite sheet de água (efeito 2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="sheet" width="4800" height="225"></canvas>
+<script>
+/*
+ * Gera o sprite sheet horizontal de 12 quadros (400x225 cada, 4800x225, RGBA)
+ * do efeito "água apagando o fogo + brilho final" do card de mapa.
+ * Cada quadro é desenhado individualmente em Canvas 2D (sem tween de SVG).
+ * Ver instruções de regeneração em docs/efeitos-mapa/agente2-agua.md.
+ */
+(() => {
+  'use strict';
+
+  const W = 400, H = 225, N = 12, TAU = Math.PI * 2;
+  const OUT = '#06376f';
+  const OUT2 = '#0b4b8e';
+  const OUT_STEAM = '#4b96c8';
+  const GOLD_OUT = '#8f5006';
+
+  const canvas = document.getElementById('sheet');
+  const ctx = canvas.getContext('2d');
+
+  // ----- PRNG determinístico (mesmo resultado a cada regeneração) -----
+  function rng(seed) {
+    let a = (seed >>> 0) || 1;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ----- Perímetro arredondado do card (linha central da faixa d'água) -----
+  const PD = 17, PR = 34;
+  const topLen = W - 2 * PD - 2 * PR;            // 298
+  const sideLen = H - 2 * PD - 2 * PR;           // 123
+  const arcLen = (Math.PI / 2) * PR;             // 53.4
+  const L = 2 * topLen + 2 * sideLen + 4 * arcLen;
+
+  // Ponto no perímetro para s em voltas (0..1, wraps). Sentido horário:
+  // topo (esq→dir), canto sup. dir., direita (cima→baixo), canto inf. dir.,
+  // base (dir→esq), canto inf. esq., esquerda (baixo→cima), canto sup. esq.
+  function perim(s) {
+    let u = (((s % 1) + 1) % 1) * L;
+    if (u <= topLen) return { x: PD + PR + u, y: PD, tx: 1, ty: 0, nx: 0, ny: 1 };
+    u -= topLen;
+    if (u <= arcLen) {
+      const a = -Math.PI / 2 + (u / arcLen) * (Math.PI / 2);
+      const tx = -Math.sin(a), ty = Math.cos(a);
+      return { x: W - PD - PR + Math.cos(a) * PR, y: PD + PR + Math.sin(a) * PR, tx, ty, nx: -ty, ny: tx };
+    }
+    u -= arcLen;
+    if (u <= sideLen) return { x: W - PD, y: PD + PR + u, tx: 0, ty: 1, nx: -1, ny: 0 };
+    u -= sideLen;
+    if (u <= arcLen) {
+      const a = (u / arcLen) * (Math.PI / 2);
+      const tx = -Math.sin(a), ty = Math.cos(a);
+      return { x: W - PD - PR + Math.cos(a) * PR, y: H - PD - PR + Math.sin(a) * PR, tx, ty, nx: -ty, ny: tx };
+    }
+    u -= arcLen;
+    if (u <= topLen) return { x: W - PD - PR - u, y: H - PD, tx: -1, ty: 0, nx: 0, ny: -1 };
+    u -= topLen;
+    if (u <= arcLen) {
+      const a = Math.PI / 2 + (u / arcLen) * (Math.PI / 2);
+      const tx = -Math.sin(a), ty = Math.cos(a);
+      return { x: PD + PR + Math.cos(a) * PR, y: H - PD - PR + Math.sin(a) * PR, tx, ty, nx: -ty, ny: tx };
+    }
+    u -= arcLen;
+    if (u <= sideLen) return { x: PD, y: H - PD - PR - u, tx: 0, ty: -1, nx: 1, ny: 0 };
+    u -= sideLen;
+    const a = Math.PI + (u / arcLen) * (Math.PI / 2);
+    const tx = -Math.sin(a), ty = Math.cos(a);
+    return { x: PD + PR + Math.cos(a) * PR, y: PD + PR + Math.sin(a) * PR, tx, ty, nx: -ty, ny: tx };
+  }
+
+  // ----- Gradientes e utilidades de pintura -----
+  function waterGrad(c) {
+    const g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#c2f3ff');
+    g.addColorStop(0.26, '#63d3ff');
+    g.addColorStop(0.55, '#24a9ff');
+    g.addColorStop(0.82, '#0d86ee');
+    g.addColorStop(1, '#0762d2');
+    return g;
+  }
+
+  function drawFoamBubble(c, x, y, r, o = {}) {
+    const alt = !!o.alt;
+    c.save();
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    const g = c.createRadialGradient(x - r * 0.35, y - r * 0.42, r * 0.08, x, y, r * 1.12);
+    if (alt) {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.55, '#dff8ff');
+      g.addColorStop(1, '#8fdcff');
+    } else {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.62, '#f0fcff');
+      g.addColorStop(1, '#b9efff');
+    }
+    c.fillStyle = g;
+    c.fill();
+    c.lineJoin = 'round';
+    c.lineWidth = o.lw ?? 2.6;
+    c.strokeStyle = o.stroke ?? OUT2;
+    c.stroke();
+    c.beginPath();
+    c.arc(x - r * 0.32, y - r * 0.36, r * 0.24, 0, TAU);
+    c.fillStyle = 'rgba(255,255,255,0.96)';
+    c.fill();
+    c.restore();
+  }
+
+  const DROP_KINDS = {
+    cyan: ['#effdff', '#7fe0ff', '#1594f3'],
+    blue: ['#c9f2ff', '#45b9ff', '#0a70e2'],
+    white: ['#ffffff', '#e6faff', '#9fe5ff'],
+  };
+
+  function drawDroplet(c, x, y, r, rot = 0, kind = 'cyan', o = {}) {
+    const cols = DROP_KINDS[kind] || DROP_KINDS.cyan;
+    c.save();
+    c.globalAlpha *= (o.alpha ?? 1);
+    c.translate(x, y);
+    c.rotate(rot);
+    // rastro de velocidade opcional (atrás da gota, no sentido oposto à ponta)
+    if (o.trail) {
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(226,250,255,0.62)';
+      c.lineWidth = Math.max(2, r * 0.34);
+      c.beginPath();
+      c.moveTo(0, 1.35 * r);
+      c.lineTo(0, (1.35 + o.trail) * r);
+      c.stroke();
+    }
+    const lw = o.lw ?? Math.min(3.2, Math.max(1.8, r * 0.28));
+    const g = c.createLinearGradient(-r * 0.45, -r * 1.5, r * 0.55, r * 1.3);
+    g.addColorStop(0, cols[0]);
+    g.addColorStop(0.48, cols[1]);
+    g.addColorStop(1, cols[2]);
+    c.beginPath();
+    c.moveTo(0, -1.65 * r);
+    c.bezierCurveTo(0.35 * r, -0.85 * r, r, -0.3 * r, r, 0.35 * r);
+    c.bezierCurveTo(r, 1.0 * r, 0.55 * r, 1.35 * r, 0, 1.35 * r);
+    c.bezierCurveTo(-0.55 * r, 1.35 * r, -r, 1.0 * r, -r, 0.35 * r);
+    c.bezierCurveTo(-r, -0.3 * r, -0.35 * r, -0.85 * r, 0, -1.65 * r);
+    c.closePath();
+    c.fillStyle = g;
+    c.fill();
+    c.lineJoin = 'round';
+    c.lineWidth = lw;
+    c.strokeStyle = OUT;
+    c.stroke();
+    c.beginPath();
+    c.ellipse(-0.34 * r, 0.25 * r, 0.24 * r, 0.42 * r, -0.45, 0, TAU);
+    c.fillStyle = 'rgba(255,255,255,0.9)';
+    c.fill();
+    c.restore();
+  }
+
+  function drawDropList(c, list) {
+    for (const d of list) drawDroplet(c, d[0], d[1], d[2], d[3], d[4] || 'cyan', d[5] || {});
+  }
+
+  function drawFizz(c, x, y, r, color = 'rgba(255,255,255,0.9)') {
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fillStyle = color;
+    c.fill();
+  }
+
+  // ----- Faixa de água que percorre o perímetro -----
+  function ribbonGeom(u0, u1, o = {}) {
+    const outer = o.outer ?? 32;
+    const base = o.base ?? 21;
+    const amp = o.amp ?? 7;
+    const k1 = o.k1 ?? 9, k2 = o.k2 ?? 19;
+    const phase = o.phase ?? 0;
+    const taper = o.taper ?? 26; // pontas afinam até a borda externa (fora do card)
+    const len = u1 - u0;
+    const n = Math.max(12, Math.ceil(len / 7));
+    const out = [], inn = [], mid = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const u = u0 + len * t;
+      const s = u / L;
+      const q = perim(s);
+      const mod = amp * Math.sin(TAU * k1 * s + phase)
+                + amp * 0.42 * Math.sin(TAU * k2 * s - phase * 1.35 + 0.6)
+                + (o.scallop ? o.scallop * Math.abs(Math.sin(TAU * 13 * s + phase * 0.6)) : 0);
+      const edgeDist = Math.min(u - u0, u1 - u);
+      const capT = taper > 0 ? Math.min(1, edgeDist / taper) : 1;
+      const cap = capT * capT * (3 - 2 * capT);
+      const iw = Math.max(2, (base + mod * (o.modScale ?? 1)) * cap);
+      out.push([q.x - q.nx * outer, q.y - q.ny * outer]);
+      inn.push([q.x + q.nx * iw, q.y + q.ny * iw, q.nx, q.ny, u, iw]);
+      mid.push([q.x + q.nx * iw * 0.42, q.y + q.ny * iw * 0.42]);
+    }
+    return { out, inn, mid, n };
+  }
+
+  function drawRibbon(c, u0, u1, o = {}) {
+    const { out, inn, mid, n } = ribbonGeom(u0, u1, o);
+    c.save();
+    c.beginPath();
+    out.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+    for (let i = inn.length - 1; i >= 0; i--) c.lineTo(inn[i][0], inn[i][1]);
+    c.closePath();
+    c.fillStyle = o.fill || waterGrad(c);
+    c.fill();
+    c.lineJoin = 'round';
+    c.lineWidth = o.lw ?? 3.4;
+    c.strokeStyle = OUT;
+    c.stroke();
+
+    // brilho molhado dentro da faixa (2 trechos, sem animar)
+    if (o.gloss !== false) {
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(255,255,255,0.46)';
+      c.lineWidth = o.glossW ?? 4.4;
+      const segs = [[0.10, 0.30], [0.56, 0.78]];
+      for (const [a, b] of segs) {
+        const i0 = Math.floor(a * n), i1 = Math.floor(b * n);
+        if (i1 - i0 < 2) continue;
+        c.beginPath();
+        for (let i = i0; i <= i1; i++) {
+          const mx = mid[i][0], my = mid[i][1];
+          i === i0 ? c.moveTo(mx, my) : c.lineTo(mx, my);
+        }
+        c.stroke();
+      }
+    }
+
+    // espuma: bolhas contornadas + pingos brancos ao longo da borda interna
+    if (o.foam !== false) {
+      const rnd = rng((o.seed ?? 1) * 7919 + 17);
+      const stepU = o.foamStep ?? 27;
+      const len = u1 - u0;
+      const margin = o.foamMargin ?? 12;
+      let uu = u0 + margin + rnd() * 8;
+      let k = 0;
+      while (uu < u1 - margin && k < 90) {
+        const t = (uu - u0) / len;
+        const fi = Math.min(n, Math.max(0, Math.round(t * n)));
+        const p = inn[fi];
+        const r = (o.foamR ?? 9) * (0.72 + rnd() * 0.58);
+        const jitterU = (rnd() - 0.5) * 8;
+        const q = perim((p[4] + jitterU) / L);
+        const push = (r * (0.18 + rnd() * 0.35));
+        const bx = q.x + q.nx * (p[5] + push) + (rnd() - 0.5) * 5;
+        const by = q.y + q.ny * (p[5] + push) + (rnd() - 0.5) * 5;
+        drawFoamBubble(c, bx, by, r, { alt: k % 2 === 1, lw: o.foamLw ?? 2.6 });
+        // pingo de fizz saltando para fora da espuma
+        if (rnd() > 0.35) {
+          const dist = r + 5 + rnd() * 10;
+          const ax = bx + q.nx * dist * (rnd() > 0.2 ? 1 : -0.4) + q.tx * (rnd() - 0.5) * 16;
+          const ay = by + q.ny * dist * (rnd() > 0.2 ? 1 : -0.4) + q.ty * (rnd() - 0.5) * 16;
+          drawFizz(c, ax, ay, 1.8 + rnd() * 1.8, rnd() > 0.5 ? 'rgba(255,255,255,0.92)' : 'rgba(180,240,255,0.95)');
+        }
+        uu += stepU * (0.78 + rnd() * 0.55);
+        k++;
+      }
+    }
+    c.restore();
+  }
+
+  // ----- Crista de onda em gancho (curl) -----
+  function drawCurl(c, x, y, s, rot = 0, flip = 1, o = {}) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.scale(flip * s, s);
+    const p = new Path2D();
+    p.moveTo(-1.25, 0.45);
+    p.bezierCurveTo(-0.82, 0.46, -0.58, 0.2, -0.55, -0.3);
+    p.bezierCurveTo(-0.5, -1.0, 0.3, -1.2, 0.72, -0.75);
+    p.bezierCurveTo(1.0, -0.42, 0.86, 0.06, 0.46, 0.04);
+    const lwPx = o.width ?? (s * 0.5);
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.strokeStyle = OUT;
+    c.lineWidth = (lwPx + 6.6) / s;
+    c.stroke(p);
+    const g = c.createLinearGradient(-0.8, -1.1, 0.8, 0.4);
+    g.addColorStop(0, '#d9f9ff');
+    g.addColorStop(0.32, '#6edaff');
+    g.addColorStop(0.68, '#1ca2ff');
+    g.addColorStop(1, '#0a74e2');
+    c.strokeStyle = g;
+    c.lineWidth = lwPx / s;
+    c.stroke(p);
+    const hp = new Path2D();
+    hp.moveTo(-0.88, -0.08);
+    hp.bezierCurveTo(-0.76, -0.85, 0.22, -1.05, 0.62, -0.72);
+    c.strokeStyle = 'rgba(255,255,255,0.62)';
+    c.lineWidth = Math.max(1.8, lwPx * 0.17) / s;
+    c.stroke(hp);
+    c.restore();
+  }
+
+  // ----- Coroa de respingo (splash) -----
+  function crownPath() {
+    const p = new Path2D();
+    p.moveTo(-0.98, 0.5);
+    p.bezierCurveTo(-1.12, 0.12, -0.92, -0.08, -0.78, -0.22);
+    p.bezierCurveTo(-0.98, -0.48, -0.92, -0.86, -0.72, -1.08);
+    p.bezierCurveTo(-0.38, -0.84, -0.4, -0.36, -0.28, -0.12);
+    p.bezierCurveTo(-0.24, -0.55, -0.06, -0.98, 0.08, -1.2);
+    p.bezierCurveTo(0.36, -0.86, 0.24, -0.36, 0.28, -0.06);
+    p.bezierCurveTo(0.5, -0.4, 0.76, -0.7, 1.0, -0.84);
+    p.bezierCurveTo(1.02, -0.38, 0.84, 0.04, 0.98, 0.46);
+    p.bezierCurveTo(0.55, 0.95, -0.56, 0.95, -0.98, 0.5);
+    p.closePath();
+    return p;
+  }
+
+  function drawCrown(c, x, y, s, rot = 0, o = {}) {
+    c.save();
+    c.globalAlpha *= (o.alpha ?? 1);
+    c.translate(x, y);
+    c.rotate(rot);
+    c.scale(s, s);
+    const p = crownPath();
+    const g = c.createLinearGradient(0, -1.2, 0, 0.9);
+    g.addColorStop(0, '#eafcff');
+    g.addColorStop(0.3, '#8de7ff');
+    g.addColorStop(0.68, '#23a6ff');
+    g.addColorStop(1, '#0a70dd');
+    c.fillStyle = g;
+    c.fill(p);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.lineWidth = (o.lw ?? 3.2) / s;
+    c.strokeStyle = OUT;
+    c.stroke(p);
+    c.strokeStyle = 'rgba(255,255,255,0.72)';
+    c.lineWidth = (o.hl ?? 2.6) / s;
+    const arcs = [
+      [-0.6, 0.24, -0.42, 0.0, -0.58, -0.36],
+      [-0.04, -0.1, -0.01, -0.44, 0.03, -0.78],
+      [0.58, 0.28, 0.55, -0.02, 0.72, -0.42],
+    ];
+    for (const a of arcs) {
+      c.beginPath();
+      c.moveTo(a[0], a[1]);
+      c.quadraticCurveTo(a[2], a[3], a[4], a[5]);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  // ----- Nuvem de vapor (união de círculos: contorno por trás + preenchimento) -----
+  function drawCloud(c, x, y, s, rot, seed, alpha = 1) {
+    const rnd = rng(seed * 9973 + 5);
+    const lobes = [
+      [-0.95, 0.16, 0.42], [-0.48, -0.16, 0.58], [0.12, -0.36, 0.66],
+      [0.68, -0.12, 0.52], [0.96, 0.2, 0.35], [-0.08, 0.28, 0.56],
+      [-0.6, 0.34, 0.38], [0.44, 0.34, 0.42],
+    ].map(([lx, ly, lr]) => [lx + (rnd() - 0.5) * 0.1, ly + (rnd() - 0.5) * 0.1, lr * (0.9 + rnd() * 0.2)]);
+    c.save();
+    c.globalAlpha *= alpha;
+    c.translate(x, y);
+    c.rotate(rot);
+    c.scale(s, s);
+    const outlineW = 3.0 / s;
+    c.fillStyle = OUT_STEAM;
+    for (const [lx, ly, lr] of lobes) {
+      c.beginPath(); c.arc(lx, ly, lr + outlineW, 0, TAU); c.fill();
+    }
+    const g = c.createLinearGradient(0, -1.0, 0, 0.85);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.55, '#eefbff');
+    g.addColorStop(1, '#bfeaff');
+    c.fillStyle = g;
+    for (const [lx, ly, lr] of lobes) {
+      c.beginPath(); c.arc(lx, ly, lr, 0, TAU); c.fill();
+    }
+    c.lineCap = 'round';
+    c.strokeStyle = 'rgba(105,190,236,0.62)';
+    c.lineWidth = 2.2 / s;
+    c.beginPath(); c.arc(-0.34, -0.02, 0.2, 0.25, Math.PI * 1.32); c.stroke();
+    c.beginPath(); c.arc(0.3, 0.14, 0.17, -0.25, Math.PI * 0.92); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.96)';
+    c.lineWidth = 2.7 / s;
+    c.beginPath(); c.arc(0.06, -0.36, 0.27, Math.PI * 1.03, Math.PI * 1.52); c.stroke();
+    c.beginPath(); c.arc(-0.58, 0.0, 0.19, Math.PI * 0.95, Math.PI * 1.4); c.stroke();
+    c.restore();
+  }
+
+  // ----- Brilhos, estrelas e raios -----
+  function drawGlow(c, x, y, rx, ry, alpha = 1, core = 'rgba(255,251,224,0.96)', mid = 'rgba(255,214,92,0.52)') {
+    c.save();
+    c.globalAlpha *= alpha;
+    c.translate(x, y);
+    c.scale(rx, ry);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, core);
+    g.addColorStop(0.38, mid);
+    g.addColorStop(0.72, 'rgba(255,190,60,0.16)');
+    g.addColorStop(1, 'rgba(255,190,60,0)');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill();
+    c.restore();
+  }
+
+  function starPath(R, points, inner, rot = 0) {
+    const p = new Path2D();
+    for (let i = 0; i < points * 2; i++) {
+      const a = rot + (i * Math.PI) / points - Math.PI / 2;
+      const rr = i % 2 === 0 ? R : R * inner;
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+      i ? p.lineTo(x, y) : p.moveTo(x, y);
+    }
+    p.closePath();
+    return p;
+  }
+
+  function drawStar(c, x, y, R, points = 4, rot = 0, o = {}) {
+    const inner = o.inner ?? (points === 4 ? 0.23 : points === 5 ? 0.46 : 0.5);
+    c.save();
+    c.globalAlpha *= (o.alpha ?? 1);
+    c.translate(x, y);
+    if (o.glow) drawGlow(c, 0, 0, R * o.glow, R * o.glow * 0.86, 1);
+    const p = starPath(R, points, inner, rot);
+    const g = c.createLinearGradient(-R * 0.5, -R * 0.8, R * 0.5, R * 0.8);
+    g.addColorStop(0, o.pale ? '#ffffff' : '#fffdf0');
+    g.addColorStop(0.36, o.pale ? '#fff6c2' : '#fff2a0');
+    g.addColorStop(0.72, '#ffd447');
+    g.addColorStop(1, o.deep ? '#ff9f1a' : '#ffb42a');
+    c.fillStyle = g;
+    c.fill(p);
+    if (o.outline !== false) {
+      c.lineJoin = 'round';
+      c.lineWidth = o.lw ?? Math.max(2.2, Math.min(3.4, R * 0.12));
+      c.strokeStyle = o.stroke || GOLD_OUT;
+      c.stroke(p);
+    }
+    if (R >= 12 && points >= 5) {
+      c.fillStyle = 'rgba(255,255,255,0.9)';
+      c.fill(starPath(R * 0.44, points, inner, rot));
+    } else if (R >= 12 && points === 4) {
+      drawFizz(c, 0, 0, R * 0.17, 'rgba(255,255,255,0.96)');
+    }
+    c.restore();
+  }
+
+  function drawDot(c, x, y, r, color = '#fff2a6', alpha = 1) {
+    c.save();
+    c.globalAlpha *= alpha;
+    c.fillStyle = color;
+    c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+    c.restore();
+  }
+
+  function drawRays(c, x, y, angles, innerR, outerR, o = {}) {
+    c.save();
+    c.fillStyle = o.fill || 'rgba(255,244,180,0.92)';
+    const spread = o.spread ?? 0.055;
+    for (const a of angles) {
+      c.beginPath();
+      c.moveTo(x + Math.cos(a - spread) * innerR, y + Math.sin(a - spread) * innerR);
+      c.lineTo(x + Math.cos(a) * outerR, y + Math.sin(a) * outerR);
+      c.lineTo(x + Math.cos(a + spread) * innerR, y + Math.sin(a + spread) * innerR);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+  }
+
+  const FRAMES = [];
+  const SA = 0.90, SB = 0.39; // entradas: esquerda (sobe/topo) e direita (desce/base)
+
+  // ----- QUADRO 0 (0–75 ms): jatos entram pela esquerda e pela direita -----
+  FRAMES.push((c) => {
+    drawRibbon(c, SB * L, 0.575 * L, { phase: 0.2, seed: 11, outer: 31, base: 21, amp: 8 });
+    drawRibbon(c, SA * L, 1.045 * L, { phase: 1.1, seed: 12, outer: 32, base: 22, amp: 8 });
+    // cristas: entrada esquerda, ponta do topo, entrada direita e ponta da base
+    drawCurl(c, 40, 104, 30, 0.02, 1);
+    drawCurl(c, 101, 25, 19, 0.16, 1);
+    drawCurl(c, 361, 109, 28, Math.PI * 0.96, 1);
+    drawCrown(c, 272, 204, 16, Math.PI + 0.06);
+    // espuma extra nas cristas
+    drawFoamBubble(c, 43, 64, 10, {}); drawFoamBubble(c, 62, 72, 7, { alt: true });
+    drawFoamBubble(c, 352, 64, 9, { alt: true }); drawFoamBubble(c, 370, 74, 6, {});
+    // gotas arremessadas para dentro
+    drawDropList(c, [
+      [120, 60, 12, 2.0, 'cyan', { trail: 1.0 }], [147, 44, 8, 2.35, 'white', { trail: 0.8 }], [98, 86, 7, 1.55, 'blue'],
+      [164, 70, 5, 2.2, 'cyan'], [58, 44, 8, -0.35, 'white'], [78, 52, 5, -0.1, 'cyan'],
+      [279, 158, 12, -1.95, 'cyan', { trail: 1.0 }], [247, 146, 8, -2.3, 'white', { trail: 0.8 }], [298, 136, 7, -2.25, 'blue'],
+      [232, 169, 5, -1.7, 'cyan'], [334, 146, 8, 2.55, 'cyan'], [312, 168, 5, 2.2, 'white'],
+    ]);
+  });
+
+  // ----- QUADRO 1 (75–150 ms): frentes avançam pelo topo e pela base -----
+  FRAMES.push((c) => {
+    drawRibbon(c, SB * L, 0.685 * L, { phase: 0.8, seed: 21, outer: 31, base: 21, amp: 8 });
+    drawRibbon(c, SA * L, 1.155 * L, { phase: 1.7, seed: 22, outer: 32, base: 22, amp: 9 });
+    drawCurl(c, 42, 103, 27, 0.02, 1);
+    drawCurl(c, 217, 25, 21, 0.14, 1);
+    drawCurl(c, 155, 201, 21, 0.06, -1);
+    drawCurl(c, 361, 110, 24, Math.PI * 0.96, 1);
+    drawCrown(c, 241, 22, 14, 0.22);
+    drawCrown(c, 127, 204, 14, Math.PI - 0.2);
+    drawFoamBubble(c, 228, 48, 8, { alt: true }); drawFoamBubble(c, 148, 178, 8, {});
+    drawDropList(c, [
+      [235, 55, 12, 2.05, 'cyan', { trail: 1.0 }], [262, 40, 8, 2.45, 'white', { trail: 0.85 }], [216, 84, 7, 1.65, 'blue'],
+      [286, 66, 5, 2.25, 'cyan'], [54, 62, 7, -0.45, 'white'], [72, 48, 5, -0.2, 'cyan'],
+      [138, 160, 12, -2.0, 'cyan', { trail: 1.0 }], [110, 146, 8, -2.4, 'white', { trail: 0.85 }], [163, 185, 7, -1.68, 'blue'],
+      [88, 173, 5, -2.15, 'cyan'], [338, 145, 7, 2.5, 'white'], [318, 128, 5, 2.2, 'cyan'],
+    ]);
+  });
+
+  // ----- QUADRO 2 (150–225 ms): quase todo o perímetro cercado -----
+  FRAMES.push((c) => {
+    drawRibbon(c, SB * L, 0.835 * L, { phase: 1.5, seed: 31, outer: 32, base: 22, amp: 8 });
+    drawRibbon(c, SA * L, 1.295 * L, { phase: 2.4, seed: 32, outer: 32, base: 22, amp: 9 });
+    drawCurl(c, 40, 101, 26, 0.05, 1);
+    drawCurl(c, 353, 34, 21, 0.62, 1);
+    drawCurl(c, 46, 180, 20, 0.1, -1);
+    drawCurl(c, 361, 111, 22, Math.PI * 0.96, 1);
+    drawCrown(c, 347, 46, 15, Math.PI * 0.55);
+    drawCrown(c, 46, 171, 15, -Math.PI * 0.55);
+    drawDropList(c, [
+      [325, 84, 12, 2.2, 'cyan', { trail: 1.0 }], [302, 62, 8, 2.6, 'white', { trail: 0.8 }], [341, 111, 7, 1.85, 'blue'],
+      [284, 96, 5, 2.3, 'cyan'], [83, 139, 12, -2.12, 'cyan', { trail: 1.0 }], [106, 162, 8, -2.55, 'white', { trail: 0.8 }],
+      [62, 120, 7, -1.85, 'blue'], [120, 128, 5, -2.25, 'cyan'], [192, 68, 8, 2.95, 'white'],
+      [214, 154, 7, 0.35, 'cyan'], [330, 158, 6, 2.35, 'cyan'], [74, 66, 6, -0.75, 'white'],
+    ]);
+  });
+
+  // ----- QUADRO 3 (225–300 ms): anel d'água completo, espuma e gotas -----
+  FRAMES.push((c) => {
+    drawRibbon(c, SA * L, (SA + 1) * L, {
+      phase: 3.1, seed: 41, outer: 34, base: 23, amp: 8.5, scallop: 2.2,
+      foamStep: 24, foamR: 9.5, k1: 9, k2: 19, taper: 0,
+    });
+    // cristas de encontro / marolas
+    drawCurl(c, 43, 100, 27, 0.05, 1);
+    drawCurl(c, 356, 34, 21, 0.6, 1);
+    drawCurl(c, 47, 185, 20, 0.08, -1);
+    drawCurl(c, 362, 115, 24, Math.PI * 0.96, 1);
+    // espuma cobrindo a emenda do anel (lado esquerdo) e o encontro à direita
+    drawFoamBubble(c, 31, 106, 13, {}); drawFoamBubble(c, 25, 89, 9, { alt: true });
+    drawFoamBubble(c, 45, 118, 9, { alt: true }); drawFoamBubble(c, 32, 72, 7, {});
+    drawFoamBubble(c, 374, 120, 11, { alt: true }); drawFoamBubble(c, 366, 137, 8, {});
+    drawFoamBubble(c, 380, 101, 7, {});
+    drawDropList(c, [
+      [150, 72, 11, 0.45, 'cyan'], [196, 61, 14, -0.15, 'cyan', { trail: 1.0 }], [244, 69, 9, 0.85, 'white'],
+      [281, 86, 7, 1.05, 'blue'], [118, 86, 8, -0.65, 'white'], [330, 132, 10, -2.05, 'cyan', { trail: 0.9 }],
+      [302, 150, 7, -2.35, 'cyan'], [207, 160, 11, 3.0, 'cyan', { trail: 0.9 }], [165, 147, 8, 3.35, 'white'],
+      [253, 143, 6, 0.3, 'cyan'], [73, 124, 10, 2.05, 'cyan', { trail: 0.9 }], [92, 151, 6, 1.6, 'white'],
+    ]);
+  });
+
+  // ----- QUADRO 4 (300–375 ms): anel se rompe em respingos e coroas -----
+  FRAMES.push((c) => {
+    // primeiros fiapos de vapor onde a água venceu o fogo
+    drawCloud(c, 112, 86, 14, 0.05, 20, 0.36);
+    drawCloud(c, 288, 86, 14, -0.05, 21, 0.33);
+    const common = { outer: 28, base: 18, amp: 9, foamStep: 22, foamR: 8.5 };
+    drawRibbon(c, 0.600 * L, 0.800 * L, { ...common, phase: 0.9, seed: 51 });
+    drawRibbon(c, 0.395 * L, 0.525 * L, { ...common, phase: 2.2, seed: 52 });
+    drawRibbon(c, 1.150 * L, 1.292 * L, { ...common, phase: 1.4, seed: 53 });
+    drawRibbon(c, 0.905 * L, 1.060 * L, { ...common, phase: 3.0, seed: 54 });
+    // pontas virando cristas
+    drawCurl(c, 120, 30, 20, 0.16, 1);
+    drawCurl(c, 216, 29, 19, 0.15, 1);
+    drawCurl(c, 159, 195, 19, 0.06, -1);
+    drawCurl(c, 49, 182, 18, 0.1, -1);
+    drawCurl(c, 361, 111, 20, Math.PI * 0.96, 1);
+    // coroas de respingo nos vãos do anel
+    drawCrown(c, 190, 48, 17, 0.06);
+    drawCrown(c, 367, 113, 16, Math.PI * 0.52);
+    drawCrown(c, 207, 180, 16, Math.PI - 0.06);
+    drawCrown(c, 31, 111, 16, -Math.PI * 0.52);
+    drawDropList(c, [
+      [132, 112, 12, 2.0, 'cyan', { trail: 0.9 }], [180, 96, 9, 1.3, 'white', { trail: 0.7 }], [226, 108, 13, 2.5, 'blue', { trail: 0.9 }],
+      [270, 94, 8, 2.0, 'cyan'], [158, 142, 7, 3.2, 'cyan'], [204, 136, 9, 3.5, 'white', { trail: 0.8 }],
+      [248, 150, 8, 0.6, 'cyan'], [300, 128, 7, -2.3, 'white'], [96, 136, 8, 2.6, 'cyan', { trail: 0.7 }],
+      [326, 86, 6, 2.2, 'blue'], [78, 92, 6, 1.6, 'white'], [206, 76, 6, 3.9, 'cyan'],
+      [140, 62, 6, 1.45, 'white'], [272, 164, 5, -1.9, 'cyan'],
+    ]);
+  });
+
+  // ----- QUADRO 5 (375–450 ms): água recua, primeiros vapores -----
+  FRAMES.push((c) => {
+    const rem = { outer: 25, base: 15, amp: 8, foamStep: 24, foamR: 7.5, glossW: 3.6 };
+    drawRibbon(c, 0.440 * L, 0.525 * L, { ...rem, phase: 1.0, seed: 61 });
+    drawRibbon(c, 0.735 * L, 0.820 * L, { ...rem, phase: 2.0, seed: 62 });
+    drawRibbon(c, 0.950 * L, 1.035 * L, { ...rem, phase: 2.6, seed: 63 });
+    drawRibbon(c, 1.240 * L, 1.325 * L, { ...rem, phase: 0.4, seed: 64 });
+    drawRibbon(c, 0.585 * L, 0.655 * L, { ...rem, outer: 23, base: 11, amp: 6, phase: 1.8, seed: 65 });
+    drawCurl(c, 51, 185, 16, 0.1, -1);
+    drawCurl(c, 352, 40, 17, 0.6, 1);
+    drawCurl(c, 54, 45, 17, 0.38, 1);
+    drawCurl(c, 349, 181, 17, Math.PI * 0.92, 1);
+    drawCurl(c, 232, 213, 15, 0.04, -1);
+    // primeiras nuvens de vapor
+    drawCloud(c, 100, 74, 22, 0.05, 1, 0.82);
+    drawCloud(c, 302, 82, 21, -0.05, 2, 0.78);
+    drawCloud(c, 196, 58, 14, 0.02, 3, 0.6);
+    // gotas caindo / dissipando
+    drawDropList(c, [
+      [140, 122, 9, 3.2, 'cyan'], [232, 136, 8, 2.9, 'white'], [286, 104, 7, 2.7, 'cyan'],
+      [102, 92, 6, 2.2, 'white'], [312, 154, 6, 3.5, 'blue'], [178, 86, 5, 3.0, 'cyan'],
+    ]);
+  });
+
+  // ----- QUADRO 6 (450–525 ms): vapor sobe, últimas gotas -----
+  FRAMES.push((c) => {
+    const rem = { outer: 20, base: 9, amp: 6, taper: 32, foamStep: 22, foamR: 6, gloss: false };
+    drawRibbon(c, 0.590 * L, 0.675 * L, { ...rem, phase: 1.1, seed: 71 });
+    drawRibbon(c, 0.075 * L, 0.160 * L, { ...rem, phase: 2.4, seed: 72 });
+    drawCurl(c, 229, 214, 14, 0.04, -1);
+    drawCurl(c, 168, 18, 13, 0.16, 1);
+    drawCloud(c, 92, 64, 26, 0.04, 4, 0.9);
+    drawCloud(c, 166, 50, 19, -0.06, 5, 0.8);
+    drawCloud(c, 298, 76, 25, -0.05, 6, 0.88);
+    drawCloud(c, 328, 146, 18, 0.1, 7, 0.72);
+    drawCloud(c, 130, 148, 16, 0.08, 8, 0.62);
+    drawDropList(c, [
+      [126, 146, 7, 3.5, 'cyan'], [262, 94, 6, 2.6, 'white'], [304, 126, 5, 3.2, 'cyan'],
+      [88, 112, 5, 4.0, 'white'], [214, 172, 5, 3.1, 'blue'],
+    ]);
+  });
+
+  // ----- QUADRO 7 (525–600 ms): vapores finos + primeira fagulha dourada -----
+  FRAMES.push((c) => {
+    drawCloud(c, 88, 58, 26, 0.05, 9, 0.68);
+    drawCloud(c, 150, 44, 20, -0.08, 10, 0.55);
+    drawCloud(c, 294, 68, 25, -0.04, 11, 0.64);
+    drawCloud(c, 324, 138, 19, 0.12, 12, 0.5);
+    drawCloud(c, 204, 124, 15, 0.02, 13, 0.3);
+    drawDroplet(c, 92, 92, 5, 3.8, 'cyan', { alpha: 0.7 });
+    // fagulha central surgindo
+    drawGlow(c, 200, 112, 46, 36, 0.72, 'rgba(255,252,228,0.9)', 'rgba(255,218,104,0.42)');
+    drawStar(c, 200, 112, 12, 4, 0.25, { pale: true, lw: 2.2 });
+    drawStar(c, 176, 92, 5, 4, -0.3, { outline: false, alpha: 0.9 });
+    drawStar(c, 226, 128, 4.5, 4, 0.4, { outline: false, alpha: 0.9 });
+    drawStar(c, 216, 90, 4, 4, 0.1, { outline: false, alpha: 0.8 });
+    drawDot(c, 184, 132, 2.2, '#fff2a6', 0.85); drawDot(c, 238, 100, 1.8, '#ffe37a', 0.85);
+  });
+
+  // ----- QUADRO 8 (600–675 ms): clarão cresce e forma estrela -----
+  FRAMES.push((c) => {
+    drawCloud(c, 76, 54, 24, 0.05, 14, 0.3);
+    drawCloud(c, 316, 152, 20, 0.1, 15, 0.24);
+    drawGlow(c, 200, 112, 68, 50, 0.9);
+    drawRays(c, 200, 112, [0, Math.PI / 2, Math.PI, -Math.PI / 2], 13, 56, { fill: 'rgba(255,240,160,0.86)', spread: 0.065 });
+    drawRays(c, 200, 112, [Math.PI / 4, 3 * Math.PI / 4, -Math.PI / 4, -3 * Math.PI / 4], 11, 35, { fill: 'rgba(255,226,124,0.72)', spread: 0.055 });
+    drawStar(c, 200, 112, 26, 4, 0.0, { pale: true, lw: 3.0, glow: 1.8 });
+    drawStar(c, 200, 112, 15, 4, Math.PI / 4, { pale: true, outline: false });
+    drawStar(c, 148, 72, 8, 4, -0.2, { lw: 2.2 });
+    drawStar(c, 256, 74, 9, 4, 0.25, { lw: 2.2 });
+    drawStar(c, 252, 150, 8, 4, 0.1, { lw: 2.2 });
+    drawStar(c, 146, 148, 7, 4, -0.15, { lw: 2.0 });
+    for (const [x, y, r, a] of [[122, 98, 2.8, 0.9], [168, 56, 2.3, 0.85], [236, 56, 3, 0.9], [282, 104, 2.5, 0.85], [278, 148, 2.8, 0.88], [176, 162, 2.4, 0.85], [118, 136, 2.2, 0.8], [202, 70, 1.8, 0.8]]) {
+      drawDot(c, x, y, r, a > 0.87 ? '#fff6c7' : '#ffd85a', a);
+    }
+  });
+
+  // ----- QUADRO 9 (675–750 ms): explosão de estrelas douradas -----
+  FRAMES.push((c) => {
+    drawGlow(c, 200, 112, 122, 88, 1);
+    drawGlow(c, 200, 112, 66, 52, 1, 'rgba(255,255,246,1)', 'rgba(255,232,130,0.82)');
+    drawRays(c, 200, 112, [0, Math.PI / 2, Math.PI, -Math.PI / 2], 24, 98, { fill: 'rgba(255,247,190,0.92)', spread: 0.046 });
+    drawRays(c, 200, 112, [Math.PI / 4, 3 * Math.PI / 4, -Math.PI / 4, -3 * Math.PI / 4], 20, 74, { fill: 'rgba(255,224,116,0.78)', spread: 0.052 });
+    drawStar(c, 200, 112, 74, 4, 0.0, { inner: 0.15, pale: true, lw: 3.2, stroke: '#d98a12', glow: 1.1 });
+    drawStar(c, 200, 112, 44, 8, 0.0, { inner: 0.5, deep: true, lw: 3.0 });
+    // estrelas ao redor (posições e rotações próprias de cada uma)
+    const stars = [
+      [122, 64, 14, 4, -0.3], [280, 66, 15, 4, 0.4], [312, 132, 11, 5, 0.2],
+      [264, 166, 12, 4, 0.1], [140, 160, 13, 4, -0.2], [96, 118, 9, 4, 0.5],
+      [205, 42, 10, 4, 0.2], [214, 186, 9, 4, -0.1], [342, 86, 7, 4, 0.4],
+      [60, 80, 7, 4, 0.0], [344, 160, 8, 5, -0.1], [58, 152, 8, 4, 0.25],
+    ];
+    for (const [x, y, R, pts, rot] of stars) drawStar(c, x, y, R, pts, rot, { lw: Math.max(2.2, R * 0.14) });
+    const dots = [
+      [164, 52, 3.4, 0.95], [238, 48, 2.6, 0.9], [108, 96, 3, 0.92], [304, 98, 2.4, 0.9],
+      [326, 158, 2.8, 0.88], [192, 170, 2.6, 0.9], [112, 144, 2.2, 0.86], [292, 142, 2.2, 0.86],
+      [72, 108, 2.4, 0.86], [190, 30, 2.2, 0.85], [230, 190, 2.4, 0.85], [360, 120, 2.2, 0.8],
+      [44, 122, 2, 0.8], [160, 86, 2.2, 0.9], [246, 88, 2.6, 0.9], [242, 132, 2, 0.86],
+    ];
+    for (const [x, y, r, a] of dots) drawDot(c, x, y, r, r > 2.6 ? '#fff6c7' : '#ffd85a', a);
+  });
+
+  // ----- QUADRO 10 (750–825 ms): estrelas se espalham e o clarão cede -----
+  FRAMES.push((c) => {
+    drawGlow(c, 200, 112, 82, 62, 0.45);
+    drawStar(c, 200, 112, 20, 4, 0.2, { pale: true, lw: 2.8, glow: 1.7 });
+    const stars = [
+      [84, 54, 12, 4, 0.2], [132, 86, 9, 4, -0.25], [298, 54, 12, 4, 0.35],
+      [336, 102, 10, 4, 0.1], [288, 158, 12, 4, -0.2], [234, 180, 9, 4, 0.25],
+      [154, 166, 11, 4, 0.15], [76, 146, 9, 4, -0.35], [200, 56, 8, 4, 0.1],
+      [208, 164, 8, 4, -0.15], [346, 160, 7, 4, 0.3], [52, 108, 7, 4, 0.0],
+      [118, 52, 6, 4, 0.4], [284, 84, 6, 4, -0.2],
+    ];
+    for (const [x, y, R, pts, rot] of stars) drawStar(c, x, y, R, pts, rot, { lw: Math.max(2, R * 0.14), alpha: 0.95 });
+    const dots = [
+      [62, 76, 2.4, 0.8], [110, 122, 2, 0.75], [158, 44, 2.4, 0.82], [248, 38, 2, 0.78],
+      [320, 74, 2.4, 0.8], [364, 130, 2.2, 0.75], [326, 182, 2, 0.72], [270, 202, 2.2, 0.7],
+      [186, 196, 2, 0.72], [108, 184, 2.4, 0.75], [44, 132, 2, 0.7], [172, 76, 1.8, 0.8],
+      [232, 104, 2, 0.8], [242, 144, 1.8, 0.75],
+    ];
+    for (const [x, y, r, a] of dots) drawDot(c, x, y, r, r > 2.1 ? '#fff2a6' : '#ffd85a', a);
+  });
+
+  // ----- QUADRO 11 (825–900 ms): últimas estrelinhas quase apagando -----
+  FRAMES.push((c) => {
+    drawGlow(c, 200, 112, 46, 36, 0.2);
+    drawStar(c, 200, 112, 6, 4, 0.15, { pale: true, outline: false, alpha: 0.55 });
+    const stars = [
+      [52, 46, 8, 4, 0.15, 0.8], [98, 74, 5, 4, -0.2, 0.72], [326, 44, 8, 4, 0.3, 0.82],
+      [351, 88, 6, 4, 0.1, 0.75], [312, 172, 7, 4, -0.25, 0.78], [258, 194, 5, 4, 0.2, 0.68],
+      [130, 190, 6, 4, -0.1, 0.72], [62, 152, 6, 4, 0.35, 0.74], [198, 46, 4, 4, 0.1, 0.66],
+      [224, 178, 4, 4, -0.15, 0.62], [368, 142, 4, 4, 0.2, 0.55],
+    ];
+    for (const [x, y, R, pts, rot, alpha] of stars) {
+      drawStar(c, x, y, R, pts, rot, { lw: Math.max(1.8, R * 0.16), alpha });
+    }
+    const dots = [
+      [78, 60, 2, 0.6], [116, 104, 1.8, 0.55], [156, 60, 2, 0.6], [248, 52, 1.8, 0.55],
+      [308, 78, 2, 0.6], [336, 124, 1.8, 0.55], [290, 190, 2, 0.55], [184, 176, 1.8, 0.5],
+      [152, 152, 1.8, 0.5], [60, 104, 1.8, 0.5], [232, 70, 1.6, 0.55], [226, 150, 1.6, 0.5],
+    ];
+    for (const [x, y, r, a] of dots) drawDot(c, x, y, r, '#ffe07a', a);
+  });
+
+  // ----- Renderiza os 12 quadros lado a lado (4800 x 225, RGBA) -----
+  for (let i = 0; i < N; i++) {
+    ctx.save();
+    ctx.translate(i * W, 0);
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.clip();
+    FRAMES[i](ctx);
+    ctx.restore();
+  }
+})();
+</script>
+</body>
+</html>

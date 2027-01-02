@@ -6,7 +6,8 @@
     const hasGem = !!(fx && fx.gem);
     const hasWindmill = !!(fx && fx.windmill);
     const hasMeadow = !!(fx && fx.meadow);
-    if (!hasGem && !hasWindmill && !hasMeadow) return clear();
+    const hasLab = !!(fx && fx.lab);
+    if (!hasGem && !hasWindmill && !hasMeadow && !hasLab) return clear();
     if (S.screen !== 'game') return clear();
     if (typeof document !== 'undefined') {
       // Aba oculta ou overlay de fim de rodada: congela sem avançar o relógio
@@ -20,14 +21,16 @@
         // O moinho e o cenário fazem parte do fundo: congelam em vez de sumir.
         if (!hasGem && hasWindmill) { lastNow = 0; return; }
         if (!hasGem && hasMeadow) { lastNow = 0; return; }
+        if (!hasGem && hasLab) { lastNow = 0; return; }
         return clear();
       }
       if (!uiCover.overlayHidden) { lastNow = 0; return; }
     }
     if (reduceMotion) {
-      // Movimento reduzido: sem giro e sem partículas; o rotor e as flores
-      // ficam parados na pose neutra da arte (a rajada não anima nada).
-      if (hasGem || (!hasWindmill && !hasMeadow)) return clear();
+      // Movimento reduzido: sem giro e sem partículas; o rotor, as flores e o
+      // laboratório ficam parados na pose neutra da arte (a rajada e a nevasca
+      // não animam nada; o véu de escuridão/luz do laboratório continua).
+      if (hasGem || (!hasWindmill && !hasMeadow && !hasLab)) return clear();
       if (!ensure()) return;
       cleared = false;
       gustK = 0;
@@ -37,8 +40,10 @@
       sceneRate = 1;
       gustRotorRate = 1;
       c.clearRect(0, 0, vw, vh);
+      if (hasMeadow || hasLab) clearFront();
       if (hasWindmill) drawWindmill(0, true);
       if (hasMeadow) drawMeadow(0, true);
+      if (hasLab) drawLab(now, 0, true);
       return;
     }
     const snap = S.snap;
@@ -51,7 +56,7 @@
     // tier leve (menos pixels e ritmo ~20–24 fps na ociosidade/morna da gema);
     // volta após ~6 s estáveis. A janela quente/descarga da gema nunca é
     // travada e o moinho sem gema fica fora do tier.
-    if (hasMeadow || hasGem) {
+    if (hasMeadow || hasGem || hasLab) {
       if (lastFxCall > 0) {
         const gap = now - lastFxCall;
         if (gap > 4 && gap < 350) {
@@ -95,7 +100,7 @@
     // Voltaica a ~30 fps na ociosidade/carga morna (tier leve 42 ms) e sem
     // trava na janela quente/descarga (gemPace.hot). O tabuleiro e o HUD
     // continuam a cada quadro.
-    if (hasMeadow && !hasGem) {
+    if ((hasMeadow || hasLab) && !hasGem) {
       const pace = fxLoadTier ? FX_LOW_PACE : FX_MEADOW_PACE;
       if (lastPaint > 0 && now - lastPaint < pace) return;
     } else if (hasGem && !gemPace.hot) {
@@ -112,7 +117,7 @@
     lastPaint = now;
     cleared = false;
     c.clearRect(0, 0, vw, vh);
-    if (hasMeadow) clearFront();
+    if (hasMeadow || hasLab) clearFront();
 
     // dt limitado: retomar depois de pausa/aba oculta não dá salto nos anéis.
     let dt = lastNow > 0 ? now - lastNow : 16.7;
@@ -135,6 +140,7 @@
 
     if (hasMeadow) drawMeadow(dt, false);
     if (hasWindmill) drawWindmill(dt, false);
+    if (hasLab) drawLab(now, dt, false);
     if (!hasGem) return;
 
     const gem = fx.gem;

@@ -1,6 +1,6 @@
   // =========================================================================
-  // Canvas da arena — tijolos, power-ups, bombas (padrão/própria/congelada) e NUKE
-  // drawBrick, drawPowerups, drawBombBody/drawCharBombArt, NUKE, drawBombs.
+  // Canvas da arena — tijolos, power-ups, bombas próprias (e congelada) e NUKE
+  // drawBrick, drawPowerups, drawCharBombArt/drawBombBody, NUKE, drawBombs.
   // =========================================================================
   function drawBrick(x, y) {
     const c = boardCtxProxy.current || ctx;
@@ -200,123 +200,48 @@
     ctx.restore();
   }
 
-  // Fallback procedural da granada do Lançador enquanto a arte própria não
-  // carrega. Personagem com bomba custom sem fallback aqui cai na bomba
-  // metálica padrão (Robô) logo abaixo em drawBombBody.
-  function drawGrenadeBombFallback(cx, cy, r, flashing) {
-    // Fallback procedural até a arte carregar: esfera verde, faixa amarela,
-    // contorno escuro e pavio com faísca.
-    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
-    if (flashing) {
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.4, '#fff0a0');
-      g.addColorStop(0.8, '#ffc83d');
-      g.addColorStop(1, '#8a5a10');
-    } else {
-      g.addColorStop(0, '#c9ef9a');
-      g.addColorStop(0.35, '#5da24a');
-      g.addColorStop(0.8, '#214c22');
-      g.addColorStop(1, '#0b210f');
-    }
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = flashing ? '#fff6c8' : '#ffd23f';
-    ctx.fillRect(cx - r, cy - r * 0.22, r * 2, r * 0.44);
-    ctx.fillStyle = 'rgba(20, 40, 18, 0.35)';
-    ctx.fillRect(cx - r, cy + r * 0.22, r * 2, r * 0.08);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(8, 24, 12, 0.85)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.28, r * 0.15, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#b7b09a';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx + r * 0.24, cy - r * 0.9);
-    ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    const fxp = cx + r * 1.08;
-    const fyp = cy - r * 1.05;
+  // Bomba própria de TODOS os personagens (CHAR_BOMB_FX, gerado do manifesto):
+  // desenha a arte do personagem com o pavio aceso em código. Se a imagem
+  // ainda não carregou, não há bomba procedural de fallback — a arte própria
+  // é obrigatória no contrato estrito.
+  function drawCharBombArt(cx, cy, r, ch, flashing) {
+    const id = charInfo(ch).id;
+    const fx = charBombFx(id);
+    if (!fx || !charFxReady(id, 'bomb')) return false;
+    const img = charFxArt.get(id + ':bomb');
+    const scale = r / fx.radius;
+    const dx = cx - fx.center[0] * scale;
+    const dy = cy - fx.center[1] * scale;
+    ctx.drawImage(img, dx, dy, 128 * scale, 128 * scale);
+    const sx = dx + fx.fuseTip[0] * scale;
+    const sy = dy + fx.fuseTip[1] * scale;
     const flick = 0.8 + Math.random() * 0.5;
-    ctx.fillStyle = 'rgba(255, 200, 70, 0.48)';
+    if (flashing) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fl = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 1.05);
+      fl.addColorStop(0, 'rgba(255, 252, 200, 0.85)');
+      fl.addColorStop(0.55, 'rgba(255, 214, 70, 0.45)');
+      fl.addColorStop(1, 'rgba(255, 160, 30, 0)');
+      ctx.fillStyle = fl;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(255, 190, 60, 0.45)';
     ctx.beginPath();
-    ctx.arc(fxp, fyp, 7 * flick, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffe98f';
+    ctx.fillStyle = '#ffe28a';
     ctx.beginPath();
-    ctx.arc(fxp, fyp, 3 * flick, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(fxp, fyp, 1.4 * flick, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 1.3 * flick, 0, Math.PI * 2);
     ctx.fill();
-    return;
-  }
-  const CUSTOM_BOMB_FALLBACK = { lancador: drawGrenadeBombFallback };
-
-  // Bomba própria (bomb.kind === 'custom' no manifesto, tabela CHAR_BOMB_FX):
-  // desenha a arte do personagem com o pavio aceso em código. Enquanto a
-  // imagem não carrega, usa o fallback específico do personagem (se houver).
-  function drawCharBombArt(cx, cy, r, ch, flashing) {
-    const fx = charBombFx(ch);
-    if (!fx) return false;
-    if (charFxReady(ch, 'bomb')) {
-      // Bomba própria (ex.: granada militar verde do Lançador) com pavio
-      // aceso; a piscada final vira um clarão claro por cima da arte.
-      const img = charFxArt.get(ch + ':bomb');
-      const scale = r / fx.radius;
-      const dx = cx - fx.center[0] * scale;
-      const dy = cy - fx.center[1] * scale;
-      ctx.drawImage(img, dx, dy, 128 * scale, 128 * scale);
-      const sx = dx + fx.fuseTip[0] * scale;
-      const sy = dy + fx.fuseTip[1] * scale;
-      const flick = 0.8 + Math.random() * 0.5;
-      if (flashing) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const fl = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r * 1.05);
-        fl.addColorStop(0, 'rgba(255, 252, 200, 0.85)');
-        fl.addColorStop(0.55, 'rgba(255, 214, 70, 0.45)');
-        fl.addColorStop(1, 'rgba(255, 160, 30, 0)');
-        ctx.fillStyle = fl;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.fillStyle = 'rgba(255, 190, 60, 0.45)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffe28a';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 1.3 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      return true;
-    }
-    const fallback = CUSTOM_BOMB_FALLBACK[charInfo(ch).id];
-    if (fallback) {
-      fallback(cx, cy, r, flashing);
-      return true;
-    }
-    return false;
+    return true;
   }
   function drawBombBody(cx, cy, r, ch, flashing, now, shadowY) {
     if (shadowY !== null) {
@@ -326,178 +251,7 @@
       ctx.ellipse(cx, airborne ? shadowY : cy + 15, airborne ? 11 : 14, airborne ? 4 : 5, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // Bomba própria (bomb.kind === 'custom' no manifesto): arte do personagem
-    // + pavio aceso em código; sem arte carregada cai no fallback específico
-    // (se houver) ou na bomba padrão lá embaixo.
-    if (drawCharBombArt(cx, cy, r, ch, flashing)) return;
-
-    if (ch === 'neve') {
-      // Bomba = bola de neve com cordinha
-      const g = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.42, r * 0.1, cx, cy, r * 1.04);
-      if (flashing) {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.5, '#e6f8ff');
-        g.addColorStop(1, '#8fcdf8');
-      } else {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.55, '#e3f3ff');
-        g.addColorStop(0.85, '#b9dcf7');
-        g.addColorStop(1, '#7fb2de');
-      }
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(46, 86, 126, 0.78)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.35, cy - r * 0.4, r * 0.3, r * 0.18, -0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(110, 160, 205, 0.45)';
-      for (const [ux, uy] of [[-0.35, 0.15], [0.28, 0.35], [0.15, -0.25], [-0.15, 0.5]]) {
-        ctx.beginPath();
-        ctx.arc(cx + r * ux, cy + r * uy, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // cordinha enrolada (pavio) saindo do topo da bola de neve
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#9a5a2e';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
-      ctx.quadraticCurveTo(cx + r * 0.65, cy - r * 1.4, cx + r * 0.95, cy - r * 1.02);
-      ctx.quadraticCurveTo(cx + r * 1.18, cy - r * 0.76, cx + r * 1.02, cy - r * 0.56);
-      ctx.stroke();
-      ctx.strokeStyle = '#e05a4f';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
-      ctx.quadraticCurveTo(cx + r * 0.46, cy - r * 1.22, cx + r * 0.68, cy - r * 1.15);
-      ctx.stroke();
-      const sx = cx + r * 1.02;
-      const sy = cy - r * 0.56;
-      const flick = 0.8 + Math.random() * 0.5;
-      ctx.fillStyle = 'rgba(160, 230, 255, 0.45)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 6.5 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f2fbff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.6 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    if (ch === 'maga') {
-      // Bomba = orbe arcano roxo com runa pulsante
-      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.38, r * 0.1, cx, cy, r * 1.05);
-      if (flashing) {
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.4, '#f3d9ff');
-        g.addColorStop(0.8, '#b06bff');
-        g.addColorStop(1, '#5a1fa8');
-      } else {
-        g.addColorStop(0, '#c9a2ff');
-        g.addColorStop(0.35, '#5a2f9e');
-        g.addColorStop(0.8, '#2a1557');
-        g.addColorStop(1, '#120726');
-      }
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(235, 180, 255, 0.68)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // runa em estrela de 4 pontas girando devagar
-      const pulse = 0.75 + 0.25 * Math.sin(now * 0.012);
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(now * 0.0012);
-      ctx.fillStyle = `rgba(255, 215, 255, ${0.82 * pulse})`;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.55);
-      ctx.quadraticCurveTo(r * 0.1, -r * 0.1, r * 0.55, 0);
-      ctx.quadraticCurveTo(r * 0.1, r * 0.1, 0, r * 0.55);
-      ctx.quadraticCurveTo(-r * 0.1, r * 0.1, -r * 0.55, 0);
-      ctx.quadraticCurveTo(-r * 0.1, -r * 0.1, 0, -r * 0.55);
-      ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.36, cy - r * 0.42, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#d08cff';
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx + r * 0.22, cy - r * 0.94);
-      ctx.quadraticCurveTo(cx + r * 0.72, cy - r * 1.36, cx + r * 1.04, cy - r * 1.04);
-      ctx.stroke();
-      const sx = cx + r * 1.08;
-      const sy = cy - r * 1.04;
-      const flick = 0.8 + Math.random() * 0.5;
-      ctx.fillStyle = 'rgba(225, 150, 255, 0.5)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fbe6ff';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2.8 * flick, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    // Robô: bomba metálica clássica
-    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.12, cx, cy, r * 1.05);
-    if (flashing) {
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.35, '#ffd9a0');
-      g.addColorStop(0.8, '#ff8a3a');
-      g.addColorStop(1, '#a12c12');
-    } else {
-      g.addColorStop(0, '#808eae');
-      g.addColorStop(0.3, '#3b4359');
-      g.addColorStop(0.75, '#151926');
-      g.addColorStop(1, '#05060b');
-    }
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-    ctx.beginPath();
-    ctx.ellipse(cx - r * 0.38, cy - r * 0.42, r * 0.3, r * 0.17, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#c9a36b';
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx + r * 0.25, cy - r * 0.9);
-    ctx.quadraticCurveTo(cx + r * 0.75, cy - r * 1.35, cx + r * 1.05, cy - r * 1.05);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-    const sx = cx + r * 1.08;
-    const sy = cy - r * 1.05;
-    const flick = 0.8 + Math.random() * 0.55;
-    ctx.fillStyle = 'rgba(255, 180, 60, 0.45)';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 7 * flick, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffe28a';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 3.2 * flick, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 1.4 * flick, 0, Math.PI * 2);
-    ctx.fill();
+    drawCharBombArt(cx, cy, r, ch, flashing);
   }
 
   // v2: área de explosão do NUKE (círculo de raio 2 + 0,25 por +alcance, medido

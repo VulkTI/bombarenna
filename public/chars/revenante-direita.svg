@@ -1,0 +1,128 @@
+<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Revenante (direita) — perfil com viseira vermelha e blaster apontando para a direita">
+  <defs>
+    
+    <linearGradient id="rvdd-armor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#43516e"/><stop offset="0.52" stop-color="#253046"/><stop offset="1" stop-color="#111724"/></linearGradient>
+    <linearGradient id="rvdd-armor2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#323d55"/><stop offset="0.55" stop-color="#1c2436"/><stop offset="1" stop-color="#0c111b"/></linearGradient>
+    <linearGradient id="rvdd-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dbe4f3"/><stop offset="0.5" stop-color="#8a9bb7"/><stop offset="1" stop-color="#44546f"/></linearGradient>
+    <linearGradient id="rvdd-steeld" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7688a5"/><stop offset="0.52" stop-color="#404e69"/><stop offset="1" stop-color="#1b2434"/></linearGradient>
+    <linearGradient id="rvdd-visor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7d64"/><stop offset="0.5" stop-color="#ff2436"/><stop offset="1" stop-color="#9e0d20"/></linearGradient>
+    <linearGradient id="rvdd-hot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6f0"/><stop offset="0.55" stop-color="#ffd2c4"/><stop offset="1" stop-color="#ff9a80"/></linearGradient>
+    <linearGradient id="rvdd-cyan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8feff"/><stop offset="0.4" stop-color="#6ff0ff"/><stop offset="0.78" stop-color="#22b8e8"/><stop offset="1" stop-color="#0b6690"/></linearGradient>
+    <radialGradient id="rvdd-cyancore" cx="42%" cy="36%" r="72%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.36" stop-color="#9ff7ff"/><stop offset="0.76" stop-color="#22b8e8"/><stop offset="1" stop-color="#0a4c6c"/></radialGradient>
+    <radialGradient id="rvdd-redglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ff2e3c" stop-opacity="0.55"/><stop offset="0.55" stop-color="#ff2436" stop-opacity="0.22"/><stop offset="1" stop-color="#ff2436" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rvdd-cyanglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#a8f8ff" stop-opacity="0.7"/><stop offset="0.5" stop-color="#38dcff" stop-opacity="0.26"/><stop offset="1" stop-color="#38dcff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rvdd-gun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#51607e"/><stop offset="0.5" stop-color="#273245"/><stop offset="1" stop-color="#0d121b"/></linearGradient>
+    <linearGradient id="rvdd-gund" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#283349"/><stop offset="1" stop-color="#0b0f17"/></linearGradient>
+    <linearGradient id="rvdd-redgem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb09c"/><stop offset="0.45" stop-color="#ff3a44"/><stop offset="1" stop-color="#9a0c1e"/></linearGradient>
+  </defs>
+  <g transform="translate(128 0) scale(-1 1)">
+    <g transform="translate(-3 0)">
+  <!-- mochila / célula de energia -->
+  <path d="M 97.2 73.2 L 102.6 58.4 L 108 60.2 L 104 74 Z" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+  <rect x="83.4" y="72" width="24" height="32" rx="7" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="3.6"/>
+  <path d="M 86.6 77.6 H 104.6 M 86.6 96.4 H 104.6" fill="none" stroke="#05070d" stroke-width="2.2" opacity="0.6"/>
+  <rect x="90.8" y="80.4" width="10.4" height="13.6" rx="4" fill="url(#rvdd-cyancore)" stroke="#04141c" stroke-width="1.8"/>
+  <path d="M 93 82.8 V 87.6" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.9"/>
+  <circle cx="96.4" cy="100" r="2.4" fill="#ff3a44" stroke="#3a0508" stroke-width="1.2"/>
+  <circle cx="95.8" cy="99.4" r="0.7" fill="#ffd2c4"/>
+
+  <!-- perna e bota de trás -->
+  <rect x="67" y="93" width="21" height="19" rx="6.5" fill="url(#rvdd-armor2)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="62.6" y="106.8" width="37" height="11.4" rx="5.4" fill="url(#rvdd-armor2)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="82.6" y="110.4" width="12.4" height="4.2" rx="1.8" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="1.8"/>
+  <path d="M 67 110.6 H 77.6" fill="none" stroke="#9fb0cc" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+
+  <!-- perna, joelheira e bota da frente -->
+  <rect x="44" y="91.6" width="19.4" height="20" rx="6.4" fill="url(#rvdd-armor)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="30" y="108.2" width="40" height="11.2" rx="5.2" fill="url(#rvdd-armor)" stroke="#05070d" stroke-width="3.4"/>
+  <path d="M 31.8 112.8 C 32 110.6 34.6 109.4 38 109.4 L 47.4 109.4 L 47.4 117.8 L 37 117.8 C 33.6 117.8 31.6 116 31.8 112.8 Z" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M 35 111.6 C 36.6 110.6 38.6 110.4 40.6 110.4" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 36 116.6 H 66.6" fill="none" stroke="#05070d" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+  <path d="M 52 110.8 H 60 M 52.6 113.6 H 59" fill="none" stroke="#9fb0cc" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 45 103 C 46.2 99.2 50.8 97.2 56 98 C 60.4 98.8 62.8 102.2 62 105.8 C 61 109.4 56.6 111.2 52 110.6 C 47.8 110 44.4 107 45 103 Z" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M 48.6 101.6 C 50.8 99.8 54 99.2 57 99.8" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- tronco blindado (perfil) -->
+  <path d="M 47 75 C 57 71.6 78 72.4 87 77.6 L 91 101.4 C 81 106.6 53 107 41.4 103 Z" fill="url(#rvdd-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 67 78.6 C 73 77.8 80 79 84.6 81.6 L 86.6 98.8 C 81.4 101.8 74 102.8 67.4 102.4 Z" fill="url(#rvdd-armor2)" stroke="#05070d" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 71.4 84.6 L 77 84.2 L 78 91 L 72.4 91.6 Z" fill="url(#rvdd-cyan)" stroke="#05141c" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 73 86.2 L 73.2 88.2" fill="none" stroke="#f4feff" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+  <!-- placa peitoral -->
+  <path d="M 45.6 81.6 C 51 79.4 59.4 79.6 65 82 L 64 97.4 C 58 100.6 49.6 100.6 44.4 97.6 Z" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M 48.4 83 C 52.4 81.8 56.6 81.8 60 82.6" fill="none" stroke="#eef3fb" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>
+  <path d="M 47.4 90.2 H 52.6 M 47.6 93 H 52.2" fill="none" stroke="#05070d" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+  <circle cx="59.4" cy="92.6" r="2.2" fill="#ff3a44" stroke="#3a0508" stroke-width="1.2"/>
+  <circle cx="58.7" cy="92" r="0.7" fill="#ffd2c4"/>
+
+  <!-- cinto, fivela e placa de quadril -->
+  <rect x="42" y="99.6" width="48" height="6.6" rx="3.2" fill="url(#rvdd-gund)" stroke="#05070d" stroke-width="3"/>
+  <rect x="50" y="99" width="11.6" height="8" rx="2.4" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="2.2"/>
+  <rect x="53.2" y="101.2" width="5.2" height="3.4" rx="1.2" fill="url(#rvdd-cyancore)" stroke="#04141c" stroke-width="1.2"/>
+  <path d="M 39.6 102.4 L 51.6 102.2 L 53.4 113.4 L 41.4 114.8 Z" fill="url(#rvdd-armor)" stroke="#05070d" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M 42.8 105.6 L 48.6 105.4" fill="none" stroke="#a9b8d2" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- braço, ombreira e arma -->
+  <path d="M 63 86.6 Q 56.4 89.4 52 98" fill="none" stroke="#05070d" stroke-width="13.6" stroke-linecap="round"/>
+  <path d="M 63 86.6 Q 56.4 89.4 52 98" fill="none" stroke="url(#rvdd-steel)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M 47.6 82.4 C 45.8 75.8 50.8 70.6 61 70 C 72.4 69.4 81 74.6 82 81.6 C 82.8 87.6 77.2 92.4 68 93 C 58.2 93.6 50.2 89.6 47.6 82.4 Z" fill="url(#rvdd-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 53 79.4 C 54.4 75.8 58.8 73.4 64 73.6" fill="none" stroke="#e8eef9" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 52 88.4 C 57 91.6 66 92 73 89.6" fill="none" stroke="#8ea1bf" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+  <path d="M 70.4 84.2 L 75.8 84.8 L 74.4 90.2 L 69.4 89.6 Z" fill="url(#rvdd-cyan)" stroke="#05070d" stroke-width="1.6" stroke-linejoin="round"/>
+  <g transform="translate(52 98) scale(-1 1) rotate(-6) translate(1.6 -6.8)"><circle cx="26.4" cy="0" r="12" fill="url(#rvdd-cyanglow)"/>
+      <rect x="-15.4" y="-7.2" width="9" height="11.4" rx="2.6" fill="url(#rvdd-gund)" stroke="#05070d" stroke-width="2.8"/>
+      <path d="M -13.6 -4.8 V 1.2" fill="none" stroke="#9fb0cc" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+      <path d="M -4 6 L 1.8 6 L -0.4 14 L -6.6 12.8 Z" fill="url(#rvdd-gund)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="M 1.8 6.4 Q 5.2 6.8 4.8 9.8" fill="none" stroke="#05070d" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="-7.8" y="-8.8" width="19.4" height="14.8" rx="3.6" fill="url(#rvdd-gun)" stroke="#05070d" stroke-width="3.2"/>
+      <rect x="-3.2" y="-11.2" width="11.4" height="3.4" rx="1.5" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="2.1"/>
+      <rect x="4.4" y="-13" width="3.2" height="3.4" rx="1.1" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="1.7"/>
+      <rect x="0.6" y="-6" width="8.2" height="5" rx="1.7" fill="url(#rvdd-cyan)" stroke="#05141c" stroke-width="1.6"/>
+      <path d="M 2.2 -4.7 H 7.2" fill="none" stroke="#f4feff" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+      <path d="M -5.4 -2.2 H -1.2" fill="none" stroke="#b7c5dc" stroke-width="1.4" stroke-linecap="round" opacity="0.5"/>
+      <circle cx="-4.8" cy="2.4" r="1.2" fill="#ff3a44"/>
+      <path d="M 12.6 4 L 21.4 4 L 20 7 L 11.6 7 Z" fill="url(#rvdd-gund)" stroke="#05070d" stroke-width="2.2" stroke-linejoin="round"/>
+      <rect x="11.4" y="-6.2" width="11.8" height="10.4" rx="2.4" fill="url(#rvdd-gun)" stroke="#05070d" stroke-width="3"/>
+      <path d="M 14.2 -2.8 H 19.8 M 14.2 0.4 H 19.2" fill="none" stroke="#05070d" stroke-width="1.9" stroke-linecap="round" opacity="0.85"/>
+      <rect x="22.2" y="-7" width="7.4" height="12.4" rx="3" fill="url(#rvdd-cyan)" stroke="#05070d" stroke-width="2.8"/>
+      <path d="M 24.2 -4.2 V 2.4" fill="none" stroke="#0a5f88" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+      <rect x="26.4" y="-3.4" width="3" height="5.6" rx="1.4" fill="#f4feff"/></g>
+  <circle cx="52" cy="98" r="6.8" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="3.2"/>
+  <path d="M 47.8 96.2 C 50.2 94.6 54.2 94.6 56.4 96.4" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.75"/>
+  <path d="M 49.8 101.2 Q 52.6 102.6 55.2 101" fill="none" stroke="#05070d" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- elmo de perfil: crista, viseira vermelha, pod lateral e queixada -->
+  <path d="M 55.4 23.6 C 60.6 14.6 73.4 11.6 83.6 18.6 L 89.6 27.6 C 81 22 68.4 21.6 59.4 25.6 Z" fill="url(#rvdd-steel)" stroke="#05070d" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M 62.6 19.2 C 69 15.8 76.4 16.2 81.8 19.4" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 32.6 51 C 31.4 33.4 44 20.4 63.4 20 C 82.8 19.6 94 32.6 94 49.4 C 94 65.4 83 77.2 62.6 77.6 C 46 78 35 69.6 32.6 51 Z" fill="url(#rvdd-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 37 39 C 42.4 29 52.6 23.8 64.6 23.2" fill="none" stroke="#c7d4ea" stroke-width="2.6" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 46.6 29.4 C 50.4 27 54.8 25.8 59 25.4" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 84 34 C 88.6 42 89.8 54 86.6 64" fill="none" stroke="#05070d" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+  <path d="M 60.6 25.4 C 57.6 37 57.2 51 60 63.4" fill="none" stroke="#05070d" stroke-width="2" stroke-linecap="round" opacity="0.35"/>
+  <path d="M 79.6 62.6 L 85 62 M 80.6 66 L 85.6 65.4 M 81.4 69.4 L 85.6 68.8" fill="none" stroke="#9fb0cc" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+  <!-- brilho vermelho da viseira -->
+  <ellipse cx="45" cy="54.4" rx="34" ry="22" fill="url(#rvdd-redglow)"/>
+  <ellipse cx="46.6" cy="54.4" rx="23" ry="13" fill="url(#rvdd-redglow)"/>
+  <!-- sobrancelha de aço -->
+  <path d="M 31.8 46.2 C 38 40 52.8 39 65.4 42.4 L 64.8 46.6 C 52.2 43.4 39.8 44.2 34 48.8 Z" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 37.4 43.4 C 43.4 41 51 40.8 57.6 42" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.6"/>
+  <!-- recesso escuro + viseira -->
+  <path d="M 34 47.8 C 41 43.6 55 43.8 64.6 46.6 L 64.2 61.8 C 55.6 64.6 43 64 36.6 58.8 Z" fill="#11060a" stroke="#05070d" stroke-width="3.4" stroke-linejoin="round"/>
+  <path d="M 36.4 49.8 C 42 46.6 53.4 46.6 61.8 48.9 L 61.6 59.6 C 54.4 62.2 44 61.6 38.8 57.6 Z" fill="url(#rvdd-visor)"/>
+  <path d="M 36.8 50.2 C 42.4 47.2 53 47.2 60.6 49.2 L 60.4 52 C 53 50.2 43 50.4 37.4 53 Z" fill="#4a0710" opacity="0.5"/>
+  <path d="M 39 52.2 C 42.6 50.6 47.4 50.8 51 52.6 L 50.2 58.2 C 46.6 59 42.6 58.2 40 56.6 Z" fill="url(#rvdd-hot)" stroke="#ffb29c" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M 53.4 53.2 L 56.2 56.4 L 53 58.4 Z" fill="#5e0a13" opacity="0.9"/>
+  <path d="M 55.6 51.4 C 57.6 51.6 59.8 52.4 61.2 53.6" fill="none" stroke="#ffb6a3" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 39.8 48.4 C 45 46.4 52.4 46.2 59.4 47.8" fill="none" stroke="#ffe2d8" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
+  <!-- queixada / respirador -->
+  <path d="M 35.4 61.6 C 42 65.6 53 66.2 61.4 63.8 L 62 72.6 C 54 76.4 43 75.6 36.4 70.4 Z" fill="url(#rvdd-armor2)" stroke="#05070d" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M 35 64.4 L 41.8 65.2 L 41 71.4 C 37.8 70 35.8 67.6 35 64.4 Z" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M 45.4 67 L 51.4 68 M 45.8 70.4 L 50.6 71.2 M 54.6 67.6 L 59 67.8" fill="none" stroke="#05070d" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+  <path d="M 39 63.4 C 45 66 52.6 66.6 58.6 65.4" fill="none" stroke="#9fb0cc" stroke-width="1.4" stroke-linecap="round" opacity="0.6"/>
+  <!-- pod lateral / comunicador -->
+  <circle cx="70.6" cy="55.4" r="8.6" fill="url(#rvdd-steeld)" stroke="#05070d" stroke-width="3.2"/>
+  <circle cx="70.6" cy="55.4" r="4.6" fill="#0a1220" stroke="#05070d" stroke-width="1.6"/>
+  <circle cx="70.6" cy="55.4" r="2" fill="#7df3ff"/>
+  <path d="M 65.6 51.4 C 67.4 49.6 70 48.8 72.4 49" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.7"/>
+</g>
+  </g>
+</svg>

@@ -15,7 +15,7 @@
   let loopOn = false;
   let nextTickAt = 0; // instante ideal do próximo tick (lógica + desenho)
   let cdUiAt = 0; // instante ideal da próxima atualização da UI de CD
-  let arenaFrozen = false; // só overlay de fim de rodada/partida (modal não pausa)
+  let arenaFrozen = false; // desenho congelado (overlay de fim de rodada/partida ou modal na frente)
   let frameBlocked = false;
   let arenaVisible = true, arenaVisibleAt = 0; // isOnScreen(canvas) com throttle
 
@@ -44,7 +44,7 @@
   // Overlay de fim de rodada/partida na frente da arena: congela o desenho e a
   // simulação visual até sair (o MapFx e o ambiente já fazem o mesmo).
   // v1.12: modal aberto durante a partida (ajuda, áudio etc.) NÃO entra aqui —
-  // o jogo continua rodando e desenhando atrás do modal; só o overlay bloqueia.
+  // o jogo continua rodando; só o overlay bloqueia.
   function arenaBlocked() {
     // flags em cache (uiCover); fallback síncrono se o observer ainda não foi
     // inicializado (ex.: chamadas fora do init).
@@ -52,11 +52,12 @@
     return !uiCover.overlayHidden;
   }
 
-  // Desenho da arena: com o overlay de fim de rodada desenha um último quadro
-  // e congela; retoma no primeiro tick após sair. Modal não interfere. O cap de
-  // 60 Hz é do loop (frame).
+  // Desenho da arena: com o overlay/modal na frente desenha um último quadro
+  // (quando aplicável) e congela; retoma no primeiro tick após sair. Modal
+  // (v1.13) suspende SÓ o desenho da arena — rede, simulação, input, timers,
+  // updateFx, MapFx e áudio seguem normais. O cap de 60 Hz é do loop (frame).
   function draw(now, dtMs) {
-    if (frameBlocked) {
+    if (frameBlocked || uiCover.modal) {
       if (!arenaFrozen) {
         arenaFrozen = true;
         drawArena(now, dtMs);
@@ -108,6 +109,9 @@
       // v1.9: ventania da Rajada de Vento — o ganho do loop segue o nível lido
       // do snapshot (0 quando inativa/fora da partida/aba oculta) e para no fade.
       Sound.setGust(gustAudioTarget(now));
+      // Nevasca no Laboratório: leito contínuo de vento/granizo (nevasca_loop.ogg)
+      // seguindo o estado do evento (0 fora da janela/da partida/aba oculta).
+      Sound.setBlizzard(blizzardAudioTarget(now));
       if (arenaVisible) {
         updateFx(dtMs / 1000);
         draw(now, dtMs);

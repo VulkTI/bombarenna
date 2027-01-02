@@ -170,6 +170,54 @@ function thiefSnapshots(ev, now) {
   return out;
 }
 
+// Cópia serializável do cronograma da nevasca (objeto simples; normal tem
+// um evento em `events[]`, difícil tem a lista aleatória inteira).
+function labPlanCopy(s) {
+  const copyEvent = (e) => ({
+    arriveAt: Number(e.arriveAt) || 0, startAt: Number(e.startAt) || 0, darkAt: Number(e.darkAt) || 0,
+    restoreAt: Number(e.restoreAt) || 0, endAt: Number(e.endAt) || 0,
+    doorMs: Number(e.doorMs) || 0, blackoutMs: Number(e.blackoutMs) || 0, restoreMs: Number(e.restoreMs) || 0,
+  });
+  const list = Array.isArray(s.events) && s.events.length ? s.events : [s];
+  const out = copyEvent(s);
+  out.hard = !!s.hard;
+  out.events = list.map(copyEvent);
+  return out;
+}
+
+// Nevasca no Laboratório (`lab-blizzard`): estado contínuo do evento no
+// instante `now` (null nos mapas sem o evento). `plan` repete o cronograma
+// para o cliente acompanhar as rampas entre snapshots com RULES.labStateAt;
+// `arriveIn`/`startsIn`/`darkIn`/`restoreIn`/`endIn` são contagens locais do
+// evento atual/próximo (0 depois de passar ou quando o evento acabou).
+function labSnapshot(ev, now) {
+  if (!ev || ev.kind !== 'lab-blizzard') return null;
+  const s = ev.plan;
+  if (!s || typeof s !== 'object' || !Number.isFinite(s.startAt)) return null;
+  const t = Math.max(0, now - ev.startedAt);
+  const st = RULES.labStateAt(s, t);
+  const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+  const done = st.phase === 'done';
+  const rem = (at) => (!done && t < at ? Math.max(0, Math.round(at - t)) : 0);
+  return {
+    phase: st.phase,
+    darkness: r3(st.darkness),
+    doorOpen: r3(st.doorOpen),
+    blizzard: r3(st.blizzard),
+    arriving: r3(st.arriving || 0),
+    visibilityTiles: RULES.LAB_VISIBILITY_TILES,
+    hard: !!s.hard,
+    eventIndex: st.eventIndex || 0,
+    eventCount: st.eventCount || 1,
+    arriveIn: rem(Number(st.arriveAt) || 0),
+    startsIn: rem(Number(st.startAt) || 0),
+    darkIn: rem(Number(st.darkAt) || 0),
+    restoreIn: rem(Number(st.restoreAt) || 0),
+    endIn: rem(Number(st.endAt) || 0),
+    plan: labPlanCopy(s),
+  };
+}
+
 function arenaEventInfo(room, now) {
   const ev = room.events;
   if (!ev) return null;
@@ -239,6 +287,9 @@ function arenaEventInfo(room, now) {
     // `thieves` traz o snapshot de todos os slots (uma borboleta por lane).
     thief: thiefSnapshot(ev, now),
     thieves: thiefSnapshots(ev, now),
+    // Nevasca no Laboratório (null quando o mapa não declara `lab-blizzard`):
+    // fase, escuridão/porta/nevasca (0..1), raio de visão em casas e contagens.
+    lab: labSnapshot(ev, now),
   };
 }
 
@@ -249,5 +300,6 @@ module.exports = {
   thiefSlotSnapshot,
   thiefSnapshot,
   thiefSnapshots,
+  labSnapshot,
   arenaEventInfo,
 };

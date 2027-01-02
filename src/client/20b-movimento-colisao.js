@@ -16,7 +16,7 @@
       for (let cx = c.l; cx <= c.r; cx++) {
         if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
         if (snap.map.charCodeAt(cy * COLS + cx) !== 48) return false; // '0' = casa livre
-        if (bombAtLocal(snap, cx, cy) &&
+        if (bombAtLocal(snap, cx, cy, true) &&
           !(ignore.has(cx + ',' + cy) && bombEscapeAllowed(fromX, fromY, x, y, cx, cy))) return false;
       }
     }
@@ -273,6 +273,33 @@
     const age = Math.max(0, dur - rem);
     const power = Math.max(0, Math.min(1, Number(g.power) || 0));
     return gustEnv(age, dur) * (0.55 + 0.45 * power);
+  }
+  // Nevasca no Laboratório (lab-blizzard): estado contínuo local no instante
+  // `now` (entre snapshots de 20 Hz), combinando o cronograma `event.lab.plan`
+  // com `event.elapsedMs` + tempo decorrido desde o último snapshot. Devolve
+  // null fora da partida ou em mapas sem o evento. Usado pelo MapFx, pelo
+  // overlay de escuridão e pelo áudio da nevasca.
+  function labLocalState(now) {
+    const snap = S.snap;
+    const ev = snap && snap.phase === 'playing' ? snap.event : null;
+    const lab = ev && ev.lab;
+    if (!lab || !lab.plan) return null;
+    const elapsed = Math.max(0, (Number(ev.elapsedMs) || 0) + Math.max(0, now - S.snapAt));
+    const st = RULES && typeof RULES.labStateAt === 'function'
+      ? RULES.labStateAt(lab.plan, elapsed)
+      : { phase: lab.phase || 'idle', darkness: lab.darkness || 0, doorOpen: lab.doorOpen == null ? 1 : lab.doorOpen, blizzard: lab.blizzard || 0 };
+    return { lab, plan: lab.plan, st, elapsed };
+  }
+  // Nível (0..1) do leito de nevasca (nevasca_loop.ogg) no instante `now`:
+  // 0 fora da partida/aba oculta, sobe em ~0,7 s no início, fica em 1 durante
+  // a escuridão total e desce junto com a volta da luz. Chamado todo quadro
+  // pelo loop principal → Sound.setBlizzard().
+  function blizzardAudioTarget(now) {
+    if (typeof document !== 'undefined' && document.hidden) return 0;
+    if (S.screen !== 'game') return 0;
+    const ls = labLocalState(now);
+    if (!ls) return 0;
+    return Math.max(0, Math.min(1, Number(ls.st.blizzard) || 0));
   }
   function applyLocalGust(snap, dtMs, now) {
     const L = S.local;

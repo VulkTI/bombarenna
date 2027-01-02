@@ -7,8 +7,8 @@ const { CHARS } = require('../../characters.js');
 const { dirDelta } = require('../../util.js');
 const { BOT_ARENA_AVOID_MS, botPrecisionOf } = require('../../bots/traits.js');
 const { botDeadline } = require('../../bots/ai.js');
-const { arenaCoreReach, arenaDangerMap, botNearestPowerupCell, botOpenNeighbors } = require('../../bots/danger.js');
-const { bombAt } = require('../../bombs.js');
+const { arenaCoreReach, arenaDangerMap, botBlindRadius, botNearestPowerupCell, botOpenNeighbors, botSeesCell } = require('../../bots/danger.js');
+const { solidBombAt } = require('../../bombs.js');
 const { botUseAbility } = require('../../bots/nuke.js');
 
 // ---- Maga: Salto Arcano ---------------------------------------------------
@@ -31,7 +31,7 @@ function botBlinkBest(room, p, now, danger, goal) {
     for (let i = 1; i <= cfg.range; i++) {
       const x = px + dx * i, y = py + dy * i;
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
-      if (room.map[y][x] === T_EMPTY && !bombAt(room, x, y)) { tx = x; ty = y; ti = i; }
+      if (room.map[y][x] === T_EMPTY && !solidBombAt(room, x, y)) { tx = x; ty = y; ti = i; }
     }
     if (tx == null) continue;
     const d = danger[ty][tx];
@@ -89,8 +89,11 @@ function onTrapped(room, p, now, danger, lv, flee) {
 function onRoam(room, p, now, nav, danger, lv) {
   if (now < (p.abilityReadyAt || 0)) return false;
   const ai = p.ai;
-  const navGoalPu = nav && room.powerups.some((u) => u.x === nav.goal.x && u.y === nav.goal.y);
-  if (room.powerups.length && (!nav || !navGoalPu)) {
+  // Na escuridão da nevasca (Laboratório) só enxerga power-ups dentro de 2 casas.
+  const blind = botBlindRadius(room, p, now);
+  const visiblePu = blind > 0 ? room.powerups.filter((u) => botSeesCell(p, u.x, u.y, blind)) : room.powerups;
+  const navGoalPu = nav && visiblePu.some((u) => u.x === nav.goal.x && u.y === nav.goal.y);
+  if (visiblePu.length && (!nav || !navGoalPu)) {
     const target = botNearestPowerupCell(room, p, danger, now);
     if (target && Math.random() < 0.35 + 0.5 * botPrecisionOf(lv)) {
       const bb = botBlinkBest(room, p, now, danger, target);

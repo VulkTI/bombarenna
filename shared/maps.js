@@ -2,15 +2,24 @@
  * BOMBARENA — registro de mapas (fonte única para servidor e cliente).
  *
  * Cada mapa é um TEMA VISUAL: o tabuleiro 15×13 e as regras de colisão não
- * mudam. O registro guarda id, textos, assets, as paletas de arena, lobby e
- * HUD da partida, os eventos especiais (`events`, lista ordenada; `event` é o
- * primeiro/primário, mantido por compatibilidade) e os efeitos de ambiente
- * (`fx`). Novos mapas entram aqui + em public/assets/maps/<id>/.
+ * mudam. Um mapa só é aceito no registro se cumprir o CONTRATO DE MAPA
+ * (validado por validateMap/validateMaps e, em disco, por
+ * src/server/map-contract.js + scripts/check-maps.js):
+ *  - Mapa: id (minúsculas/hífen, igual à chave), name, tagline e description;
+ *  - Tema: paletas completas arena (com wall e brick), lobby e match, e o
+ *    espelho public/assets/maps/<id>/theme.json com os mesmos dados;
+ *  - Thumb/arte: assets thumb, lobbyBg, matchUltrawide e matchPortrait em
+ *    public/assets/maps/<id>/ (o thumb é obrigatório e aparece no seletor);
+ *  - Evento(s) únicos: `events` com pelo menos um evento de EVENT_KINDS, sem
+ *    repetição no mapa nem em outro mapa (`event` repete o primeiro/primário);
+ *  - Trilha sonora: `music: { key, file }` com arquivo OGG em public/ e a
+ *    chave correspondente em SOUND_FILES/SOUND_GAIN do cliente.
+ * Mapas fora do contrato ficam de fora de MAPS e seus erros aparecem em
+ * MAP_ERRORS; novos mapas entram em RAW_MAPS + em public/assets/maps/<id>/.
  *
  * Cada evento tem `kind` (contrato consumido por src/server/arena-events.js).
  * Um mapa pode declarar mais de um evento e todos rodam juntos na mesma
- * partida, de forma independente; mapas sem evento especial deixam `event`
- * null e `events` vazio:
+ * partida, de forma independente:
  *  - 'voltaic-gem' → Raio da Arena Voltaica (Arena Voltaica);
  *  - 'meadow-gust' → Rajada de Vento (Campos Gramados, primário/legado);
  *  - 'borboleta-ladra' → Borboleta Ladra de Bombas (Campos Gramados),
@@ -65,14 +74,37 @@
     accent: '#ffd166', accentText: '#231a05', text: '#f8f6ea', muted: '#c3d9b6',
   };
 
+  // Paleta de Laboratório Abandonado: laboratório futurista dentro de uma
+  // geleira — piso de aço gélido, paredes de aço escuro com ciano e âmbar,
+  // tijolos de gelo fosco.
+  const LAB_ARENA = {
+    floor: '#0d2233', floorAlt: '#12324a', floorShine: '#7fe6ff', floorShade: '#06131f',
+    grid: 'rgba(140, 230, 255, 0.10)', border: '#4b6b82', borderBright: '#bfe6ff',
+    borderGlow: 'rgba(100, 210, 255, 0.38)', shadow: 'rgba(2, 8, 14, 0.62)',
+    wall: { top: '#3d556b', mid: '#263a4e', bottom: '#122030', outline: '#050b12', highlight: '#a8d8ee', detail: '#ffb23e', stud: '#d7e8f5' },
+    brick: { top: '#a9def2', topAlt: '#7ec8e4', bottom: '#3a7fa3', mortar: '#1a4a66', highlight: '#e6fbff', shade: '#245c7c', outline: '#0a2233' },
+  };
+  const LAB_LOBBY = {
+    bg: '#050d16', bg2: '#0c2233', surface: 'rgba(10, 26, 40, 0.84)', surfaceStrong: '#0b1c2c', surface2: '#122c40',
+    border: 'rgba(170, 226, 250, 0.16)', borderStrong: 'rgba(120, 224, 255, 0.48)', text: '#f1f8fc', textMuted: '#9fb9c9',
+    accent: '#6fe0ff', accentStrong: '#37c4f0', accentText: '#04202c', accentSoft: 'rgba(111, 224, 255, 0.16)',
+    secondary: '#ffb23e', secondarySoft: 'rgba(255, 178, 62, 0.20)', success: '#5fe3a6', danger: '#ff6f7d', info: '#7fd8ff',
+    glowA: 'rgba(64, 190, 230, 0.36)', glowB: 'rgba(255, 170, 70, 0.26)', scrim: 'rgba(3, 10, 18, 0.78)',
+  };
+  const LAB_MATCH = {
+    hudSurface: 'rgba(6, 16, 26, 0.82)', hudBorder: 'rgba(170, 226, 250, 0.22)',
+    accent: '#6fe0ff', accentText: '#04202c', text: '#f2f8fc', muted: '#a9c1d1',
+  };
+
   // -------------------------------------------------------------------------
   // Evento especial: contrato de dados (o comportamento fica no servidor)
   // -------------------------------------------------------------------------
-  const EVENT_KINDS = Object.freeze(['voltaic-gem', 'meadow-gust', 'borboleta-ladra']);
+  const EVENT_KINDS = Object.freeze(['voltaic-gem', 'meadow-gust', 'borboleta-ladra', 'lab-blizzard']);
   const EVENT_DEFAULT_NAMES = Object.freeze({
     'voltaic-gem': 'Raio da Arena Voltaica',
     'meadow-gust': 'Rajada de Vento',
     'borboleta-ladra': 'Borboleta Ladra',
+    'lab-blizzard': 'Nevasca no Laboratório',
   });
   const EVENT_TEXT_FIELDS = ['name'];
 
@@ -103,6 +135,138 @@
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // Contrato de mapa: pacote obrigatório para um mapa ser aceito como válido
+  // -------------------------------------------------------------------------
+  const MAP_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const MUSIC_FILE_RE = /^assets\/audio\/[A-Za-z0-9][A-Za-z0-9._-]*\.ogg$/;
+  const REQUIRED_ASSETS = Object.freeze(['thumb', 'lobbyBg', 'matchUltrawide', 'matchPortrait']);
+  const MAP_CONTRACT = Object.freeze({
+    assets: REQUIRED_ASSETS,
+    musicFile: MUSIC_FILE_RE,
+    theme: Object.freeze({
+      arena: Object.freeze({
+        keys: Object.freeze(Object.keys(DEFAULT_ARENA).filter((k) => k !== 'wall' && k !== 'brick')),
+        wall: Object.freeze(Object.keys(DEFAULT_ARENA.wall)),
+        brick: Object.freeze(Object.keys(DEFAULT_ARENA.brick)),
+      }),
+      lobby: Object.freeze(Object.keys(DEFAULT_LOBBY)),
+      match: Object.freeze(Object.keys(DEFAULT_MATCH)),
+    }),
+  });
+
+  function isFilledText(v) {
+    return typeof v === 'string' && v.trim().length > 0;
+  }
+
+  /**
+   * Valida um mapa contra o contrato (Mapa, Tema, Thumb/arte, Evento(s)
+   * únicos e Trilha sonora). Não checa arquivos em disco — isso fica para
+   * src/server/map-contract.js / scripts/check-maps.js.
+   * @returns {{ok:boolean, errors:string[]}}
+   */
+  function validateMap(def, expectedId) {
+    const errors = [];
+    if (!def || typeof def !== 'object' || Array.isArray(def)) return { ok: false, errors: ['mapa deve ser um objeto'] };
+    if (!isFilledText(def.id)) errors.push('id obrigatório ausente');
+    else {
+      if (!MAP_ID_RE.test(def.id)) errors.push(`id inválido "${def.id}" (use minúsculas, números e hífen)`);
+      if (expectedId !== undefined && def.id !== expectedId) errors.push(`id "${def.id}" difere da chave "${expectedId}"`);
+    }
+    for (const field of ['name', 'tagline', 'description']) {
+      if (!isFilledText(def[field])) errors.push(`${field} obrigatório ausente`);
+    }
+    const assets = def.assets;
+    if (!assets || typeof assets !== 'object' || Array.isArray(assets)) errors.push('tema/arte: assets obrigatório ausente');
+    else {
+      for (const key of REQUIRED_ASSETS) {
+        const rel = assets[key];
+        if (!isFilledText(rel)) errors.push(`thumb/arte obrigatória ausente: assets.${key}`);
+        else if (rel.startsWith('/') || rel.startsWith('\\') || rel.includes('..') || rel.includes('\\')) errors.push(`assets.${key} com caminho inválido`);
+      }
+    }
+    if (!def.arena || typeof def.arena !== 'object' || Array.isArray(def.arena)) errors.push('tema obrigatório ausente: arena');
+    else {
+      for (const key of MAP_CONTRACT.theme.arena.keys) {
+        if (!isFilledText(def.arena[key])) errors.push(`tema da arena incompleto: arena.${key}`);
+      }
+      for (const group of ['wall', 'brick']) {
+        const sub = def.arena[group];
+        if (!sub || typeof sub !== 'object' || Array.isArray(sub)) { errors.push(`tema da arena incompleto: arena.${group}`); continue; }
+        for (const key of MAP_CONTRACT.theme.arena[group]) {
+          if (!isFilledText(sub[key])) errors.push(`tema da arena incompleto: arena.${group}.${key}`);
+        }
+      }
+    }
+    if (!def.lobby || typeof def.lobby !== 'object' || Array.isArray(def.lobby)) errors.push('tema obrigatório ausente: lobby');
+    else {
+      for (const key of MAP_CONTRACT.theme.lobby) if (!isFilledText(def.lobby[key])) errors.push(`tema do lobby incompleto: lobby.${key}`);
+    }
+    if (!def.match || typeof def.match !== 'object' || Array.isArray(def.match)) errors.push('tema obrigatório ausente: match');
+    else {
+      for (const key of MAP_CONTRACT.theme.match) if (!isFilledText(def.match[key])) errors.push(`tema da partida incompleto: match.${key}`);
+    }
+    if (!Array.isArray(def.events) || def.events.length === 0) {
+      errors.push('evento obrigatório: events deve declarar ao menos um evento');
+    } else {
+      const seen = new Set();
+      for (const ev of def.events) {
+        if (!ev || typeof ev !== 'object' || Array.isArray(ev)) { errors.push('evento inválido em events'); continue; }
+        if (!EVENT_KINDS.includes(ev.kind)) { errors.push(`evento desconhecido: ${String(ev.kind)}`); continue; }
+        if (seen.has(ev.kind)) { errors.push(`evento repetido no mapa: ${ev.kind}`); continue; }
+        seen.add(ev.kind);
+        if (!isFilledText(ev.name)) errors.push(`evento ${ev.kind} sem name`);
+      }
+      const first = normalizeEvent(def.events[0]);
+      if (!def.event || typeof def.event !== 'object' || Array.isArray(def.event)) {
+        errors.push('evento primário ausente: event deve repetir events[0]');
+      } else {
+        const primary = normalizeEvent(def.event);
+        if (!primary) errors.push(`evento primário inválido: ${String(def.event.kind)}`);
+        else if (first && (primary.kind !== first.kind || primary.name !== first.name)) errors.push('event deve ser igual a events[0]');
+      }
+    }
+    if (!def.music || typeof def.music !== 'object' || Array.isArray(def.music)) {
+      errors.push('trilha sonora obrigatória: music ausente');
+    } else {
+      if (!isFilledText(def.music.key)) errors.push('trilha sonora sem music.key');
+      if (!isFilledText(def.music.file)) errors.push('trilha sonora sem music.file');
+      else if (!MUSIC_FILE_RE.test(def.music.file)) errors.push('trilha sonora: music.file deve ser assets/audio/<nome>.ogg');
+    }
+    return { ok: errors.length === 0, errors };
+  }
+
+  /**
+   * Valida o registro inteiro: cada mapa contra validateMap e os eventos como
+   * únicos entre mapas (um kind pertence a um só mapa).
+   * @returns {{ok:boolean, errors:string[], maps:Object<string,{ok:boolean, errors:string[]}>}}
+   */
+  function validateMaps(rawMaps) {
+    if (!rawMaps || typeof rawMaps !== 'object' || Array.isArray(rawMaps)) return { ok: false, errors: ['registro de mapas inválido'], maps: {} };
+    const ids = Object.keys(rawMaps);
+    if (!ids.length) return { ok: false, errors: ['nenhum mapa registrado'], maps: {} };
+    const errors = [];
+    const maps = {};
+    const owners = {};
+    for (const id of ids) {
+      const def = rawMaps[id];
+      const mapErrors = validateMap(def, id).errors.slice();
+      if (def && Array.isArray(def.events)) {
+        for (const ev of def.events) {
+          if (!ev || typeof ev !== 'object' || !EVENT_KINDS.includes(ev.kind)) continue;
+          if (owners[ev.kind] && owners[ev.kind] !== id) {
+            mapErrors.push(`evento ${ev.kind} repetido: já pertence ao mapa ${owners[ev.kind]} (cada evento é único de um mapa)`);
+          } else if (!owners[ev.kind]) {
+            owners[ev.kind] = id;
+          }
+        }
+      }
+      maps[id] = { ok: mapErrors.length === 0, errors: mapErrors };
+      for (const e of mapErrors) errors.push(`${id}: ${e}`);
+    }
+    return { ok: errors.length === 0, errors, maps };
+  }
+
   // Eventos especiais por mapa (lista ordenada; o 1º também fica em `event` /
   // `eventFor` por compatibilidade). Campos Gramados declara os DOIS eventos:
   // Rajada de Vento (`meadow-gust`) e Borboleta Ladra (`borboleta-ladra`),
@@ -112,8 +276,11 @@
     { kind: 'meadow-gust', name: 'Rajada de Vento' },
     { kind: 'borboleta-ladra', name: 'Borboleta Ladra' },
   ]);
+  const LAB_EVENTS = normalizeEvents([
+    { kind: 'lab-blizzard', name: 'Nevasca no Laboratório' },
+  ]);
 
-  const MAPS = {
+  const RAW_MAPS = {
     'arena-voltaica': {
       id: 'arena-voltaica',
       name: 'Arena Voltaica',
@@ -125,6 +292,9 @@
         matchUltrawide: 'match-ultrawide.jpg',
         matchPortrait: 'match-portrait.jpg',
       },
+      // Trilha própria da Arena Voltaica ("Tempestade Âmbar"); a chave
+      // corresponde a SOUND_FILES/SOUND_GAIN em src/client/06a-som-config.js.
+      music: { key: 'musicVoltaic', file: 'assets/audio/bombarena_arena_voltaica.ogg' },
       arena: DEFAULT_ARENA,
       lobby: DEFAULT_LOBBY,
       match: DEFAULT_MATCH,
@@ -151,39 +321,39 @@
         // [nome, centro x/y na arte (px), largura, altura, origem x/y no atlas].
         debris: {
           wide: [
-            ['d1', 553.5, 95.0, 27, 30, 158, 193],
-            ['d2', 570.5, 133.0, 85, 32, 343, 149],
-            ['d3', 602.5, 229.5, 47, 43, 423, 0],
-            ['d4', 474.5, 301.5, 43, 33, 298, 149],
-            ['d5', 512.0, 381.0, 36, 30, 120, 193],
-            ['d6', 314.0, 390.5, 64, 147, 0, 0],
-            ['d7', 269.5, 419.5, 33, 29, 248, 193],
-            ['d8', 227.5, 333.5, 31, 29, 283, 193],
-            ['d9', 215.0, 584.5, 24, 25, 470, 193],
-            ['d10', 457.5, 533.5, 33, 35, 92, 149],
-            ['w1', 1516.5, 71.0, 27, 22, 0, 226],
-            ['w2', 1611.5, 79.0, 25, 26, 412, 193],
-            ['w3', 1649.5, 91.5, 29, 25, 439, 193],
-            ['w4', 1585.5, 116.5, 77, 31, 0, 193],
-            ['w5', 1569.5, 240.5, 31, 27, 348, 193],
-            ['w6', 1815.5, 282.5, 53, 127, 146, 0],
-            ['w7', 1583.5, 378.5, 49, 33, 200, 149],
-            ['w8', 1590.5, 311.5, 59, 29, 187, 193],
-            ['w9', 1552.0, 504.0, 30, 28, 316, 193],
-            ['w10', 1539.0, 623.5, 78, 133, 66, 0],
-            ['w11', 1754.0, 532.0, 60, 124, 201, 0],
-            ['w12', 1815.5, 617.0, 29, 26, 381, 193],
+            ['d6', 420.0, 166.0, 75, 136, 1, 1],
+            ['d2', 288.0, 104.0, 53, 67, 115, 139],
+            ['d1', 336.0, 62.0, 46, 41, 170, 201],
+            ['d4', 244.0, 214.0, 28, 31, 388, 40],
+            ['d3', 520.0, 100.0, 40, 53, 302, 1],
+            ['d5', 524.0, 238.0, 41, 37, 357, 149],
+            ['d7', 258.0, 566.0, 44, 37, 386, 1],
+            ['d8', 258.0, 446.0, 26, 28, 386, 188],
+            ['d9', 406.0, 594.0, 36, 38, 350, 54],
+            ['d10', 510.0, 328.0, 32, 28, 418, 40],
+            ['w11', 1548.0, 142.0, 79, 119, 221, 1],
+            ['w6', 1640.0, 104.0, 72, 136, 78, 1],
+            ['w10', 1742.0, 128.0, 67, 133, 152, 1],
+            ['w2', 1858.0, 96.0, 42, 55, 269, 183],
+            ['w1', 1906.0, 186.0, 46, 39, 115, 208],
+            ['w4', 1576.0, 306.0, 47, 61, 220, 136],
+            ['w7', 1580.0, 428.0, 42, 55, 313, 183],
+            ['w8', 1582.0, 548.0, 46, 51, 302, 56],
+            ['w9', 1568.0, 636.0, 34, 32, 318, 149],
+            ['w5', 1768.0, 306.0, 43, 38, 318, 109],
+            ['w12', 1808.0, 92.0, 26, 35, 478, 1],
+            ['w3', 1832.0, 164.0, 27, 30, 357, 188],
           ],
           portrait: [
-            ['p1', 242.5, 339.5, 57, 51, 263, 0],
-            ['p2', 317.5, 315.0, 75, 32, 430, 149],
-            ['p3', 718.5, 228.5, 39, 31, 79, 193],
-            ['p4', 774.5, 305.0, 71, 34, 127, 149],
-            ['p5', 837.5, 326.0, 47, 44, 374, 0],
-            ['p6', 48.0, 516.0, 50, 50, 322, 0],
-            ['p7', 1039.5, 562.0, 47, 42, 0, 149],
-            ['p8', 38.5, 1265.0, 41, 36, 49, 149],
-            ['p9', 1046.5, 1308.5, 45, 33, 251, 149],
+            ['p4', 196.0, 112.0, 56, 101, 1, 139],
+            ['p1', 332.0, 208.0, 47, 59, 269, 122],
+            ['p2', 128.0, 176.0, 40, 51, 344, 1],
+            ['p6', 724.0, 148.0, 42, 48, 220, 199],
+            ['p3', 896.0, 206.0, 44, 37, 432, 1],
+            ['p5', 850.0, 292.0, 30, 32, 478, 38],
+            ['p7', 250.0, 372.0, 40, 35, 363, 94],
+            ['p8', 128.0, 1345.0, 54, 95, 59, 139],
+            ['p9', 946.0, 1330.0, 48, 63, 170, 136],
           ],
         },
         // Sprites de FX (relativos à pasta do mapa; docs/mapas/animacoes-e-fx.md).
@@ -210,6 +380,9 @@
         matchUltrawide: 'match-ultrawide.jpg',
         matchPortrait: 'match-portrait.jpg',
       },
+      // Trilha própria de Campos Gramados ("Brisa entre Flores"); a chave
+      // corresponde a SOUND_FILES/SOUND_GAIN em src/client/06a-som-config.js.
+      music: { key: 'musicMeadow', file: 'assets/audio/bombarena_campos_gramados.ogg' },
       arena: MEADOW_ARENA,
       lobby: MEADOW_LOBBY,
       match: MEADOW_MATCH,
@@ -331,8 +504,93 @@
         },
       },
     },
+    'laboratorio-abandonado': {
+      id: 'laboratorio-abandonado',
+      name: 'Laboratório Abandonado',
+      tagline: 'Onde o frio guarda segredos que a luz não alcança.',
+      description: 'Um laboratório abandonado em um vale congelado sob forte nevasca. A luz vermelha da antena e o brilho que escapa da entrada indicam que nem tudo foi desligado.',
+      assets: {
+        thumb: 'thumb.jpg',
+        lobbyBg: 'lobby-bg.jpg',
+        matchUltrawide: 'match-ultrawide.jpg',
+        matchPortrait: 'match-portrait.jpg',
+      },
+      // Trilha própria ("Ecos da Geleira"); a chave corresponde a
+      // SOUND_FILES/SOUND_GAIN em src/client/06a-som-config.js.
+      music: { key: 'musicLab', file: 'assets/audio/bombarena_laboratorio_abandonado.ogg' },
+      arena: LAB_ARENA,
+      lobby: LAB_LOBBY,
+      match: LAB_MATCH,
+      // Evento único: Nevasca no Laboratório (`lab-blizzard`) — a porta leste
+      // fecha, a energia cai e a visibilidade de cada jogador cai para 2 casas
+      // ao redor de si; depois a luz e a porta voltam. Comportamento no
+      // servidor (src/server/arena-events.js) e no cliente (MapFx + overlay).
+      event: LAB_EVENTS[0],
+      events: LAB_EVENTS,
+      fx: {
+        ambient: 'lab',
+        // Geometria do laboratório desenhado pelo MapFx (canvas #mapFx,
+        // ancorado no retângulo REAL de #arena — o salão tem exatamente o
+        // tamanho do tabuleiro 15×13, sem sobra). Unidades = px lógicos do
+        // tabuleiro (720×624; 1 casa = 48). A arte de fundo (match-*.jpg) é
+        // só o exterior da geleira ao redor; salas, corredor, porta leste e
+        // feixes são vetoriais para acompanhar qualquer viewport.
+        //  - wide: ala leste à direita do salão (criogenia em cima, corredor
+        //    no meio, robótica embaixo) e porta na parede leste do corredor.
+        //  - portrait: criogenia acima do salão, corredor e robótica abaixo;
+        //    porta na parede leste do corredor, com poça de luz à direita.
+        // `rect` das salas = [x, y, w, h] em unidades relativas ao canto
+        // superior esquerdo do tabuleiro; `door.x/y` = centro; `pts` dos
+        // feixes e `pool` (centro/raios) nas mesmas unidades.
+        lab: {
+          board: [720, 624],
+          frame: 12,
+          wide: {
+            art: [2048, 864],
+            door: { x: 954, y: 312, w: 12, h: 84 },
+            shafts: [
+              { pts: [[950, 270], [950, 354], [742, 380], [742, 244]], alpha: 0.50 },
+              { pts: [[716, 262], [716, 362], [110, 520], [110, 104]], alpha: 0.34 },
+              { pts: [[716, 284], [716, 340], [330, 436], [330, 188]], alpha: 0.22 },
+            ],
+            rooms: [
+              { id: 'cryo', rect: [740, 0, 214, 228], color: [100, 228, 255], alpha: 0.20, flicker: 0.05 },
+              { id: 'corridor', rect: [740, 236, 214, 152], color: [255, 214, 150], alpha: 0.16, flicker: 0.04 },
+              { id: 'robot', rect: [740, 396, 214, 228], color: [255, 176, 72], alpha: 0.18, flicker: 0.08 },
+            ],
+            pool: { x: 1048, y: 312, rx: 96, ry: 82 },
+          },
+          portrait: {
+            art: [1080, 1920],
+            door: { x: 600, y: 688, w: 11, h: 68 },
+            shafts: [
+              { pts: [[596, 660], [596, 716], [20, 724], [20, 652]], alpha: 0.46 },
+              { pts: [[340, 632], [250, 632], [48, 300], [390, 96]], alpha: 0.30 },
+            ],
+            rooms: [
+              { id: 'cryo', rect: [0, -188, 720, 168], color: [100, 228, 255], alpha: 0.20, flicker: 0.05 },
+              { id: 'corridor', rect: [0, 644, 600, 88], color: [255, 214, 150], alpha: 0.16, flicker: 0.04 },
+              { id: 'robot', rect: [0, 740, 300, 220], color: [255, 176, 72], alpha: 0.18, flicker: 0.08 },
+            ],
+            pool: { x: 684, y: 688, rx: 92, ry: 72 },
+          },
+        },
+      },
+    },
   };
-  const DEFAULT_MAP_ID = 'arena-voltaica';
+  // Registro efetivo: só mapas que cumprem o contrato entram em MAPS; os
+  // rejeitados ficam listados em MAP_ERRORS (o servidor não sobe com erros).
+  const REGISTRY_CONTRACT = validateMaps(RAW_MAPS);
+  const MAPS = {};
+  const MAP_ERRORS = {};
+  for (const id of Object.keys(RAW_MAPS)) {
+    const res = REGISTRY_CONTRACT.maps[id];
+    if (res && res.ok) MAPS[id] = RAW_MAPS[id];
+    else MAP_ERRORS[id] = (res && res.errors) || ['mapa inválido'];
+  }
+  const DEFAULT_MAP_ID = Object.prototype.hasOwnProperty.call(MAPS, 'arena-voltaica')
+    ? 'arena-voltaica'
+    : (Object.keys(MAPS)[0] || 'arena-voltaica');
   const MAP_ASSET_BASE = '/assets/maps/';
 
   function cleanMapId(v) {
@@ -394,8 +652,9 @@
   }
 
   return {
-    MAPS, DEFAULT_MAP_ID, MAP_ASSET_BASE,
+    MAPS, DEFAULT_MAP_ID, MAP_ASSET_BASE, MAP_ERRORS, MAP_CONTRACT,
     EVENT_KINDS, normalizeEvent, normalizeEvents,
+    validateMap, validateMaps,
     cleanMapId, isMapId, getMap, listMaps, eventFor, eventsFor, assetUrl, fxAssetUrl, mergeTheme,
   };
 });

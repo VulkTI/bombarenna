@@ -1,0 +1,342 @@
+{
+  "id": "laboratorio-abandonado",
+  "name": "Laboratório Abandonado",
+  "tagline": "Onde o frio guarda segredos que a luz não alcança.",
+  "description": "Um laboratório abandonado em um vale congelado sob forte nevasca. A luz vermelha da antena e o brilho que escapa da entrada indicam que nem tudo foi desligado.",
+  "_nota": "Referência/documentação do tema. Em runtime a fonte única é shared/maps.js. As artes (match-ultrawide.jpg 2048×864 e match-portrait.jpg 1080×1920 = exterior da geleira; lobby-bg.jpg 1920×1080 = fachada; thumb.jpg 640×360) são geradas por scripts/gen-laboratorio-abandonado-art.py; o laboratório (salão 15×13, ala leste, porta e luzes) é desenhado pelo MapFx ancorado no retângulo real da arena. A trilha é assets/audio/bombarena_laboratorio_abandonado.ogg.",
+  "assets": {
+    "thumb": "thumb.jpg",
+    "lobbyBg": "lobby-bg.jpg",
+    "matchUltrawide": "match-ultrawide.jpg",
+    "matchPortrait": "match-portrait.jpg"
+  },
+  "music": {
+    "key": "musicLab",
+    "file": "assets/audio/bombarena_laboratorio_abandonado.ogg"
+  },
+  "arena": {
+    "floor": "#0d2233",
+    "floorAlt": "#12324a",
+    "floorShine": "#7fe6ff",
+    "floorShade": "#06131f",
+    "grid": "rgba(140, 230, 255, 0.10)",
+    "border": "#4b6b82",
+    "borderBright": "#bfe6ff",
+    "borderGlow": "rgba(100, 210, 255, 0.38)",
+    "shadow": "rgba(2, 8, 14, 0.62)",
+    "wall": {
+      "top": "#3d556b",
+      "mid": "#263a4e",
+      "bottom": "#122030",
+      "outline": "#050b12",
+      "highlight": "#a8d8ee",
+      "detail": "#ffb23e",
+      "stud": "#d7e8f5"
+    },
+    "brick": {
+      "top": "#a9def2",
+      "topAlt": "#7ec8e4",
+      "bottom": "#3a7fa3",
+      "mortar": "#1a4a66",
+      "highlight": "#e6fbff",
+      "shade": "#245c7c",
+      "outline": "#0a2233"
+    }
+  },
+  "lobby": {
+    "bg": "#050d16",
+    "bg2": "#0c2233",
+    "surface": "rgba(10, 26, 40, 0.84)",
+    "surfaceStrong": "#0b1c2c",
+    "surface2": "#122c40",
+    "border": "rgba(170, 226, 250, 0.16)",
+    "borderStrong": "rgba(120, 224, 255, 0.48)",
+    "text": "#f1f8fc",
+    "textMuted": "#9fb9c9",
+    "accent": "#6fe0ff",
+    "accentStrong": "#37c4f0",
+    "accentText": "#04202c",
+    "accentSoft": "rgba(111, 224, 255, 0.16)",
+    "secondary": "#ffb23e",
+    "secondarySoft": "rgba(255, 178, 62, 0.20)",
+    "success": "#5fe3a6",
+    "danger": "#ff6f7d",
+    "info": "#7fd8ff",
+    "glowA": "rgba(64, 190, 230, 0.36)",
+    "glowB": "rgba(255, 170, 70, 0.26)",
+    "scrim": "rgba(3, 10, 18, 0.78)"
+  },
+  "match": {
+    "hudSurface": "rgba(6, 16, 26, 0.82)",
+    "hudBorder": "rgba(170, 226, 250, 0.22)",
+    "accent": "#6fe0ff",
+    "accentText": "#04202c",
+    "text": "#f2f8fc",
+    "muted": "#a9c1d1"
+  },
+  "event": {
+    "kind": "lab-blizzard",
+    "name": "Nevasca no Laboratório"
+  },
+  "events": [
+    {
+      "kind": "lab-blizzard",
+      "name": "Nevasca no Laboratório"
+    }
+  ],
+  "fx": {
+    "ambient": "lab",
+    "lab": {
+      "board": [
+        720,
+        624
+      ],
+      "frame": 12,
+      "wide": {
+        "art": [
+          2048,
+          864
+        ],
+        "door": {
+          "x": 954,
+          "y": 312,
+          "w": 12,
+          "h": 84
+        },
+        "shafts": [
+          {
+            "pts": [
+              [
+                950,
+                270
+              ],
+              [
+                950,
+                354
+              ],
+              [
+                742,
+                380
+              ],
+              [
+                742,
+                244
+              ]
+            ],
+            "alpha": 0.5
+          },
+          {
+            "pts": [
+              [
+                716,
+                262
+              ],
+              [
+                716,
+                362
+              ],
+              [
+                110,
+                520
+              ],
+              [
+                110,
+                104
+              ]
+            ],
+            "alpha": 0.34
+          },
+          {
+            "pts": [
+              [
+                716,
+                284
+              ],
+              [
+                716,
+                340
+              ],
+              [
+                330,
+                436
+              ],
+              [
+                330,
+                188
+              ]
+            ],
+            "alpha": 0.22
+          }
+        ],
+        "rooms": [
+          {
+            "id": "cryo",
+            "rect": [
+              740,
+              0,
+              214,
+              228
+            ],
+            "color": [
+              100,
+              228,
+              255
+            ],
+            "alpha": 0.2,
+            "flicker": 0.05
+          },
+          {
+            "id": "corridor",
+            "rect": [
+              740,
+              236,
+              214,
+              152
+            ],
+            "color": [
+              255,
+              214,
+              150
+            ],
+            "alpha": 0.16,
+            "flicker": 0.04
+          },
+          {
+            "id": "robot",
+            "rect": [
+              740,
+              396,
+              214,
+              228
+            ],
+            "color": [
+              255,
+              176,
+              72
+            ],
+            "alpha": 0.18,
+            "flicker": 0.08
+          }
+        ],
+        "pool": {
+          "x": 1048,
+          "y": 312,
+          "rx": 96,
+          "ry": 82
+        }
+      },
+      "portrait": {
+        "art": [
+          1080,
+          1920
+        ],
+        "door": {
+          "x": 600,
+          "y": 688,
+          "w": 11,
+          "h": 68
+        },
+        "shafts": [
+          {
+            "pts": [
+              [
+                596,
+                660
+              ],
+              [
+                596,
+                716
+              ],
+              [
+                20,
+                724
+              ],
+              [
+                20,
+                652
+              ]
+            ],
+            "alpha": 0.46
+          },
+          {
+            "pts": [
+              [
+                340,
+                632
+              ],
+              [
+                250,
+                632
+              ],
+              [
+                48,
+                300
+              ],
+              [
+                390,
+                96
+              ]
+            ],
+            "alpha": 0.3
+          }
+        ],
+        "rooms": [
+          {
+            "id": "cryo",
+            "rect": [
+              0,
+              -188,
+              720,
+              168
+            ],
+            "color": [
+              100,
+              228,
+              255
+            ],
+            "alpha": 0.2,
+            "flicker": 0.05
+          },
+          {
+            "id": "corridor",
+            "rect": [
+              0,
+              644,
+              600,
+              88
+            ],
+            "color": [
+              255,
+              214,
+              150
+            ],
+            "alpha": 0.16,
+            "flicker": 0.04
+          },
+          {
+            "id": "robot",
+            "rect": [
+              0,
+              740,
+              300,
+              220
+            ],
+            "color": [
+              255,
+              176,
+              72
+            ],
+            "alpha": 0.18,
+            "flicker": 0.08
+          }
+        ],
+        "pool": {
+          "x": 684,
+          "y": 688,
+          "rx": 92,
+          "ry": 72
+        }
+      }
+    }
+  }
+}

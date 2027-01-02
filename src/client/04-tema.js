@@ -28,7 +28,9 @@
 
   function activeMapId() {
     const raw = S.room && S.room.settings && S.room.settings.mapId;
-    return cleanMapId(raw || DEFAULT_MAP_ID);
+    // Sala sem mapa definido: '' (não cai no mapa padrão, para não mostrar
+    // tema/arte de mapa antes de o anfitrião escolher um).
+    return raw ? cleanMapId(raw) : '';
   }
   function writeThemeVars(theme, images, fxMapId) {
     const L = theme.lobby || {};
@@ -51,6 +53,9 @@
     for (const k of Object.keys(vars)) {
       if (vars[k] != null && vars[k] !== '') root.style.setProperty(k, vars[k]);
     }
+    // Sem arte de mapa (menu ou sala ainda sem mapa): o lobby mantém o
+    // plano de fundo do menu inicial (classe lida pelo CSS).
+    document.body.classList.toggle('no-map-theme', !(img && img.lobby));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta && L.bg) meta.setAttribute('content', L.bg);
     arenaPalette = theme.arena || arenaPalette;
@@ -69,7 +74,13 @@
     }
   }
   function applyMapTheme(mapId, force) {
-    const id = cleanMapId(mapId || activeMapId());
+    const raw = mapId === undefined || mapId === null || mapId === '' ? activeMapId() : mapId;
+    const id = raw ? cleanMapId(raw) : '';
+    if (!id) {
+      // Sem mapa definido na sala: paleta base, sem arte de fundo de mapa.
+      applyBaseTheme(force);
+      return;
+    }
     const map = mapInfo(id);
     const theme = themeFor(map);
     writeThemeVars(theme, {

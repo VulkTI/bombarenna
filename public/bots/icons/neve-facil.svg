@@ -1,63 +1,100 @@
-<svg width="64" height="64" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ícone do Boneco de Neve — bot Fácil">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Ícone do Boneco de Neve — bot Fácil">
   <defs>
-    <radialGradient id="inf-bg" cx="34%" cy="24%" r="86%">
-      <stop offset="0" stop-color="#8df7dc"/>
-      <stop offset="0.48" stop-color="#22b6ad"/>
-      <stop offset="1" stop-color="#0a4a63"/>
-    </radialGradient>
-    <radialGradient id="inf-snow" cx="38%" cy="30%" r="78%">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="0.6" stop-color="#eef9ff"/>
-      <stop offset="1" stop-color="#b9d9f1"/>
-    </radialGradient>
-    <linearGradient id="inf-hat" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#3a4358"/>
-      <stop offset="0.5" stop-color="#1b2231"/>
-      <stop offset="1" stop-color="#090c15"/>
-    </linearGradient>
-    <linearGradient id="inf-scarf" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9bfbe6"/>
-      <stop offset="1" stop-color="#17a394"/>
-    </linearGradient>
-    <clipPath id="inf-clip"><circle cx="32" cy="32" r="30"/></clipPath>
+    <radialGradient id="inf-bg" cx="34%" cy="24%" r="86%"><stop offset="0" stop-color="#8df7dc"/><stop offset="0.48" stop-color="#22b6ad"/><stop offset="1" stop-color="#0a4a63"/></radialGradient>
+        <radialGradient id="inf-glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/><stop offset="0.65" stop-color="#ffffff" stop-opacity="0.1"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+        <radialGradient id="inf-snow" cx="34%" cy="28%" r="80%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#f8fdff"/><stop offset="0.8" stop-color="#e3f5ff"/><stop offset="1" stop-color="#bde2fb"/></radialGradient>
+        <linearGradient id="inf-hat" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#526289"/><stop offset="0.35" stop-color="#2a3552"/><stop offset="0.72" stop-color="#121a2e"/><stop offset="1" stop-color="#0a0f1c"/></linearGradient>
+        <linearGradient id="inf-brim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#46587f"/><stop offset="0.5" stop-color="#1a2338"/><stop offset="1" stop-color="#080c16"/></linearGradient>
+        <linearGradient id="inf-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffa2a2"/><stop offset="0.5" stop-color="#f24a5c"/><stop offset="1" stop-color="#c23046"/></linearGradient>
+        <linearGradient id="inf-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6b8"/><stop offset="0.45" stop-color="#ffd24d"/><stop offset="1" stop-color="#e59418"/></linearGradient>
+        <linearGradient id="inf-scarf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff958c"/><stop offset="0.45" stop-color="#f04c5b"/><stop offset="1" stop-color="#bf2f46"/></linearGradient>
+        <linearGradient id="inf-carrot" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd580"/><stop offset="0.5" stop-color="#ffa53c"/><stop offset="1" stop-color="#ef7a1c"/></linearGradient>
+        
+        <clipPath id="inf-clip"><circle cx="32" cy="32" r="30"/></clipPath>
   </defs>
-  <circle cx="32" cy="32" r="30" fill="url(#inf-bg)"/>
   <g clip-path="url(#inf-clip)">
+    <!-- fundo decorativo -->
+    <circle cx="32" cy="32" r="30" fill="url(#inf-bg)"/>
+    <circle cx="30" cy="27" r="25" fill="url(#inf-glow)"/>
+    <path d="M3 20 L30 2 L38 2 L8 27 Z" fill="#ffffff" opacity="0.14"/>
+    <path d="M24 62 L62 32 L62 40 L32 64 Z" fill="#ffffff" opacity="0.1"/>
     <!-- braços de graveto -->
-    <g fill="none" stroke="#6e4525" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M19 47 L9 51 M12 49.5 L9 46 M12.5 49.2 L10.5 54"/>
-      <path d="M45 47 L55 43 M52 44.5 L55 41 M51.5 44.5 L54 49"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 52.6 L8.6 51.2" stroke="#321b0b" stroke-width="4"/>
+      <path d="M13 51.8 L10 56.4" stroke="#321b0b" stroke-width="4"/>
+      <path d="M45 51.4 L53.8 45.4" stroke="#321b0b" stroke-width="4"/>
+      <path d="M49.6 48 L52.2 41.8" stroke="#321b0b" stroke-width="4"/>
+      <path d="M19 52.6 L8.6 51.2" stroke="#956339" stroke-width="2.3"/>
+      <path d="M13 51.8 L10 56.4" stroke="#956339" stroke-width="2.3"/>
+      <path d="M45 51.4 L53.8 45.4" stroke="#956339" stroke-width="2.3"/>
+      <path d="M49.6 48 L52.2 41.8" stroke="#956339" stroke-width="2.3"/>
+      <path d="M19 52.6 L8.6 51.2" stroke="#d09a62" stroke-width="0.7" opacity="0.7" transform="translate(-0.3 -0.5)"/>
+      <path d="M13 51.8 L10 56.4" stroke="#d09a62" stroke-width="0.7" opacity="0.7" transform="translate(-0.3 -0.5)"/>
+      <path d="M45 51.4 L53.8 45.4" stroke="#d09a62" stroke-width="0.7" opacity="0.7" transform="translate(-0.3 -0.5)"/>
+      <path d="M49.6 48 L52.2 41.8" stroke="#d09a62" stroke-width="0.7" opacity="0.7" transform="translate(-0.3 -0.5)"/>
     </g>
     <!-- corpo -->
-    <circle cx="32" cy="52" r="15" fill="url(#inf-snow)" stroke="#3f6d9f" stroke-width="2.6"/>
-    <circle cx="32" cy="48.5" r="1.8" fill="#2a3448"/>
-    <circle cx="32" cy="55.5" r="1.8" fill="#2a3448"/>
-    <!-- cachecol -->
-    <path d="M19 37.5 Q32 45.5 45 37.5 L46 43 Q32 51 18 43 Z" fill="url(#inf-scarf)" stroke="#0d6f66" stroke-width="1.2"/>
-    <path d="M42.5 43.5 L49.5 46.5 L48 54.5 L42 50.5 Z" fill="#17a394" stroke="#0d6f66" stroke-width="1.2" stroke-linejoin="round"/>
+    <circle cx="32" cy="58" r="15.5" fill="url(#inf-snow)" stroke="#27548a" stroke-width="2.9"/>
+    <path d="M20.4 55.4 Q20.6 50.6 24.4 47.6" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" opacity="0.9"/>
+    <path d="M43.2 62.4 Q41.6 65.4 38.4 66.8" fill="none" stroke="#c6ebff" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>
+    <!-- cachecol: cauda e franjas -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M48.6 59.2 L49.8 61.8" stroke="#6d1627" stroke-width="2.5"/>
+      <path d="M47.1 60.2 L48.3 62.8" stroke="#6d1627" stroke-width="2.5"/>
+      <path d="M45.6 61.1 L46.8 63.7" stroke="#6d1627" stroke-width="2.5"/>
+      <path d="M48.7 59.400000000000006 L49.699999999999996 61.599999999999994" stroke="#ffe9cd" stroke-width="1.2"/>
+      <path d="M47.2 60.400000000000006 L48.199999999999996 62.599999999999994" stroke="#ffe9cd" stroke-width="1.2"/>
+      <path d="M45.7 61.300000000000004 L46.699999999999996 63.5" stroke="#ffe9cd" stroke-width="1.2"/>
+    </g>
+    <clipPath id="inf-tailclip"><path d="M39.2 50.2 C42.4 49.4 45.4 50.2 46.9 52.3 C48.1 54.4 48.2 56.9 50.2 58.8 L45.1 62 C43.7 59.4 41.8 56.1 38.9 52.9 Z"/></clipPath>
+    <path d="M39.2 50.2 C42.4 49.4 45.4 50.2 46.9 52.3 C48.1 54.4 48.2 56.9 50.2 58.8 L45.1 62 C43.7 59.4 41.8 56.1 38.9 52.9 Z" fill="url(#inf-scarf)" stroke="#6d1627" stroke-width="1.7" stroke-linejoin="round"/>
+    <g clip-path="url(#inf-tailclip)">
+      <path d="M48.4 56.8 L43.6 59.6" fill="none" stroke="#ffe9cd" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M49.4 58.4 L44.6 61.2" fill="none" stroke="#ffe9cd" stroke-width="1.2" stroke-linecap="round" opacity="0.85"/>
+    </g>
     <!-- cabeça -->
-    <circle cx="32" cy="27" r="14.5" fill="url(#inf-snow)" stroke="#3f6d9f" stroke-width="2.6"/>
-    <!-- olhos -->
-    <circle cx="26.5" cy="27.5" r="2.1" fill="#1b2231"/>
-    <circle cx="37.5" cy="27.5" r="2.1" fill="#1b2231"/>
-    <circle cx="25.9" cy="26.9" r="0.7" fill="#ffffff"/>
-    <circle cx="36.9" cy="26.9" r="0.7" fill="#ffffff"/>
-    <!-- cenoura -->
-    <path d="M32 29.8 L32 34.8 L41 33 Z" fill="#ff8a2a" stroke="#b4560f" stroke-width="1.1" stroke-linejoin="round"/>
-    <!-- sorriso -->
-    <path d="M27.2 35.6 Q32 39.2 36.8 35.6" fill="none" stroke="#2a3448" stroke-width="1.6" stroke-linecap="round"/>
+    <clipPath id="inf-headclip"><circle cx="32" cy="29.4" r="13.8"/></clipPath>
+    <circle cx="32" cy="29.4" r="15.2" fill="url(#inf-snow)" stroke="#27548a" stroke-width="2.9"/>
+    <g clip-path="url(#inf-headclip)"><ellipse cx="32" cy="22.4" rx="17" ry="3.1" fill="#2a5c98" opacity="0.32"/></g>
+    <!-- gola do cachecol -->
+    <path d="M18.6 36.6 C22.6 40.9 41.4 40.9 45.4 36.6 L46 42.2 C41.8 47 22.2 47 18 42.2 Z" fill="url(#inf-scarf)" stroke="#6d1627" stroke-width="1.7" stroke-linejoin="round"/>
+    <g fill="none" stroke="#a5283c" stroke-width="1" stroke-linecap="round" opacity="0.5">
+      <path d="M23.6 39.4 Q24.2 41.8 23.4 43.6"/><path d="M27.8 40.8 Q28.2 43 27.8 44.8"/><path d="M32 41.2 Q32 43.4 32 45.2"/><path d="M36.2 40.8 Q35.8 43 36.2 44.8"/><path d="M40.4 39.4 Q39.8 41.8 40.6 43.6"/>
+    </g>
+    <path d="M22 39.4 C26.8 42.4 37.2 42.4 42 39.4" fill="none" stroke="#ffd4d2" stroke-width="1.25" stroke-linecap="round" opacity="0.6"/>
+    <path d="M21.6 44 C26.4 46.8 37.6 46.8 42.4 44" fill="none" stroke="#7d1425" stroke-width="1.25" stroke-linecap="round" opacity="0.45"/>
+    <!-- botões -->
+    <path d="M30.45 51.85 Q30.25 50.55 31.3 49.8 Q32.6 49.2 33.95 49.8 Q34.75 50.5 34.5 51.9 Q34.3 53.3 33 53.8 Q31.6 53.95 30.8 53.15 Q30.35 52.6 30.45 51.85 Z" fill="#1d2a42" stroke="#1d2a42" stroke-width="0.9" stroke-linejoin="round"/>
+    <circle cx="31.7" cy="50.8" r="0.58" fill="#ffffff" opacity="0.8"/>
+    <path d="M29.89 57.07 Q29.68 55.67 30.81 54.86 Q32.22 54.21 33.67 54.86 Q34.54 55.61 34.27 57.12 Q34.05 58.64 32.65 59.18 Q31.14 59.34 30.27 58.47 Q29.79 57.88 29.89 57.07 Z" fill="#1d2a42" stroke="#1d2a42" stroke-width="0.97" stroke-linejoin="round"/>
+    <circle cx="31.3" cy="56" r="0.63" fill="#ffffff" opacity="0.8"/>
+    <path d="M29.57 61.66 Q29.36 60.31 30.46 59.53 Q31.81 58.9 33.21 59.53 Q34.04 60.26 33.78 61.71 Q33.58 63.17 32.22 63.69 Q30.77 63.84 29.94 63.01 Q29.47 62.44 29.57 61.66 Z" fill="#1d2a42" stroke="#1d2a42" stroke-width="0.94" stroke-linejoin="round"/>
+    <circle cx="30.9" cy="60.6" r="0.6" fill="#ffffff" opacity="0.8"/>
     <!-- cartola -->
-    <ellipse cx="32" cy="14.2" rx="15.5" ry="3.3" fill="#1b2231" stroke="#090c15" stroke-width="1"/>
-    <rect x="22" y="2.5" width="20" height="12" rx="3" fill="url(#inf-hat)" stroke="#090c15" stroke-width="1"/>
-    <rect x="22" y="10.2" width="20" height="4.2" fill="#4ee0c8"/>
-    <rect x="29.6" y="10.1" width="4.8" height="4.4" rx="0.8" fill="none" stroke="#ffd84a" stroke-width="1.2"/>
-  </g>
-  <!-- flocos e brilhos -->
-  <g fill="#e8fff9">
-    <path d="M13 12 l1.1 3 3 1.1 -3 1.1 -1.1 3 -1.1 -3 -3 -1.1 3 -1.1 Z"/>
-    <path d="M52 45 l1 2.8 2.8 1 -2.8 1 -1 2.8 -1 -2.8 -2.8 -1 2.8 -1 Z" opacity="0.9"/>
-    <circle cx="51" cy="14" r="1.1" opacity="0.85"/>
-    <circle cx="47.5" cy="18.5" r="0.8" opacity="0.75"/>
+    <g transform="rotate(-8 32 17)">
+    <ellipse cx="32" cy="15.8" rx="16.2" ry="3.7" fill="url(#inf-brim)" stroke="#04060c" stroke-width="2.2"/>
+    <path d="M17.8 15 Q20.4 13 25.8 12.2" fill="none" stroke="#7e98c4" stroke-width="1.3" stroke-linecap="round" opacity="0.75"/>
+    <path d="M23.8 15.8 L23 7.6 Q22.8 4.8 26.2 4.4 Q32 3.4 37.8 4.4 Q41.2 4.8 41 7.6 L40.2 15.8 Q32 18.2 23.8 15.8 Z" fill="url(#inf-hat)" stroke="#04060c" stroke-width="2.2" stroke-linejoin="round"/>
+    <ellipse cx="29.8" cy="6.4" rx="4.4" ry="1.1" transform="rotate(-4 29.8 6.4)" fill="#cfe2ff" opacity="0.26"/>
+    <path d="M25.6 8.2 Q25 11.6 25.4 14.2" fill="none" stroke="#a9c6ee" stroke-width="1.4" stroke-linecap="round" opacity="0.55"/>
+    <path d="M23.4 12.2 Q32 14.4 40.6 12.2 L40.4 15.3 Q32 17.6 23.6 15.3 Z" fill="url(#inf-band)" stroke="#6b1424" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M25.2 13.4 Q32 15.2 38.8 13.4" fill="none" stroke="#ffd0d0" stroke-width="0.9" stroke-linecap="round" opacity="0.55"/>
+    <rect x="28.6" y="12.1" width="6.8" height="5.3" rx="1.4" fill="url(#inf-gold)" stroke="#6b3d00" stroke-width="1.3"/>
+    <rect x="30.2" y="13.4" width="3.6" height="2.7" rx="0.6" fill="#6d1220"/>
+    <rect x="31.55" y="13.5" width="0.9" height="2.5" rx="0.35" fill="#ffe08a"/>
+    <path d="M29.6 12.9 Q30.2 12.5 30.8 12.5" fill="none" stroke="#ffffff" stroke-width="0.7" stroke-linecap="round" opacity="0.85"/>
+    </g>
+    <!-- rosto -->
+    <path d="M24.6 29.6 Q26.9 26.4 29.2 29.6" fill="none" stroke="#1d2a42" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M34.8 29.6 Q37.1 26.4 39.4 29.6" fill="none" stroke="#1d2a42" stroke-width="2.1" stroke-linecap="round"/>
+    <ellipse cx="23.8" cy="32.6" rx="2.2" ry="1.4" fill="#ff7fa8" opacity="0.55"/>
+    <ellipse cx="40.2" cy="32.6" rx="2.2" ry="1.4" fill="#ff7fa8" opacity="0.55"/>
+    <path d="M31.8 29.6 Q30.9 31.8 31.8 34 Q37.6 34.8 44.9 33.5 Q45.8 33.1 44.8 32.6 Q40.2 31.2 35.4 30.2 Q33.5 29.7 31.8 29.6 Z" fill="url(#inf-carrot)" stroke="#8a4210" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M33.4 30.9 Q37 31.8 40.8 32.8" fill="none" stroke="#ffe9bd" stroke-width="1.1" stroke-linecap="round" opacity="0.85"/>
+    <path d="M35.8 31.8 Q36.4 32.7 36 33.8" fill="none" stroke="#b5520a" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+    <path d="M27.2 33.6 Q32 38.4 36.8 33.6 Q32 35.2 27.2 33.6 Z" fill="#1a2338" stroke="#1a2338" stroke-width="1" stroke-linejoin="round"/>
+    <ellipse cx="32" cy="36.1" rx="1.7" ry="0.9" fill="#ff8a9c"/>
+    <path d="M18.4 31.4 Q18.8 27.6 21.4 25.6" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" opacity="0.85"/>
   </g>
   <circle cx="32" cy="32" r="29" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.6"/>
 </svg>

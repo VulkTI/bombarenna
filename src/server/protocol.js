@@ -1,6 +1,6 @@
 'use strict';
 
-const { MAX_PLAYERS, MAX_SPECTATORS, allowedMapId } = require('./config.js');
+const { MAX_PLAYERS, MAX_SPECTATORS, roomMapId } = require('./config.js');
 const { cleanChar } = require('./characters.js');
 const { rooms, seq } = require('./state.js');
 const { cleanName, cleanPid, cleanVisibility, makeCode, newPid, send } = require('./util.js');
@@ -327,6 +327,10 @@ function handleMessage(ws, msg, now) {
 
     case 'start': {
       if (room.hostId !== p.id || room.phase !== 'lobby') return;
+      if (!MAP_REGISTRY.isMapId(room.settings.mapId)) {
+        send(ws, { t: 'error', code: 'NO_MAP', msg: 'Escolha um mapa nas configurações da sala antes de iniciar a partida.' });
+        return;
+      }
       if (room.players.size < 2) {
         send(ws, { t: 'error', msg: 'Chame pelo menos mais um jogador (ou adicione um bot) para começar.' });
         return;
@@ -477,7 +481,7 @@ function handleMessage(ws, msg, now) {
       // próxima partida); durante a partida ficam travados no que começou.
       if (room.phase === 'lobby') {
         // No Render real o mapa bloqueado nunca entra (nem por pedido manual).
-        if (raw.mapId !== undefined) next.mapId = allowedMapId(raw.mapId);
+        if (raw.mapId !== undefined) next.mapId = roomMapId(raw.mapId);
         if (raw.timeLimitSec !== undefined) next.timeLimitSec = RULES.cleanTimeLimitSec(raw.timeLimitSec);
         if (raw.difficulty !== undefined) next.difficulty = RULES.cleanDifficulty(raw.difficulty);
       }
@@ -544,6 +548,11 @@ function handleMessage(ws, msg, now) {
     }
 
     case 'rename': {
+      // v1.9.3: nome (e foto de perfil) só podem ser trocados fora da partida.
+      if (room.phase !== 'lobby') {
+        send(ws, { t: 'error', code: 'RENAME_LOCKED', msg: 'Não dá para trocar nome ou foto durante a partida.' });
+        return;
+      }
       const name = cleanName(msg.name);
       if (name === p.name) return;
       p.name = name;

@@ -97,16 +97,18 @@ const CANARIO_SOURCE = `    // Personagem NOVO de teste E2E (test/e2e-new-charac
       id: 'canario', name: 'Canário', icon: '🐤',
       params: { cooldownMs: 4500, range: 2, minFuseMs: 1000, flightSpeed: 0.25 },
       art: 'chars/canario.svg',
-      canvasArt: 'chars/canario.svg',
+      backgrounds: {
+        selecao: 'chars/bg/canario-selecao.svg',
+        lobby: 'chars/bg/canario-lobby.svg',
+        jogador: 'chars/bg/canario-jogador.svg',
+      },
       dirArts: {
         up: 'chars/canario-cima.svg',
-        down: 'chars/canario.svg',
+        down: 'chars/canario-baixo.svg',
         left: 'chars/canario-esquerda.svg',
         right: 'chars/canario-direita.svg',
       },
-      reuse: { dirs: null, bomb: null },
       bomb: {
-        kind: 'custom',
         art: 'bombs/canario-bomba.svg',
         blastSheet: 'assets/fx/canario-blast-sheet.svg',
         frames: 8, frameSize: 128,
@@ -145,10 +147,14 @@ module.exports = {
 `;
 
 const ASSETS = [
-  ['chars/canario.svg', 128, 128, '#f6c343', 'Canário (frente)'],
+  ['chars/canario.svg', 128, 128, '#f6c343', 'Canário'],
   ['chars/canario-cima.svg', 128, 128, '#ffd966', 'Canário (cima)'],
+  ['chars/canario-baixo.svg', 128, 128, '#f7c948', 'Canário (baixo)'],
   ['chars/canario-esquerda.svg', 128, 128, '#f2b134', 'Canário (esquerda)'],
   ['chars/canario-direita.svg', 128, 128, '#e9a61f', 'Canário (direita)'],
+  ['chars/bg/canario-selecao.svg', 320, 400, '#3a2f1a', 'Fundo do card de seleção do Canário'],
+  ['chars/bg/canario-lobby.svg', 480, 208, '#3a2f1a', 'Fundo do card do lobby do Canário'],
+  ['chars/bg/canario-jogador.svg', 640, 100, '#3a2f1a', 'Fundo do card do jogador do Canário'],
   ['bombs/canario-bomba.svg', 128, 128, '#7cb342', 'Bomba do Canário'],
   ['assets/fx/canario-blast-sheet.svg', 1024, 128, '#ffb300', 'Explosão do Canário (8 quadros)'],
   ['bots/icons/canario-facil.svg', 64, 64, '#ffe082', 'Canário bot fácil'],
@@ -159,7 +165,7 @@ const ASSETS = [
   ['bots/arena/canario-dificil.svg', 128, 128, '#ffa000', 'Canário arena difícil'],
 ];
 function svgDoc(w, h, fill, label) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">\n`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">\n`
     + `  <title>${label}</title>\n`
     + `  <rect x="4" y="4" width="${w - 8}" height="${h - 8}" rx="14" fill="${fill}"/>\n`
     + '</svg>\n';
@@ -173,25 +179,41 @@ let n = 0;
 const assert = (c, m) => { if (!c) { console.error('FALHOU: ' + m); process.exit(1); } n++; console.log('  ok  ' + m); };
 const build = require('./scripts/build-client.js');
 const gen = build.generateCharacterTablesSource();
-const t = new Function(gen + '\\n; return { CHARS, CHAR_ORDER, BOT_CHAR_IDS, BOT_LEVELS, CHAR_DIR_ARTS, CHAR_BOMB_FX, charInfo, isThrowChar, charBombFx, botArtUrl, botIconUrl };')();
+const t = new Function(gen + '\\n; return { CHARS, CHAR_ORDER, BOT_CHAR_IDS, BOT_LEVELS, CHAR_DIR_ARTS, CHAR_BOMB_FX, charInfo, charBgUrl, isThrowChar, charBombFx, botArtUrl, botIconUrl };')();
 const c = t.CHARS.canario;
 assert(c && c.id === 'canario' && c.name === 'Canário' && c.ability === 'lancar' && c.abilityKind === 'throw' &&
   c.range === 2 && c.cooldownMs === 4500 && c.minFuseMs === 1000 && c.flightSpeed === 0.25,
   'tabela gerada CHARS.canario (ability lancar, abilityKind throw, range 2, cooldown 4500, minFuse 1000, flightSpeed 0.25)');
+assert(c.backgrounds && c.backgrounds.selecao === 'chars/bg/canario-selecao.svg' &&
+  c.backgrounds.lobby === 'chars/bg/canario-lobby.svg' && c.backgrounds.jogador === 'chars/bg/canario-jogador.svg' &&
+  t.charBgUrl('canario', 'jogador') === 'chars/bg/canario-jogador.svg',
+  'CHARS.canario.backgrounds + charBgUrl gerados do manifesto (3 fundos próprios)');
+assert(t.CHAR_ORDER.every((id) => {
+  const b = t.CHARS[id].backgrounds;
+  return b && b.selecao === 'chars/bg/' + id + '-selecao.svg' && b.lobby === 'chars/bg/' + id + '-lobby.svg' &&
+    b.jogador === 'chars/bg/' + id + '-jogador.svg' && t.charBgUrl(id, 'lobby') === b.lobby;
+}), 'TODOS os personagens têm os 3 fundos próprios gerados (selecao/lobby/jogador)');
 assert(t.CHAR_ORDER.join(',') === 'robo,neve,maga,lancador,canario' && t.BOT_CHAR_IDS.join(',') === t.CHAR_ORDER.join(','),
   'CHAR_ORDER e BOT_CHAR_IDS gerados do manifesto com os 5 personagens');
 assert(t.isThrowChar('canario') && t.isThrowChar('lancador') && !t.isThrowChar('robo') && !t.isThrowChar('neve') && !t.isThrowChar('maga'),
   'isThrowChar reconhece o novo personagem pela mecânica (abilityKind), não por id fixo');
 const dirs = t.CHAR_DIR_ARTS.canario;
-assert(dirs && dirs[1] === 'chars/canario-cima.svg' && dirs[2] === 'chars/canario.svg' &&
+assert(dirs && dirs[1] === 'chars/canario-cima.svg' && dirs[2] === 'chars/canario-baixo.svg' &&
   dirs[3] === 'chars/canario-esquerda.svg' && dirs[4] === 'chars/canario-direita.svg',
   'CHAR_DIR_ARTS.canario gerado com as 4 direções próprias (1=cima,2=baixo,3=esquerda,4=direita)');
-assert(!t.CHAR_DIR_ARTS.robo, 'personagem de sprite único (Robô) fica fora de CHAR_DIR_ARTS');
+assert(t.CHAR_ORDER.every((id) => {
+  const d = t.CHAR_DIR_ARTS[id];
+  return d && d[1] === 'chars/' + id + '-cima.svg' && d[2] === 'chars/' + id + '-baixo.svg' &&
+    d[3] === 'chars/' + id + '-esquerda.svg' && d[4] === 'chars/' + id + '-direita.svg';
+}), 'TODOS os personagens (inclusive Robô, Neve, Maga e Lançador) têm as 4 direções próprias em CHAR_DIR_ARTS');
 const fx = t.CHAR_BOMB_FX.canario;
 assert(fx && fx.art === 'bombs/canario-bomba.svg' && fx.blastSheet === 'assets/fx/canario-blast-sheet.svg' &&
   fx.frames === 8 && fx.frameSize === 128 && fx.radius === 42 && fx.center.join(',') === '64,68' && fx.fuseTip.join(',') === '96,16',
   'CHAR_BOMB_FX.canario gerado do manifesto (bomba + spritesheet + geometria)');
-assert(!t.CHAR_BOMB_FX.robo, 'bomba padrão fica fora de CHAR_BOMB_FX');
+assert(t.CHAR_ORDER.every((id) => {
+  const b = t.CHAR_BOMB_FX[id];
+  return b && b.art === 'bombs/' + id + '-bomba.svg' && b.blastSheet === 'assets/fx/' + id + '-blast-sheet.svg';
+}), 'TODOS os personagens têm bomba e spritesheet de explosão próprios em CHAR_BOMB_FX (sem bomba padrão)');
 for (const lv of ['easy', 'medium', 'hard']) {
   const lvName = lv === 'easy' ? 'facil' : lv === 'medium' ? 'medio' : 'dificil';
   assert(t.BOT_LEVELS[lv].arts.canario === 'bots/arena/canario-' + lvName + '.svg' &&
@@ -416,7 +438,7 @@ async function main() {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       fs.writeFileSync(abs, svgDoc(w, h, fill, label), 'utf8');
     }
-    assert(true, 'manifesto, handler de habilidade e 12 assets próprios criados na cópia');
+    assert(true, 'manifesto, handler de habilidade e 16 assets próprios criados na cópia');
 
     console.log('\n[2] Build do cliente e validação do contrato de personagens');
     const built = runNode(proj, ['scripts/build-client.js']);
@@ -460,7 +482,7 @@ async function main() {
     const gameRes = await httpGet(port, '/game.js');
     assert(gameRes.status === 200 && gameRes.body.includes('canario: {') && gameRes.body.includes("abilityKind: 'throw'"),
       'GET /game.js serve o bundle gerado com as tabelas do canário');
-    for (const rel of ['chars/canario.svg', 'chars/canario-cima.svg', 'bombs/canario-bomba.svg', 'assets/fx/canario-blast-sheet.svg', 'bots/icons/canario-medio.svg', 'bots/arena/canario-dificil.svg']) {
+    for (const rel of ['chars/canario.svg', 'chars/canario-cima.svg', 'chars/bg/canario-selecao.svg', 'chars/bg/canario-lobby.svg', 'chars/bg/canario-jogador.svg', 'bombs/canario-bomba.svg', 'assets/fx/canario-blast-sheet.svg', 'bots/icons/canario-medio.svg', 'bots/arena/canario-dificil.svg']) {
       const res = await httpGet(port, '/' + rel);
       assert(res.status === 200 && /image\/svg\+xml/.test(res.headers['content-type'] || '') && /<svg[\s>]/i.test(res.body), 'GET /' + rel + ' servido como SVG');
     }
@@ -483,6 +505,13 @@ async function main() {
     assert(noSprite.code !== 0 && /canario-cima\.svg/.test(noSprite.out) && /asset ausente/.test(noSprite.out),
       'sem o sprite direcional canario-cima.svg o check-characters falha (peça própria obrigatória)');
     fs.writeFileSync(spritePath, spriteSrc, 'utf8');
+    const bgPath = path.join(proj, 'public', 'chars', 'bg', 'canario-lobby.svg');
+    const bgSrc = fs.readFileSync(bgPath, 'utf8');
+    fs.unlinkSync(bgPath);
+    const noBg = runNodeMaybeFail(proj, ['scripts/check-characters.js']);
+    assert(noBg.code !== 0 && /canario-lobby\.svg/.test(noBg.out) && /asset ausente/.test(noBg.out),
+      'sem o fundo canario-lobby.svg o check-characters falha (fundo de personagem obrigatório)');
+    fs.writeFileSync(bgPath, bgSrc, 'utf8');
     const restored = runNode(proj, ['scripts/check-characters.js']);
     assert(/OK — 5 personagens validados/.test(restored), 'restauradas as peças, check-characters volta a passar');
 

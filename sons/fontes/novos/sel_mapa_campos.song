@@ -1,0 +1,32 @@
+# BombArena - Selecao do mapa CAMPOS GRAMADOS (UI): notas + passarinho
+# Tema "Brisa entre Flores" (Do maior, pastoral-arcade): G4 -> C5 acolhedoras
+# (marimba + harpa) e um gorjeio distante E6-G6-A6 bem discreto.
+# bpm 200 -> 1 beat = 0.3 s; 2 beats = 0.60 s. A brisa/folhas e a masterizacao
+# final (fades, pico -6 dBFS, OGG) sao feitas por gerar_sel_mapa_campos.py.
+title: BombArena - Selecao de mapa: Campos Gramados (notas)
+bpm: 200
+sample_rate: 44100
+time_signature: 4/4
+key: C major
+fade_in: 0
+fade_out: 0
+normalize: true
+peak_db: -6.0
+duration_seconds: 0.6
+
+instrument marimba preset=marimba harmonics=1,0.5,0.22,0.1,0.04,0.02 attack=0.004 decay=0.34 release=0.22 cutoff=4200
+instrument harpa   preset=pluck cutoff=2600 resonance=1.0 cutoff_env_octaves=0.9 cutoff_env_time=0.07 attack=0.002 decay=0.3 sustain=0 release=0.22 noise=0.02
+instrument passaro preset=flute wave=sine noise=0.03 cutoff=0 attack=0.008 decay=0.07 sustain=0.2 release=0.06 vibrato_hz=0 vibrato_cents=0 pitch_env_semitones=4 pitch_env_time=0.03
+
+# G4 (0.045 s) -> C5 (0.195 s)
+# Obs.: o pan levemente a direita em marimba/harpa compensa o peso do reverb do motor
+# (IR estereo assimetrico nos primeiros 0,6 s); o conjunto de notas fica centrado (L=R).
+track marimba instrument=marimba gain_db=-4 pan=0.10 reverb=0.22 reverb_decay=1.1 lowpass=4200
+notes: r:0.15 G4:0.5 C5:1.4
+
+track harpa instrument=harpa gain_db=-9 pan=0.17 reverb=0.26 reverb_decay=1.2 lowpass=4500
+notes: r:0.15 G4:0.5 C5:1.4
+
+# gorjeio distante: E6 (0.345 s) - G6 (0.402 s) - A6 (0.459 s)
+track passaro instrument=passaro gain_db=-26.5 pan=0.30 reverb=0.5 reverb_decay=1.0 lowpass=4800 highpass=600
+notes: r:1.15 88:0.15 r:0.04 91:0.15 r:0.04 93:0.2

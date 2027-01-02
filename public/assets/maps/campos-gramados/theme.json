@@ -10,6 +10,10 @@
     "matchUltrawide": "match-ultrawide.jpg",
     "matchPortrait": "match-portrait.jpg"
   },
+  "music": {
+    "key": "musicMeadow",
+    "file": "assets/audio/bombarena_campos_gramados.ogg"
+  },
   "arena": {
     "floor": "#2F6B2E",
     "floorAlt": "#3A7D36",

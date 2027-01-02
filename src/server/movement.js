@@ -4,7 +4,7 @@ const { COLS, HALF, MAP_H, MAP_W, MAX_EXTRAS, MAX_NUKE_STACKS, MAX_RANGE, MAX_SP
 const { CHARS, cleanChar } = require('./characters.js');
 const { dirDelta, isMoving, isSupercharged, key, playerPos, playerSpeedPxPerMs, stepMsForPlayer, traceBot, updateTemporaryBuffs } = require('./util.js');
 const { gustSpeedAt } = require('./arena-info.js');
-const { bombAt } = require('./bombs.js');
+const { bombAt, solidBombAt } = require('./bombs.js');
 const { broadcastState } = require('./snapshot.js');
 const registry = require('./characters/registry.js');
 // Garante que os hooks passivos (ex.: pushFrozenBomb) estão registrados.
@@ -29,7 +29,7 @@ function canPlantBomb(p, now) {
 function canWalk(room, x, y) {
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
   if (room.map[y][x] !== T_EMPTY) return false;
-  return !bombAt(room, x, y);
+  return !solidBombAt(room, x, y); // v2: NUKE não bloqueia a passagem
 }
 
 function stopPlayer(p) {
@@ -120,7 +120,7 @@ function canOccupy(room, x, y, ignoreBombs, fromX, fromY) {
     for (let cx = c.l; cx <= c.r; cx++) {
       if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
       if (room.map[cy][cx] !== T_EMPTY) return false;
-      if (bombAt(room, cx, cy)) {
+      if (solidBombAt(room, cx, cy)) {
         const ignored = ignoreBombs && ignoreBombs.has(key(cx, cy)) &&
           bombEscapeAllowed(fromX, fromY, x, y, cx, cy);
         if (!ignored) return false;

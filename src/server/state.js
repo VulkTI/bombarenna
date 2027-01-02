@@ -10,6 +10,6 @@ const rooms = new Map();
 
 // Contadores de ids sequenciais (mantidos em um objeto para serem mutáveis
 // entre módulos).
-const seq = { bot: 0, spec: 0, req: 0, swap: 0, bomb: 0 };
+const seq = { bot: 0, spec: 0, req: 0, swap: 0, bomb: 0, proj: 0 };
 
 module.exports = { rooms, seq };

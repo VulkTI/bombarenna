@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Bomba do Robô">
+  <defs>
+    <radialGradient id="rb-body" cx="34%" cy="27%" r="82%">
+      <stop offset="0" stop-color="#c2e6ff"/>
+      <stop offset="0.26" stop-color="#4f9df0"/>
+      <stop offset="0.58" stop-color="#1e5bc4"/>
+      <stop offset="0.86" stop-color="#0e2f82"/>
+      <stop offset="1" stop-color="#081b52"/>
+    </radialGradient>
+    <radialGradient id="rb-shade" cx="34%" cy="27%" r="82%">
+      <stop offset="0.52" stop-color="#03102e" stop-opacity="0"/>
+      <stop offset="0.84" stop-color="#03102e" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#020a20" stop-opacity="0.58"/>
+    </radialGradient>
+    <linearGradient id="rb-steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6fbff"/>
+      <stop offset="0.45" stop-color="#c2d6f0"/>
+      <stop offset="0.8" stop-color="#7d99c8"/>
+      <stop offset="1" stop-color="#50699b"/>
+    </linearGradient>
+    <linearGradient id="rb-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e9f2ff"/>
+      <stop offset="0.5" stop-color="#a9bfe3"/>
+      <stop offset="1" stop-color="#637cad"/>
+    </linearGradient>
+    <radialGradient id="rb-core" cx="42%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.36" stop-color="#9df3ff"/>
+      <stop offset="0.76" stop-color="#2ab8ff"/>
+      <stop offset="1" stop-color="#0b57cc"/>
+    </radialGradient>
+    <linearGradient id="rb-bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff8c8"/>
+      <stop offset="0.5" stop-color="#ffd23f"/>
+      <stop offset="1" stop-color="#ff8a1a"/>
+    </linearGradient>
+    <radialGradient id="rb-shine" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#f2fbff" stop-opacity="0.9"/>
+      <stop offset="0.55" stop-color="#d2efff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#d2efff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="rb-clip">
+      <circle cx="64" cy="68" r="39.5"/>
+    </clipPath>
+  </defs>
+
+  <!-- cabo de energia: centro do traço termina em (96,16) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 66.5 26 C 66.5 17.5 74.5 11.2 83.5 12 C 90 12.6 93.4 15.2 96 16" stroke="#081633" stroke-width="9.2"/>
+    <path d="M 66.5 26 C 66.5 17.5 74.5 11.2 83.5 12 C 90 12.6 93.4 15.2 96 16" stroke="#2f62c4" stroke-width="5"/>
+    <path d="M 66.5 26 C 66.5 17.5 74.5 11.2 83.5 12 C 90 12.6 93.4 15.2 96 16" stroke="#7fe9ff" stroke-width="1.8"/>
+    <path d="M 67.7 22.5 C 68.8 16.9 75 12.5 82.4 12.7" stroke="#d4f6ff" stroke-width="1.2" opacity="0.7"/>
+    <!-- abraçadeira metálica -->
+    <path d="M 75.5 9.5 L 78.5 16" stroke="#081633" stroke-width="4.8"/>
+    <path d="M 75.5 9.5 L 78.5 16" stroke="#c2d6f0" stroke-width="2.1"/>
+  </g>
+  <!-- eletrodo na ponta (96,16) -->
+  <circle cx="96" cy="16" r="3" fill="url(#rb-steel)" stroke="#081633" stroke-width="1.8"/>
+  <circle cx="96" cy="16" r="1.15" fill="#d9fbff"/>
+
+  <!-- corpo esférico: centro (64,68), raio externo 42 (r 39.5 + contorno 5) -->
+  <g clip-path="url(#rb-clip)">
+    <circle cx="64" cy="68" r="39.5" fill="url(#rb-body)"/>
+    <circle cx="64" cy="68" r="39.5" fill="url(#rb-shade)"/>
+
+    <!-- gomos metálicos -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M 54 29.5 C 40 46 39 88 52 107.5 M 74 29.5 C 88 46 89 88 76 107.5" stroke="#c4e8ff" stroke-width="1.5" opacity="0.28" transform="translate(1.1 1.4)"/>
+      <path d="M 54 29.5 C 40 46 39 88 52 107.5 M 74 29.5 C 88 46 89 88 76 107.5" stroke="#061640" stroke-width="2.6" opacity="0.42"/>
+      <path d="M 30.5 53 C 45 62 83 62 97.5 53" stroke="#061640" stroke-width="2.4" opacity="0.28"/>
+    </g>
+
+    <!-- luz de recorte inferior esquerda -->
+    <path d="M 31 85 A 36 36 0 0 1 26.8 76" fill="none" stroke="#6fb8ff" stroke-width="2.6" stroke-linecap="round" opacity="0.45"/>
+
+    <!-- brilho superior esquerdo -->
+    <ellipse cx="46" cy="45" rx="14.5" ry="7.2" transform="rotate(-32 46 45)" fill="url(#rb-shine)"/>
+    <path d="M 36.5 52.5 C 40 43 47 36.8 56 34" fill="none" stroke="#e8f6ff" stroke-width="2.8" stroke-linecap="round" opacity="0.85"/>
+
+    <!-- parafusos laterais -->
+    <circle cx="35" cy="80" r="3.6" fill="url(#rb-steel)" stroke="#081633" stroke-width="2"/>
+    <circle cx="35" cy="80" r="1.25" fill="#081633" opacity="0.7"/>
+    <circle cx="93" cy="80" r="3.6" fill="url(#rb-steel)" stroke="#081633" stroke-width="2"/>
+    <circle cx="93" cy="80" r="1.25" fill="#081633" opacity="0.7"/>
+
+    <!-- placa de armadura inferior -->
+    <path d="M 31 88 C 45 96.5 83 96.5 97 88 L 103 105 C 86 112 42 112 25 105 Z" fill="url(#rb-plate)" stroke="#081633" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M 45 94.6 C 56 97.2 72 97.2 83 94.6" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1.9" stroke-linecap="round"/>
+    <circle cx="43" cy="100.2" r="2.4" fill="#2a3c66" stroke="#081633" stroke-width="1.2"/>
+    <circle cx="64" cy="101.6" r="2.4" fill="#2a3c66" stroke="#081633" stroke-width="1.2"/>
+    <circle cx="85" cy="100.2" r="2.4" fill="#2a3c66" stroke="#081633" stroke-width="1.2"/>
+    <circle cx="42.3" cy="99.5" r="0.8" fill="#c2d6f0" opacity="0.8"/>
+    <circle cx="63.3" cy="100.9" r="0.8" fill="#c2d6f0" opacity="0.8"/>
+    <circle cx="84.3" cy="99.5" r="0.8" fill="#c2d6f0" opacity="0.8"/>
+
+    <!-- núcleo hexagonal de energia -->
+    <path d="M 85 65 L 74.5 46.8 L 53.5 46.8 L 43 65 L 53.5 83.2 L 74.5 83.2 Z" fill="url(#rb-steel)" stroke="#081633" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M 79.5 65 L 71.75 51.58 L 56.25 51.58 L 48.5 65 L 56.25 78.42 L 71.75 78.42 Z" fill="url(#rb-core)" stroke="#071a40" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M 67.4 51.6 L 55.6 66.8 L 62.4 66.8 L 59.6 78.6 L 72.2 62.6 L 65.2 62.6 Z" fill="url(#rb-bolt)" stroke="#7a3600" stroke-width="1.8" stroke-linejoin="round"/>
+    <ellipse cx="58.4" cy="57.6" rx="3.2" ry="1.7" transform="rotate(-36 58.4 57.6)" fill="#ffffff" opacity="0.8"/>
+  </g>
+  <circle cx="64" cy="68" r="39.5" fill="none" stroke="#07163a" stroke-width="5"/>
+
+  <!-- castelo do cabo e flange metálica -->
+  <rect x="51" y="20.5" width="26" height="15" rx="6" fill="url(#rb-steel)" stroke="#081633" stroke-width="3.8"/>
+  <path d="M 55.4 24.6 C 60 23.8 66 23.8 70.6 24.5" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.7" stroke-linecap="round"/>
+  <rect x="47.5" y="29.5" width="33" height="9" rx="4.5" fill="url(#rb-steel)" stroke="#081633" stroke-width="3.6"/>
+  <path d="M 52 32.5 C 57 31.8 66 31.8 71 32.4" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 53 36.4 C 59 37.1 69 37.1 75 36.4" fill="none" stroke="#3f588a" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+</svg>

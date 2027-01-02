@@ -1,0 +1,652 @@
+# BombArena - Arena Voltaica ("Tempestade Ambar")
+# Electro-industrial / arcade-synth original: 135 BPM, 4/4, Re menor com tensoes
+# eletricas (2a menor/Eb, tritono, stabs). 60 compassos por volta = 240 beats.
+# 135 BPM a 44,1 kHz: 1 beat = 19600 amostras; 1 compasso = 78400 amostras;
+# 60 compassos = 4 704 000 amostras = 106,6667 s exatas (mesma duracao de Campos Gramados).
+#
+# Forma (60 compassos, repetida 2x no arranjo para o layer_loop dobrar a cauda):
+#   intro   4  Dm | Dm | Eb | A7b5           arp FM, baixo filtrado, pad, sinos, arco eletrico
+#   build   4  Dm | Dm | Eb | A7b5           bumbo entra, caixa em rolagem, riser de ruido + tom
+#   dropA   8  Dm | Dm | Bb | C | Dm | F | Eb | A7b5    hook A no lead FM, baixo galope, stabs
+#   dropB   8  Bb | C | Dm | F | Bb | C | Eb | A7b5     hook B arcade, bumbo sincopado 3+3+2
+#   break   4  Bb7M | Gm7 | Eb7M | A7b5    respiro: pad/supersaw, cordas, sino de vidro, storm
+#   rebuild 4  Dm | Dm | Eb | A7b5           bumbo/caixa voltam, arp 16avos, riser + riser tonal
+#   dropA2  8  Dm | Dm | Bb | C | Dm | F | Eb | A7b5    drop A + lead uma oitava abaixo
+#   dropB2  8  Bb | C | Dm | F | Bb | C | Eb | A7b5     drop B + lead serra arcade + arp agudo
+#   ponte   4  Bb | C | Eb | A7b5           pilha bVI-bVII-bII-V7b5, hook P
+#   final   8  Dm | Dm | Bb | C | Dm | F | Eb | A7b5    hook A com tres camadas de lead e impacto
+#
+# Harmonia em Re menor natural (Dm, Bb, C, F) + tensoes deliberadas: Eb (bII), A7b5
+# (A-Db-Eb-G: tritono A-Eb), Db (sensivel de A7) e Bb (b9 sobre A). O lint aponta
+# essas notas fora da escala como intencionais.
+#
+# PATCH6: texturas audiveis (shaker +5, aro +4, storm +12, risers +3/+1.5), dropA +0.5..0.8, ponte -0.3..-0.5.
+# PATCH5: variacao de grooves (drop A quebrado, drop A2 4/4, ponte sem 4/4, final 7+1 ring-out),
+# sem cowbell (so aro), shaker novo, bumbo com lowpass 5000.
+# PATCH4: break com mais contraste; hats +1.5 dB (ar).
+# PATCH3: hats/air, brilho em chime/glass, lowpass no lead, sub controlado.
+# PATCH2 mixagem: graves controlados, lowmid/pad/arp reforcados, hats/air e brilho.
+# Instrumentos 100% sintetizados pela skill procedural-audio (sem samples externos).
+# Todo o mix e renderizado pela skill; o script gerar_musica_voltaica.py dobra a
+# segunda volta sobre a primeira (layer_loop) e masteriza para ~-14,5 LUFS-I.
+
+title: BombArena - Arena Voltaica (Tempestade Ambar)
+bpm: 135
+sample_rate: 44100
+time_signature: 4/4
+swing: 0
+key: D minor
+fade_in: 0
+fade_out: 0
+normalize: true
+peak_db: -1.0
+
+# --- estrutura (60 compassos por volta; arranjo = 2 voltas = 120 compassos) -----
+section intro    4 bars
+section build    4 bars
+section dropA    8 bars
+section dropB    8 bars
+section break    4 bars
+section rebuild  4 bars
+section dropA2   8 bars
+section dropB2   8 bars
+section ponte    4 bars
+section final    8 bars
+arrangement: intro build dropA dropB break rebuild dropA2 dropB2 ponte final intro build dropA dropB break rebuild dropA2 dropB2 ponte final
+
+# =============================================================================
+# HARMONIA (pad / cordas / stabs)
+# =============================================================================
+pattern pd_Dm:     D3+A3+D4+F4:4
+pattern pd_Eb:     Eb3+Bb3+Eb4+G4:4
+pattern pd_Bb:     Bb2+F3+Bb3+D4:4
+pattern pd_C:      C3+G3+C4+E4:4
+pattern pd_F:      F3+C4+F4+A4:4
+pattern pd_A:      A2+Eb3+G3+Db4:4
+pattern pd_BbM7:   Bb2+F3+A3+D4:4
+pattern pd_Gm7:    G2+F3+Bb3+D4:4
+pattern pd_EbM7:   Eb3+Bb3+D4+G4:4
+pattern pd_intro:  @pd_Dm @pd_Dm @pd_Eb @pd_A
+pattern pd_A8:     @pd_Dm @pd_Dm @pd_Bb @pd_C @pd_Dm @pd_F @pd_Eb @pd_A
+pattern pd_B8:     @pd_Bb @pd_C @pd_Dm @pd_F @pd_Bb @pd_C @pd_Eb @pd_A
+pattern pd_break:  @pd_BbM7 @pd_Gm7 @pd_EbM7 @pd_A
+pattern pd_ponte:  @pd_Bb @pd_C @pd_Eb @pd_A
+pattern pd_final:  @pd_Dm @pd_Dm @pd_Bb @pd_C @pd_Dm @pd_F @pd_Eb A2+Eb3+G3+Db4:3.0 r:1.0
+
+# stabs supersaw sincronizados: ritmo A (contra-tempos) e B (sincopado 3+3+2)
+pattern sA_Dm: r:0.5 D4+F4+A4:0.25:0.85 r:0.75 D4+F4+A4:0.25:0.7  r:0.75 D4+F4+A4:0.25:0.8  r:0.75 D4+F4+A4:0.25:0.9  r:0.25
+pattern sA_Bb: r:0.5 D4+F4+Bb4:0.25:0.85 r:0.75 D4+F4+Bb4:0.25:0.7 r:0.75 D4+F4+Bb4:0.25:0.8 r:0.75 D4+F4+Bb4:0.25:0.9 r:0.25
+pattern sA_C:  r:0.5 E4+G4+C5:0.25:0.85 r:0.75 E4+G4+C5:0.25:0.7  r:0.75 E4+G4+C5:0.25:0.8  r:0.75 E4+G4+C5:0.25:0.9  r:0.25
+pattern sA_Eb: r:0.5 Eb4+G4+Bb4:0.25:0.85 r:0.75 Eb4+G4+Bb4:0.25:0.7 r:0.75 Eb4+G4+Bb4:0.25:0.8 r:0.75 Eb4+G4+Bb4:0.25:0.9 r:0.25
+pattern sA_F:  r:0.5 F4+A4+C5:0.25:0.85 r:0.75 F4+A4+C5:0.25:0.7  r:0.75 F4+A4+C5:0.25:0.8  r:0.75 F4+A4+C5:0.25:0.9  r:0.25
+pattern sA_A:  r:0.5 Db4+Eb4+G4+A4:0.25:0.85 r:0.75 Db4+Eb4+G4+A4:0.25:0.7 r:0.75 Db4+Eb4+G4+A4:0.25:0.8 r:0.75 Db4+Eb4+G4+A4:0.25:0.9 r:0.25
+pattern sB_Dm: r:0.5 D4+F4+A4:0.25:0.85 r:1.0 D4+F4+A4:0.25:0.75 r:0.5 D4+F4+A4:0.25:0.85 r:1.0 D4+F4+A4:0.25:0.72
+pattern sB_Bb: r:0.5 D4+F4+Bb4:0.25:0.85 r:1.0 D4+F4+Bb4:0.25:0.75 r:0.5 D4+F4+Bb4:0.25:0.85 r:1.0 D4+F4+Bb4:0.25:0.72
+pattern sB_C:  r:0.5 E4+G4+C5:0.25:0.85 r:1.0 E4+G4+C5:0.25:0.75 r:0.5 E4+G4+C5:0.25:0.85 r:1.0 E4+G4+C5:0.25:0.72
+pattern sB_Eb: r:0.5 Eb4+G4+Bb4:0.25:0.85 r:1.0 Eb4+G4+Bb4:0.25:0.75 r:0.5 Eb4+G4+Bb4:0.25:0.85 r:1.0 Eb4+G4+Bb4:0.25:0.72
+pattern sB_F:  r:0.5 F4+A4+C5:0.25:0.85 r:1.0 F4+A4+C5:0.25:0.75 r:0.5 F4+A4+C5:0.25:0.85 r:1.0 F4+A4+C5:0.25:0.72
+pattern sB_A:  r:0.5 Db4+Eb4+G4+A4:0.25:0.85 r:1.0 Db4+Eb4+G4+A4:0.25:0.75 r:0.5 Db4+Eb4+G4+A4:0.25:0.85 r:1.0 Db4+Eb4+G4+A4:0.25:0.72
+pattern stab_A: @sA_Dm @sA_Dm @sA_Bb @sA_C @sA_Dm @sA_F @sA_Eb @sA_A
+pattern stab_B: @sB_Bb @sB_C @sB_Dm @sB_F @sB_Bb @sB_C @sB_Eb @sB_A
+pattern stab_P: @sA_Bb @sA_C @sA_Eb @sA_A
+pattern stab_fin: @sA_Dm @sA_Dm @sA_Bb @sA_C @sA_Dm @sA_F @sA_Eb Db4+Eb4+G4+A4:2.0 r:2.0
+# =============================================================================
+# BAIXO / SUB (o baixo leva ducking no kick; o sub reforca as fundamentais)
+# =============================================================================
+# pulso de colcheias (intro/build)
+pattern p8_D:  D2:0.5 D2:0.5 D3:0.5 D2:0.5 D2:0.5 D2:0.5 D3:0.5 D2:0.5
+pattern p8_Eb: Eb2:0.5 Eb2:0.5 Eb3:0.5 Eb2:0.5 Eb2:0.5 Eb2:0.5 Eb3:0.5 Eb2:0.5
+pattern p8_A:  A1:0.5 A1:0.5 A2:0.5 A1:0.5 A1:0.5 A1:0.5 Eb2:0.5 A1:0.5
+pattern p8_Bb: Bb1:0.5 Bb1:0.5 Bb2:0.5 Bb1:0.5 Bb1:0.5 Bb1:0.5 Bb2:0.5 Bb1:0.5
+pattern p8_C:  C2:0.5 C2:0.5 C3:0.5 C2:0.5 C2:0.5 C2:0.5 C3:0.5 C2:0.5
+# galope industrial (drop A): R r R R | O r R F | R r R R | O r R O
+pattern gal_D:  D2:0.25:1.0 r:0.25 D2:0.25:0.8 D2:0.25:0.85 D3:0.25:0.9 r:0.25 D2:0.25:0.85 A2:0.25:0.85 D2:0.25:0.95 r:0.25 D2:0.25:0.8 D2:0.25:0.85 D3:0.25:0.9 r:0.25 D2:0.25:0.85 D3:0.25:0.9
+pattern gal_Bb: Bb1:0.25:1.0 r:0.25 Bb1:0.25:0.8 Bb1:0.25:0.85 Bb2:0.25:0.9 r:0.25 Bb1:0.25:0.85 F2:0.25:0.85 Bb1:0.25:0.95 r:0.25 Bb1:0.25:0.8 Bb1:0.25:0.85 Bb2:0.25:0.9 r:0.25 Bb1:0.25:0.85 Bb2:0.25:0.9
+pattern gal_C:  C2:0.25:1.0 r:0.25 C2:0.25:0.8 C2:0.25:0.85 C3:0.25:0.9 r:0.25 C2:0.25:0.85 G2:0.25:0.85 C2:0.25:0.95 r:0.25 C2:0.25:0.8 C2:0.25:0.85 C3:0.25:0.9 r:0.25 C2:0.25:0.85 C3:0.25:0.9
+pattern gal_Eb: Eb2:0.25:1.0 r:0.25 Eb2:0.25:0.8 Eb2:0.25:0.85 Eb3:0.25:0.9 r:0.25 Eb2:0.25:0.85 Bb2:0.25:0.85 Eb2:0.25:0.95 r:0.25 Eb2:0.25:0.8 Eb2:0.25:0.85 Eb3:0.25:0.9 r:0.25 Eb2:0.25:0.85 Eb3:0.25:0.9
+pattern gal_F:  F2:0.25:1.0 r:0.25 F2:0.25:0.8 F2:0.25:0.85 F3:0.25:0.9 r:0.25 F2:0.25:0.85 C3:0.25:0.85 F2:0.25:0.95 r:0.25 F2:0.25:0.8 F2:0.25:0.85 F3:0.25:0.9 r:0.25 F2:0.25:0.85 F3:0.25:0.9
+pattern gal_A:  A1:0.25:1.0 r:0.25 A1:0.25:0.8 A1:0.25:0.85 A2:0.25:0.9 r:0.25 A1:0.25:0.85 Eb2:0.25:0.88 A1:0.25:0.95 r:0.25 A1:0.25:0.8 A1:0.25:0.85 A2:0.25:0.9 r:0.25 A1:0.25:0.85 Eb2:0.25:0.9
+# rolagem (drop B): R r R O | R r R O | R r R O | R O F O -> encaixa no kick 0,3,6,8,11,14
+pattern rol_D:  D2:0.25:1.0 r:0.25 D2:0.25:0.82 D3:0.25:0.9 D2:0.25:0.9 r:0.25 D2:0.25:0.82 D3:0.25:0.9 D2:0.25:0.9 r:0.25 D2:0.25:0.82 D3:0.25:0.9 D2:0.25:0.9 D3:0.25:0.88 A2:0.25:0.85 D3:0.25:0.9
+pattern rol_Bb: Bb1:0.25:1.0 r:0.25 Bb1:0.25:0.82 Bb2:0.25:0.9 Bb1:0.25:0.9 r:0.25 Bb1:0.25:0.82 Bb2:0.25:0.9 Bb1:0.25:0.9 r:0.25 Bb1:0.25:0.82 Bb2:0.25:0.9 Bb1:0.25:0.9 Bb2:0.25:0.88 F2:0.25:0.85 Bb2:0.25:0.9
+pattern rol_C:  C2:0.25:1.0 r:0.25 C2:0.25:0.82 C3:0.25:0.9 C2:0.25:0.9 r:0.25 C2:0.25:0.82 C3:0.25:0.9 C2:0.25:0.9 r:0.25 C2:0.25:0.82 C3:0.25:0.9 C2:0.25:0.9 C3:0.25:0.88 G2:0.25:0.85 C3:0.25:0.9
+pattern rol_Eb: Eb2:0.25:1.0 r:0.25 Eb2:0.25:0.82 Eb3:0.25:0.9 Eb2:0.25:0.9 r:0.25 Eb2:0.25:0.82 Eb3:0.25:0.9 Eb2:0.25:0.9 r:0.25 Eb2:0.25:0.82 Eb3:0.25:0.9 Eb2:0.25:0.9 Eb3:0.25:0.88 Bb2:0.25:0.85 Eb3:0.25:0.9
+pattern rol_F:  F2:0.25:1.0 r:0.25 F2:0.25:0.82 F3:0.25:0.9 F2:0.25:0.9 r:0.25 F2:0.25:0.82 F3:0.25:0.9 F2:0.25:0.9 r:0.25 F2:0.25:0.82 F3:0.25:0.9 F2:0.25:0.9 F3:0.25:0.88 C3:0.25:0.85 F3:0.25:0.9
+pattern rol_A:  A1:0.25:1.0 r:0.25 A1:0.25:0.82 A2:0.25:0.9 A1:0.25:0.9 r:0.25 A1:0.25:0.82 A2:0.25:0.9 A1:0.25:0.9 r:0.25 A1:0.25:0.82 A2:0.25:0.9 A2:0.25:0.88 Eb2:0.25:0.85 A2:0.25:0.9 Eb2:0.25:0.88
+# baixo do groove quebrado (drop A): saltos de oitava em semicolcheias, casado com k_brkA/k_brkB
+pattern brk_D:  D2:0.25:1.0 r:0.25 D3:0.25:0.62 D2:0.25:0.78 D2:0.25:0.86 D3:0.25:0.6 r:0.25 D2:0.25:0.76 D2:0.25:0.96 r:0.25 D2:0.25:0.72 D3:0.25:0.84 r:0.25 D2:0.25:0.74 D3:0.25:0.68 r:0.25
+pattern brk_Bb: Bb1:0.25:1.0 r:0.25 Bb2:0.25:0.62 Bb1:0.25:0.78 Bb1:0.25:0.86 Bb2:0.25:0.6 r:0.25 Bb1:0.25:0.76 Bb1:0.25:0.96 r:0.25 Bb1:0.25:0.72 F2:0.25:0.84 r:0.25 Bb1:0.25:0.74 Bb2:0.25:0.68 r:0.25
+pattern brk_C:  C2:0.25:1.0 r:0.25 C3:0.25:0.62 C2:0.25:0.78 C2:0.25:0.86 C3:0.25:0.6 r:0.25 C2:0.25:0.76 C2:0.25:0.96 r:0.25 C2:0.25:0.72 G2:0.25:0.84 r:0.25 C2:0.25:0.74 C3:0.25:0.68 r:0.25
+pattern brk_Eb: Eb2:0.25:1.0 r:0.25 Eb3:0.25:0.62 Eb2:0.25:0.78 Eb2:0.25:0.86 Eb3:0.25:0.6 r:0.25 Eb2:0.25:0.76 Eb2:0.25:0.96 r:0.25 Eb2:0.25:0.72 Bb2:0.25:0.84 r:0.25 Eb2:0.25:0.74 Eb3:0.25:0.68 r:0.25
+pattern brk_F:  F2:0.25:1.0 r:0.25 F3:0.25:0.62 F2:0.25:0.78 F2:0.25:0.86 F3:0.25:0.6 r:0.25 F2:0.25:0.76 F2:0.25:0.96 r:0.25 F2:0.25:0.72 C3:0.25:0.84 r:0.25 F2:0.25:0.74 F3:0.25:0.68 r:0.25
+pattern brk_A:  A1:0.25:1.0 r:0.25 A2:0.25:0.62 A1:0.25:0.78 A1:0.25:0.86 Eb2:0.25:0.62 r:0.25 A1:0.25:0.76 A1:0.25:0.96 r:0.25 A1:0.25:0.72 A2:0.25:0.84 r:0.25 A1:0.25:0.74 Eb2:0.25:0.7 r:0.25
+pattern brk_Aseq: @brk_D @brk_D @brk_Bb @brk_C @brk_D @brk_F @brk_Eb @brk_A
+pattern gal_Aseq: @gal_D @gal_D @gal_Bb @gal_C @gal_D @gal_F @gal_Eb @gal_A
+pattern rol_Bseq: @rol_Bb @rol_C @rol_D @rol_F @rol_Bb @rol_C @rol_Eb @rol_A
+# sub: uma nota longa por compasso
+pattern sb_intro:   r:8 Eb2:4 A1:4
+pattern sb_build:   D2:4 D2:4 Eb2:4 A1:4
+pattern sb_A:       D2:4 D2:4 Bb1:4 C2:4 D2:4 F2:4 Eb2:4 A1:4
+pattern sb_B:       Bb1:4 C2:4 D2:4 F2:4 Bb1:4 C2:4 Eb2:4 A1:4
+pattern sb_break:   Bb1:4 G1:4 Eb2:4 A1:4
+pattern sb_ponte:   Bb1:4 C2:4 Eb2:4 A1:4
+# final: 7 compassos de groove principal + compasso 8 de respiro/ring-out (emenda limpa do loop)
+pattern gal_final: @gal_D @gal_D @gal_Bb @gal_C @gal_D @gal_F @gal_Eb r:2.0 A1:1.0 r:1.0
+pattern sb_final:  D2:4 D2:4 Bb1:4 C2:4 D2:4 F2:4 Eb2:4 A1:2 r:2.0
+# =============================================================================
+# ARPEJO FM (sequenciador de semicolcheias) + CAMPANHAS DE VIDRO/AMBAR
+# =============================================================================
+pattern arp_D:  (D4:0.25:0.85 F4:0.25:0.6 A4:0.25:0.65 D5:0.25:0.7)*4
+pattern arp_Bb: (D4:0.25:0.85 F4:0.25:0.6 Bb4:0.25:0.65 D5:0.25:0.7)*4
+pattern arp_C:  (E4:0.25:0.85 G4:0.25:0.6 C5:0.25:0.65 E5:0.25:0.7)*4
+pattern arp_Eb: (Eb4:0.25:0.85 G4:0.25:0.6 Bb4:0.25:0.65 Eb5:0.25:0.7)*4
+pattern arp_F:  (F4:0.25:0.85 A4:0.25:0.6 C5:0.25:0.65 F5:0.25:0.7)*4
+pattern arp_A:  (A4:0.25:0.85 Db5:0.25:0.6 Eb5:0.25:0.65 G5:0.25:0.7)*4
+pattern arp_intro: @arp_D @arp_D @arp_Eb @arp_A
+pattern arp_Aseq:  @arp_D @arp_D @arp_Bb @arp_C @arp_D @arp_F @arp_Eb @arp_A
+pattern arp_Bseq:  @arp_Bb @arp_C @arp_D @arp_F @arp_Bb @arp_C @arp_Eb @arp_A
+pattern arp_ponte: @arp_Bb @arp_C @arp_Eb @arp_A
+pattern arp_final: @arp_D @arp_D @arp_Bb @arp_C @arp_D @arp_F @arp_Eb r:2.0 Db5:0.25:0.8 Eb5:0.25:0.8 G5:0.25:0.85 A5:0.25:0.85 r:1.0
+
+# melodia de vidro do break (Bbmaj7 | Gm7 | Ebmaj7 | A7b5)
+pattern gl_break:  D6:0.5 F6:0.5 D6:0.5 A5:0.5 F5:0.5 A5:0.5 D6:1.0 | D6:0.5 Bb5:0.5 G5:0.5 Bb5:0.5 D6:0.5 F6:0.5 D6:1.0 | Eb6:0.5 Bb5:0.5 G5:0.5 Bb5:0.5 D6:0.5 Eb6:0.5 Bb5:0.5 D6:0.5 | A5:0.5 Db6:0.5 Eb6:0.5 Db6:0.5 A5:0.5 G5:0.5 Eb5:0.5 Db5:0.5
+
+# sinos "ambar" (assinatura D-A-F / D-A-D-F e respostas cromaticas)
+pattern ch_intro:  D6:0.5 A5:0.5 F5:0.5 D6:0.5 r:2.0 | r:1.0 A5:0.5 D6:0.5 F6:0.5 E6:0.5 r:1.0 | Eb6:0.5 Bb5:0.5 G5:0.5 Eb6:0.5 D6:0.5 C6:0.5 Bb5:1.0 | r:2.0 A5:0.25 Db6:0.25 Eb6:0.5 Db6:0.5 Eb6:0.5
+pattern ch_rebuild: r:4 | r:2.0 D6:0.5 A5:0.5 D6:1.0 | Eb6:0.5 Bb5:0.5 G5:0.5 Eb6:0.5 r:2.0 | r:2.0 A5:0.25 Db6:0.25 Eb6:0.25 G6:0.25 r:1.0
+pattern ch_break:  r:2.0 D6:0.5 F6:0.5 A5:0.5 r:0.5 | r:1.0 Bb5:0.5 D6:0.5 F6:0.5 D6:0.5 r:1.0 | r:2.0 Eb6:0.5 G6:0.5 Bb5:0.5 r:0.5 | r:1.0 A5:0.5 Db6:0.5 Eb6:0.5 G6:0.5 r:1.0
+pattern ch_ponte:  D6:0.5 F6:0.5 D6:0.5 Bb5:0.5 r:2.0 | E6:0.5 G6:0.5 E6:0.5 C6:0.5 r:2.0 | Eb6:0.5 G6:0.5 Eb6:0.5 Bb5:0.5 r:2.0 | A5:0.25 Db6:0.25 Eb6:0.25 G6:0.25 r:1.0 Db6:0.5 Eb6:0.5 r:1.0
+pattern ch_final:  D6:0.5 A5:0.5 F5:0.5 D6:0.5 r:2.0 r:12 D6:0.5 A5:0.5 F5:0.5 D6:0.5 r:2.0 r:8 r:2.0 A5:0.25 Db6:0.25 Eb6:0.25 Db6:0.25 r:1.0
+
+# =============================================================================
+# MELODIAS (lead FM + dobras arcade)
+# =============================================================================
+pattern lead_intro: r:8 Bb4:0.5 Eb5:0.5 G5:0.5 Bb5:0.5 C6:0.5 Bb5:0.5 | A5:1.0 Db6:0.5 Eb6:0.5 Db6:0.5 A5:0.5 G5:0.5 Eb5:0.5
+pattern lead_build: r:2.0 F5:0.5 A5:0.5 D6:1.0 | C6:0.5 A5:0.5 F5:0.5 E5:0.5 D5:1.0 r:1.0 | Bb4:0.5 Eb5:0.5 G5:0.5 Bb5:0.5 C6:0.5 D6:0.5 Eb6:1.0 | A4:0.25 Db5:0.25 Eb5:0.25 G5:0.25 A5:0.25 Db6:0.25 Eb6:0.25 Db6:0.25 A5:0.25 G5:0.25 Eb5:0.25 Db5:0.25 A4:0.25 Db5:0.25 Eb5:0.25 Db5:0.25
+
+# Hook A (drop A / drop A' / final): arpejo F-A-D-C, resposta com Eb de passagem
+pattern hookA: F5:0.5 A5:0.5 D6:0.75 C6:0.25 A5:0.5 G5:0.5 F5:0.5 E5:0.5 | D5:1.0 F5:0.5 E5:0.25 Eb5:0.25 D5:1.0 A4:0.5 C5:0.5 | D5:0.5 F5:0.5 Bb5:0.75 A5:0.25 G5:0.5 F5:0.5 D5:0.5 F5:0.5 | E5:0.5 G5:0.5 C6:0.75 Bb5:0.25 G5:0.5 E5:0.5 F5:0.25 G5:0.25 A5:0.5 | A5:0.5 D6:0.75 C6:0.25 A5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:0.5 | C6:0.5 A5:0.5 F5:0.5 A5:0.5 C6:0.5 D6:0.25 C6:0.25 A5:0.5 G5:0.5 | Bb5:0.5 G5:0.5 Eb5:0.5 G5:0.5 Bb5:0.75 C6:0.25 D6:0.5 Eb6:0.5 | Db6:0.5 Eb6:0.5 Db6:0.5 A5:0.5 G5:0.5 Eb5:0.5 Db5:0.5 A4:0.5
+# Hook A para o final: 7 compassos + resposta curta em staccato no compasso 8 (ring-out)
+pattern hookAfin: F5:0.5 A5:0.5 D6:0.75 C6:0.25 A5:0.5 G5:0.5 F5:0.5 E5:0.5 | D5:1.0 F5:0.5 E5:0.25 Eb5:0.25 D5:1.0 A4:0.5 C5:0.5 | D5:0.5 F5:0.5 Bb5:0.75 A5:0.25 G5:0.5 F5:0.5 D5:0.5 F5:0.5 | E5:0.5 G5:0.5 C6:0.75 Bb5:0.25 G5:0.5 E5:0.5 F5:0.25 G5:0.25 A5:0.5 | A5:0.5 D6:0.75 C6:0.25 A5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:0.5 | C6:0.5 A5:0.5 F5:0.5 A5:0.5 C6:0.5 D6:0.25 C6:0.25 A5:0.5 G5:0.5 | Bb5:0.5 G5:0.5 Eb5:0.5 G5:0.5 Bb5:0.75 C6:0.25 D6:0.5 Eb6:0.5 | Db6:0.25 Eb6:0.25 Db6:0.25 A5:0.25 G5:0.25 Eb5:0.25 Db5:0.25 A4:0.25 r:2.0
+
+# Hook B (drop B / drop B'): sequencias ascendentes Bb-C-Dm-F, resposta Bb-C-Eb-A7b5
+pattern hookB: Bb4:0.5 D5:0.5 F5:0.5 Bb5:0.5 A5:0.25 G5:0.25 F5:0.5 D5:0.5 F5:0.5 | C5:0.5 E5:0.5 G5:0.5 C6:0.5 Bb5:0.25 A5:0.25 G5:0.5 E5:0.5 G5:0.5 | D5:0.5 F5:0.5 A5:0.5 D6:0.5 C6:0.25 Bb5:0.25 A5:0.5 F5:0.5 A5:0.5 | C5:0.5 F5:0.5 A5:0.5 C6:0.5 Bb5:0.25 A5:0.25 G5:0.5 F5:0.5 A5:0.5 | F5:0.5 Bb5:0.5 D6:0.75 C6:0.25 Bb5:0.5 A5:0.5 G5:0.5 F5:0.5 | E5:0.5 G5:0.5 C6:0.75 Bb5:0.25 G5:0.5 A5:0.5 Bb5:0.25 A5:0.25 G5:0.5 | Eb5:0.5 G5:0.5 Bb5:0.5 Eb6:0.75 D6:0.25 Bb5:0.5 G5:0.5 Bb5:0.5 | A5:0.5 Db6:0.5 Eb6:0.5 Db6:0.5 A5:0.5 G5:0.5 Eb5:0.5 Db5:0.5
+
+# Hook P (ponte): sequencia em colcheias pontuadas/semicolcheias sobre Bb-C-Eb-A7b5
+pattern hookP: D5:0.25 F5:0.25 Bb5:0.5 A5:0.25 G5:0.25 F5:0.5 D5:0.25 F5:0.25 Bb5:0.5 A5:0.25 G5:0.25 F5:0.5 | E5:0.25 G5:0.25 C6:0.5 Bb5:0.25 A5:0.25 G5:0.5 E5:0.25 G5:0.25 C6:0.5 Bb5:0.25 A5:0.25 G5:0.5 | G5:0.25 Bb5:0.25 Eb6:0.5 D6:0.25 C6:0.25 Bb5:0.5 G5:0.25 Bb5:0.25 Eb6:0.5 D6:0.25 C6:0.25 Bb5:0.5 | A5:0.25 Db6:0.25 Eb6:0.5 Db6:0.25 A5:0.25 G5:0.5 Eb5:0.25 G5:0.25 A5:0.5 Db6:0.25 Eb6:0.25 A5:0.5
+
+# =============================================================================
+# ZAPS ELETRICOS / RISERS / STORM
+# =============================================================================
+pattern zap_intro:  r:15.5 Eb5:0.25 A4:0.25
+pattern zap_build:  r:11.0 Db5:0.25 r:3.75 Eb5:0.25 D5:0.25 Db5:0.25 A4:0.25
+pattern zap_A:      r:15.0 Eb5:0.25 r:14.75 Eb5:0.25 r:0.25 A4:0.25 r:0.25 Db5:0.25 r:0.25 A4:0.25 r:0.25
+pattern zap_break:  r:1.5 A4:0.25 r:4.0 Eb5:0.25 r:5.0 Db5:0.25 r:3.75 Eb5:0.25 r:0.75
+pattern zap_ponte:  r:3.75 Eb5:0.25 r:3.75 A4:0.25 r:3.75 Eb5:0.25 r:3.75 Db5:0.25
+pattern zap_final: r:15.0 Eb5:0.25 r:14.75 Eb5:0.25 r:0.25 A4:0.25 r:0.25 Db5:0.25 r:0.75
+# =============================================================================
+# BATERIA (16 passos por compasso; semicolcheia = 0.25 beat)
+# =============================================================================
+# --- bumbo ---------------------------------------------------------------
+pattern k_Abar:  (kick:0.25 r:0.25 r:0.25 r:0.25)*3 kick:0.25 r:0.25 kick:0.25:0.85 r:0.25
+pattern k_Aplain: (kick:0.25 r:0.25 r:0.25 r:0.25)*4
+pattern k_A4:    @k_Abar @k_Aplain @k_Abar @k_Aplain
+pattern k_A8:    @k_A4*2
+# groove quebrado do drop A (kicks em 0, 2, 2.75 e variacao 0, 1.5, 2, 2.75)
+pattern k_brkA: kick:0.25:1.0 r:1.75 kick:0.25:0.93 r:0.5 kick:0.25:0.86 r:1.0
+pattern k_brkB: kick:0.25:1.0 r:1.25 kick:0.25:0.75 r:0.25 kick:0.25:0.93 r:0.5 kick:0.25:0.86 r:1.0
+pattern k_brk8: @k_brkA @k_brkB @k_brkA @k_brkB @k_brkA @k_brkB @k_brkA @k_brkB
+# drop A2 (refrao 2): 4/4 reto nos 4 primeiros compassos, com síncope nos 4 ultimos
+pattern k_Aa2: @k_Aplain*4 @k_Abar*4
+# ponte sem 4/4: bumbo quebrado que acelera (0, 2.5) -> (0, 1.5, 2.5) -> (0, 1.5, 2.5, 3.25) -> ++ 3.75
+pattern k_ponte4: kick:0.25:1.0 r:2.25 kick:0.25:0.85 r:1.25 | kick:0.25:1.0 r:1.25 kick:0.25:0.78 r:0.75 kick:0.25:0.9 r:1.25 | kick:0.25:1.0 r:1.25 kick:0.25:0.8 r:0.75 kick:0.25:0.9 r:0.5 kick:0.25:0.88 r:0.5 | kick:0.25:1.0 r:1.25 kick:0.25:0.82 r:0.75 kick:0.25:0.9 r:0.5 kick:0.25:0.88 r:0.25 kick:0.25:0.95
+# final: 7 compassos de 4/4 (principal) + compasso 8 de ring-out
+pattern k_fin7: @k_Abar @k_Aplain @k_Abar @k_Aplain @k_Abar @k_Aplain @k_Abar r:4
+pattern k_Bbar:  kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25 kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25
+pattern k_Bfill: kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25 kick:0.25 r:0.25 r:0.25 kick:0.25 r:0.25 r:0.25 r:0.25 r:0.25
+pattern k_build4: kick:0.25:1.0 r:3.75 | kick:0.5:1.0 r:2.0 kick:0.5:0.85 r:1.0 | kick:0.25:1.0 r:1.75 kick:0.25:0.9 r:0.75 kick:0.25:0.85 r:0.75 | kick:0.25:1.0 r:1.25 kick:0.25:0.85 r:0.75 kick:0.25:0.9 r:0.5 kick:0.25:0.88 r:0.25 kick:0.25:0.95
+pattern k_break4: kick:1:0.85 r:3 kick:1:0.85 r:3 kick:1:0.85 r:1 kick:1:0.75 r:1 kick:1:0.9 r:1 kick:1:0.8 r:1
+
+# --- caixa / palmas ------------------------------------------------------
+pattern bb_plain: r:1.0 snare+clap:0.25:0.95 r:1.75 snare+clap:0.25:0.95 r:0.75
+pattern bb_Bbar:  r:1.0 snare+clap:0.25:0.95 r:1.75 snare+clap:0.25:0.95 r:0.5 snare:0.25:0.42
+pattern bb_Bbar2: r:1.0 snare+clap:0.25:0.95 r:1.0 snare:0.25:0.4 r:0.5 snare+clap:0.25:0.95 r:0.5 snare:0.25:0.45
+pattern bb_fill8: r:1.0 snare+clap:0.25:0.95 r:0.75 snare:0.25:0.68 snare:0.25:0.72 snare:0.25:0.78 tom:0.25:0.82 snare:0.25:0.86 tom:0.25:0.9 snare:0.25:0.94 tom:0.25:1.0
+pattern bb_brk:   r:1.0 snare+clap:0.25:0.92 r:1.25 snare:0.25:0.45 r:0.25 snare+clap:0.25:0.95 r:0.75
+# ponte: palma/caixa em meio-tempo no 3o tempo, virada crescente nos compassos 3-4
+pattern sb_ponte4: r:2.0 snare+clap:0.25:0.85 r:1.75 | r:2.0 snare+clap:0.25:0.88 r:1.25 snare:0.25:0.5 r:0.25 | r:2.0 snare+clap:0.25:0.9 r:0.75 snare:0.25:0.52 snare:0.25:0.62 snare:0.25:0.74 snare:0.25:0.86 | r:2.0 snare+clap:0.25:0.92 r:0.25 snare:0.25:0.5 snare:0.25:0.58 snare:0.25:0.66 snare:0.25:0.74 snare:0.25:0.82 snare:0.25:0.9
+pattern sn_build4: r:2.0 snare:0.5:0.5 snare:0.5:0.55 r:1.0 | r:1.5 snare:0.5:0.55 snare:0.5:0.6 snare:0.5:0.65 snare:0.5:0.7 snare:0.5:0.75 | snare:0.5:0.55 snare:0.5:0.6 snare:0.5:0.65 snare:0.5:0.7 snare:0.5:0.75 snare:0.5:0.8 snare:0.5:0.85 snare:0.5:0.9 | (snare:0.25:0.55 snare:0.25:0.6 snare:0.25:0.65 snare:0.25:0.7)*2 (snare:0.25:0.75 snare:0.25:0.8 snare:0.25:0.85 snare:0.25:0.9)*2
+pattern sn_rebuild4: @bb_plain r:1.0 snare+clap:0.25:0.9 r:1.75 snare+clap:0.25:0.92 r:0.75 r:1.0 snare+clap:0.25:0.95 r:0.75 snare:0.25:0.62 snare:0.25:0.68 snare:0.25:0.74 snare:0.25:0.8 snare:0.25:0.85 snare:0.25:0.9 snare:0.25:0.95 (snare:0.25:0.62 snare:0.25:0.68 snare:0.25:0.74 snare:0.25:0.8)*2 (snare:0.25:0.85 snare:0.25:0.9 snare:0.25:0.95 snare:0.25:1.0)*2
+pattern sn_break4: r:8 r:2.0 snare+clap:0.5:0.55 r:1.5 r:2.0 snare+clap:0.5:0.6 r:0.5 snare:0.25:0.55 snare:0.25:0.6 snare:0.25:0.7 snare:0.25:0.8
+# --- chimbais / pratos ---------------------------------------------------
+pattern hat_sparse: hat:0.5:0.45 r:0.5 hat:0.5:0.28 r:0.5 hat:0.5:0.38 r:0.5 hat:0.5:0.25 r:0.5
+pattern hat_i_bar:  hat:0.5:0.5 r:0.5 openhat:0.5:0.35 r:0.5 hat:0.5:0.45 r:0.5 hat:0.5:0.3 r:0.5
+pattern hat8_bar:   hat:0.5:0.6 hat:0.5:0.35 hat:0.5:0.5 hat:0.5:0.35 hat:0.5:0.6 hat:0.5:0.35 hat:0.5:0.5 hat:0.5:0.35
+pattern hat8_up:    hat:0.5:0.5 hat:0.5:0.55 hat:0.5:0.6 hat:0.5:0.65 hat:0.5:0.7 hat:0.5:0.75 hat:0.5:0.8 hat:0.5:0.85
+pattern hatA_bar:   (hat:0.25:0.72 hat:0.25:0.36 openhat:0.25:0.55 hat:0.25:0.38)*4
+pattern hatB_bar:   (hat:0.25:0.72 hat:0.25:0.34 hat:0.25:0.55 hat:0.25:0.36 hat:0.25:0.68 hat:0.25:0.36 openhat:0.25:0.5 hat:0.25:0.38)*2
+pattern hat_intro4: @hat_i_bar*2 @hat8_bar*2
+pattern hat_build4: @hat8_bar*2 @hatA_bar*2
+pattern hat_break4: @hat_sparse*3 @hat8_up
+# shaker (trilha dr_shaker): textura organica de ruido em 8os/16avos
+pattern shk_soft: shaker:0.5:0.35 shaker:0.5:0.18 shaker:0.5:0.28 shaker:0.5:0.2
+pattern shk8:     shaker:0.5:0.5 shaker:0.5:0.28 shaker:0.5:0.42 shaker:0.5:0.28
+pattern shk16:   (shaker:0.25:0.5 shaker:0.25:0.26 shaker:0.25:0.4 shaker:0.25:0.28)*4
+
+# --- percussao de aro (rim) — sem cowbell, para nao soar metalico -------
+pattern metA_bar: r:0.75 rim:0.25:0.55 r:1.0 rim:0.25:0.65 r:0.5 rim:0.25:0.5 r:1.0
+pattern metB_bar: r:0.5 rim:0.25:0.55 r:1.25 rim:0.25:0.6 r:0.75 rim:0.25:0.5 r:0.5 rim:0.25:0.65
+pattern met_break_bar: r:0.5 rim:0.25:0.52 r:1.75 rim:0.25:0.55 r:1.25
+
+# --- pratos, impactos e viradas de tom (trilha dr_fx) --------------------
+pattern fx_intro4: crash+boom:0.25:0.5 r:3.75 r:4 r:4 r:3.5 tom:0.25:0.55 tom:0.25:0.65
+pattern fx_build4: crash:0.25:0.35 r:3.75 r:4 r:4 r:2.0 tom:0.25:0.65 tom:0.25:0.75 tom:0.25:0.85 tom:0.25:0.95 tom:0.25:0.8 tom:0.25:0.9 tom:0.25:0.95 tom:0.25:1.0
+pattern fx_A8: crash:0.25:0.85 r:3.75 r:4 r:4 r:3.0 tom:0.25:0.7 tom:0.25:0.8 tom:0.25:0.9 tom:0.25:1.0 crash:0.25:0.8 r:3.75 r:4 r:4 r:2.0 snare:0.25:0.68 tom:0.25:0.75 snare:0.25:0.8 tom:0.25:0.85 snare:0.25:0.9 tom:0.25:0.93 snare:0.25:0.96 tom:0.25:1.0
+pattern fx_break4: boom+crash:0.25:0.45 r:3.75 r:4 r:4 r:2.0 tom:0.25:0.55 tom:0.25:0.6 tom:0.25:0.7 tom:0.25:0.8 snare:0.25:0.7 snare:0.25:0.8 tom:0.25:0.85 tom:0.25:0.95
+pattern fx_ponte4: crash+boom:0.25:0.75 r:3.75 r:4 crash:0.25:0.65 r:3.75 r:2.0 tom:0.25:0.65 tom:0.25:0.7 tom:0.25:0.75 tom:0.25:0.8 snare:0.25:0.82 tom:0.25:0.86 snare:0.25:0.92 tom:0.25:1.0
+pattern fx_final8: crash+boom:0.25:0.85 r:3.75 r:4 r:4 r:4 crash:0.25:0.8 r:3.75 r:4 r:2.0 tom:0.25:0.68 snare:0.25:0.74 tom:0.25:0.8 snare:0.25:0.86 tom:0.25:0.9 snare:0.25:0.95 tom:0.25:0.98 snare:0.25:1.0 crash+boom:0.25:0.9 r:3.75
+# =============================================================================
+# INSTRUMENTOS
+# =============================================================================
+instrument drums      preset=drums
+instrument bass_saw   preset=bass cutoff=540 resonance=1.6 cutoff_env_octaves=2.4 cutoff_env_time=0.10 attack=0.003 decay=0.14 sustain=0.55 release=0.04
+instrument bass_fm    wave=fm fm_ratio=1.0 fm_index=3.2 fm_decay=0.09 cutoff=1300 attack=0.002 decay=0.09 sustain=0.28 release=0.035
+instrument bass_soft  preset=bass cutoff=340 resonance=1.0 cutoff_env_octaves=1.0 cutoff_env_time=0.30 attack=0.01 decay=0.4 sustain=0.75 release=0.12
+instrument sub_bass   preset=sub_bass attack=0.006 decay=0.1 sustain=0.95 release=0.07
+instrument stab       wave=supersaw unison=5 detune_cents=9 cutoff=2300 resonance=1.3 cutoff_env_octaves=2.0 cutoff_env_time=0.11 attack=0.004 decay=0.14 sustain=0.12 release=0.10
+instrument arp_fm     wave=fm fm_ratio=2.0 fm_index=2.4 fm_decay=0.085 cutoff=2900 resonance=0.9 attack=0.002 decay=0.14 sustain=0.0 release=0.10
+instrument arp_hi     wave=fm fm_ratio=2.0 fm_index=2.0 fm_decay=0.07 cutoff=2400 resonance=0.9 attack=0.002 decay=0.11 sustain=0.0 release=0.08
+instrument pad        preset=pad attack=0.45 decay=0.5 sustain=0.86 release=1.0 cutoff=1600 unison=5 detune_cents=13
+instrument strings    preset=strings attack=0.25 decay=0.3 sustain=0.85 release=0.6 cutoff=2400 unison=3 detune_cents=9 vibrato_hz=5.2 vibrato_cents=6 vibrato_delay=0.3
+instrument fm_lead    preset=epiano wave=fm fm_ratio=2.0 fm_index=3.3 fm_decay=0.20 cutoff=4600 resonance=0.8 attack=0.006 decay=0.22 sustain=0.68 release=0.16 vibrato_hz=5.5 vibrato_cents=6 vibrato_delay=0.24 tremolo_depth=0
+instrument arcade_lead preset=saw cutoff=2500 resonance=1.5 cutoff_env_octaves=2.2 cutoff_env_time=0.09 attack=0.004 decay=0.12 sustain=0.55 release=0.10 vibrato_hz=5.6 vibrato_cents=5 vibrato_delay=0.22
+instrument chime      preset=bell fm_ratio=3.5 fm_index=2.1 fm_decay=0.4 cutoff=6800 attack=0.002 decay=0.8 sustain=0.0 release=0.45
+instrument glass      wave=fm fm_ratio=2.0 fm_index=2.0 fm_decay=0.14 cutoff=5200 attack=0.002 decay=0.6 sustain=0.0 release=0.4
+instrument zap        wave=fm fm_ratio=2.5 fm_index=4.5 fm_decay=0.055 cutoff=4800 attack=0.001 decay=0.09 sustain=0.0 release=0.07 pitch_env_semitones=24 pitch_env_time=0.035
+instrument riser      wave=noise attack=0.6 decay=0.4 sustain=0.95 cutoff=5200 cutoff_env_octaves=-3.4 cutoff_env_time=2.2 resonance=1.4 release=0.08
+instrument riser_tone wave=supersaw unison=4 detune_cents=12 cutoff=1800 cutoff_env_octaves=-2.2 cutoff_env_time=2.0 resonance=1.2 attack=0.5 decay=0.3 sustain=0.9 release=0.08 pitch_env_semitones=-12 pitch_env_time=0.9
+instrument storm      wave=noise attack=1.2 decay=0.8 sustain=0.85 cutoff=420 resonance=1.0 tremolo_hz=0.27 tremolo_depth=0.55 release=1.6
+
+# =============================================================================
+# TRILHAS
+# =============================================================================
+# --- bateria -------------------------------------------------------------
+track dr_kick instrument=drums gain_db=-5.5 pan=0 lowpass=5000 reverb=0.02 reverb_decay=0.6
+[build]
+notes: @k_build4
+[dropA] gain_db=-5
+notes: @k_brk8
+[dropB]
+notes: @k_Bbar*7 @k_Bfill
+[break]
+notes: @k_break4
+[rebuild]
+notes: @k_build4
+[dropA2]
+notes: @k_Aa2
+[dropB2]
+notes: @k_Bbar*7 @k_Bfill
+[ponte]
+notes: @k_ponte4
+[final]
+notes: @k_fin7
+
+track dr_snare instrument=drums gain_db=-2.5 pan=0 reverb=0.10 reverb_decay=1.2
+[build]
+notes: @sn_build4
+[dropA]
+notes: @bb_brk*7 @bb_fill8
+[dropB]
+notes: @bb_Bbar*7 @bb_fill8
+[break]
+notes: @sn_break4
+[rebuild]
+notes: @sn_rebuild4
+[dropA2]
+notes: @bb_plain*7 @bb_fill8
+[dropB2]
+notes: @bb_Bbar2*7 @bb_fill8
+[ponte]
+notes: @sb_ponte4
+[final]
+notes: @bb_plain*6 @bb_fill8 r:4
+
+track dr_hats instrument=drums gain_db=1.5 pan=0.28 reverb=0.06 reverb_decay=1.0 highpass=320 lowpass=16000
+[intro] gain_db=3.5
+notes: @hat_intro4
+[build]
+notes: @hat_build4
+[dropA]
+notes: @hatA_bar*8
+[dropB]
+notes: @hatB_bar*8
+[break] gain_db=-2.0
+notes: @hat_break4
+[rebuild]
+notes: @hat_build4
+[dropA2] gain_db=2.2
+notes: @hatA_bar*8
+[dropB2] gain_db=2.2
+notes: @hatB_bar*8
+[ponte] gain_db=2.0
+notes: @hatA_bar*4
+[final] gain_db=2.5
+notes: @hatA_bar*7 r:4
+
+
+track dr_shaker instrument=drums gain_db=2.0 pan=-0.22 reverb=0.05 reverb_decay=0.9 highpass=2500 lowpass=15000
+[intro] gain_db=-1.5
+notes: @shk_soft*2 @shk16*2
+[build] gain_db=0
+notes: @shk8*2 @shk16*2
+[dropA] gain_db=1.5
+notes: @shk16*8
+[dropB] gain_db=1.5
+notes: @shk8*8
+[rebuild] gain_db=0
+notes: @shk8*2 @shk16*2
+[dropA2] gain_db=2
+notes: @shk16*8
+[dropB2] gain_db=2
+notes: @shk16*8
+[ponte] gain_db=1.5
+notes: @shk8*2 @shk16*2
+[final] gain_db=2.5
+notes: @shk16*7 r:4
+
+track dr_metal instrument=drums gain_db=-0.5 pan=-0.28 reverb=0.10 reverb_decay=1.1 highpass=260 lowpass=6500
+[intro] gain_db=-3
+notes: r:8 @metA_bar*2
+[build] gain_db=-2
+notes: r:8 @metA_bar*2
+[dropA]
+notes: @metA_bar*8
+[dropB]
+notes: @metB_bar*8
+[break] gain_db=-4
+notes: @met_break_bar*4
+[rebuild] gain_db=-1.5
+notes: r:4 @metA_bar*3
+[dropA2] gain_db=0
+notes: @metA_bar*8
+[dropB2] gain_db=0
+notes: @metB_bar*8
+[ponte] gain_db=-0.5
+notes: @metB_bar*4
+[final] gain_db=0.5
+notes: @metA_bar*7 r:4
+
+track dr_fx instrument=drums gain_db=-8.0 pan=0 reverb=0.16 reverb_decay=1.7
+[intro]
+notes: @fx_intro4
+[build]
+notes: @fx_build4
+[dropA]
+notes: @fx_A8
+[dropB]
+notes: @fx_A8
+[break]
+notes: @fx_break4
+[rebuild]
+notes: @fx_build4
+[dropA2] gain_db=-7.6
+notes: @fx_A8
+[dropB2] gain_db=-7.6
+notes: @fx_A8
+[ponte] gain_db=-7.8
+notes: @fx_ponte4
+[final] gain_db=-7.3
+notes: @fx_final8
+
+# --- baixo / sub ---------------------------------------------------------
+track bass_saw instrument=bass_saw gain_db=-8.0 pan=0 highpass=38 lowpass=2200 duck_source=dr_kick duck_trigger=kick duck_db=4.5 duck_attack=0.004 duck_release=0.12
+[intro] gain_db=-13.0 lowpass=850
+notes: @p8_D*2 @p8_Eb @p8_A
+[build] gain_db=-10.5 lowpass=1500
+notes: @p8_D @p8_D @gal_Eb @gal_A
+[dropA] gain_db=-7.2
+notes: @brk_Aseq
+[dropB]
+notes: @rol_Bseq
+[break] instrument=bass_soft gain_db=-13.0 lowpass=650
+notes: Bb1:2 Bb1:2 G1:2 G1:2 Eb2:2 Eb2:2 A1:2 A1:2
+[rebuild] gain_db=-9.5 lowpass=1800
+notes: @p8_D @gal_D @gal_Eb @gal_A
+[dropA2] gain_db=-7.5
+notes: @gal_Aseq
+[dropB2] gain_db=-7.5
+notes: @rol_Bseq
+[ponte] gain_db=-7.5
+notes: @p8_Bb @p8_C @gal_Eb @gal_A
+[final] gain_db=-7.0
+notes: @gal_final
+
+track bass_fm instrument=bass_fm gain_db=-10.5 pan=0 highpass=70 lowpass=1800 duck_source=dr_kick duck_trigger=kick duck_db=4.0 duck_attack=0.004 duck_release=0.11
+[intro] gain_db=-12.5
+notes: r:8 @p8_Eb @p8_A
+[build] gain_db=-11.0
+notes: @p8_D @p8_D @gal_Eb @gal_A
+[dropA] gain_db=-9.7
+notes: @brk_Aseq
+[dropB]
+notes: @rol_Bseq
+[rebuild] gain_db=-10.0
+notes: r:4 @p8_D @gal_Eb @gal_A
+[dropA2] gain_db=-10.0
+notes: @gal_Aseq
+[dropB2] gain_db=-10.0
+notes: @rol_Bseq
+[ponte] gain_db=-9.5
+notes: @p8_Bb @p8_C @gal_Eb @gal_A
+[final] gain_db=-9.5
+notes: @gal_final
+
+track sub instrument=sub_bass gain_db=-19.0 pan=0 duck_source=dr_kick duck_trigger=kick duck_db=5.0 duck_attack=0.004 duck_release=0.14
+[intro] gain_db=-22.0
+notes: @sb_intro
+[build] gain_db=-19.5
+notes: @sb_build
+[dropA]
+notes: @sb_A
+[dropB]
+notes: @sb_B
+[break] gain_db=-20.0
+notes: @sb_break
+[rebuild]
+notes: @sb_build
+[dropA2]
+notes: @sb_A
+[dropB2]
+notes: @sb_B
+[ponte]
+notes: @sb_ponte
+[final]
+notes: @sb_final
+
+# --- stabs supersaw ------------------------------------------------------
+track stab instrument=stab gain_db=-10.0 pan=-0.18 delay=0.08 delay_beats=0.75 delay_feedback=0.25 reverb=0.18 reverb_decay=1.6
+[build] gain_db=-12.0 lowpass=1600
+notes: r:8 @sB_Eb @sB_A
+[dropA] gain_db=-9.4
+notes: @stab_A
+[dropB]
+notes: @stab_B
+[rebuild] gain_db=-11.0 lowpass=2000
+notes: r:4 @sB_Dm @sB_Eb @sB_A
+[dropA2] gain_db=-9.3
+notes: @stab_A
+[dropB2] gain_db=-9.3
+notes: @stab_B
+[ponte] gain_db=-9.3
+notes: @stab_P
+[final] gain_db=-9.0 reverb=0.22
+notes: @stab_fin
+
+# --- arpejo FM -----------------------------------------------------------
+track arp instrument=arp_fm gain_db=-10.0 pan=0.30 delay=0.12 delay_beats=0.5 delay_feedback=0.28 reverb=0.14 reverb_decay=1.4 duck_source=dr_kick duck_trigger=kick duck_db=1.5 duck_attack=0.005 duck_release=0.14
+[intro] gain_db=-11.5 lowpass=1800
+notes: @arp_intro
+[build] gain_db=-10.0 lowpass=2100
+notes: @arp_intro
+[dropA] gain_db=-9.4
+notes: @arp_Aseq
+[dropB]
+notes: @arp_Bseq
+[rebuild] gain_db=-10.0 lowpass=2500
+notes: @arp_intro
+[dropA2] gain_db=-9.3
+notes: @arp_Aseq
+[dropB2] gain_db=-9.3
+notes: @arp_Bseq
+[ponte] gain_db=-9.0
+notes: @arp_ponte
+[final] gain_db=-9.0
+notes: @arp_final
+
+track arp_hi instrument=arp_hi gain_db=-14.5 pan=-0.32 delay=0.10 delay_beats=0.5 delay_feedback=0.25 reverb=0.14 reverb_decay=1.4
+[dropA2] octave=1 gain_db=-13.5
+notes: @arp_Aseq
+[dropB2] octave=1 gain_db=-11.0
+notes: @arp_Bseq
+[ponte] octave=1 gain_db=-11.3
+notes: @arp_ponte
+[final] octave=1 gain_db=-11.0
+notes: @arp_final
+
+# --- pad / cordas --------------------------------------------------------
+track pad instrument=pad gain_db=-15.0 pan=0 highpass=140 reverb=0.40 reverb_decay=2.4 duck_source=dr_kick duck_trigger=kick duck_db=2.5 duck_attack=0.006 duck_release=0.22
+[intro] gain_db=-12.5 lowpass=1400
+notes: @pd_intro
+[build] gain_db=-13.0 lowpass=1700
+notes: @pd_intro
+[dropA]
+notes: @pd_A8
+[dropB] gain_db=-14.5
+notes: @pd_B8
+[break] gain_db=-10.5 lowpass=2400 reverb=0.48 reverb_decay=2.8
+notes: @pd_break
+[rebuild] gain_db=-13.0 lowpass=1900
+notes: @pd_intro
+[dropA2] gain_db=-14.5
+notes: @pd_A8
+[dropB2] gain_db=-14.0
+notes: @pd_B8
+[ponte] gain_db=-13.8 lowpass=2200
+notes: @pd_ponte
+[final] gain_db=-13.5 lowpass=2500
+notes: @pd_final
+
+track strings instrument=strings gain_db=-14.5 pan=0 highpass=180 reverb=0.42 reverb_decay=2.4
+[break] octave=1 gain_db=-14.0 reverb=0.5
+notes: @pd_break
+[rebuild] octave=1 gain_db=-15.0
+notes: @pd_intro
+[dropB] octave=1 gain_db=-16.0
+notes: @pd_B8
+[dropB2] octave=1 gain_db=-14.0
+notes: @pd_B8
+[ponte] octave=1 gain_db=-13.3
+notes: @pd_ponte
+[final] octave=1 gain_db=-13.0
+notes: @pd_final
+
+# --- leads ---------------------------------------------------------------
+track fm_lead instrument=fm_lead gain_db=-9.0 pan=-0.08 lowpass=4200 delay=0.13 delay_beats=0.75 delay_feedback=0.27 reverb=0.22 reverb_decay=1.8
+[intro] lowpass=1500 gain_db=-13.5 reverb=0.34
+notes: @lead_intro
+[build] lowpass=2700 gain_db=-12.0 reverb=0.28
+notes: @lead_build
+[dropA] gain_db=-8.6
+notes: @hookA
+[dropB]
+notes: @hookB
+[rebuild] lowpass=3600 gain_db=-11.0 reverb=0.25
+notes: @lead_build
+[dropA2] gain_db=-8.5
+notes: @hookA
+[dropB2] gain_db=-8.5
+notes: @hookB
+[ponte] gain_db=-9.5
+notes: @hookP
+[final] gain_db=-8.2
+notes: @hookAfin
+
+track lead_low instrument=arcade_lead gain_db=-10.0 pan=0.22 delay=0.08 delay_beats=0.75 delay_feedback=0.2 reverb=0.18 reverb_decay=1.6
+[dropA2] octave=-1
+notes: @hookA
+[final] octave=-1 gain_db=-9.5
+notes: @hookAfin
+
+track arcade_lead instrument=arcade_lead gain_db=-10.5 pan=0.18 delay=0.09 delay_beats=0.75 delay_feedback=0.22 reverb=0.18 reverb_decay=1.6
+[dropB2] gain_db=-11.0
+notes: @hookB
+[ponte] gain_db=-12.6
+notes: @hookP
+[final] gain_db=-10.5
+notes: @hookAfin
+
+# --- vidro / sinos / zaps ------------------------------------------------
+track glass instrument=glass gain_db=-13.0 pan=-0.22 delay=0.14 delay_beats=0.75 delay_feedback=0.32 reverb=0.32 reverb_decay=2.4
+[break] gain_db=-15.0
+notes: @gl_break
+
+track chime instrument=chime gain_db=-13.5 pan=0.30 delay=0.12 delay_beats=0.75 delay_feedback=0.3 reverb=0.36 reverb_decay=2.2
+[intro] gain_db=-15.0
+notes: @ch_intro
+[break] gain_db=-16.0
+notes: @ch_break
+[rebuild] gain_db=-14.0
+notes: @ch_rebuild
+[ponte] gain_db=-14.8
+notes: @ch_ponte
+[final]
+notes: @ch_final
+
+track zap instrument=zap gain_db=-13.5 pan=0.32 delay=0.2 delay_beats=0.5 delay_feedback=0.3 reverb=0.22 reverb_decay=1.6
+[intro]
+notes: @zap_intro
+[build]
+notes: @zap_build
+[dropA]
+notes: @zap_A
+[dropB]
+notes: @zap_A
+[break]
+notes: @zap_break
+[rebuild]
+notes: @zap_build
+[dropA2] gain_db=-13.0
+notes: @zap_A
+[dropB2] gain_db=-13.0
+notes: @zap_A
+[ponte]
+notes: @zap_ponte
+[final] gain_db=-13.0
+notes: @zap_final
+
+# --- risers / storm ------------------------------------------------------
+track riser instrument=riser gain_db=-10.5 pan=0 reverb=0.22 reverb_decay=1.8
+[build]
+notes: r:8 C4:8
+[rebuild]
+notes: r:8 C4:8
+[ponte]
+notes: r:8 C4:8
+[final] gain_db=-14
+notes: r:24 C4:4
+
+track riser_tone instrument=riser_tone gain_db=-12.0 pan=-0.1 reverb=0.2 reverb_decay=1.8
+[build]
+notes: r:12 A3:4
+[rebuild]
+notes: r:12 A3:4
+[ponte]
+notes: r:12 A3:4
+[final]
+notes: r:24 A3:4
+
+track storm instrument=storm gain_db=-5.5 pan=0 highpass=45 lowpass=1000 reverb=0.3 reverb_decay=2.0
+[intro]
+notes: D3:16
+[break] gain_db=-4.5
+notes: Bb2:16

@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="208" viewBox="0 0 480 208" role="img" aria-label="Fundo do card Seu personagem do Robô no lobby" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="lob-base" x1="0" y1="0" x2="1" y2="0.35">
+      <stop offset="0" stop-color="#13264f"/>
+      <stop offset="0.38" stop-color="#0e1b3b"/>
+      <stop offset="0.72" stop-color="#0b1530"/>
+      <stop offset="1" stop-color="#0a132b"/>
+    </linearGradient>
+    <linearGradient id="lob-shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#030814" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#030814" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#030814" stop-opacity="0.62"/>
+    </linearGradient>
+    <radialGradient id="lob-glow" gradientUnits="userSpaceOnUse" cx="60" cy="104" r="114">
+      <stop offset="0" stop-color="#3f97ff" stop-opacity="0.52"/>
+      <stop offset="0.46" stop-color="#1f5fd0" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#1f5fd0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lob-core" gradientUnits="userSpaceOnUse" cx="60" cy="104" r="56">
+      <stop offset="0" stop-color="#c6eaff" stop-opacity="0.3"/>
+      <stop offset="0.55" stop-color="#6ab8ff" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lob-field-glow" gradientUnits="userSpaceOnUse" cx="446" cy="158" r="86">
+      <stop offset="0" stop-color="#3f97ff" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#2f8bff" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lob-hexgrad" gradientUnits="userSpaceOnUse" x1="0" y1="48" x2="0" y2="160">
+      <stop offset="0" stop-color="#d2efff" stop-opacity="0.68"/>
+      <stop offset="0.5" stop-color="#6ab8ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="lob-fieldgrad" gradientUnits="userSpaceOnUse" x1="368" y1="60" x2="524" y2="212">
+      <stop offset="0" stop-color="#a8dcff" stop-opacity="0.68"/>
+      <stop offset="0.55" stop-color="#6ab8ff" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="lob-trace" gradientUnits="userSpaceOnUse" x1="80" y1="0" x2="400" y2="0">
+      <stop offset="0" stop-color="#a8dcff"/>
+      <stop offset="0.5" stop-color="#5fb0ff"/>
+      <stop offset="1" stop-color="#2f8bff"/>
+    </linearGradient>
+    <linearGradient id="lob-railv" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="194">
+      <stop offset="0" stop-color="#9fd6ff" stop-opacity="0.1"/>
+      <stop offset="0.45" stop-color="#9fd6ff" stop-opacity="0.6"/>
+      <stop offset="0.72" stop-color="#6ab8ff" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="lob-railh" gradientUnits="userSpaceOnUse" x1="8" y1="0" x2="472" y2="0">
+      <stop offset="0" stop-color="#6ab8ff" stop-opacity="0"/>
+      <stop offset="0.12" stop-color="#6ab8ff" stop-opacity="0.42"/>
+      <stop offset="0.88" stop-color="#6ab8ff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="lob-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#213c74"/>
+      <stop offset="0.6" stop-color="#15294f"/>
+      <stop offset="1" stop-color="#0d1a3a"/>
+    </linearGradient>
+    <linearGradient id="lob-bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset="0.5" stop-color="#ffc24a"/>
+      <stop offset="1" stop-color="#ff8a1a"/>
+    </linearGradient>
+    <linearGradient id="lob-gear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d366a"/>
+      <stop offset="1" stop-color="#0d1b3d"/>
+    </linearGradient>
+    <radialGradient id="lob-node" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#e3f6ff" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#6ab8ff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lob-coreglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#d9f4ff" stop-opacity="0.9"/>
+      <stop offset="0.5" stop-color="#6ab8ff" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- base + brilho atrás do avatar -->
+  <rect width="480" height="208" fill="url(#lob-base)"/>
+  <circle cx="60" cy="104" r="114" fill="url(#lob-glow)"/>
+  <circle cx="60" cy="104" r="56" fill="url(#lob-core)"/>
+  <rect width="480" height="208" fill="url(#lob-shade)"/>
+
+  <!-- marca-d'água discreta atrás do texto -->
+  <path d="M232 8 L315.1 56 L315.1 152 L232 200 L148.9 152 L148.9 56 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.05" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M232 32 L294.4 68 L294.4 140 L232 176 L169.6 140 L169.6 68 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.04" stroke-width="1.2" stroke-linejoin="round"/>
+
+  <!-- placas metálicas nos cantos superiores -->
+  <g>
+    <path d="M 0 0 H 64 L 0 64 Z" fill="url(#lob-plate)" opacity="0.92"/>
+    <path d="M 64 0 L 0 64" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.4"/>
+    <path d="M 64 10 L 10 64" fill="none" stroke="#9fd6ff" stroke-opacity="0.16" stroke-width="1.1"/>
+    <circle cx="50" cy="6" r="2.1" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="49.4" cy="5.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="6" cy="50" r="2.1" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="5.4" cy="49.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="24" cy="24" r="6" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.3"/>
+    <circle cx="24" cy="24" r="2.2" fill="#bfe6ff" fill-opacity="0.85"/>
+  </g>
+  <g>
+    <path d="M 480 0 H 416 L 480 64 Z" fill="url(#lob-plate)" opacity="0.9"/>
+    <path d="M 416 0 L 480 64" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.4"/>
+    <path d="M 416 10 L 470 64" fill="none" stroke="#9fd6ff" stroke-opacity="0.16" stroke-width="1.1"/>
+    <circle cx="430" cy="6" r="2.1" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="429.4" cy="5.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="474" cy="50" r="2.1" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="473.4" cy="49.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="456" cy="24" r="6" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.3"/>
+    <circle cx="456" cy="24" r="2.2" fill="#bfe6ff" fill-opacity="0.85"/>
+  </g>
+
+  <!-- barramento de circuitos no topo -->
+  <g fill="none" stroke="url(#lob-trace)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 84 14 H 196 L 210 28 H 270 L 284 14 H 396" stroke-opacity="0.55"/>
+  </g>
+  <circle cx="84" cy="14" r="3.8" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="84" cy="14" r="1.4" fill="#c6eaff"/>
+  <circle cx="396" cy="14" r="3.8" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="396" cy="14" r="1.4" fill="#c6eaff"/>
+  <circle cx="196" cy="14" r="6" fill="url(#lob-node)" opacity="0.85"/><circle cx="196" cy="14" r="2" fill="#e3f6ff" opacity="0.8"/>
+  <circle cx="210" cy="28" r="5" fill="url(#lob-node)" opacity="0.85"/><circle cx="210" cy="28" r="1.8" fill="#e3f6ff" opacity="0.75"/>
+  <circle cx="270" cy="28" r="5" fill="url(#lob-node)" opacity="0.85"/><circle cx="270" cy="28" r="1.8" fill="#e3f6ff" opacity="0.75"/>
+  <circle cx="284" cy="14" r="6" fill="url(#lob-node)" opacity="0.85"/><circle cx="284" cy="14" r="2" fill="#e3f6ff" opacity="0.8"/>
+  <path d="M240 5 L246.1 8.5 L246.1 15.5 L240 19 L233.9 15.5 L233.9 8.5 Z" fill="#142b58" fill-opacity="0.85" stroke="#6ab8ff" stroke-opacity="0.5" stroke-width="1.2" stroke-linejoin="round"/>
+  <circle cx="240" cy="12" r="1.9" fill="#bfe6ff" fill-opacity="0.85"/>
+
+  <!-- trilho vertical na borda esquerda -->
+  <path d="M 5 20 V 190" fill="none" stroke="url(#lob-railv)" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="5" cy="20" r="3.2" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="5" cy="20" r="1.2" fill="#c6eaff"/>
+  <circle cx="5" cy="190" r="3.2" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="5" cy="190" r="1.2" fill="#c6eaff"/>
+
+  <!-- moldura hexagonal do avatar -->
+  <path d="M60 50 L106.8 77 L106.8 131 L60 158 L13.2 131 L13.2 77 Z" fill="none" stroke="url(#lob-hexgrad)" stroke-width="1.9" stroke-linejoin="round"/>
+  <path d="M60 59 L99 81.5 L99 126.5 L60 149 L21 126.5 L21 81.5 Z" fill="none" stroke="#9fd6ff" stroke-opacity="0.36" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="11 6 2 6"/>
+  <circle cx="106.8" cy="77" r="8" fill="url(#lob-node)" opacity="0.85"/><circle cx="106.8" cy="77" r="2.6" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="106.8" cy="131" r="8" fill="url(#lob-node)" opacity="0.85"/><circle cx="106.8" cy="131" r="2.6" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="60" cy="50" r="7" fill="url(#lob-node)" opacity="0.85"/><circle cx="60" cy="50" r="2.4" fill="#e3f6ff" opacity="0.8"/>
+  <circle cx="60" cy="158" r="7" fill="url(#lob-node)" opacity="0.85"/><circle cx="60" cy="158" r="2.4" fill="#e3f6ff" opacity="0.7"/>
+  <circle cx="13.2" cy="77" r="2" fill="#bfe6ff" fill-opacity="0.65"/>
+  <circle cx="13.2" cy="131" r="2" fill="#bfe6ff" fill-opacity="0.65"/>
+
+  <!-- campo de força hexagonal no lado direito -->
+  <circle cx="446" cy="158" r="86" fill="url(#lob-field-glow)"/>
+  <circle cx="446" cy="158" r="80" fill="none" stroke="#9fd6ff" stroke-opacity="0.24" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 9"/>
+  <path d="M446 68 L523.9 113 L523.9 203 L446 248 L368.1 203 L368.1 113 Z" fill="none" stroke="url(#lob-fieldgrad)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3 7" opacity="0.62"/>
+  <path d="M446 88 L506.6 123 L506.6 193 L446 228 L385.4 193 L385.4 123 Z" fill="none" stroke="url(#lob-fieldgrad)" stroke-width="1.9" stroke-linejoin="round" opacity="0.9"/>
+  <path d="M446 106 L491 132 L491 184 L446 210 L401 184 L401 132 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.42" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="14 6 3 6"/>
+  <path d="M446 124 L475.4 141 L475.4 175 L446 192 L416.6 175 L416.6 141 Z" fill="#0f2148" fill-opacity="0.82" stroke="#9fd6ff" stroke-opacity="0.65" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M446 143 L459 150.5 L459 165.5 L446 173 L433 165.5 L433 150.5 Z" fill="#0c1e48" stroke="#bfe6ff" stroke-opacity="0.82" stroke-width="1.4" stroke-linejoin="round"/>
+  <circle cx="446" cy="158" r="26" fill="url(#lob-coreglow)" opacity="0.6"/>
+  <path d="M 448.9 147.8 L 439.3 159 L 445.4 159 L 442.8 168.6 L 453 157.2 L 446.6 157.2 Z" fill="url(#lob-bolt)" stroke="#7a3600" stroke-width="1.2" stroke-linejoin="round"/>
+  <circle cx="446" cy="88" r="8" fill="url(#lob-node)" opacity="0.85"/><circle cx="446" cy="88" r="2.5" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="385.4" cy="123" r="7" fill="url(#lob-node)" opacity="0.85"/><circle cx="385.4" cy="123" r="2.4" fill="#e3f6ff" opacity="0.85"/>
+  <circle cx="385.4" cy="193" r="7" fill="url(#lob-node)" opacity="0.85"/><circle cx="385.4" cy="193" r="2.4" fill="#e3f6ff" opacity="0.85"/>
+  <circle cx="446" cy="228" r="7" fill="url(#lob-node)" opacity="0.85"/><circle cx="446" cy="228" r="2.4" fill="#e3f6ff" opacity="0.8"/>
+
+  <!-- células hexagonais flutuantes no canto superior direito -->
+  <path d="M424 34 L434.4 40 L434.4 52 L424 58 L413.6 52 L413.6 40 Z" fill="#122650" fill-opacity="0.6" stroke="#6ab8ff" stroke-opacity="0.34" stroke-width="1.3" stroke-linejoin="round"/>
+  <circle cx="424" cy="46" r="2.2" fill="#9fd6ff" fill-opacity="0.6"/>
+  <path d="M404 60 L409.2 63 L409.2 69 L404 72 L398.8 69 L398.8 63 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.3" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M472 37 L476.3 39.5 L476.3 44.5 L472 47 L467.7 44.5 L467.7 39.5 Z" fill="#2f8bff" fill-opacity="0.22" stroke="#6ab8ff" stroke-opacity="0.32" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M392 38.5 L396.8 41.3 L396.8 46.8 L392 49.5 L387.2 46.8 L387.2 41.3 Z" fill="#142b58" fill-opacity="0.7" stroke="#6ab8ff" stroke-opacity="0.32" stroke-width="1.2" stroke-linejoin="round"/>
+
+  <!-- engrenagem discreta no canto inferior esquerdo -->
+  <path d="M3.8 178.7 L6.4 178.2 L6.8 168.1 L13.2 168.1 L13.6 178.2 L16.2 178.7 A30 30 0 0 1 24.1 181.5 L26.4 182.9 L33.2 175.4 L38.1 179.5 L31.9 187.5 L33.6 189.5 A30 30 0 0 1 37.8 196.8 L38.7 199.3 L48.7 197.9 L49.8 204.2 L40 206.3 L40 209 A30 30 0 0 1 38.5 217.3 L37.6 219.8 L46.1 225.2 L42.9 230.7 L34 226 L32.3 228.1 A30 30 0 0 1 25.9 233.4 L23.5 234.8 L26.7 244.4 L20.6 246.6 L16.9 237.2 L14.2 237.7 A30 30 0 0 1 5.8 237.7 L3.1 237.2 L-0.6 246.6 L-6.7 244.4 L-3.5 234.8 L-5.9 233.4 A30 30 0 0 1 -12.3 228.1 L-14 226 L-22.9 230.7 L-26.1 225.2 L-17.6 219.8 L-18.5 217.3 A30 30 0 0 1 -20 209 L-20 206.3 L-29.8 204.2 L-28.7 197.9 L-18.7 199.3 L-17.8 196.8 A30 30 0 0 1 -13.6 189.5 L-11.9 187.5 L-18.1 179.5 L-13.2 175.4 L-6.4 182.9 L-4.1 181.5 A30 30 0 0 1 3.8 178.7 Z M21 208 A11 11 0 1 0 -1 208 A11 11 0 1 0 21 208 Z" fill="url(#lob-gear)" fill-rule="evenodd" stroke="#5b9bf0" stroke-opacity="0.42" stroke-width="1.5" stroke-linejoin="round" opacity="0.9"/>
+
+  <!-- trilho inferior -->
+  <path d="M 8 200 H 472" fill="none" stroke="url(#lob-railh)" stroke-width="1.2" stroke-linecap="round"/>
+</svg>

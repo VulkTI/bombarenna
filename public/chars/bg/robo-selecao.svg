@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400" role="img" aria-label="Fundo do card de seleção do Robô" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sel-base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#142a58"/>
+      <stop offset="0.32" stop-color="#0f1e42"/>
+      <stop offset="0.68" stop-color="#0b1632"/>
+      <stop offset="1" stop-color="#070d1f"/>
+    </linearGradient>
+    <radialGradient id="sel-glow" gradientUnits="userSpaceOnUse" cx="160" cy="120" r="134">
+      <stop offset="0" stop-color="#3f97ff" stop-opacity="0.48"/>
+      <stop offset="0.46" stop-color="#1f5fd0" stop-opacity="0.21"/>
+      <stop offset="1" stop-color="#1f5fd0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sel-core" gradientUnits="userSpaceOnUse" cx="160" cy="126" r="68">
+      <stop offset="0" stop-color="#c6eaff" stop-opacity="0.28"/>
+      <stop offset="0.55" stop-color="#6ab8ff" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sel-shield" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="400">
+      <stop offset="0" stop-color="#c6eaff" stop-opacity="0.55"/>
+      <stop offset="0.16" stop-color="#8fd0ff" stop-opacity="0.58"/>
+      <stop offset="0.42" stop-color="#6ab8ff" stop-opacity="0.52"/>
+      <stop offset="0.5" stop-color="#4a9cf5" stop-opacity="0.34"/>
+      <stop offset="0.585" stop-color="#3f8ae8" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#3c7fd8" stop-opacity="0.07"/>
+    </linearGradient>
+    <linearGradient id="sel-shield2" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="400">
+      <stop offset="0" stop-color="#e3f5ff" stop-opacity="0.55"/>
+      <stop offset="0.17" stop-color="#9fd6ff" stop-opacity="0.5"/>
+      <stop offset="0.42" stop-color="#6ab8ff" stop-opacity="0.42"/>
+      <stop offset="0.52" stop-color="#4a9cf5" stop-opacity="0.16"/>
+      <stop offset="0.6" stop-color="#3f8ae8" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#3c7fd8" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="sel-trace" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="272">
+      <stop offset="0" stop-color="#a8dcff"/>
+      <stop offset="0.5" stop-color="#5fb0ff"/>
+      <stop offset="1" stop-color="#2f8bff"/>
+    </linearGradient>
+    <linearGradient id="sel-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a3263"/>
+      <stop offset="0.55" stop-color="#12244b"/>
+      <stop offset="1" stop-color="#0c1836"/>
+    </linearGradient>
+    <linearGradient id="sel-edge-l" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="58" y2="0">
+      <stop offset="0" stop-color="#bfe6ff" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#8fd0ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sel-edge-r" gradientUnits="userSpaceOnUse" x1="320" y1="0" x2="262" y2="0">
+      <stop offset="0" stop-color="#bfe6ff" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#8fd0ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sel-emb" gradientUnits="userSpaceOnUse" x1="0" y1="358" x2="0" y2="430">
+      <stop offset="0" stop-color="#cfeeff"/>
+      <stop offset="0.55" stop-color="#6ab8ff"/>
+      <stop offset="1" stop-color="#2f8bff"/>
+    </linearGradient>
+    <linearGradient id="sel-bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset="0.5" stop-color="#ffc24a"/>
+      <stop offset="1" stop-color="#ff8a1a"/>
+    </linearGradient>
+    <linearGradient id="sel-gear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f3a70"/>
+      <stop offset="1" stop-color="#0d1b3c"/>
+    </linearGradient>
+    <radialGradient id="sel-node" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#e3f6ff" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#6ab8ff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sel-amber" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd66b" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sel-embglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3f97ff" stop-opacity="0.4"/>
+      <stop offset="0.55" stop-color="#2f8bff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- base navy profunda + brilho suave atrás do avatar -->
+  <rect width="320" height="400" fill="url(#sel-base)"/>
+  <circle cx="160" cy="120" r="134" fill="url(#sel-glow)"/>
+  <circle cx="160" cy="126" r="68" fill="url(#sel-core)"/>
+
+  <!-- hexágono-escudo grande (moldura bem discreta) e marcas-d'água atrás do texto -->
+  <path d="M160 20 L307.2 105 L307.2 275 L160 360 L12.8 275 L12.8 105 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.065" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M160 118 L222.4 154 L222.4 226 L160 262 L97.6 226 L97.6 154 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.055" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M160 140 L203.3 165 L203.3 215 L160 240 L116.7 215 L116.7 165 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.05" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M160 242 L227.5 281 L227.5 359 L160 398 L92.5 359 L92.5 281 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.05" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M160 264 L208.5 292 L208.5 348 L160 376 L111.5 348 L111.5 292 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.045" stroke-width="1.2" stroke-linejoin="round"/>
+
+  <!-- placas metálicas nos cantos superiores -->
+  <g>
+    <path d="M 0 0 H 72 L 0 72 Z" fill="url(#sel-plate)" opacity="0.9"/>
+    <path d="M 72 0 L 0 72" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.4"/>
+    <path d="M 72 11 L 11 72" fill="none" stroke="#9fd6ff" stroke-opacity="0.16" stroke-width="1.1"/>
+    <circle cx="56" cy="7" r="2.2" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="55.4" cy="6.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="7" cy="56" r="2.2" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="6.4" cy="55.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="24" cy="24" r="6" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.3"/>
+    <circle cx="24" cy="24" r="2.2" fill="#bfe6ff" fill-opacity="0.85"/>
+  </g>
+  <g transform="translate(320 0) scale(-1 1)" opacity="0.85">
+    <path d="M 0 0 H 72 L 0 72 Z" fill="url(#sel-plate)"/>
+    <path d="M 72 0 L 0 72" fill="none" stroke="#6ab8ff" stroke-opacity="0.45" stroke-width="1.4"/>
+    <path d="M 72 11 L 11 72" fill="none" stroke="#9fd6ff" stroke-opacity="0.16" stroke-width="1.1"/>
+    <circle cx="56" cy="7" r="2.2" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="55.4" cy="6.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+    <circle cx="7" cy="56" r="2.2" fill="#2c4c8a" stroke="#0a1533" stroke-width="1"/><circle cx="6.4" cy="55.4" r="0.7" fill="#b6dcff" opacity="0.8"/>
+  </g>
+
+  <!-- anéis hexagonais do campo de força ao redor do avatar -->
+  <path d="M160 -14 L277.8 54 L277.8 190 L160 258 L42.2 190 L42.2 54 Z" fill="none" stroke="url(#sel-shield2)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="1.5 7.5" opacity="0.85"/>
+  <path d="M160 2 L263.9 62 L263.9 182 L160 242 L56.1 182 L56.1 62 Z" fill="none" stroke="url(#sel-shield)" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M160 20 L248.3 71 L248.3 173 L160 224 L71.7 173 L71.7 71 Z" fill="none" stroke="url(#sel-shield2)" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="12 7 2 7"/>
+  <circle cx="263.9" cy="62" r="8" fill="url(#sel-node)" opacity="0.85"/><circle cx="263.9" cy="62" r="2.5" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="56.1" cy="62" r="8" fill="url(#sel-node)" opacity="0.85"/><circle cx="56.1" cy="62" r="2.5" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="263.9" cy="182" r="9" fill="url(#sel-node)" opacity="0.85"/><circle cx="263.9" cy="182" r="2.8" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="56.1" cy="182" r="9" fill="url(#sel-node)" opacity="0.85"/><circle cx="56.1" cy="182" r="2.8" fill="#e3f6ff" opacity="0.9"/>
+
+  <!-- trilhas de placa nas laterais (esquerda e espelhada à direita) -->
+  <g>
+    <g fill="none" stroke="url(#sel-trace)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 12 44 H 24 L 36 56 V 116 L 26 126 V 200 L 16 210 V 270" stroke-opacity="0.62"/>
+      <path d="M 26 158 H 38" stroke-opacity="0.62"/>
+      <path d="M 36 136 H 41" stroke-opacity="0.55"/>
+    </g>
+    <circle cx="12" cy="44" r="4.2" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="12" cy="44" r="1.5" fill="#c6eaff"/>
+    <circle cx="16" cy="270" r="3.8" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="16" cy="270" r="1.4" fill="#c6eaff"/>
+    <circle cx="38" cy="158" r="3.4" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="38" cy="158" r="1.2" fill="#c6eaff"/>
+    <circle cx="26" cy="158" r="1.9" fill="#c6eaff" fill-opacity="0.9"/>
+    <circle cx="41" cy="136" r="8" fill="url(#sel-amber)" opacity="0.8"/>
+    <circle cx="41" cy="136" r="2.2" fill="#ffd66b"/>
+    <path d="M30 226 L38.7 231 L38.7 241 L30 246 L21.3 241 L21.3 231 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.42" stroke-width="1.3" stroke-linejoin="round"/>
+    <circle cx="30" cy="236" r="2" fill="#9fd6ff" fill-opacity="0.75"/>
+    <path d="M37 251.5 L41.8 254.3 L41.8 259.8 L37 262.5 L32.2 259.8 L32.2 254.3 Z" fill="#2f8bff" fill-opacity="0.22" stroke="#6ab8ff" stroke-opacity="0.42" stroke-width="1.1" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(320 0) scale(-1 1)">
+    <g fill="none" stroke="url(#sel-trace)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 12 44 H 24 L 36 56 V 116 L 26 126 V 200 L 16 210 V 270" stroke-opacity="0.62"/>
+      <path d="M 26 158 H 38" stroke-opacity="0.62"/>
+      <path d="M 36 136 H 41" stroke-opacity="0.55"/>
+    </g>
+    <circle cx="12" cy="44" r="4.2" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="12" cy="44" r="1.5" fill="#c6eaff"/>
+    <circle cx="16" cy="270" r="3.8" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="16" cy="270" r="1.4" fill="#c6eaff"/>
+    <circle cx="38" cy="158" r="3.4" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="38" cy="158" r="1.2" fill="#c6eaff"/>
+    <circle cx="26" cy="158" r="1.9" fill="#c6eaff" fill-opacity="0.9"/>
+    <circle cx="41" cy="136" r="8" fill="url(#sel-amber)" opacity="0.8"/>
+    <circle cx="41" cy="136" r="2.2" fill="#ffd66b"/>
+    <path d="M30 226 L38.7 231 L38.7 241 L30 246 L21.3 241 L21.3 231 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.42" stroke-width="1.3" stroke-linejoin="round"/>
+    <circle cx="30" cy="236" r="2" fill="#9fd6ff" fill-opacity="0.75"/>
+    <path d="M37 251.5 L41.8 254.3 L41.8 259.8 L37 262.5 L32.2 259.8 L32.2 254.3 Z" fill="#2f8bff" fill-opacity="0.22" stroke="#6ab8ff" stroke-opacity="0.42" stroke-width="1.1" stroke-linejoin="round"/>
+  </g>
+
+  <!-- convés metálico inferior: centro rebaixado e escuro, luz só nos cantos -->
+  <path d="M 0 304 L 22 282 H 298 L 320 304 V 400 H 0 Z" fill="url(#sel-plate)" opacity="0.9"/>
+  <path d="M 8 312 L 27 291 H 293 L 312 312" fill="none" stroke="#6ab8ff" stroke-opacity="0.09" stroke-width="1"/>
+  <path d="M 22 282 H 298" fill="none" stroke="#6ab8ff" stroke-opacity="0.14" stroke-width="1.2"/>
+  <path d="M 0 304 L 22 282 H 58" fill="none" stroke="url(#sel-edge-l)" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 320 304 L 298 282 H 262" fill="none" stroke="url(#sel-edge-r)" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- engrenagens dos cantos inferiores (espiando acima da borda do card) -->
+  <path d="M-3.8 351.5 L-1.3 351.1 L-0.9 340.1 L4.9 340.1 L5.3 351.1 L7.8 351.5 A37 37 0 0 1 15.3 353.5 L17.6 354.4 L23.5 345.1 L28.5 348 L23.3 357.7 L25.3 359.2 A37 37 0 0 1 30.8 364.7 L32.3 366.7 L42 361.5 L44.9 366.5 L35.6 372.4 L36.5 374.7 A37 37 0 0 1 38.5 382.2 L38.9 384.7 L49.9 385.1 L49.9 390.9 L38.9 391.3 L38.5 393.8 A37 37 0 0 1 36.5 401.3 L35.6 403.6 L44.9 409.5 L42 414.5 L32.3 409.3 L30.8 411.3 A37 37 0 0 1 25.3 416.8 L23.3 418.3 L28.5 428 L23.5 430.9 L17.6 421.6 L15.3 422.5 A37 37 0 0 1 7.8 424.5 L5.3 424.9 L4.9 435.9 L-0.9 435.9 L-1.3 424.9 L-3.8 424.5 A37 37 0 0 1 -11.3 422.5 L-13.6 421.6 L-19.5 430.9 L-24.5 428 L-19.3 418.3 L-21.3 416.8 A37 37 0 0 1 -26.8 411.3 L-28.3 409.3 L-38 414.5 L-40.9 409.5 L-31.6 403.6 L-32.5 401.3 A37 37 0 0 1 -34.5 393.8 L-34.9 391.3 L-45.9 390.9 L-45.9 385.1 L-34.9 384.7 L-34.5 382.2 A37 37 0 0 1 -32.5 374.7 L-31.6 372.4 L-40.9 366.5 L-38 361.5 L-28.3 366.7 L-26.8 364.7 A37 37 0 0 1 -21.3 359.2 L-19.3 357.7 L-24.5 348 L-19.5 345.1 L-13.6 354.4 L-11.3 353.5 A37 37 0 0 1 -3.8 351.5 Z M16 388 A14 14 0 1 0 -12 388 A14 14 0 1 0 16 388 Z" fill="url(#sel-gear)" fill-rule="evenodd" stroke="#5b9bf0" stroke-opacity="0.5" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M312.2 351.5 L314.7 351.1 L315.1 340.1 L320.9 340.1 L321.3 351.1 L323.8 351.5 A37 37 0 0 1 331.3 353.5 L333.6 354.4 L339.5 345.1 L344.5 348 L339.3 357.7 L341.3 359.2 A37 37 0 0 1 346.8 364.7 L348.3 366.7 L358 361.5 L360.9 366.5 L351.6 372.4 L352.5 374.7 A37 37 0 0 1 354.5 382.2 L354.9 384.7 L365.9 385.1 L365.9 390.9 L354.9 391.3 L354.5 393.8 A37 37 0 0 1 352.5 401.3 L351.6 403.6 L360.9 409.5 L358 414.5 L348.3 409.3 L346.8 411.3 A37 37 0 0 1 341.3 416.8 L339.3 418.3 L344.5 428 L339.5 430.9 L333.6 421.6 L331.3 422.5 A37 37 0 0 1 323.8 424.5 L321.3 424.9 L320.9 435.9 L315.1 435.9 L314.7 424.9 L312.2 424.5 A37 37 0 0 1 304.7 422.5 L302.4 421.6 L296.5 430.9 L291.5 428 L296.7 418.3 L294.7 416.8 A37 37 0 0 1 289.2 411.3 L287.7 409.3 L278 414.5 L275.1 409.5 L284.4 403.6 L283.5 401.3 A37 37 0 0 1 281.5 393.8 L281.1 391.3 L270.1 390.9 L270.1 385.1 L281.1 384.7 L281.5 382.2 A37 37 0 0 1 283.5 374.7 L284.4 372.4 L275.1 366.5 L278 361.5 L287.7 366.7 L289.2 364.7 A37 37 0 0 1 294.7 359.2 L296.7 357.7 L291.5 348 L296.5 345.1 L302.4 354.4 L304.7 353.5 A37 37 0 0 1 312.2 351.5 Z M332 388 A14 14 0 1 0 304 388 A14 14 0 1 0 332 388 Z" fill="url(#sel-gear)" fill-rule="evenodd" stroke="#5b9bf0" stroke-opacity="0.5" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- trilhas curtas nos cantos do convés -->
+  <g fill="none" stroke="#6ab8ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.55">
+    <path d="M 70 352 H 46 L 36 362"/>
+    <path d="M 88 372 H 58 L 46 384"/>
+    <path d="M 250 352 H 274 L 284 362"/>
+    <path d="M 232 372 H 262 L 274 384"/>
+  </g>
+  <circle cx="70" cy="352" r="3.4" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="70" cy="352" r="1.2" fill="#c6eaff"/>
+  <circle cx="88" cy="372" r="3.6" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="88" cy="372" r="1.3" fill="#c6eaff"/>
+  <circle cx="250" cy="352" r="3.4" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="250" cy="352" r="1.2" fill="#c6eaff"/>
+  <circle cx="232" cy="372" r="3.6" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="232" cy="372" r="1.3" fill="#c6eaff"/>
+
+  <!-- núcleo de energia emergindo da base (só o topo do hexágono aparece) -->
+  <circle cx="160" cy="398" r="60" fill="url(#sel-embglow)" opacity="0.85"/>
+  <path d="M160 358 L203.3 383 L203.3 433 L160 458 L116.7 433 L116.7 383 Z" fill="#0d1e45" fill-opacity="0.6" stroke="url(#sel-emb)" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M160 368 L194.6 388 L194.6 428 L160 448 L125.4 428 L125.4 388 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.55" stroke-width="1.3" stroke-dasharray="9 5"/>
+  <path d="M160 390 L175.6 399 L175.6 417 L160 426 L144.4 417 L144.4 399 Z" fill="#0b1d44" stroke="#9fd6ff" stroke-opacity="0.75" stroke-width="1.3" stroke-linejoin="round"/>
+  <path d="M 166.1 390.2 L 145.7 414 L 158.6 414 L 153.2 434.4 L 175 409.3 L 161.4 409.3 Z" fill="url(#sel-bolt)" stroke="#7a3600" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M106 381 L113.8 385.5 L113.8 394.5 L106 399 L98.2 394.5 L98.2 385.5 Z" fill="#132a56" fill-opacity="0.7" stroke="#6ab8ff" stroke-opacity="0.4" stroke-width="1.2" stroke-linejoin="round"/>
+  <circle cx="106" cy="390" r="1.8" fill="#9fd6ff" fill-opacity="0.75"/>
+  <path d="M214 381 L221.8 385.5 L221.8 394.5 L214 399 L206.2 394.5 L206.2 385.5 Z" fill="#132a56" fill-opacity="0.7" stroke="#6ab8ff" stroke-opacity="0.4" stroke-width="1.2" stroke-linejoin="round"/>
+  <circle cx="214" cy="390" r="1.8" fill="#9fd6ff" fill-opacity="0.75"/>
+</svg>

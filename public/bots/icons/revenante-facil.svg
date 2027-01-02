@@ -1,0 +1,146 @@
+<svg width="64" height="64" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ícone do Revenante — bot Fácil">
+  <defs>
+    <radialGradient id="rvif-bg" cx="34%" cy="24%" r="88%">
+      <stop offset="0" stop-color="#c3d1e9"/>
+      <stop offset="0.42" stop-color="#7388ad"/>
+      <stop offset="0.8" stop-color="#33415e"/>
+      <stop offset="1" stop-color="#141b2b"/>
+    </radialGradient>
+    <radialGradient id="rvif-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#eaf2ff" stop-opacity="0.5"/>
+      <stop offset="0.6" stop-color="#9fb6dc" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#9fb6dc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rvif-arc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8feff"/><stop offset="0.5" stop-color="#4fd8f4"/><stop offset="1" stop-color="#157aa6"/>
+    </linearGradient>
+    <clipPath id="rvif-clip"><circle cx="32" cy="32" r="30"/></clipPath>
+    
+    <linearGradient id="rvif-armor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f80a3"/><stop offset="0.52" stop-color="#4a5b79"/><stop offset="1" stop-color="#28344c"/></linearGradient>
+    <linearGradient id="rvif-armor2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6c8d"/><stop offset="0.55" stop-color="#3d4c68"/><stop offset="1" stop-color="#222d42"/></linearGradient>
+    <linearGradient id="rvif-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2f6fc"/><stop offset="0.5" stop-color="#b0bfd8"/><stop offset="1" stop-color="#647696"/></linearGradient>
+    <linearGradient id="rvif-steeld" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#98a9c6"/><stop offset="0.52" stop-color="#5f7192"/><stop offset="1" stop-color="#2e3a55"/></linearGradient>
+    <linearGradient id="rvif-visor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9582"/><stop offset="0.5" stop-color="#ff3d4c"/><stop offset="1" stop-color="#b91d32"/></linearGradient>
+    <linearGradient id="rvif-hot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf5"/><stop offset="0.55" stop-color="#ffe3d8"/><stop offset="1" stop-color="#ffb6a3"/></linearGradient>
+    <linearGradient id="rvif-cyan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8feff"/><stop offset="0.4" stop-color="#6ff0ff"/><stop offset="0.78" stop-color="#22b8e8"/><stop offset="1" stop-color="#0b6690"/></linearGradient>
+    <radialGradient id="rvif-cyancore" cx="42%" cy="36%" r="72%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.36" stop-color="#9ff7ff"/><stop offset="0.76" stop-color="#22b8e8"/><stop offset="1" stop-color="#0a4c6c"/></radialGradient>
+    <radialGradient id="rvif-redglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ff2e3c" stop-opacity="0.55"/><stop offset="0.55" stop-color="#ff2436" stop-opacity="0.22"/><stop offset="1" stop-color="#ff2436" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rvif-cyanglow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#a8f8ff" stop-opacity="0.7"/><stop offset="0.5" stop-color="#38dcff" stop-opacity="0.26"/><stop offset="1" stop-color="#38dcff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rvif-gun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#74849f"/><stop offset="0.5" stop-color="#3f4d68"/><stop offset="1" stop-color="#1b2435"/></linearGradient>
+    <linearGradient id="rvif-gund" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#36425b"/><stop offset="1" stop-color="#171e2b"/></linearGradient>
+    <linearGradient id="rvif-redgem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb09c"/><stop offset="0.45" stop-color="#ff3a44"/><stop offset="1" stop-color="#9a0c1e"/></linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#rvif-bg)"/>
+  <g clip-path="url(#rvif-clip)">
+    <!-- malha hexagonal clara e limpa -->
+    <g fill="none" stroke="#f2f7ff" stroke-width="0.7" opacity="0.26">
+      <path d="M 8 12 L 15 8 L 22 12 L 22 20 L 15 24 L 8 20 Z"/>
+      <path d="M 22 12 L 29 8 L 36 12 L 36 20 L 29 24 L 22 20"/>
+      <path d="M 36 12 L 43 8 L 50 12 L 50 20 L 43 24 L 36 20"/>
+      <path d="M 50 12 L 57 8 L 64 12 L 64 20 L 57 24 L 50 20"/>
+      <path d="M 15 24 L 22 20 L 29 24 L 29 32 L 22 36 L 15 32 Z"/>
+      <path d="M 43 24 L 50 20 L 57 24 L 57 32 L 50 36 L 43 32 Z"/>
+    </g>
+    <circle cx="32" cy="35" r="26" fill="url(#rvif-halo)"/>
+    <!-- arcos de energia ciano -->
+    <path d="M 6 44 A 30 30 0 0 1 20 9" fill="none" stroke="url(#rvif-arc)" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>
+    <path d="M 10 50 A 34 34 0 0 1 26 4" fill="none" stroke="#d6fbff" stroke-width="0.8" stroke-linecap="round" opacity="0.6" stroke-dasharray="5 3 1.5 3"/>
+    <circle cx="20" cy="9" r="1.5" fill="#e8feff"/>
+    <circle cx="52" cy="50" r="1.4" fill="#ffd2c4" opacity="0.9"/>
+    <path d="M 51 14 l 0.8 2.1 2.1 0.8 -2.1 0.8 -0.8 2.1 -0.8 -2.1 -2.1 -0.8 2.1 -0.8 Z" fill="#e8feff" opacity="0.85"/>
+    <!-- personagem -->
+    <g transform="translate(32 32) scale(0.66) translate(-64 -54.3)">
+      
+  <!-- pernas e botas simples -->
+  <rect x="42.4" y="102.4" width="15.6" height="13.8" rx="5.4" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="70" y="102.4" width="15.6" height="13.8" rx="5.4" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="36.8" y="112.6" width="24.6" height="6.8" rx="3.2" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.4"/>
+  <rect x="66.6" y="112.6" width="24.6" height="6.8" rx="3.2" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.4"/>
+  <path d="M 42.6 115.2 H 53.4 M 72.4 115.2 H 83.2" fill="none" stroke="#f4f8ff" stroke-width="1.7" stroke-linecap="round" opacity="0.7"/>
+  <path d="M 44.6 107.2 H 55.8 M 72.2 107.2 H 83.4" fill="none" stroke="#dbe6f8" stroke-width="1.5" stroke-linecap="round" opacity="0.45"/>
+
+  <!-- tronco e peitoral clean -->
+  <path d="M 43 82 C 50 79.4 78 79.4 85 82 L 88 103.6 C 80 108.2 48 108.2 40 103.6 Z" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 43.8 86 C 42.8 92 42.8 98 43.6 102.4" fill="none" stroke="#dfe9fb" stroke-width="2" stroke-linecap="round" opacity="0.4"/>
+  <path d="M 84.2 86 C 85.2 92 85.2 98 84.4 102.4" fill="none" stroke="#05070d" stroke-width="2" stroke-linecap="round" opacity="0.35"/>
+  <path d="M 47.6 84.4 C 54 81.8 74 81.8 80.4 84.4 L 81.4 98 C 75 102.4 53 102.4 46.6 98 Z" fill="url(#rvif-steeld)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M 51 86.4 C 57 84.8 71 84.8 77 86.4" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 64 86.8 L 70.2 90.4 V 95.8 L 64 99.4 L 57.8 95.8 V 90.4 Z" fill="url(#rvif-armor2)" stroke="#05070d" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="61.4" y="91.4" width="5.2" height="3" rx="1.5" fill="url(#rvif-cyan)" stroke="#05141c" stroke-width="1.2"/>
+  <path d="M 62.6 92.9 H 65.4" fill="none" stroke="#f4feff" stroke-width="1" stroke-linecap="round" opacity="0.9"/>
+  <!-- gola simples -->
+  <path d="M 47 81.4 L 55.6 79.2 L 64 84.6 L 72.4 79.2 L 81 81.4 L 79.6 86.6 L 64 89.6 L 48.4 86.6 Z" fill="url(#rvif-steel)" stroke="#05070d" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M 50.2 83 L 54.4 82 M 78.8 83 L 75 82.2" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.8"/>
+  <!-- cinto com fivela simples -->
+  <rect x="41.4" y="101.6" width="45.2" height="6" rx="3" fill="url(#rvif-gund)" stroke="#05070d" stroke-width="3"/>
+  <rect x="58.6" y="101" width="10.8" height="7.2" rx="2.2" fill="url(#rvif-steel)" stroke="#05070d" stroke-width="2.2"/>
+  <path d="M 61.4 104.6 H 66.6" fill="none" stroke="#05070d" stroke-width="1.6" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- braço esquerdo relaxado -->
+  
+    <!-- braço esquerdo (lado do observador) -->
+    <path d="M 33.5 91.5 Q 27 96.5 28 104.5" fill="none" stroke="#05070d" stroke-width="13.6" stroke-linecap="round"/>
+    <path d="M 33.5 91.5 Q 27 96.5 28 104.5" fill="none" stroke="url(#rvif-steel)" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="29" cy="108.4" r="6.8" fill="url(#rvif-steel)" stroke="#05070d" stroke-width="3.2"/>
+    <path d="M 24.8 106.6 C 27.2 105 31.2 105 33.4 106.8" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.75"/>
+    <path d="M 26.8 111.6 Q 29.6 113 32.2 111.4" fill="none" stroke="#05070d" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+  <!-- braço direito com a arma -->
+  <path d="M 95.4 92.6 Q 97.4 95 91.4 96.6" fill="none" stroke="#05070d" stroke-width="13.6" stroke-linecap="round"/>
+  <path d="M 95.4 92.6 Q 97.4 95 91.4 96.6" fill="none" stroke="url(#rvif-steel)" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- ombreiras arredondadas e limpas -->
+  <path d="M 21.6 88.8 C 21.6 82 27.8 78.2 35.6 79 C 41.8 79.8 45.4 84 44.6 89.6 C 43.8 95 38.4 98.2 31.2 97.8 C 25.2 97.4 21.6 94 21.6 88.8 Z" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 25.8 87.6 C 26.4 83.4 30.2 80.8 35.4 81" fill="none" stroke="#eef4ff" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 25.6 92.2 C 28.4 94.8 32.4 96 36 95.4" fill="none" stroke="#9fb0cc" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+  <circle cx="40.2" cy="88.8" r="2.6" fill="url(#rvif-cyan)" stroke="#05070d" stroke-width="1.5"/>
+  <path d="M 106.4 88.8 C 106.4 82 100.2 78.2 92.4 79 C 86.2 79.8 82.6 84 83.4 89.6 C 84.2 95 89.6 98.2 96.8 97.8 C 102.8 97.4 106.4 94 106.4 88.8 Z" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M 102.2 87.6 C 101.6 83.4 97.8 80.8 92.6 81" fill="none" stroke="#eef4ff" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 102.4 92.2 C 99.6 94.8 95.6 96 92 95.4" fill="none" stroke="#9fb0cc" stroke-width="1.8" stroke-linecap="round" opacity="0.5"/>
+  <circle cx="87.8" cy="88.8" r="2.6" fill="url(#rvif-cyan)" stroke="#05070d" stroke-width="1.5"/>
+
+  <!-- arma compacta e mão -->
+  <g transform="translate(91.4 96.6) rotate(30) translate(1.4 -6.4)"><circle cx="18" cy="0" r="10" fill="url(#rvif-cyanglow)"/>
+        <rect x="-4.4" y="4.6" width="6.6" height="8.6" rx="1.8" transform="rotate(-14 -1.4 6)" fill="url(#rvif-gund)" stroke="#05070d" stroke-width="2.6"/>
+        <rect x="-6.2" y="-7.6" width="16.4" height="13.2" rx="3.4" fill="url(#rvif-gun)" stroke="#05070d" stroke-width="3"/>
+        <rect x="-2.4" y="-9.8" width="9" height="3.2" rx="1.4" fill="url(#rvif-steeld)" stroke="#05070d" stroke-width="1.9"/>
+        <rect x="0.4" y="-5.2" width="6.6" height="4.2" rx="1.4" fill="url(#rvif-cyan)" stroke="#05141c" stroke-width="1.5"/>
+        <path d="M 1.6 -4.1 H 5.4" fill="none" stroke="#f4feff" stroke-width="1.1" stroke-linecap="round" opacity="0.9"/>
+        <rect x="10" y="-5.2" width="9" height="8.4" rx="2" fill="url(#rvif-gun)" stroke="#05070d" stroke-width="2.8"/>
+        <path d="M 12.2 -1.4 H 16.4" fill="none" stroke="#05070d" stroke-width="1.7" stroke-linecap="round" opacity="0.8"/>
+        <rect x="17.4" y="-6" width="6" height="10.2" rx="2.6" fill="url(#rvif-cyan)" stroke="#05070d" stroke-width="2.4"/>
+        <rect x="20.4" y="-2.6" width="2.4" height="4.6" rx="1.1" fill="#f4feff"/></g>
+  <circle cx="91.4" cy="96.6" r="6.8" fill="url(#rvif-steel)" stroke="#05070d" stroke-width="3.2"/>
+  <path d="M 87.2 94.8 C 89.60000000000001 93.19999999999999 93.60000000000001 93.19999999999999 95.80000000000001 95" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 89.2 99.8 Q 92 101.19999999999999 94.60000000000001 99.6" fill="none" stroke="#05070d" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- elmo liso (sem crista), pods redondos e viseira arredondada -->
+  <rect x="18.2" y="47.4" width="12.8" height="19" rx="6.4" fill="url(#rvif-steeld)" stroke="#05070d" stroke-width="3.2"/>
+  <rect x="97" y="47.4" width="12.8" height="19" rx="6.4" fill="url(#rvif-steeld)" stroke="#05070d" stroke-width="3.2"/>
+  <circle cx="24.6" cy="56.9" r="3.4" fill="#0a1220" stroke="#05070d" stroke-width="1.4"/>
+  <circle cx="103.4" cy="56.9" r="3.4" fill="#0a1220" stroke="#05070d" stroke-width="1.4"/>
+  <circle cx="24.6" cy="56.9" r="1.6" fill="#8ff5ff"/>
+  <circle cx="103.4" cy="56.9" r="1.6" fill="#8ff5ff"/>
+  <path d="M 27.4 45.6 C 27.4 31.8 41.4 22.6 64 22.6 C 86.6 22.6 100.6 31.8 100.6 45.6 L 100.6 62 C 100.6 72.4 88.4 79.6 64 79.6 C 39.6 79.6 27.4 72.4 27.4 62 Z" fill="url(#rvif-armor)" stroke="#05070d" stroke-width="3.8" stroke-linejoin="round"/>
+  <!-- faixa central de aço -->
+  <path d="M 57 25.8 C 60.4 24.8 67.6 24.8 71 25.8 L 72.2 41.4 L 55.8 41.4 Z" fill="url(#rvif-steeld)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M 60.4 28 L 64 27.6" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.9"/>
+  <path d="M 36.4 37 C 42.4 30 51 27 59 26.8" fill="none" stroke="#c8d6ee" stroke-width="2.4" stroke-linecap="round" opacity="0.75"/>
+  <path d="M 33.2 69.6 C 38.2 74.6 46 78 54 79.4 M 94.8 69.6 C 89.8 74.6 82 78 74 79.4" fill="none" stroke="#05070d" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+  <!-- brilho e viseira -->
+  <ellipse cx="64" cy="56.4" rx="43" ry="21" fill="url(#rvif-redglow)"/>
+  <ellipse cx="64" cy="56.4" rx="34" ry="14" fill="url(#rvif-redglow)"/>
+  <path d="M 35 46.8 C 44 43.2 84 43.2 93 46.8 L 91.6 62 C 85 67.2 74 69.6 64 69.6 C 54 69.6 43 67.2 36.4 62 Z" fill="#11060a" stroke="#05070d" stroke-width="3.4" stroke-linejoin="round"/>
+  <path d="M 38.2 49.2 C 46 46 82 46 89.8 49.2 L 88.6 60.8 C 83 65 73 67 64 67 C 55 67 45 65 39.4 60.8 Z" fill="url(#rvif-visor)"/>
+  <path d="M 38.2 49.2 C 46 46 82 46 89.8 49.2 L 89.4 52.4 C 82 49.4 46 49.4 38.6 52.4 Z" fill="#4a0710" opacity="0.45"/>
+  <!-- olhos arredondados (mais amigáveis) -->
+  <path d="M 43.4 53.4 C 46.6 52 51.4 52 54.6 53.4 L 54 59.6 C 51 60.4 47 60.2 44.4 59 Z" fill="url(#rvif-hot)" stroke="#ffb29c" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M 84.6 53.4 C 81.4 52 76.6 52 73.4 53.4 L 74 59.6 C 77 60.4 81 60.2 83.6 59 Z" fill="url(#rvif-hot)" stroke="#ffb29c" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M 40.6 50.8 C 47 48.6 55 48 62 48" fill="none" stroke="#ffe2d8" stroke-width="1.6" stroke-linecap="round" opacity="0.85"/>
+  <!-- placa de queixo simples -->
+  <path d="M 45 69.8 C 51 71.4 57.6 71.8 64 71.6 C 70.4 71.8 77 71.4 83 69.8 L 82 74.8 C 76.4 77 70 77.6 64 77.6 C 58 77.6 51.6 77 46 74.8 Z" fill="url(#rvif-armor2)" stroke="#05070d" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 54.6 74.2 H 59.4 M 68.6 74.2 H 73.4" fill="none" stroke="#c8d6ee" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+    </g>
+  </g>
+  <circle cx="32" cy="32" r="29" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="1.6"/>
+  <circle cx="32" cy="32" r="27.4" fill="none" stroke="#e8feff" stroke-opacity="0.32" stroke-width="0.8" stroke-dasharray="7 4 2 4"/>
+</svg>

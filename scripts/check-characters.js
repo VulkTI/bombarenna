@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /*
- * Valida o contrato de personagens do Bombarena:
- *  1. shared/characters.js (manifesto) — peças obrigatórias e reuso declarado;
- *  2. todos os assets existem em public/ e não fogem da pasta;
+ * Valida o contrato estrito de personagens do Bombarena:
+ *  1. shared/characters.js (manifesto) — norma única para todos: 16 peças
+ *     próprias nos caminhos canônicos (inclui os 3 fundos de personagem:
+ *     seleção, lobby e jogador), 4 direções distintas, bomba/explosão
+ *     próprias e 6 artes de bot próprias (sem legado/reuso/bomba padrão);
+ *  2. todos os assets existem em public/, são SVGs autocontidos com as
+ *     dimensões canônicas e não há assets órfãos nas pastas de personagens;
  *  3. servidor — CHARS construído do manifesto (mesmos campos/valores/ordem)
  *     e registro com handler de habilidade + estratégia de bot para cada um;
- *  4. cliente — tabelas de exibição (CHARS, BOT_LEVELS, CHAR_ORDER, artes
- *     direcionais) batem com o manifesto (cliente é a apresentação; o
- *     manifesto é a fonte dos dados);
- *  5. canário — um personagem NOVO sem todas as peças próprias é rejeitado, e
- *     um personagem novo completo passa; defineCharacter rejeita peça faltando.
+ *  4. cliente — tabelas de exibição (CHARS, BOT_LEVELS, CHAR_ORDER,
+ *     CHAR_DIR_ARTS, CHAR_BOMB_FX) batem com o manifesto (cliente é a
+ *     apresentação; o manifesto é a fonte dos dados);
+ *  5. canário — um personagem completo passa na validação estrita, qualquer
+ *     peça faltando/campo legado/caminho fora do padrão é rejeitado e
+ *     defineCharacter rejeita personagem fora do manifesto.
  *
  * Uso: node scripts/check-characters.js
  */
@@ -26,26 +31,102 @@ const problems = [];
 function fail(msg) { problems.push(msg); }
 function check(cond, msg) { if (!cond) fail(msg); }
 
+// Dimensões canônicas de cada tipo de asset (todas em SVG, relativas a public/).
+const ASSET_SIZE = {
+  art: [128, 128],
+  dir: [128, 128],
+  bgSelecao: [320, 400],
+  bgLobby: [480, 208],
+  bgJogador: [640, 100],
+  bomb: [128, 128],
+  blast: [1024, 128],
+  icon: [64, 64],
+  arena: [128, 128],
+};
+function assetKindOf(what) {
+  if (what === 'art') return 'art';
+  if (what.startsWith('dirArts.')) return 'dir';
+  if (what === 'backgrounds.selecao') return 'bgSelecao';
+  if (what === 'backgrounds.lobby') return 'bgLobby';
+  if (what === 'backgrounds.jogador') return 'bgJogador';
+  if (what === 'bomb.art') return 'bomb';
+  if (what === 'bomb.blastSheet') return 'blast';
+  if (what.startsWith('bot.icons.')) return 'icon';
+  if (what.startsWith('bot.arts.')) return 'arena';
+  return null;
+}
+
 // ---------------------------------------------------------------------------
-// 1) Manifesto: validação completa + peças próprias para não-legado
+// 1) Manifesto: validação completa (norma única para todos os personagens)
 // ---------------------------------------------------------------------------
 for (const e of manifestMod.validateManifest()) fail('manifesto: ' + e);
 
 // ---------------------------------------------------------------------------
-// 2) Assets existem em public/
+// 2) Assets: existem, são SVGs autocontidos nas dimensões canônicas e não há
+//    assets órfãos nas pastas de personagens.
 // ---------------------------------------------------------------------------
 const PUBLIC = path.join(ROOT, 'public');
+const declaredAssets = new Set();
 for (const def of manifestMod.listCharacters()) {
   for (const { what, path: rel } of manifestMod.assetPathsOf(def)) {
+    declaredAssets.add(rel);
     const abs = path.resolve(PUBLIC, rel);
     if (!abs.startsWith(PUBLIC + path.sep)) { fail(`${def.id}: asset ${rel} (${what}) escapa de public/`); continue; }
     if (!fs.existsSync(abs)) { fail(`${def.id}: asset ausente public/${rel} (${what})`); continue; }
     const st = fs.statSync(abs);
-    if (!st.isFile() || st.size === 0) fail(`${def.id}: asset vazio public/${rel} (${what})`);
-    if (/\.svg$/i.test(rel)) {
-      const head = fs.readFileSync(abs, 'utf8').slice(0, 300);
-      if (!/<svg[\s>]/i.test(head)) fail(`${def.id}: public/${rel} não parece um SVG`);
+    if (!st.isFile() || st.size === 0) { fail(`${def.id}: asset vazio public/${rel} (${what})`); continue; }
+    if (!/\.svg$/i.test(rel)) { fail(`${def.id}: asset ${rel} (${what}) precisa ser .svg`); continue; }
+    const src = fs.readFileSync(abs, 'utf8');
+    const open = src.match(/<svg\b[^>]*>/i);
+    if (!open) { fail(`${def.id}: public/${rel} não parece um SVG`); continue; }
+    if (!/<\/svg>\s*$/i.test(src)) fail(`${def.id}: public/${rel} (${what}) sem fechamento </svg>`);
+    const tag = open[0];
+    const kind = assetKindOf(what);
+    const [w, h] = ASSET_SIZE[kind] || [128, 128];
+    const width = (tag.match(/\bwidth="([^"]+)"/) || [])[1];
+    const height = (tag.match(/\bheight="([^"]+)"/) || [])[1];
+    const viewBox = (tag.match(/\bviewBox="([^"]+)"/) || [])[1];
+    if (width !== String(w) || height !== String(h)) {
+      fail(`${def.id}: public/${rel} (${what}) deve ter width="${w}" height="${h}" (achado ${width || '-'}x${height || '-'})`);
     }
+    if (viewBox !== `0 0 ${w} ${h}`) {
+      fail(`${def.id}: public/${rel} (${what}) deve ter viewBox="0 0 ${w} ${h}" (achado ${viewBox || '-'})`);
+    }
+    if (!/\brole="img"/.test(tag)) fail(`${def.id}: public/${rel} (${what}) sem role="img"`);
+    const aria = (tag.match(/\baria-label="([^"]*)"/) || [])[1];
+    if (!aria || !aria.trim()) fail(`${def.id}: public/${rel} (${what}) sem aria-label`);
+    if (/<script\b/i.test(src) || /<image\b/i.test(src) || /<foreignObject\b/i.test(src) ||
+      /xlink:href\s*=/i.test(src) || /\bhref\s*=\s*["']\s*(?:https?:)?\/\//i.test(src) || /url\(\s*["']?https?:/i.test(src)) {
+      fail(`${def.id}: public/${rel} (${what}) contém script/imagem/recurso externo`);
+    }
+  }
+}
+
+// Assets órfãos: tudo que está nas pastas de personagens precisa estar
+// declarado no manifesto (exceto a arte do NUKE em bombs/).
+const ORPHAN_SCANS = [
+  { dir: 'chars', allow: [] },
+  { dir: 'chars/bg', allow: ['chars/bg/fundos-personagem.css'] },
+  { dir: 'bombs', allow: ['bombs/bomba-atomica.png'] },
+  { dir: 'assets/fx', allow: [] },
+  { dir: 'bots/icons', allow: [] },
+  { dir: 'bots/arena', allow: [] },
+];
+for (const { dir, allow } of ORPHAN_SCANS) {
+  const absDir = path.join(PUBLIC, ...dir.split('/'));
+  if (!fs.existsSync(absDir)) continue;
+  for (const name of fs.readdirSync(absDir).sort()) {
+    if (!fs.statSync(path.join(absDir, name)).isFile()) continue;
+    const rel = `${dir}/${name}`;
+    if (!declaredAssets.has(rel) && !allow.includes(rel)) fail(`asset órfão: public/${rel} não é referenciado pelo manifesto`);
+  }
+}
+// public/bots/ na raiz não guarda mais SVGs (ícones em bots/icons, arena em bots/arena).
+const botsRoot = path.join(PUBLIC, 'bots');
+if (fs.existsSync(botsRoot)) {
+  for (const name of fs.readdirSync(botsRoot).sort()) {
+    const abs = path.join(botsRoot, name);
+    if (fs.statSync(abs).isFile()) fail(`asset órfão: public/bots/${name} deveria estar em bots/icons/ ou bots/arena/`);
   }
 }
 
@@ -105,7 +186,7 @@ for (const def of manifestMod.listCharacters()) {
     const build = require(path.join(ROOT, 'scripts', 'build-client.js'));
     const gen = build.generateCharacterTablesSource();
     tables = new Function(
-      gen + '\n; return { CHARS, CHAR_ORDER, BOT_CHAR_IDS, BOT_LEVELS, CHAR_DIR_ARTS, CHAR_BOMB_FX, charInfo, botArtUrl, botIconUrl };'
+      gen + '\n; return { CHARS, CHAR_ORDER, BOT_CHAR_IDS, BOT_LEVELS, CHAR_DIR_ARTS, CHAR_BOMB_FX, charInfo, charBgUrl, botArtUrl, botIconUrl };'
     )();
     const built = build.buildClientSource();
     const outPath = path.join(ROOT, 'public', 'game.js');
@@ -118,8 +199,8 @@ for (const def of manifestMod.listCharacters()) {
     for (const file of fs.readdirSync(clientDir).filter((f) => f.endsWith('.js'))) {
       const text = fs.readFileSync(path.join(clientDir, file), 'utf8');
       if (text.includes(marker)) markerHits += 1;
-      for (const forbidden of [/^  const CHARS = \{/m, /^  const BOT_LEVELS = \{/m, /^  const CHAR_ORDER = /m, /^  const BOT_CHAR_IDS = /m, /^  const CHAR_DIR_ARTS = \{/m, /^  const CHAR_BOMB_FX = \{/m, /LANCADOR_RANGE\b/, /\bLANC_CHAR_DIR_ARTS\b/]) {
-        if (forbidden.test(text)) fail(`cliente: ${file} contém tabela/constante literal duplicada (${forbidden})`);
+      for (const forbidden of [/^  const CHARS = \{/m, /^  const BOT_LEVELS = \{/m, /^  const CHAR_ORDER = /m, /^  const BOT_CHAR_IDS = /m, /^  const CHAR_DIR_ARTS = \{/m, /^  const CHAR_BOMB_FX = \{/m, /LANCADOR_RANGE\b/, /\bLANC_CHAR_DIR_ARTS\b/, /\bdrawSnowmanArt\b/, /\bdrawMageArt\b/, /\bFLAME_PALETTES\b/, /\bCUSTOM_BOMB_FALLBACK\b/, /\bcanvasArt\b/]) {
+        if (forbidden.test(text)) fail(`cliente: ${file} contém tabela/constante/ramo legado proibido (${forbidden})`);
       }
     }
     check(markerHits === 1, `cliente: esperado 1 marcador ${marker} em src/client (achado ${markerHits})`);
@@ -132,7 +213,7 @@ for (const def of manifestMod.listCharacters()) {
     check(clientCharOrder.join(',') === ids.join(','), `cliente: CHAR_ORDER (${clientCharOrder}) diverge do manifesto (${ids})`);
     check(clientBotCharIds.join(',') === ids.join(','), `cliente: BOT_CHAR_IDS (${clientBotCharIds}) diverge do manifesto (${ids})`);
     check(Object.keys(clientChars).join(',') === ids.join(','), 'cliente: ordem das chaves de CHARS diverge do manifesto');
-    const metaKeys = new Set(['id', 'name', 'icon', 'art', 'canvasArt', 'ability', 'abilityKind', 'abilityName', 'abilityIcon', 'abilityShort', 'abilityDesc']);
+    const metaKeys = new Set(['id', 'name', 'icon', 'art', 'backgrounds', 'ability', 'abilityKind', 'abilityName', 'abilityIcon', 'abilityShort', 'abilityDesc']);
     for (const id of ids) {
       const def = CHARACTERS[id];
       const c = clientChars[id];
@@ -143,11 +224,20 @@ for (const def of manifestMod.listCharacters()) {
         abilityName: def.ability.name, abilityIcon: def.ability.icon,
         abilityShort: def.ability.short, abilityDesc: def.ability.desc,
       };
-      if (def.canvasArt != null) expect.canvasArt = def.canvasArt;
       for (const k of Object.keys(expect)) {
         if (c[k] !== expect[k]) fail(`cliente: CHARS.${id}.${k} = ${JSON.stringify(c[k])} difere do manifesto (${JSON.stringify(expect[k])})`);
       }
-      if (expect.canvasArt === undefined && c.canvasArt !== undefined) fail(`cliente: CHARS.${id}.canvasArt existe no cliente mas não no manifesto`);
+      if (JSON.stringify(c.backgrounds) !== JSON.stringify(def.backgrounds)) {
+        fail(`cliente: CHARS.${id}.backgrounds difere do manifesto (esperado ${JSON.stringify(def.backgrounds)}, obtido ${JSON.stringify(c.backgrounds)})`);
+      }
+      for (const slot of manifestMod.BACKGROUND_SLOTS) {
+        if (tables.charBgUrl(id, slot) !== def.backgrounds[slot]) {
+          fail(`cliente: charBgUrl(${id}, ${slot}) difere do manifesto`);
+        }
+      }
+      if (tables.charBgUrl('__nao_existe__', 'selecao') !== clientChars[ids[0]].backgrounds.selecao) {
+        fail('cliente: charBgUrl sem fallback para o primeiro personagem');
+      }
       for (const [k, v] of Object.entries(def.params || {})) {
         if (c[k] !== v) fail(`cliente: CHARS.${id}.${k} = ${JSON.stringify(c[k])} difere do manifesto (${JSON.stringify(v)})`);
       }
@@ -155,40 +245,26 @@ for (const def of manifestMod.listCharacters()) {
         if (!metaKeys.has(k) && !(k in (def.params || {}))) fail(`cliente: CHARS.${id}.${k} existe no cliente mas não no manifesto`);
       }
       check(clientChars[id] === tables.charInfo(id), `cliente: charInfo(${id}) não devolve CHARS.${id}`);
-      // Artes direcionais: direções próprias (não-reuso) ganham entrada em
-      // CHAR_DIR_ARTS (códigos 1=cima, 2=baixo, 3=esquerda, 4=direita); reuso
-      // single-sprite fica fora e usa a arte base nas 4 direções.
-      if (!def.reuse || def.reuse.dirs !== 'single-sprite') {
-        const base = c.canvasArt || c.art;
-        check(def.dirArts.down === base, `cliente: ${id}: dirArts.down (${def.dirArts.down}) deveria ser a arte base do canvas (${base})`);
-        const dirMap = clientDirArts[id];
-        if (!dirMap) { fail(`cliente: ${id}: CHAR_DIR_ARTS.${id} ausente`); }
-        else {
-          check(dirMap[1] === def.dirArts.up, `cliente: CHAR_DIR_ARTS.${id}[1] (cima) difere do manifesto`);
-          check(dirMap[2] === def.dirArts.down, `cliente: CHAR_DIR_ARTS.${id}[2] (baixo) difere do manifesto`);
-          check(dirMap[3] === def.dirArts.left, `cliente: CHAR_DIR_ARTS.${id}[3] (esquerda) difere do manifesto`);
-          check(dirMap[4] === def.dirArts.right, `cliente: CHAR_DIR_ARTS.${id}[4] (direita) difere do manifesto`);
-        }
-      } else {
-        for (const dir of ART_DIRECTIONS) {
-          check(def.dirArts[dir] === def.art, `cliente: ${id}: reuso single-sprite deveria apontar ${dir} para ${def.art}`);
-        }
-        check(clientDirArts[id] === undefined, `cliente: ${id}: reuso single-sprite não deveria ter CHAR_DIR_ARTS.${id}`);
+      // Artes direcionais: todos os personagens têm as 4 direções próprias em
+      // CHAR_DIR_ARTS (códigos 1=cima, 2=baixo, 3=esquerda, 4=direita).
+      const dirMap = clientDirArts[id];
+      if (!dirMap) { fail(`cliente: CHAR_DIR_ARTS.${id} ausente`); }
+      else {
+        check(dirMap[1] === def.dirArts.up, `cliente: CHAR_DIR_ARTS.${id}[1] (cima) difere do manifesto`);
+        check(dirMap[2] === def.dirArts.down, `cliente: CHAR_DIR_ARTS.${id}[2] (baixo) difere do manifesto`);
+        check(dirMap[3] === def.dirArts.left, `cliente: CHAR_DIR_ARTS.${id}[3] (esquerda) difere do manifesto`);
+        check(dirMap[4] === def.dirArts.right, `cliente: CHAR_DIR_ARTS.${id}[4] (direita) difere do manifesto`);
+        check(new Set(Object.values(dirMap)).size === 4, `cliente: CHAR_DIR_ARTS.${id} precisa das 4 direções distintas`);
       }
-      // Bomba própria (bomb.kind === 'custom') -> CHAR_BOMB_FX; bomba padrão
-      // fica fora e usa o desenho procedural padrão do canvas.
+      // Bomba/explosão: todos os personagens entram em CHAR_BOMB_FX.
       const bfx = clientBombFx[id];
-      if (def.bomb && def.bomb.kind === 'custom') {
-        if (!bfx) { fail(`cliente: CHAR_BOMB_FX.${id} ausente (bomb.kind custom)`); }
-        else {
-          for (const k of ['art', 'blastSheet', 'frames', 'frameSize', 'radius']) {
-            if (bfx[k] !== def.bomb[k]) fail(`cliente: CHAR_BOMB_FX.${id}.${k} difere do manifesto`);
-          }
-          if (JSON.stringify(bfx.center) !== JSON.stringify(def.bomb.center)) fail(`cliente: CHAR_BOMB_FX.${id}.center difere do manifesto`);
-          if (JSON.stringify(bfx.fuseTip) !== JSON.stringify(def.bomb.fuseTip)) fail(`cliente: CHAR_BOMB_FX.${id}.fuseTip difere do manifesto`);
+      if (!bfx) { fail(`cliente: CHAR_BOMB_FX.${id} ausente`); }
+      else {
+        for (const k of ['art', 'blastSheet', 'frames', 'frameSize', 'radius']) {
+          if (bfx[k] !== def.bomb[k]) fail(`cliente: CHAR_BOMB_FX.${id}.${k} difere do manifesto`);
         }
-      } else {
-        check(bfx === undefined, `cliente: CHAR_BOMB_FX.${id} existe mas a bomba não é custom`);
+        if (JSON.stringify(bfx.center) !== JSON.stringify(def.bomb.center)) fail(`cliente: CHAR_BOMB_FX.${id}.center difere do manifesto`);
+        if (JSON.stringify(bfx.fuseTip) !== JSON.stringify(def.bomb.fuseTip)) fail(`cliente: CHAR_BOMB_FX.${id}.fuseTip difere do manifesto`);
       }
       for (const lv of BOT_LEVELS) {
         const lvInfo = clientBotLevels[lv];
@@ -206,27 +282,27 @@ for (const def of manifestMod.listCharacters()) {
 }
 
 // ---------------------------------------------------------------------------
-// 5) Canário: contrato de personagem novo (peças próprias obrigatórias)
+// 5) Canário: contrato estrito (peças próprias obrigatórias, sem legado)
 // ---------------------------------------------------------------------------
 {
-  const legacy = CHARACTERS[manifestMod.characterIds()[0]];
-  const strictErrors = manifestMod.validateCharacter(legacy, { strictNew: true });
-  check(strictErrors.length > 0, 'canário: personagem legado passou na validação estrita de personagem novo');
-
-  // Personagem novo sintético completo (não entra no jogo; só valida o contrato).
+  // Personagem sintético completo (não entra no jogo; só valida o contrato).
   const novo = {
-    id: 'canario', name: 'Canário', icon: '🐤',
-    art: 'chars/canario.svg', canvasArt: 'chars/canario.svg',
+    id: 'canario', name: 'Canário', icon: 'canario',
+    art: 'chars/canario.svg',
+    backgrounds: {
+      selecao: 'chars/bg/canario-selecao.svg',
+      lobby: 'chars/bg/canario-lobby.svg',
+      jogador: 'chars/bg/canario-jogador.svg',
+    },
     dirArts: {
-      up: 'chars/canario-cima.svg', down: 'chars/canario.svg',
+      up: 'chars/canario-cima.svg', down: 'chars/canario-baixo.svg',
       left: 'chars/canario-esquerda.svg', right: 'chars/canario-direita.svg',
     },
-    reuse: { dirs: null, bomb: null },
     bomb: {
-      kind: 'custom', art: 'bombs/canario-bomba.svg', blastSheet: 'assets/fx/canario-blast-sheet.svg',
+      art: 'bombs/canario-bomba.svg', blastSheet: 'assets/fx/canario-blast-sheet.svg',
       frames: 8, frameSize: 128, center: [64, 68], radius: 42, fuseTip: [96, 16],
     },
-    ability: { id: 'canto', name: 'Canto', icon: '🎵', short: 'Canta.', desc: 'Canta alto. Recarga: 3 s.' },
+    ability: { id: 'canto', name: 'Canto', icon: 'music', short: 'Canta.', desc: 'Canta alto. Recarga: 3 s.' },
     params: { cooldownMs: 3000, range: 2 },
     serverFields: ['range', 'cooldownMs'],
     env: {},
@@ -236,22 +312,65 @@ for (const def of manifestMod.listCharacters()) {
       arts: { easy: 'bots/arena/canario-facil.svg', medium: 'bots/arena/canario-medio.svg', hard: 'bots/arena/canario-dificil.svg' },
     },
   };
-  const novoErrors = manifestMod.validateCharacter(novo, { strictNew: true });
-  check(novoErrors.length === 0, 'canário: personagem novo completo foi rejeitado: ' + novoErrors.join('; '));
-  const semDirecao = JSON.parse(JSON.stringify(novo));
+  const novoErrors = manifestMod.validateCharacter(novo);
+  check(novoErrors.length === 0, 'canário: personagem completo foi rejeitado: ' + novoErrors.join('; '));
+  const clone = () => JSON.parse(JSON.stringify(novo));
+  const semDirecao = clone();
   semDirecao.dirArts.right = semDirecao.dirArts.left;
-  check(manifestMod.validateCharacter(semDirecao, { strictNew: true }).length > 0, 'canário: personagem novo com sprite direcional reutilizado passou');
-  const semBomba = JSON.parse(JSON.stringify(novo));
-  semBomba.bomb = { kind: 'default', art: null, blastSheet: null, frames: 0, frameSize: 0, center: null, radius: 0, fuseTip: null };
-  check(manifestMod.validateCharacter(semBomba, { strictNew: true }).length > 0, 'canário: personagem novo sem bomba própria passou');
-  const semIconeBot = JSON.parse(JSON.stringify(novo));
+  check(manifestMod.validateCharacter(semDirecao).length > 0, 'canário: sprite direcional reutilizado passou');
+  const semBaixo = clone();
+  delete semBaixo.dirArts.down;
+  check(manifestMod.validateCharacter(semBaixo).length > 0, 'canário: personagem sem sprite direcional baixo passou');
+  const direcaoCard = clone();
+  direcaoCard.dirArts.down = direcaoCard.art;
+  check(manifestMod.validateCharacter(direcaoCard).length > 0, 'canário: direcional apontando para o card passou');
+  const semFundos = clone();
+  delete semFundos.backgrounds;
+  check(manifestMod.validateCharacter(semFundos).length > 0, 'canário: personagem sem fundos de personagem passou');
+  const fundoFaltando = clone();
+  delete fundoFaltando.backgrounds.jogador;
+  check(manifestMod.validateCharacter(fundoFaltando).length > 0, 'canário: personagem sem o fundo do card do jogador passou');
+  const fundoCaminho = clone();
+  fundoCaminho.backgrounds.selecao = 'chars/bg/outro-selecao.svg';
+  check(manifestMod.validateCharacter(fundoCaminho).length > 0, 'canário: fundo de seleção fora do caminho canônico passou');
+  const fundoReutilizado = clone();
+  fundoReutilizado.backgrounds.lobby = fundoReutilizado.backgrounds.selecao;
+  check(manifestMod.validateCharacter(fundoReutilizado).length > 0, 'canário: mesmo fundo reutilizado em duas superfícies passou');
+  const semBomba = clone();
+  delete semBomba.bomb;
+  check(manifestMod.validateCharacter(semBomba).length > 0, 'canário: personagem sem bomba própria passou');
+  const bombaLegado = clone();
+  bombaLegado.bomb.kind = 'default';
+  check(manifestMod.validateCharacter(bombaLegado).length > 0, 'canário: bomba.kind legado passou');
+  const bombaSemArte = clone();
+  bombaSemArte.bomb.art = '';
+  check(manifestMod.validateCharacter(bombaSemArte).length > 0, 'canário: bomba sem arte própria passou');
+  const bombaCaminho = clone();
+  bombaCaminho.bomb.art = 'bombs/outra-bomba.svg';
+  check(manifestMod.validateCharacter(bombaCaminho).length > 0, 'canário: bomba fora do caminho canônico passou');
+  const framesErrado = clone();
+  framesErrado.bomb.frames = 6;
+  check(manifestMod.validateCharacter(framesErrado).length > 0, 'canário: spritesheet com frames diferente de 8 passou');
+  const comLegacy = clone();
+  comLegacy.legacy = true;
+  check(manifestMod.validateCharacter(comLegacy).length > 0, 'canário: campo legacy passou');
+  const comReuse = clone();
+  comReuse.reuse = { dirs: null, bomb: null };
+  check(manifestMod.validateCharacter(comReuse).length > 0, 'canário: campo reuse passou');
+  const comCanvasArt = clone();
+  comCanvasArt.canvasArt = 'chars/canario.svg';
+  check(manifestMod.validateCharacter(comCanvasArt).length > 0, 'canário: campo canvasArt passou');
+  const semIconeBot = clone();
   delete semIconeBot.bot.icons.hard;
-  check(manifestMod.validateCharacter(semIconeBot, { strictNew: true }).length > 0, 'canário: personagem novo sem ícone de bot difícil passou');
-  const semEstrategia = JSON.parse(JSON.stringify(novo));
+  check(manifestMod.validateCharacter(semIconeBot).length > 0, 'canário: personagem sem ícone de bot difícil passou');
+  const iconeCaminho = clone();
+  iconeCaminho.bot.icons.easy = 'bots/bot-facil.svg';
+  check(manifestMod.validateCharacter(iconeCaminho).length > 0, 'canário: ícone de bot fora do caminho canônico passou');
+  const semEstrategia = clone();
   semEstrategia.bot.strategy = '';
-  check(manifestMod.validateCharacter(semEstrategia, { strictNew: true }).length > 0, 'canário: personagem novo sem estratégia passou');
+  check(manifestMod.validateCharacter(semEstrategia).length > 0, 'canário: personagem sem estratégia passou');
   const manifestCanario = Object.assign({}, CHARACTERS, { canario: novo });
-  check(manifestMod.validateManifest(manifestCanario).length === 0, 'canário: manifesto com personagem novo completo foi rejeitado');
+  check(manifestMod.validateManifest(manifestCanario).length === 0, 'canário: manifesto com personagem completo foi rejeitado');
   const manifestDuplicado = JSON.parse(JSON.stringify(manifestCanario));
   manifestDuplicado.canario.ability.id = 'shield';
   check(manifestMod.validateManifest(manifestDuplicado).length > 0, 'canário: manifesto aceitou habilidade repetida');
@@ -271,6 +390,19 @@ for (const def of manifestMod.listCharacters()) {
   check(rejeitou, 'canário: defineCharacter aceitou personagem já registrado');
 }
 
+// ---------------------------------------------------------------------------
+// 6) Roteamento de UI: index.html carrega o CSS padrão dos fundos de personagem
+//    (camada única para todos os personagens; o cliente injeta --char-bg do
+//    manifesto gerado).
+// ---------------------------------------------------------------------------
+{
+  const indexHtml = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const bgCssRel = 'chars/bg/fundos-personagem.css';
+  check(fs.existsSync(path.join(PUBLIC, bgCssRel)), `public/${bgCssRel} ausente (CSS padrão dos fundos de personagem)`);
+  check(new RegExp('<link[^>]+href="' + bgCssRel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\?[^"]*)?"').test(indexHtml),
+    `index.html não carrega ${bgCssRel} (fundos de personagem não seriam aplicados)`);
+}
+
 if (problems.length) {
   console.error('FALHOU — contrato de personagens com ' + problems.length + ' problema(s):');
   for (const p of problems) console.error(' - ' + p);
@@ -279,5 +411,5 @@ if (problems.length) {
 console.log('OK — ' + manifestMod.characterIds().length + ' personagens validados (manifesto, assets, servidor, cliente e canário).');
 for (const def of manifestMod.listCharacters()) {
   const pieces = manifestMod.assetPathsOf(def).length;
-  console.log(`  ${def.id.padEnd(9)} habilidade=${def.ability.id.padEnd(6)} estratégia=${def.bot.strategy.padEnd(9)} assets=${pieces}${def.legacy ? ' (legado: reuso declarado)' : ''}`);
+  console.log(`  ${def.id.padEnd(9)} habilidade=${def.ability.id.padEnd(6)} estratégia=${def.bot.strategy.padEnd(9)} assets=${pieces}`);
 }

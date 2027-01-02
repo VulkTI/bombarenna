@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="skullHardTitle">
+  <title id="skullHardTitle">Caveira em chamas — modo difícil</title>
+  <defs>
+    <linearGradient id="skullHardFlame" x1="34" y1="2" x2="34" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe98a"/>
+      <stop offset=".45" stop-color="#ffb52f"/>
+      <stop offset="1" stop-color="#ff7a1f"/>
+    </linearGradient>
+    <linearGradient id="skullHardBone" x1="32" y1="15" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fffdf6"/>
+      <stop offset=".55" stop-color="#ffefd3"/>
+      <stop offset="1" stop-color="#f1c995"/>
+    </linearGradient>
+    <radialGradient id="skullHardSocket" cx=".5" cy=".38" r=".72">
+      <stop offset="0" stop-color="#40243a"/>
+      <stop offset=".62" stop-color="#29162a"/>
+      <stop offset="1" stop-color="#190e20"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Crânio fofo: cúpula larga, bochechas cheinhas e três dentinhos -->
+  <path d="M32 15C44.6 15 53.2 22.8 53.2 34.2C53.2 39.8 50.8 44 46.6 46C46 48 45.2 50.2 44 52C44.2 56.4 42.2 60.2 39.6 60.4C37.9 60.6 36.5 59.8 36.3 58C36 60.6 34.2 61.4 32 61.4C29.8 61.4 28 60.6 27.7 58C27.5 59.8 26.1 60.6 24.4 60.4C21.8 60.2 19.8 56.4 20 52C18.8 50.2 18 48 17.4 46C13.2 44 10.8 39.8 10.8 34.2C10.8 22.8 19.4 15 32 15Z"
+        fill="url(#skullHardBone)" stroke="#2a1714" stroke-width="3.2" stroke-linejoin="round"/>
+
+  <!-- Brilho do osso -->
+  <path d="M16.8 29.2C18.2 25.6 21.2 23 24.6 21.6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+
+  <!-- Órbitas grandes com brasinhas âmbar -->
+  <path d="M15.9 35.2C15.6 31 18.2 27.6 22.6 27.3C26.4 27 29 29 29.6 32.2C30.1 36 29.2 39.8 26 41.6C22.8 43.3 19.1 42.5 17.4 40C16.5 38.6 16 36.9 15.9 35.2Z"
+        fill="url(#skullHardSocket)"/>
+  <path d="M48.1 35.2C48.4 31 45.8 27.6 41.4 27.3C37.6 27 35 29 34.4 32.2C33.9 36 34.8 39.8 38 41.6C41.2 43.3 44.9 42.5 46.6 40C47.5 38.6 48 36.9 48.1 35.2Z"
+        fill="url(#skullHardSocket)"/>
+  <circle cx="20.8" cy="32.2" r="1.9" fill="#fff9e8"/>
+  <circle cx="43.2" cy="32.2" r="1.9" fill="#fff9e8"/>
+  <circle cx="25.4" cy="37.6" r="1.7" fill="#ffb02e"/>
+  <circle cx="38.6" cy="37.6" r="1.7" fill="#ffb02e"/>
+
+  <!-- Bochechas coradinhas -->
+  <ellipse cx="16.6" cy="45.6" rx="2.6" ry="1.7" fill="#ff9b78" opacity=".75"/>
+  <ellipse cx="47.4" cy="45.6" rx="2.6" ry="1.7" fill="#ff9b78" opacity=".75"/>
+
+  <!-- Nariz de coraçãozinho invertido e sorriso dentuço -->
+  <path d="M32 41.8C33.5 43.6 35.6 44.4 35.4 46.4C35.2 48.2 33.5 48.8 32 47.6C30.5 48.8 28.8 48.2 28.6 46.4C28.4 44.4 30.5 43.6 32 41.8Z" fill="#2a1714"/>
+  <path d="M23.6 50.9Q32 54.5 40.4 50.9" fill="none" stroke="#2a1714" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M27.8 52.4V57.4M36.2 52.4V57.4" fill="none" stroke="#2a1714" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!-- Topete de fogo âmbar: língua principal com miolo brilhante -->
+  <path d="M35.2 2C36.2 6.7 43.4 9.8 43.4 16.2C43.4 19.2 39.6 21.8 34.4 21.8C29.2 21.8 25.4 19.2 25.6 16.2C25.8 12.8 28.2 10.4 29.4 7.2C30.4 9.4 32.4 10.4 34.4 10.8C34.2 7.6 34.4 4.8 35.2 2Z"
+        fill="url(#skullHardFlame)" stroke="#2a1714" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M35.2 9.4C36.8 12.2 39.6 14 39.6 17.2C39.6 19.4 37.4 20.8 34.6 20.8C31.8 20.8 29.8 19.4 29.8 17.2C29.8 15.2 32.2 13.8 33.2 11.6C33.8 12.8 34.6 13.4 35.6 13.8C35.2 12.2 35 10.8 35.2 9.4Z"
+        fill="#fff0a6" opacity=".95"/>
+
+  <!-- Faíscas âmbar -->
+  <path d="M10.6 12.2C11.1 14.3 12.1 15.3 14.2 15.8C12.1 16.3 11.1 17.3 10.6 19.4C10.1 17.3 9.1 16.3 7 15.8C9.1 15.3 10.1 14.3 10.6 12.2Z"
+        fill="#ffcf52" stroke="#2a1714" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M55.2 8.4C55.6 10.1 56.4 10.9 58.1 11.3C56.4 11.7 55.6 12.5 55.2 14.2C54.8 12.5 54 11.7 52.3 11.3C54 10.9 54.8 10.1 55.2 8.4Z"
+        fill="#ffcf52" stroke="#2a1714" stroke-width="2" stroke-linejoin="round"/>
+</svg>

@@ -4,7 +4,11 @@
   // Camadas fecháveis com Esc, da mais acima para a mais abaixo. Cada entrada
   // diz quando está aberta e como fechar; só a primeira aberta é fechada.
   const ESC_LAYERS = [
+    { id: 'mapPickModal', canClose: () => true, close: () => closeMapPickModal() },
+    { id: 'charPickModal', canClose: () => true, close: () => closeCharPickModal() },
+    { id: 'avatarModal', canClose: () => true, close: () => closeAvatarModal() },
     { id: 'swapNotice', canClose: () => true, close: () => closeSwapNotice(false) },
+    { id: 'updatesModal', canClose: () => true, close: () => closeUpdatesModal() },
     { id: 'helpModal', canClose: () => true, close: () => closeHelp() },
     { id: 'audioModal', canClose: () => true, close: () => closeAudioModal() },
     { id: 'botModal', canClose: () => true, close: () => closeBotModal() },
@@ -31,7 +35,18 @@
   const ModalShell = (() => {
     const FOCUSABLE =
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const INITIAL = { leaveModal: '#btnLeaveStay', botModal: '.bot-pick', audioModal: '#audioMaster', helpModal: '#btnHelpClose' };
+    const INITIAL = {
+      leaveModal: '#btnLeaveStay',
+      botModal: '.bot-pick',
+      audioModal: '#audioMaster',
+      helpModal: '#helpModal .wiki',
+      avatarModal: '.pic-opt.is-active',
+      updatesModal: '#updScroll',
+      mapPickModal: (el) =>
+        el.querySelector('.map-pick-opt.active') || el.querySelector('.map-pick-opt:not([disabled])') || el.querySelector('#btnMapPickClose'),
+      charPickModal: (el) =>
+        el.querySelector('.char-pick-opt.active') || el.querySelector('.char-pick-opt:not([disabled])') || el.querySelector('#btnCharPickClose'),
+    };
     const openers = new WeakMap();
     function topModal() {
       for (const l of ESC_LAYERS) {
@@ -72,7 +87,7 @@
       const el = $(id);
       if (!el) return;
       let hidden = el.classList.contains('hidden');
-      if (id === 'roomCfgModal' || id === 'botModal') {
+      if (id === 'roomCfgModal' || id === 'botModal' || id === 'mapPickModal' || id === 'charPickModal') {
         el.addEventListener('click', (e) => {
           if (e.target === el) {
             const layer = ESC_LAYERS.find((l) => l.id === id);
@@ -91,7 +106,8 @@
             if (el.classList.contains('hidden')) return;
             const a = document.activeElement;
             if (a && el.contains(a)) return;
-            const pref = INITIAL[id] ? el.querySelector(INITIAL[id]) : null;
+            const init = INITIAL[id];
+            const pref = typeof init === 'function' ? init(el) : init ? el.querySelector(init) : null;
             const target = pref || focusables(el)[0];
             if (target) {
               try {
@@ -130,7 +146,12 @@
       return;
     }
     soundUnlock();
+    // Com a ajuda aberta (inclusive durante a partida), o teclado fica só no modal.
+    if ($('helpModal') && !$('helpModal').classList.contains('hidden')) return;
     if ($('audioModal') && !$('audioModal').classList.contains('hidden')) return;
+    // Outro modal aberto (perfil, foto, sair...): o teclado fica preso aos
+    // controles dele — Espaço/Enter ativam botões sem plantar bomba no fundo.
+    if (uiCover.modal) return;
     if (S.screen !== 'game') return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;

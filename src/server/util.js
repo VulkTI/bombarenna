@@ -1,6 +1,6 @@
 'use strict';
 
-const { CODE_ALPHABET, NAME_MAX, STEP_BASE, STEP_FACTOR, TILE, allowedMapId } = require('./config.js');
+const { CODE_ALPHABET, NAME_MAX, STEP_BASE, STEP_FACTOR, TILE, roomMapId } = require('./config.js');
 const { rooms } = require('./state.js');
 const { rules: RULES, maps: MAP_REGISTRY } = require('../../shared');
 
@@ -78,7 +78,7 @@ function makeSettings(raw) {
     visibility: cleanVisibility(s.visibility),
     allowSpectators: s.allowSpectators !== false,
     allowJoin: s.allowJoin !== false,
-    mapId: allowedMapId(s.mapId),
+    mapId: roomMapId(s.mapId),
     timeLimitSec: RULES.cleanTimeLimitSec(s.timeLimitSec),
     difficulty: RULES.cleanDifficulty(s.difficulty),
   };

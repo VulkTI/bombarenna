@@ -7,9 +7,9 @@ const { dirDelta, isSupercharged, key, stepMsForPlayer } = require('../util.js')
 const { BOT_LEVELS, botPrecisionOf } = require('./traits.js');
 const { peekNextShrink } = require('../arena/shrink.js');
 const { boxCells, commitContinuous, dirFromVec, sweepContinuous, tryPushFrozenBomb } = require('../movement.js');
-const { bombAt } = require('../bombs.js');
+const { bombAt, solidBombAt } = require('../bombs.js');
 const { botDeadline } = require('./ai.js');
-const { addBoltDanger, bombBlastCellSet, dangerAtBox } = require('./danger.js');
+const { addBoltDanger, bombBlastCellSet, botBlindRadius, botSeesCell, dangerAtBox } = require('./danger.js');
 const { botUseAbility } = require('./nuke.js');
 
 
@@ -66,10 +66,14 @@ function botBombEligibleToFreeze(b, now) {
 // `mods`: Map(id -> { x?, y?, ex?, ey?, explodeAt?, remove? }).
 function botSimBombs(room, mods, now, p) {
   const list = [];
+  // Nevasca do Laboratório: na escuridão o bot só simula bombas visíveis
+  // (as do plano em `mods` são sempre conhecidas, pois estão ao alcance).
+  const blind = botBlindRadius(room, p, now);
   for (const b of room.bombs) {
     if (b.exploding) continue;
     const m = mods ? mods.get(b.id) : null;
     if (m && m.remove) continue;
+    if (blind > 0 && !m && !botSeesCell(p, b.x, b.y, blind)) continue;
     const x = m && m.x != null ? m.x : b.x;
     const y = m && m.y != null ? m.y : b.y;
     const nuke = b.kind === 'nuke';
@@ -126,6 +130,7 @@ function botSimBombs(room, mods, now, p) {
   const immuneCommon = !!(p && cleanChar(p.char) === 'robo' && isSupercharged(p, now));
   for (const f of room.flames) {
     if (immuneCommon && f.kind !== 'nuke') continue;
+    if (blind > 0 && !botSeesCell(p, f.x, f.y, blind)) continue;
     if (f.until > now && now < danger[f.y][f.x]) danger[f.y][f.x] = now;
   }
   for (const b of list) {
@@ -204,7 +209,7 @@ function botTimedEscape(room, sx, sy, startTime, sim, stepMs, now, safetyMs, dea
 function botTimedPath(room, p, danger, now, tx, ty, safetyMs) {
   if (p.cx === tx && p.cy === ty) return [];
   if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
-  if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) return null;
+  if (room.map[ty][tx] !== T_EMPTY || solidBombAt(room, tx, ty)) return null;
   const stepMs = stepMsForPlayer(p, now);
   const margin = safetyMs != null ? safetyMs : 0;
   const nodes = [{ x: p.cx, y: p.cy, parent: -1, d: 0 }];
@@ -224,7 +229,7 @@ function botTimedPath(room, p, danger, now, tx, ty, safetyMs) {
         const [dx, dy] = dirDelta(dir);
         const nx = cur.x + dx, ny = cur.y + dy;
         if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-        if (room.map[ny][nx] !== T_EMPTY || bombAt(room, nx, ny)) continue;
+        if (room.map[ny][nx] !== T_EMPTY || solidBombAt(room, nx, ny)) continue;
         const k = key(nx, ny);
         if (seen.has(k)) continue;
         const arrive = now + (cur.d + 1) * stepMs;
@@ -392,7 +397,8 @@ function botNeveKillPlans(room, p, now, safetyMs, lv) {
   const T = now + CHARS.neve.freezeMs;
   const deadline = botDeadline(now);
   const pushMs = CHARS.neve.pushMs;
-  const enemies = [...room.players.values()].filter((q) => q !== p && q.inRound && q.alive);
+  const blind = botBlindRadius(room, p, now);
+  const enemies = [...room.players.values()].filter((q) => q !== p && q.inRound && q.alive && (blind <= 0 || botSeesCell(p, q.cx, q.cy, blind)));
   if (!enemies.length) return plans;
   for (const b of room.bombs) {
     if (!botBombEligibleToFreeze(b, now)) continue;
@@ -406,7 +412,7 @@ function botNeveKillPlans(room, p, now, safetyMs, lv) {
       const [dx, dy] = dirDelta(dir);
       const sx = b.x - dx, sy = b.y - dy;
       if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) continue;
-      if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) continue;
+      if (room.map[sy][sx] !== T_EMPTY || solidBombAt(room, sx, sy)) continue;
       let corridor = 0;
       for (let k = 1; k <= NEVE_MAX_PUSHES; k++) {
         const fx = b.x + dx * k, fy = b.y + dy * k;
@@ -487,7 +493,8 @@ function botNevePressPlans(room, p, now, safetyMs, lv) {
   const T = now + CHARS.neve.freezeMs;
   const deadline = botDeadline(now);
   const pushMs = CHARS.neve.pushMs;
-  const enemies = [...room.players.values()].filter((q) => q !== p && q.inRound && q.alive);
+  const blind = botBlindRadius(room, p, now);
+  const enemies = [...room.players.values()].filter((q) => q !== p && q.inRound && q.alive && (blind <= 0 || botSeesCell(p, q.cx, q.cy, blind)));
   if (!enemies.length) return plans;
   for (const b of room.bombs) {
     if (b.ownerId !== p.id) continue;
@@ -497,7 +504,7 @@ function botNevePressPlans(room, p, now, safetyMs, lv) {
       const [dx, dy] = dirDelta(dir);
       const sx = b.x - dx, sy = b.y - dy;
       if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) continue;
-      if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) continue;
+      if (room.map[sy][sx] !== T_EMPTY || solidBombAt(room, sx, sy)) continue;
       let corridor = 0;
       for (let k = 1; k <= NEVE_MAX_PUSHES; k++) {
         const fx = b.x + dx * k, fy = b.y + dy * k;
@@ -653,13 +660,17 @@ function botNeveBlockGain(room, p, b, now) {
   const shrinkSoon = !!(ev && ev.bounds && !ev.shrinkDone && ev.nextShrinkAt != null && ev.nextShrinkAt - now <= 15000);
   const inCurBounds = (x, y) => !!(ev && ev.bounds) && x >= ev.bounds.l && x <= ev.bounds.r && y >= ev.bounds.t && y <= ev.bounds.b;
   const goals = [];
+  const blind = botBlindRadius(room, p, now);
   const blast = bombBlastCellSet(room, b);
-  for (const u of room.powerups) if (!blast.has(key(u.x, u.y))) goals.push({ x: u.x, y: u.y, shrink: false });
+  for (const u of room.powerups) {
+    if (blind > 0 && !botSeesCell(p, u.x, u.y, blind)) continue;
+    if (!blast.has(key(u.x, u.y))) goals.push({ x: u.x, y: u.y, shrink: false });
+  }
   if (shrinkSoon) {
     for (let y = SHRINK_BOUNDS.t; y <= SHRINK_BOUNDS.b; y++) {
       for (let x = SHRINK_BOUNDS.l; x <= SHRINK_BOUNDS.r; x++) {
         if (inCurBounds(x, y)) continue;
-        if (room.map[y][x] !== T_EMPTY || bombAt(room, x, y)) continue;
+        if (room.map[y][x] !== T_EMPTY || solidBombAt(room, x, y)) continue;
         goals.push({ x, y, shrink: true });
       }
     }
@@ -668,6 +679,7 @@ function botNeveBlockGain(room, p, b, now) {
   let gain = 0;
   for (const q of room.players.values()) {
     if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
     for (const g of goals) {
       if (g.shrink && inCurBounds(q.cx, q.cy)) continue;
       const open = botDistTo(room, q.cx, q.cy, g.x, g.y, b.id, 8);
@@ -710,6 +722,7 @@ function botNeveFindBlock(room, p, now, safetyMs) {
 // baixa precisão — é exatamente o comportamento que parecia "burro".
 function botNeveNaiveTarget(room, p, now) {
   let best = null;
+  const blind = botBlindRadius(room, p, now);
   for (const b of room.bombs) {
     if (!botBombEligibleToFreeze(b, now)) continue;
     if (botCheb(b.x, b.y, p.cx, p.cy) > 1) continue;
@@ -717,6 +730,7 @@ function botNeveNaiveTarget(room, p, now) {
     let enemiesHit = 0;
     for (const q of room.players.values()) {
       if (q === p || !q.inRound || !q.alive) continue;
+      if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
       const bc = boxCells(q.x, q.y);
       let hit = false;
       for (let cy = bc.t; cy <= bc.b && !hit; cy++) {
@@ -733,6 +747,7 @@ function botNeveNaiveTarget(room, p, now) {
     if (b.ownerId === p.id) {
       for (const q of room.players.values()) {
         if (q === p || !q.inRound || !q.alive) continue;
+        if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
         nearEnemy = Math.min(nearEnemy, Math.abs(q.cx - b.x) + Math.abs(q.cy - b.y));
       }
     }
@@ -941,7 +956,7 @@ function botNeveRunPlan(room, p, now, danger, lv) {
   const safetyMs = pg.safetyMs != null ? pg.safetyMs : NEVE_SAFETY_MS;
   const sx = b.x - dx, sy = b.y - dy;
   if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) { ai.nevePlan = null; return false; }
-  if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) { ai.nevePlan = null; return false; }
+  if (room.map[sy][sx] !== T_EMPTY || solidBombAt(room, sx, sy)) { ai.nevePlan = null; return false; }
   // As OUTRAS bombas continuam valendo; a congelada do plano não conta como
   // ameaça enquanto o plano estiver de pé (o timing abaixo garante a saída).
   const simOthers = botSimBombs(room, new Map([[b.id, { remove: true }]]), now, p);
@@ -1011,7 +1026,7 @@ function botNevePushEscapePlans(room, p, now, safetyMs, opts) {
       const [dx, dy] = dirDelta(dir);
       const sx = b.x - dx, sy = b.y - dy;
       if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) continue;
-      if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) continue;
+      if (room.map[sy][sx] !== T_EMPTY || solidBombAt(room, sx, sy)) continue;
       let corridor = 0;
       for (let k = 1; k <= NEVE_MAX_PUSHES; k++) {
         const fx = b.x + dx * k, fy = b.y + dy * k;
@@ -1104,7 +1119,7 @@ function botNeveEscapePush(room, p, now, lv) {
     if (!(E > now + 120)) return drop();
     const sx = b.x - pg.dx, sy = b.y - pg.dy;
     if (sx < 0 || sy < 0 || sx >= COLS || sy >= ROWS) return drop();
-    if (room.map[sy][sx] !== T_EMPTY || bombAt(room, sx, sy)) return drop();
+    if (room.map[sy][sx] !== T_EMPTY || solidBombAt(room, sx, sy)) return drop();
     const safetyMs = pg.safetyMs != null ? pg.safetyMs : NEVE_SAFETY_MS;
     const simAll = botSimBombs(room, new Map([[b.id, {
       x: b.x, y: b.y, ex: (b.x + 0.5) * TILE, ey: (b.y + 0.5) * TILE, explodeAt: E,

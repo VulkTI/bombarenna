@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="100" viewBox="0 0 640 100" role="img" aria-label="Fundo do card do jogador Robô no lobby" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="jog-base" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="640" y2="0">
+      <stop offset="0" stop-color="#13264f"/>
+      <stop offset="0.3" stop-color="#0e1c3d"/>
+      <stop offset="0.62" stop-color="#0b1632"/>
+      <stop offset="1" stop-color="#091329"/>
+    </linearGradient>
+    <linearGradient id="jog-shade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100">
+      <stop offset="0" stop-color="#030814" stop-opacity="0"/>
+      <stop offset="0.6" stop-color="#030814" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#030814" stop-opacity="0.5"/>
+    </linearGradient>
+    <radialGradient id="jog-glow" gradientUnits="userSpaceOnUse" cx="41" cy="50" r="78">
+      <stop offset="0" stop-color="#3f97ff" stop-opacity="0.55"/>
+      <stop offset="0.46" stop-color="#1f5fd0" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#1f5fd0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="jog-core" gradientUnits="userSpaceOnUse" cx="41" cy="50" r="40">
+      <stop offset="0" stop-color="#c6eaff" stop-opacity="0.3"/>
+      <stop offset="0.55" stop-color="#6ab8ff" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="jog-field-glow" gradientUnits="userSpaceOnUse" cx="512" cy="50" r="78">
+      <stop offset="0" stop-color="#3f97ff" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#2f8bff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="jog-hexgrad" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="88">
+      <stop offset="0" stop-color="#d2efff" stop-opacity="0.68"/>
+      <stop offset="0.5" stop-color="#6ab8ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="jog-fieldgrad" gradientUnits="userSpaceOnUse" x1="366" y1="10" x2="580" y2="92">
+      <stop offset="0" stop-color="#a8dcff" stop-opacity="0.56"/>
+      <stop offset="0.5" stop-color="#6ab8ff" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#2f8bff" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="jog-trace" gradientUnits="userSpaceOnUse" x1="430" y1="0" x2="460" y2="0">
+      <stop offset="0" stop-color="#a8dcff"/>
+      <stop offset="1" stop-color="#4fa4ff"/>
+    </linearGradient>
+    <linearGradient id="jog-rail" gradientUnits="userSpaceOnUse" x1="86" y1="0" x2="312" y2="0">
+      <stop offset="0" stop-color="#6ab8ff" stop-opacity="0.45"/>
+      <stop offset="0.55" stop-color="#6ab8ff" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="jog-fade" gradientUnits="userSpaceOnUse" x1="332" y1="0" x2="486" y2="0">
+      <stop offset="0" stop-color="#000000"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <mask id="jog-mask" maskUnits="userSpaceOnUse" x="320" y="0" width="320" height="100">
+      <rect x="320" y="0" width="320" height="100" fill="url(#jog-fade)"/>
+    </mask>
+    <pattern id="jog-hexpat" patternUnits="userSpaceOnUse" width="24.25" height="42" x="0" y="0">
+      <path d="M12.1 -14 L24.2 -7 L24.2 7 L12.1 14 L0 7 L0 -7 Z M0 7 L12.1 14 L12.1 28 L0 35 L-12.1 28 L-12.1 14 Z M24.2 7 L36.4 14 L36.4 28 L24.2 35 L12.1 28 L12.1 14 Z M12.1 28 L24.2 35 L24.2 49 L12.1 56 L0 49 L0 35 Z" fill="none" stroke="#9fd6ff" stroke-width="1.3" stroke-linejoin="round"/>
+    </pattern>
+    <linearGradient id="jog-bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset="0.5" stop-color="#ffc24a"/>
+      <stop offset="1" stop-color="#ff8a1a"/>
+    </linearGradient>
+    <linearGradient id="jog-gear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e376c"/>
+      <stop offset="1" stop-color="#0d1b3d"/>
+    </linearGradient>
+    <radialGradient id="jog-node" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#e3f6ff" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#6ab8ff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="jog-coreglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#d9f4ff" stop-opacity="0.9"/>
+      <stop offset="0.5" stop-color="#6ab8ff" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="#6ab8ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- base + brilho atrás do avatar -->
+  <rect width="640" height="100" fill="url(#jog-base)"/>
+  <circle cx="41" cy="50" r="78" fill="url(#jog-glow)"/>
+  <circle cx="41" cy="50" r="40" fill="url(#jog-core)"/>
+  <rect width="640" height="100" fill="url(#jog-shade)"/>
+
+  <!-- marca-d'água hexagonal discreta atrás do apelido -->
+  <path d="M190 -12 L243.7 19 L243.7 81 L190 112 L136.3 81 L136.3 19 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.06" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M190 8 L226.4 29 L226.4 71 L190 92 L153.6 71 L153.6 29 Z" fill="none" stroke="#8fc8ff" stroke-opacity="0.05" stroke-width="1.2" stroke-linejoin="round"/>
+
+  <!-- textura hexagonal que surge na metade direita -->
+  <rect x="330" y="0" width="310" height="100" fill="url(#jog-hexpat)" mask="url(#jog-mask)" opacity="0.24"/>
+
+  <!-- pequenos traços de dados nas bordas esquerdas -->
+  <g fill="none" stroke="#6ab8ff" stroke-opacity="0.36" stroke-width="1.3" stroke-linecap="round">
+    <path d="M 14 12 H 26"/>
+    <path d="M 14 88 H 26"/>
+  </g>
+
+  <!-- moldura hexagonal do avatar -->
+  <path d="M41 12 L73.9 31 L73.9 69 L41 88 L8.1 69 L8.1 31 Z" fill="none" stroke="url(#jog-hexgrad)" stroke-width="1.9" stroke-linejoin="round"/>
+  <path d="M41 20 L67 35 L67 65 L41 80 L15 65 L15 35 Z" fill="none" stroke="#9fd6ff" stroke-opacity="0.38" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="9 5 2 5"/>
+  <circle cx="73.9" cy="31" r="7" fill="url(#jog-node)" opacity="0.85"/><circle cx="73.9" cy="31" r="2.3" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="73.9" cy="69" r="7" fill="url(#jog-node)" opacity="0.85"/><circle cx="73.9" cy="69" r="2.3" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="41" cy="12" r="6" fill="url(#jog-node)" opacity="0.85"/><circle cx="41" cy="12" r="2.2" fill="#e3f6ff" opacity="0.8"/>
+  <circle cx="41" cy="88" r="6" fill="url(#jog-node)" opacity="0.85"/><circle cx="41" cy="88" r="2.2" fill="#e3f6ff" opacity="0.7"/>
+  <circle cx="8.1" cy="31" r="1.9" fill="#bfe6ff" fill-opacity="0.65"/>
+  <circle cx="8.1" cy="69" r="1.9" fill="#bfe6ff" fill-opacity="0.65"/>
+
+  <!-- trilho discreto sob o apelido -->
+  <path d="M 86 86 H 310" fill="none" stroke="url(#jog-rail)" stroke-width="1.2" stroke-linecap="round"/>
+  <circle cx="86" cy="86" r="3.2" fill="#0c1c40" stroke="#6ab8ff" stroke-opacity="0.6" stroke-width="1.2"/>
+  <circle cx="86" cy="86" r="1.2" fill="#c6eaff"/>
+
+  <!-- metade direita: nós hexagonais de energia ligados por trilhas -->
+  <circle cx="512" cy="50" r="78" fill="url(#jog-field-glow)"/>
+
+  <path d="M400 10 L434.6 30 L434.6 70 L400 90 L365.4 70 L365.4 30 Z" fill="#0d1c40" fill-opacity="0.5" stroke="url(#jog-fieldgrad)" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M400 22 L424.2 36 L424.2 64 L400 78 L375.8 64 L375.8 36 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.42" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="8 5"/>
+  <path d="M400 32 L415.6 41 L415.6 59 L400 68 L384.4 59 L384.4 41 Z" fill="#0e214c" stroke="#9fd6ff" stroke-opacity="0.7" stroke-width="1.4" stroke-linejoin="round"/>
+  <circle cx="400" cy="50" r="10" fill="url(#jog-coreglow)" opacity="0.6"/>
+  <circle cx="400" cy="50" r="2" fill="#e6f7ff"/>
+
+  <path d="M512 -16 L569.2 17 L569.2 83 L512 116 L454.8 83 L454.8 17 Z" fill="#0e1d42" fill-opacity="0.34" stroke="url(#jog-fieldgrad)" stroke-width="1.9" stroke-linejoin="round"/>
+  <path d="M512 4 L551.8 27 L551.8 73 L512 96 L472.2 73 L472.2 27 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.46" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="14 6 3 6"/>
+  <path d="M512 22 L536.2 36 L536.2 64 L512 78 L487.8 64 L487.8 36 Z" fill="none" stroke="#9fd6ff" stroke-opacity="0.36" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M512 36 L524.1 43 L524.1 57 L512 64 L499.9 57 L499.9 43 Z" fill="#0d2049" stroke="#bfe6ff" stroke-opacity="0.82" stroke-width="1.4" stroke-linejoin="round"/>
+  <circle cx="512" cy="50" r="24" fill="url(#jog-coreglow)" opacity="0.55"/>
+  <path d="M 514.4 41.4 L 506.3 50.8 L 511.5 50.8 L 509.3 58.9 L 517.9 49 L 512.5 49 Z" fill="url(#jog-bolt)" stroke="#7a3600" stroke-width="1.1" stroke-linejoin="round"/>
+  <circle cx="569.2" cy="17" r="8" fill="url(#jog-node)" opacity="0.85"/><circle cx="569.2" cy="17" r="2.6" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="569.2" cy="83" r="8" fill="url(#jog-node)" opacity="0.85"/><circle cx="569.2" cy="83" r="2.6" fill="#e3f6ff" opacity="0.9"/>
+  <circle cx="454.8" cy="17" r="6" fill="url(#jog-node)" opacity="0.85"/><circle cx="454.8" cy="17" r="2.2" fill="#e3f6ff" opacity="0.8"/>
+  <circle cx="454.8" cy="83" r="6" fill="url(#jog-node)" opacity="0.85"/><circle cx="454.8" cy="83" r="2.2" fill="#e3f6ff" opacity="0.8"/>
+
+  <!-- três trilhas de dados ligando os dois nós -->
+  <g fill="none" stroke="url(#jog-trace)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.68">
+    <path d="M 434.6 50 H 454.8"/>
+    <path d="M 434.6 38 H 441 L 449 30 H 454.8"/>
+    <path d="M 434.6 62 H 441 L 449 70 H 454.8"/>
+  </g>
+  <circle cx="444.7" cy="50" r="3.2" fill="#0c1c40" stroke="#6ab8ff" stroke-width="1.3" stroke-opacity="0.72"/><circle cx="444.7" cy="50" r="1.2" fill="#c6eaff"/>
+
+  <!-- células hexagonais flutuantes e engrenagem no canto direito -->
+  <path d="M612 6 L618.9 10 L618.9 18 L612 22 L605.1 18 L605.1 10 Z" fill="#122650" fill-opacity="0.6" stroke="#6ab8ff" stroke-opacity="0.32" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M633 25.5 L636.9 27.8 L636.9 32.3 L633 34.5 L629.1 32.3 L629.1 27.8 Z" fill="#2f8bff" fill-opacity="0.22" stroke="#6ab8ff" stroke-opacity="0.32" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M632 59.5 L635.9 61.8 L635.9 66.3 L632 68.5 L628.1 66.3 L628.1 61.8 Z" fill="#142b58" fill-opacity="0.6" stroke="#6ab8ff" stroke-opacity="0.3" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M600 79.5 L604.8 82.3 L604.8 87.8 L600 90.5 L595.2 87.8 L595.2 82.3 Z" fill="none" stroke="#6ab8ff" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M636.6 75.5 L638.9 75.2 L639.3 66.1 L644.7 66.1 L645.1 75.2 L647.4 75.5 A29 29 0 0 1 654.3 77.8 L656.4 78.9 L662.1 71.7 L666.5 75 L661.4 82.5 L663.1 84.1 A29 29 0 0 1 667.4 90 L668.5 92.1 L677.2 89.7 L678.9 94.9 L670.4 98 L670.8 100.4 A29 29 0 0 1 670.8 107.6 L670.4 110 L678.9 113.1 L677.2 118.3 L668.5 115.9 L667.4 118 A29 29 0 0 1 663.1 123.9 L661.4 125.5 L666.5 133 L662.1 136.3 L656.4 129.1 L654.3 130.2 A29 29 0 0 1 647.4 132.5 L645.1 132.8 L644.7 141.9 L639.3 141.9 L638.9 132.8 L636.6 132.5 A29 29 0 0 1 629.7 130.2 L627.6 129.1 L621.9 136.3 L617.5 133 L622.6 125.5 L620.9 123.9 A29 29 0 0 1 616.6 118 L615.5 115.9 L606.8 118.3 L605.1 113.1 L613.6 110 L613.2 107.6 A29 29 0 0 1 613.2 100.4 L613.6 98 L605.1 94.9 L606.8 89.7 L615.5 92.1 L616.6 90 A29 29 0 0 1 620.9 84.1 L622.6 82.5 L617.5 75 L621.9 71.7 L627.6 78.9 L629.7 77.8 A29 29 0 0 1 636.6 75.5 Z M652 104 A10 10 0 1 0 632 104 A10 10 0 1 0 652 104 Z" fill="url(#jog-gear)" fill-rule="evenodd" stroke="#5b9bf0" stroke-opacity="0.42" stroke-width="1.5" stroke-linejoin="round" opacity="0.92"/>
+</svg>

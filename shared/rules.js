@@ -659,6 +659,176 @@
     return { firstMarkAt: Math.round(firstMarkAt * 1000) / 1000, strikes };
   }
 
+  // Nevasca no Laboratório (evento `lab-blizzard`, Laboratório Abandonado):
+  //  - Normal: evento ÚNICO e FIXO de 15 s começando exatamente nos 50% do
+  //    tempo limite (startAt = round(T/2), endAt = startAt + 15 s). Dois
+  //    segundos antes (arriveAt = startAt - 2 s) a nevasca "chega": o aviso,
+  //    a animação e o SFX de aproximação antecedem o evento e emendam nele.
+  //  - Difícil: nevascas ALEATÓRIAS e frequentes logo depois dos 10 s
+  //    iniciais, cada uma com duração entre 10 e 20 s e intervalos curtos
+  //    (rng injetável; plano com `events[]`).
+  // Em cada nevasca a porta fecha em LAB_DOOR_MS e a luz/porta voltam em
+  // LAB_RESTORE_MS; durante a escuridão cada jogador (e cada bot) só enxerga
+  // LAB_VISIBILITY_TILES casas ao redor de si. Tudo cabe em T − LAB_END_GUARD_MS.
+  const LAB_EVENT_MS = 15000;
+  const LAB_ARRIVE_MS = 2000;
+  const LAB_DOOR_MS = 1600;
+  const LAB_RESTORE_MS = 1600;
+  const LAB_END_GUARD_MS = 4000;
+  const LAB_VISIBILITY_TILES = 2;
+  const LAB_HARD_FIRST_MIN_MS = 10500;
+  const LAB_HARD_FIRST_MAX_MS = 13000;
+  const LAB_HARD_MIN_MS = 10000;
+  const LAB_HARD_MAX_MS = 20000;
+  const LAB_HARD_GAP_MIN_MS = 2500;
+  const LAB_HARD_GAP_MAX_MS = 5000;
+  const LAB_HARD_MAX_EVENTS = 40;
+
+  // Monta uma nevasca { arriveAt, startAt, darkAt, restoreAt, endAt, doorMs,
+  // blackoutMs, restoreMs } a partir do início, da duração total e das rampas.
+  // Em durações muito curtas as rampas encolhem para o ciclo caber inteiro.
+  function labMakeEvent(arriveAt, startAt, durationMs, doorMsIn, restoreMsIn) {
+    let doorMs = doorMsIn == null ? LAB_DOOR_MS : doorMsIn;
+    let restoreMs = restoreMsIn == null ? LAB_RESTORE_MS : restoreMsIn;
+    const dur = Math.max(0, Math.round(durationMs));
+    if (doorMs + restoreMs > dur) {
+      const half = Math.max(0, Math.floor(dur / 2));
+      doorMs = Math.min(doorMs, half);
+      restoreMs = Math.min(restoreMs, Math.max(0, dur - doorMs));
+    }
+    doorMs = Math.round(doorMs);
+    restoreMs = Math.round(restoreMs);
+    const blackoutMs = Math.max(0, dur - doorMs - restoreMs);
+    const st = Math.max(0, Math.round(startAt));
+    const ar = Math.max(0, Math.min(st, Math.round(arriveAt)));
+    return {
+      arriveAt: ar, startAt: st, darkAt: st + doorMs,
+      restoreAt: st + doorMs + blackoutMs, endAt: st + doorMs + blackoutMs + restoreMs,
+      doorMs, blackoutMs, restoreMs,
+    };
+  }
+
+  function labEventList(schedule) {
+    return schedule && Array.isArray(schedule.events) && schedule.events.length ? schedule.events : (schedule ? [schedule] : []);
+  }
+
+  function buildLabNormalSchedule(T) {
+    const lastEnd = Math.max(0, T - LAB_END_GUARD_MS);
+    // Início exato nos 50% do tempo limite; em rodadas curtas demais para os
+    // 15 s caberem antes da guarda, desloca para trás (nunca passa de T).
+    let startAt = Math.round(T * 0.5);
+    if (startAt + LAB_EVENT_MS > lastEnd) startAt = Math.max(0, lastEnd - LAB_EVENT_MS);
+    const avail = Math.max(0, lastEnd - startAt);
+    const dur = Math.min(LAB_EVENT_MS, avail);
+    const ev = labMakeEvent(startAt - LAB_ARRIVE_MS, startAt, dur, LAB_DOOR_MS, LAB_RESTORE_MS);
+    return Object.assign({ hard: false, events: [ev] }, ev);
+  }
+
+  function buildLabHardSchedule(T, rng) {
+    const rand = typeof rng === 'function' ? rng : Math.random;
+    const lastEnd = Math.max(0, T - LAB_END_GUARD_MS);
+    const events = [];
+    let startAt = Math.round(LAB_HARD_FIRST_MIN_MS + rand() * (LAB_HARD_FIRST_MAX_MS - LAB_HARD_FIRST_MIN_MS));
+    // Rodada curta: garante ao menos uma nevasca que caiba antes da guarda.
+    if (startAt + LAB_HARD_MIN_MS > lastEnd) startAt = Math.max(0, Math.min(startAt, lastEnd - LAB_HARD_MIN_MS));
+    for (let guard = 0; guard < LAB_HARD_MAX_EVENTS; guard++) {
+      const minDur = LAB_HARD_MIN_MS;
+      if (startAt + minDur > lastEnd) break;
+      const maxDur = Math.min(LAB_HARD_MAX_MS, lastEnd - startAt);
+      if (maxDur < minDur) break;
+      const dur = Math.max(minDur, Math.min(maxDur, Math.round((minDur + rand() * (maxDur - minDur)) / 100) * 100));
+      const ev = labMakeEvent(startAt - LAB_ARRIVE_MS, startAt, dur, LAB_DOOR_MS, LAB_RESTORE_MS);
+      events.push(ev);
+      // Próxima nevasca é frequente: intervalo curto (2,5–5 s) + 2 s de chegada.
+      const gap = Math.round(LAB_HARD_GAP_MIN_MS + rand() * (LAB_HARD_GAP_MAX_MS - LAB_HARD_GAP_MIN_MS));
+      const nextStart = ev.endAt + gap + LAB_ARRIVE_MS;
+      if (nextStart + LAB_HARD_MIN_MS > lastEnd) break;
+      startAt = nextStart;
+    }
+    if (!events.length) {
+      const st = Math.max(0, Math.min(Math.round(T * 0.5), lastEnd));
+      const dur = Math.max(0, Math.min(LAB_HARD_MIN_MS, lastEnd - st));
+      events.push(labMakeEvent(st - LAB_ARRIVE_MS, st, dur, LAB_DOOR_MS, LAB_RESTORE_MS));
+    }
+    const first = events[0];
+    return Object.assign({ hard: true, events }, first);
+  }
+
+  /**
+   * Cronograma da Nevasca no Laboratório (ms relativos ao início da rodada).
+   * Normal: evento único fixo de 15 s em T/2 (chegada 2 s antes). Difícil:
+   * nevascas aleatórias de 10–20 s, frequentes, após os 10 s iniciais.
+   * @param {number} limitMs tempo limite em milissegundos
+   * @param {string} [difficulty] 'hard' liga o modo difícil (padrão normal)
+   * @param {function} [rng] gerador 0..1 injetável no modo difícil
+   */
+  function buildLabSchedule(limitMs, difficulty, rng) {
+    const T = Math.max(1000, Number(limitMs) || DEFAULT_TIME_LIMIT_SEC * 1000);
+    const hard = (typeof cleanDifficulty === 'function' ? cleanDifficulty(difficulty) === 'hard' : difficulty === 'hard');
+    return hard ? buildLabHardSchedule(T, rng) : buildLabNormalSchedule(T);
+  }
+
+  /**
+   * Estado da Nevasca no instante tMs (ms relativos ao início da rodada):
+   * phase 'idle' | 'incoming' | 'closing' | 'blackout' | 'restoring' | 'done';
+   * darkness (0..1), doorOpen (1..0), blizzard (0..1), arriving (0..1, subida
+   * da tempestade nos 2 s antes do início) e os limites do evento atual/próximo
+   * (arriveAt/startAt/darkAt/restoreAt/endAt, eventIndex, eventCount).
+   */
+  function labStateAt(schedule, tMs) {
+    const t = Number(tMs) || 0;
+    const smooth = (u) => {
+      const x = Math.max(0, Math.min(1, u));
+      return x * x * (3 - 2 * x);
+    };
+    const list = labEventList(schedule);
+    if (!list.length) {
+      return { phase: 'idle', darkness: 0, doorOpen: 1, blizzard: 0, arriving: 0, eventIndex: 0, eventCount: 0 };
+    }
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e || !Number.isFinite(Number(e.startAt))) continue;
+      const st = Number(e.startAt) || 0;
+      const ar = Number(e.arriveAt != null ? e.arriveAt : st) || 0;
+      const dk = Number(e.darkAt != null ? e.darkAt : st + (Number(e.doorMs) || 0)) || st;
+      const rs = Number(e.restoreAt != null ? e.restoreAt : dk + (Number(e.blackoutMs) || 0)) || dk;
+      const en = Number(e.endAt != null ? e.endAt : rs + (Number(e.restoreMs) || 0)) || rs;
+      const base = {
+        arriveAt: ar, startAt: st, darkAt: dk, restoreAt: rs, endAt: en,
+        eventIndex: i, eventCount: list.length,
+      };
+      if (t < ar) {
+        return Object.assign(base, { phase: 'idle', darkness: 0, doorOpen: 1, blizzard: 0, arriving: 0 });
+      }
+      if (t < st) {
+        // Chegada da nevasca: 2 s de subida (aviso + animação + SFX).
+        const k = st > ar ? smooth((t - ar) / (st - ar)) : 1;
+        return Object.assign(base, { phase: 'incoming', darkness: 0, doorOpen: 1, blizzard: 0.55 * k, arriving: k });
+      }
+      if (t < dk) {
+        const doorMs = Math.max(1, dk - st);
+        const eK = smooth((t - st) / doorMs);
+        const b = 0.55 + 0.45 * smooth((t - st) / Math.min(700, doorMs));
+        return Object.assign(base, { phase: 'closing', darkness: eK, doorOpen: 1 - eK, blizzard: b, arriving: 0 });
+      }
+      if (t < rs) {
+        return Object.assign(base, { phase: 'blackout', darkness: 1, doorOpen: 0, blizzard: 1, arriving: 0 });
+      }
+      if (t < en) {
+        const restoreMs = Math.max(1, en - rs);
+        const eK = smooth((t - rs) / restoreMs);
+        return Object.assign(base, { phase: 'restoring', darkness: 1 - eK, doorOpen: eK, blizzard: 1 - eK, arriving: 0 });
+      }
+    }
+    const last = list[list.length - 1] || {};
+    return {
+      phase: 'done', darkness: 0, doorOpen: 1, blizzard: 0, arriving: 0,
+      eventIndex: list.length, eventCount: list.length,
+      arriveAt: Number(last.arriveAt) || 0, startAt: Number(last.startAt) || 0,
+      darkAt: Number(last.darkAt) || 0, restoreAt: Number(last.restoreAt) || 0, endAt: Number(last.endAt) || 0,
+    };
+  }
+
   /**
    * Cronograma da rodada em tempos relativos ao início (ms).
    * @param {number} limitMs tempo limite em milissegundos
@@ -731,6 +901,10 @@
     THIEF_HARD_ORBIT_R, THIEF_HARD_ORBIT_W, THIEF_HARD_HOVER_MS, THIEF_HARD_HOVER_GAP_MS,
     THIEF_HARD_CARRY_MIN_MS, THIEF_HARD_CARRY_MAX_MS,
     THIEF_PERCH, thiefRoost, buildThiefSchedule, buildThiefVisitSchedule, thiefButterflyBag, hashSeed, mulberry32,
+    LAB_EVENT_MS, LAB_ARRIVE_MS, LAB_DOOR_MS, LAB_RESTORE_MS, LAB_END_GUARD_MS, LAB_VISIBILITY_TILES,
+    LAB_HARD_FIRST_MIN_MS, LAB_HARD_FIRST_MAX_MS, LAB_HARD_MIN_MS, LAB_HARD_MAX_MS,
+    LAB_HARD_GAP_MIN_MS, LAB_HARD_GAP_MAX_MS, LAB_HARD_MAX_EVENTS,
+    buildLabSchedule, labStateAt,
     buildBoltSchedule, buildGustSchedule, buildRoundSchedule, formatClock,
   };
 });

@@ -9,7 +9,7 @@ const { boxCells, dirFromVec } = require('../movement.js');
 const { placeNuke } = require('../bombs.js');
 const { useAbility } = require('../abilities.js');
 const { botLv } = require('./ai.js');
-const { botFleePath, botPlanFlee, botReachableCells, dangerAtBox, dangerMap } = require('./danger.js');
+const { botBlindRadius, botFleePath, botPlanFlee, botReachableCells, botSeesCell, dangerAtBox, dangerMap } = require('./danger.js');
 
 
 // Avalia um ponto de lançamento do NUKE (centro exato ex, ey em px): inimigos
@@ -19,9 +19,13 @@ function botNukeEval(room, p, now, ex, ey, radius) {
   const cells = nukeBlastCellsAt(ex, ey, radius, room.map);
   const set = new Set();
   for (const [x, y] of cells) set.add(y * COLS + x);
+  // Nevasca do Laboratório: na escuridão o bot só mira inimigos/power-ups
+  // dentro do campo de visão de 2 casas (não enxerga o resto da arena).
+  const blind = botBlindRadius(room, p, now);
   let enemies = 0;
   for (const q of room.players.values()) {
     if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
     const b = boxCells(q.x, q.y);
     let hit = false;
     for (let cy = b.t; cy <= b.b && !hit; cy++) {
@@ -37,7 +41,10 @@ function botNukeEval(room, p, now, ex, ey, radius) {
     if (x >= sb.l && x <= sb.r && y >= sb.t && y <= sb.b) center++;
   }
   let lost = 0;
-  for (const u of room.powerups) if (set.has(u.y * COLS + u.x)) lost++;
+  for (const u of room.powerups) {
+    if (blind > 0 && !botSeesCell(p, u.x, u.y, blind)) continue;
+    if (set.has(u.y * COLS + u.x)) lost++;
+  }
   let selfHit = 0;
   {
     const b = boxCells(p.x, p.y);
@@ -62,9 +69,10 @@ function botNukeEval(room, p, now, ex, ey, radius) {
 // tempo — o bot não guarda o NUKE para sempre.
 function botChooseNuke(room, p, now, danger, lv) {
   const radius = nukeRadiusFor(p);
+  const blind = botBlindRadius(room, p, now);
   let anyEnemy = false;
   for (const q of room.players.values()) {
-    if (q !== p && q.inRound && q.alive) { anyEnemy = true; break; }
+    if (q !== p && q.inRound && q.alive && (blind <= 0 || botSeesCell(p, q.cx, q.cy, blind))) { anyEnemy = true; break; }
   }
   if (!anyEnemy) return null;
   if (!p.ai.nukeArmedAt) p.ai.nukeArmedAt = now;
@@ -118,11 +126,13 @@ function botChooseNuke(room, p, now, danger, lv) {
   };
 }
 
-function botFaceDir(room, p) {
+function botFaceDir(room, p, now) {
   let best = null;
   let bd = Infinity;
+  const blind = now != null ? botBlindRadius(room, p, now) : 0;
   for (const q of room.players.values()) {
     if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
     const d = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
     if (d < bd) { bd = d; best = q; }
   }
@@ -134,7 +144,7 @@ function botFaceDir(room, p) {
 // só então placeNuke é chamado com o centro exato {ex, ey} capturado no início.
 function botStartNukeHold(room, p, now, ex, ey) {
   const ai = p.ai;
-  ai.nukeHold = { startedAt: now, ex, ey, dir: botFaceDir(room, p) };
+  ai.nukeHold = { startedAt: now, ex, ey, dir: botFaceDir(room, p, now) };
   ai.mode = 'nukeHold';
   ai.path.length = 0;
   ai.nukeGo = null;

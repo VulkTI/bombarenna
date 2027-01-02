@@ -76,6 +76,14 @@
         },
       ],
     },
+    revenante: {
+      ring: '34, 216, 255',
+      sparks: ['rgb(255, 255, 255)', 'rgb(196, 253, 255)', 'rgb(95, 243, 255)', 'rgb(25, 199, 240)'],
+      extra: [{
+        n: 8, colors: ['#eaffff', '#8ff8ff', '#22d8ff', '#0a6b8c'],
+        opts: { shape: 'spark', speedMin: 90, speedMax: 260, gravity: 180, lifeMin: 0.24, lifeMax: 0.55, sizeMin: 2.5, sizeMax: 5.5 },
+      }],
+    },
   };
 
   function processFx(snap, now) {
@@ -282,6 +290,26 @@
         // localGust — aqui a rajada e a borboleta ladra convivem sem depender
         // de `event.kind` (cada fx é tratado pelo seu `k`).
         Sound.synth('gust');
+      } else if (f.k === 'labArrive') {
+        // Nevasca chegando (2 s antes do evento): rajada de vento subindo,
+        // emenda no leito contínuo (o nível sobe por blizzardAudioTarget) e
+        // leve tremor de aproximação.
+        Sound.labArrive();
+        S.shake = Math.max(S.shake, 1.1);
+      } else if (f.k === 'labStart') {
+        // Nevasca no Laboratório: porta blindada leste fechando (o leito da
+        // nevasca sobe pelo blizzardAudioTarget) + leve tremor.
+        Sound.labDoor();
+        S.shake = Math.max(S.shake, 2.4);
+      } else if (f.k === 'labPowerDown') {
+        // Apagão total do laboratório (zumbido descendente + relés).
+        Sound.labPowerDown();
+        S.shake = Math.max(S.shake, 1.4);
+      } else if (f.k === 'labPowerRestore') {
+        // Energia voltando e porta reabrindo.
+        Sound.labPowerRestore();
+      } else if (f.k === 'labEnd') {
+        // Fim do evento: o estado contínuo já voltou ao normal (sem som extra).
       } else if (f.k === 'thiefSteal') {
         Sound.synth('thiefSteal');
       } else if (f.k === 'thiefDrop') {
@@ -346,6 +374,49 @@
         // v1.9: Lançador cancela a mira e solta a bomba na casa atual.
         Sound.synth('throwCancel');
         S.rings.push({ x: cx, y: cy, r: 8, maxR: 24, life: 0, maxLife: 0.24, color: '255, 214, 140', width: 2.6 });
+      } else if (f.k === 'revShoot') {
+        // Revenante — clarão do disparo na âncora do cano + arma "atirando".
+        Sound.revShoot();
+        const sdir = f.dir >= 1 && f.dir <= 4 ? f.dir : 4;
+        const sx0 = Number.isFinite(f.x) ? f.x : cx;
+        const sy0 = Number.isFinite(f.y) ? f.y : cy;
+        const m = revMuzzleAnchor(sx0, sy0, sdir, BOT_ART_FIT.revenante);
+        S.revMuzzles.push({ x: m.capX, y: m.capY, rot: m.rot, at: now });
+        if (f.id != null) S.revFire.set(f.id, now + 160);
+      } else if (f.k === 'revHit') {
+        // Revenante — impacto (em todos os alvos, inclusive parede/borda/alcance).
+        Sound.revHit();
+        const hx = Number.isFinite(f.x) ? f.x : cx;
+        const hy = Number.isFinite(f.y) ? f.y : cy;
+        S.revImpacts.push({ x: hx, y: hy, at: now, target: f.target || 'wall' });
+        if (Array.isArray(S.revProjs)) S.revProjs = S.revProjs.filter((pr) => pr.id !== f.pid);
+        addParticles(6, hx, hy, ['#eaffff', '#8ff8ff', '#22d8ff', '#19c7f0'], {
+          shape: 'spark', speedMin: 60, speedMax: 210, gravity: 120, lifeMin: 0.16, lifeMax: 0.32, sizeMin: 2, sizeMax: 4, jitter: 6,
+        });
+      } else if (f.k === 'revDisintegrate') {
+        // Revenante — alvo atingido entra em desintegração (contorno + fade).
+        Sound.revDisintegrate();
+        const target = f.target || 'brick';
+        let gx = Number.isFinite(f.x) ? f.x : cx;
+        let gy = Number.isFinite(f.y) ? f.y : cy;
+        let gcx = Number.isFinite(f.cx) ? f.cx : cx;
+        let gcy = Number.isFinite(f.cy) ? f.cy : cy;
+        if (target === 'char') {
+          gx = Number.isFinite(f.x) ? f.x : cx;
+          gy = Number.isFinite(f.y) ? f.y : cy;
+          gcx = gx; gcy = gy;
+        }
+        S.revDisints.push({
+          target, x: f.x, y: f.y, cx: gcx, cy: gcy, gx, gy,
+          id: f.id, pid: f.pid, dir: f.dir, char: f.char || 'robo',
+          bot: !!f.bot, botLevel: f.botLevel, frozen: !!f.frozen, at: now,
+        });
+        addParticles(10, gcx, gcy, ['#ffffff', '#c4fdff', '#5ff3ff', '#22d8ff'], {
+          shape: 'spark', speedMin: 20, speedMax: 140, up: 70, gravity: -90, lifeMin: 0.3, lifeMax: 0.62, sizeMin: 2, sizeMax: 4, jitter: 10,
+        });
+      } else if (f.k === 'revCharge') {
+        // Revenante — recarga de 9 s iniciada (som de carregamento para todos).
+        Sound.revCharge();
       } else if (f.k === 'roundEnd') {
         if (snap.phase === 'matchEnd') {
           // jogo_vitoria uma vez para o campeão; os demais ouvem jogo_derrota.
@@ -387,6 +458,22 @@
       if (g.delay > 0) { g.delay -= dt; continue; }
       g.life += dt;
       if (g.life >= g.maxLife) S.blinkGhosts.splice(i, 1);
+    }
+    // Revenante: expira os efeitos curtos pelo relógio local (rAF).
+    const nowFx = performance.now();
+    for (let i = S.revMuzzles.length - 1; i >= 0; i--) {
+      if (nowFx - S.revMuzzles[i].at >= 160) S.revMuzzles.splice(i, 1);
+    }
+    for (let i = S.revImpacts.length - 1; i >= 0; i--) {
+      if (nowFx - S.revImpacts[i].at >= 400) S.revImpacts.splice(i, 1);
+    }
+    for (let i = S.revDisints.length - 1; i >= 0; i--) {
+      if (nowFx - S.revDisints[i].at >= 680) S.revDisints.splice(i, 1);
+    }
+    if (S.revFire && S.revFire.size) {
+      for (const [id, until] of S.revFire) {
+        if (nowFx >= until + 400) S.revFire.delete(id);
+      }
     }
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 28);
   }

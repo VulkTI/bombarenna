@@ -1,0 +1,148 @@
+<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bomba do Revenante — esfera blindada preta com anel de energia ciano, viseira vermelha e pavio aceso">
+  <defs>
+    <radialGradient id="rvbm-body" cx="34%" cy="26%" r="84%">
+      <stop offset="0" stop-color="#55678c"/>
+      <stop offset="0.28" stop-color="#2b3752"/>
+      <stop offset="0.58" stop-color="#161d2e"/>
+      <stop offset="0.84" stop-color="#0a0e17"/>
+      <stop offset="1" stop-color="#04060a"/>
+    </radialGradient>
+    <radialGradient id="rvbm-shade" cx="34%" cy="26%" r="84%">
+      <stop offset="0.5" stop-color="#02040a" stop-opacity="0"/>
+      <stop offset="0.82" stop-color="#02040a" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#02040a" stop-opacity="0.62"/>
+    </radialGradient>
+    <linearGradient id="rvbm-steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2f6fc"/>
+      <stop offset="0.44" stop-color="#a7b7d3"/>
+      <stop offset="0.8" stop-color="#5a6a88"/>
+      <stop offset="1" stop-color="#2c3850"/>
+    </linearGradient>
+    <linearGradient id="rvbm-steeld" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7c8eac"/>
+      <stop offset="0.5" stop-color="#3f4d68"/>
+      <stop offset="1" stop-color="#161d2c"/>
+    </linearGradient>
+    <linearGradient id="rvbm-red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb09c"/>
+      <stop offset="0.48" stop-color="#ff3a44"/>
+      <stop offset="1" stop-color="#9a0c1e"/>
+    </linearGradient>
+    <linearGradient id="rvbm-hot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6f0"/>
+      <stop offset="0.55" stop-color="#ffd2c4"/>
+      <stop offset="1" stop-color="#ff9a80"/>
+    </linearGradient>
+    <linearGradient id="rvbm-cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8feff"/>
+      <stop offset="0.4" stop-color="#6ff0ff"/>
+      <stop offset="0.78" stop-color="#22b8e8"/>
+      <stop offset="1" stop-color="#0b6690"/>
+    </linearGradient>
+    <linearGradient id="rvbm-cyanline" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0a4c6c"/>
+      <stop offset="0.5" stop-color="#6ff0ff"/>
+      <stop offset="1" stop-color="#0a4c6c"/>
+    </linearGradient>
+    <radialGradient id="rvbm-cyancore" cx="42%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.36" stop-color="#9ff7ff"/>
+      <stop offset="0.76" stop-color="#22b8e8"/>
+      <stop offset="1" stop-color="#0a4c6c"/>
+    </radialGradient>
+    <radialGradient id="rvbm-cyanglow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#a8f8ff" stop-opacity="0.75"/>
+      <stop offset="0.5" stop-color="#38dcff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#38dcff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rvbm-redglow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ff2e3c" stop-opacity="0.6"/>
+      <stop offset="0.55" stop-color="#ff2436" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#ff2436" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="rvbm-clip">
+      <circle cx="64" cy="68" r="39.5"/>
+    </clipPath>
+  </defs>
+
+  <!-- pavio de energia: centro do traço termina em (96,16) -->
+  <circle cx="96" cy="16" r="10.5" fill="url(#rvbm-cyanglow)" opacity="0.85"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 65.6 28.4 C 65.6 19 74 12.2 83.2 12.8 C 89.4 13.2 93.2 15 96 16" stroke="#05070d" stroke-width="9.4"/>
+    <path d="M 65.6 28.4 C 65.6 19 74 12.2 83.2 12.8 C 89.4 13.2 93.2 15 96 16" stroke="url(#rvbm-steeld)" stroke-width="5"/>
+    <path d="M 65.6 28.4 C 65.6 19 74 12.2 83.2 12.8 C 89.4 13.2 93.2 15 96 16" stroke="#6ff0ff" stroke-width="1.6" opacity="0.85" stroke-dasharray="5 4 2 4"/>
+    <path d="M 73.6 13.2 L 76.4 16.6 M 81.4 12 L 84 15.8 M 88.6 13.6 L 90.6 17.2" stroke="#c9d6ec" stroke-width="1.5" opacity="0.65"/>
+  </g>
+
+  <!-- esfera blindada -->
+  <circle cx="64" cy="68" r="39.5" fill="url(#rvbm-body)"/>
+  <g clip-path="url(#rvbm-clip)">
+    <circle cx="64" cy="68" r="39.5" fill="url(#rvbm-shade)"/>
+
+    <!-- cinturão de energia ciano (elipse inclinada) -->
+    <g transform="rotate(-16 64 68)">
+      <ellipse cx="64" cy="68" rx="38.6" ry="14.4" fill="none" stroke="url(#rvbm-cyanline)" stroke-width="8.5" opacity="0.3"/>
+      <ellipse cx="64" cy="68" rx="38.6" ry="14.4" fill="none" stroke="url(#rvbm-cyan)" stroke-width="3.4"/>
+      <ellipse cx="64" cy="68" rx="38.6" ry="14.4" fill="none" stroke="#f4feff" stroke-width="1.1" stroke-dasharray="16 7 3 7" opacity="0.85"/>
+    </g>
+
+    <!-- placas hexagonais de armadura -->
+    <path d="M 40 71.6 L 49.1 76.84 L 49.1 87.16 L 40 92.4 L 30.9 87.16 L 30.9 76.84 Z" fill="url(#rvbm-steeld)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+    <path d="M 40 75.2 L 46.4 78.9 L 46.4 85.1 L 40 88.8 L 33.6 85.1 L 33.6 78.9 Z" fill="none" stroke="#b3c2dc" stroke-width="1.2" opacity="0.4"/>
+    <path d="M 88 72.4 L 97.1 77.64 L 97.1 87.96 L 88 93.2 L 78.9 87.96 L 78.9 77.64 Z" fill="url(#rvbm-steeld)" stroke="#05070d" stroke-width="2.8" stroke-linejoin="round"/>
+    <path d="M 88 76 L 94.4 79.7 L 94.4 85.9 L 88 89.6 L 81.6 85.9 L 81.6 79.7 Z" fill="none" stroke="#b3c2dc" stroke-width="1.2" opacity="0.4"/>
+    <!-- rebites -->
+    <circle cx="35.4" cy="61.8" r="1.8" fill="#8a9ab6" opacity="0.7"/>
+    <circle cx="94.6" cy="60.6" r="1.8" fill="#8a9ab6" opacity="0.7"/>
+    <circle cx="45" cy="98.4" r="1.6" fill="#8a9ab6" opacity="0.6"/>
+    <circle cx="84.4" cy="99" r="1.6" fill="#8a9ab6" opacity="0.6"/>
+
+    <!-- luz vermelha / viseira frontal -->
+    <ellipse cx="57.5" cy="52.6" rx="36" ry="19" fill="url(#rvbm-redglow)"/>
+    <g transform="rotate(-7 57.5 52.6)">
+      <rect x="36.4" y="42.4" width="42.4" height="17" rx="8.4" fill="#11060a" stroke="#05070d" stroke-width="4"/>
+      <rect x="40.2" y="45.8" width="34.8" height="10.2" rx="5.1" fill="url(#rvbm-red)"/>
+      <rect x="44.2" y="48.2" width="9.6" height="5.2" rx="2.4" fill="url(#rvbm-hot)" stroke="#ffb29c" stroke-width="0.9"/>
+      <rect x="61.4" y="48.2" width="9.6" height="5.2" rx="2.4" fill="url(#rvbm-hot)" stroke="#ffb29c" stroke-width="0.9"/>
+      <path d="M 57.5 48.4 L 59.4 50.9 L 57.5 53.4 L 55.6 50.9 Z" fill="#5e0a13" stroke="#2a0307" stroke-width="0.8"/>
+      <path d="M 42.4 47.4 C 48 45.8 54 45.6 58.4 46" fill="none" stroke="#ffe2d8" stroke-width="1.2" stroke-linecap="round" opacity="0.85"/>
+    </g>
+
+    <!-- núcleo de energia ciano na base -->
+    <circle cx="64" cy="90" r="17" fill="url(#rvbm-cyanglow)" opacity="0.75"/>
+    <path d="M 64 76.5 L 75.3 83 L 75.3 96 L 64 102.5 L 52.7 96 L 52.7 83 Z" fill="url(#rvbm-steel)" stroke="#05070d" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M 64 80.4 L 72 85 L 72 94 L 64 98.6 L 56 94 L 56 85 Z" fill="#0c111b" stroke="#05070d" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="64" cy="89.5" r="6.2" fill="url(#rvbm-cyancore)" stroke="#04141c" stroke-width="1.8"/>
+    <path d="M 61 87.2 C 61.8 86 63.2 85.4 64.6 85.4" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.95"/>
+    <!-- led vermelho auxiliar -->
+    <circle cx="80.4" cy="97.6" r="5" fill="url(#rvbm-redglow)"/>
+    <circle cx="80.4" cy="97.6" r="2.4" fill="#ff3a44" stroke="#3a0508" stroke-width="1.2"/>
+    <circle cx="79.6" cy="96.8" r="0.8" fill="#ffd2c4"/>
+
+    <!-- brilho especular no topo esquerdo -->
+    <path d="M 29.6 59 C 29.8 46 37.6 35.4 49.6 29.8" fill="none" stroke="#e8f1ff" stroke-width="3.2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M 32.6 43.6 C 35.4 39 39.4 35.4 44 33.2" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.6"/>
+    <circle cx="40" cy="34.4" r="1.6" fill="#ffffff" opacity="0.35"/>
+  </g>
+  <circle cx="64" cy="68" r="39.5" fill="none" stroke="#05070d" stroke-width="5"/>
+
+  <!-- bocais do cinturão de energia nas laterais -->
+  <circle cx="25.2" cy="61.8" r="4.6" fill="#0a0f18" stroke="#05070d" stroke-width="2.4"/>
+  <circle cx="25.2" cy="61.8" r="2.2" fill="#8ff5ff"/>
+  <circle cx="102.8" cy="72.4" r="4.6" fill="#0a0f18" stroke="#05070d" stroke-width="2.4"/>
+  <circle cx="102.8" cy="72.4" r="2.2" fill="#8ff5ff"/>
+
+  <!-- soquete de aço do pavio -->
+  <rect x="53.4" y="26" width="21.2" height="11.4" rx="4.4" fill="url(#rvbm-steel)" stroke="#05070d" stroke-width="4"/>
+  <path d="M 57.4 29.6 H 70.6" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+  <circle cx="56.6" cy="33.2" r="1.3" fill="#2a3650"/>
+  <circle cx="71.4" cy="33.2" r="1.3" fill="#2a3650"/>
+  <rect x="60.4" y="23.8" width="7.2" height="5.8" rx="2.2" fill="#0f141e" stroke="#05070d" stroke-width="2.4"/>
+
+  <!-- faísca na ponta do pavio (96,16) -->
+  <path d="M 96 8.4 L 97.9 14.1 L 103.6 16 L 97.9 17.9 L 96 23.6 L 94.1 17.9 L 88.4 16 L 94.1 14.1 Z" fill="url(#rvbm-cyan)" stroke="#05070d" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="96" cy="16" r="2.3" fill="#ffffff"/>
+  <circle cx="101.6" cy="9.6" r="1.3" fill="#ffd2c4"/>
+  <circle cx="107" cy="17.6" r="1.1" fill="#8ff5ff" opacity="0.9"/>
+  <circle cx="93.4" cy="24.4" r="1" fill="#8ff5ff" opacity="0.8"/>
+</svg>

@@ -52,6 +52,7 @@
     return stored ? allowedMapId(stored) : DEFAULT_MAP_ID;
   }
   function rememberMap(mapId) {
+    if (mapId === '' || mapId === null) return '';
     const id = allowedMapId(mapId);
     storeSessionSet(LAST_MAP_KEY, id);
     // Remove a chave legada que versões anteriores gravavam em localStorage.

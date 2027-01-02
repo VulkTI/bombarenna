@@ -1,0 +1,128 @@
+<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Robô (esquerda)">
+  <defs>
+    <linearGradient id="dir-head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="0.5" stop-color="#cbdcf5"/>
+      <stop offset="1" stop-color="#86a3d2"/>
+    </linearGradient>
+    <linearGradient id="dir-blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5cb8ff"/>
+      <stop offset="0.55" stop-color="#2074e8"/>
+      <stop offset="1" stop-color="#1340a2"/>
+    </linearGradient>
+    <linearGradient id="dir-metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f1f7ff"/>
+      <stop offset="0.55" stop-color="#b9cdea"/>
+      <stop offset="1" stop-color="#7d97c4"/>
+    </linearGradient>
+    <linearGradient id="dir-amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe07a"/>
+      <stop offset="0.5" stop-color="#ffb238"/>
+      <stop offset="1" stop-color="#e0720f"/>
+    </linearGradient>
+    <linearGradient id="dir-visor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#253f7a"/>
+      <stop offset="0.55" stop-color="#0f1c42"/>
+      <stop offset="1" stop-color="#070d24"/>
+    </linearGradient>
+    <radialGradient id="dir-eye" cx="42%" cy="34%" r="72%">
+      <stop offset="0" stop-color="#fffde2"/>
+      <stop offset="0.42" stop-color="#ffd84a"/>
+      <stop offset="0.84" stop-color="#ff9a1f"/>
+      <stop offset="1" stop-color="#ff6a12"/>
+    </radialGradient>
+    <radialGradient id="dir-lamp" cx="42%" cy="36%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#8fefff"/>
+      <stop offset="1" stop-color="#1f8bff"/>
+    </radialGradient>
+    <radialGradient id="dir-core" cx="42%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.4" stop-color="#8ff0ff"/>
+      <stop offset="0.8" stop-color="#27b0ff"/>
+      <stop offset="1" stop-color="#0d5ed6"/>
+    </radialGradient>
+  </defs>
+
+  <!-- braço distante (à frente, olhando para a esquerda) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 47 95.5 L 37 102.5 L 27 107.4" stroke="#0a1738" stroke-width="12.8"/>
+    <path d="M 47 95.5 L 37 102.5 L 27 107.4" stroke="url(#dir-metal)" stroke-width="6"/>
+    <path d="M 37.8 98.4 L 31.8 102.4" stroke="rgba(255,255,255,0.55)" stroke-width="2"/>
+  </g>
+  <circle cx="23.4" cy="108.9" r="7.2" fill="url(#dir-amber)" stroke="#0a1738" stroke-width="3.8"/>
+  <path d="M 20 109.1 Q 23.4 112.1 26.8 109.3" fill="none" stroke="#8a4200" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+  <circle cx="20.8" cy="105.9" r="1.8" fill="#ffffff" opacity="0.85"/>
+
+  <!-- perna e bota de trás -->
+  <rect x="69" y="104" width="15" height="13" rx="5" fill="url(#dir-metal)" stroke="#0a1738" stroke-width="3.8"/>
+  <rect x="57.5" y="111" width="30" height="8.6" rx="4.3" fill="url(#dir-blue)" stroke="#0a1738" stroke-width="3.8"/>
+  <path d="M 63 114.4 C 67.5 112.8 74 112.7 78.5 113.5" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-linecap="round"/>
+  <path d="M 62 117.6 H 71" fill="none" stroke="#ffc24a" stroke-width="2.3" stroke-linecap="round"/>
+  <!-- perna e bota da frente (dando o passo para a esquerda) -->
+  <rect x="47" y="104" width="15" height="13" rx="5" fill="url(#dir-metal)" stroke="#0a1738" stroke-width="3.8"/>
+  <rect x="34" y="111" width="30" height="8.6" rx="4.3" fill="url(#dir-blue)" stroke="#0a1738" stroke-width="3.8"/>
+  <path d="M 39.5 114.4 C 44 112.8 50.5 112.7 55 113.5" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-linecap="round"/>
+  <path d="M 38.5 117.6 H 47.5" fill="none" stroke="#ffc24a" stroke-width="2.3" stroke-linecap="round"/>
+
+  <!-- tronco de perfil -->
+  <rect x="41" y="85" width="50" height="24" rx="12" fill="url(#dir-blue)" stroke="#0a1738" stroke-width="4.4"/>
+  <path d="M 85.6 97 C 86 99 85.8 101 85 102.6" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- módulo dorsal visto de lado -->
+  <rect x="86.5" y="88.5" width="11.5" height="16" rx="4" fill="url(#dir-metal)" stroke="#0a1738" stroke-width="3.6"/>
+  <rect x="90.3" y="91.8" width="4" height="9.4" rx="2" fill="#4fd2ff" stroke="#0a1738" stroke-width="1.4"/>
+  <!-- gola metálica -->
+  <rect x="48" y="82.5" width="36" height="9.5" rx="4.7" fill="url(#dir-metal)" stroke="#0a1738" stroke-width="3.6"/>
+  <!-- núcleo de energia no peito -->
+  <circle cx="53.5" cy="98.8" r="9.8" fill="url(#dir-metal)" stroke="#0a1738" stroke-width="3.4"/>
+  <circle cx="53.5" cy="98.8" r="7" fill="url(#dir-core)" stroke="#071a40" stroke-width="2.2"/>
+  <path d="M 55.2 92.6 L 49.4 99.4 L 53.1 99.4 L 51.6 105.4 L 57.8 98.2 L 53.9 98.2 Z" fill="#ffe066" stroke="#8a3c00" stroke-width="1.2" stroke-linejoin="round"/>
+
+  <!-- braço próximo (à frente do corpo) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 75 95.5 L 75.6 102 L 75 107.6" stroke="#0a1738" stroke-width="13.4"/>
+    <path d="M 75 95.5 L 75.6 102 L 75 107.6" stroke="url(#dir-metal)" stroke-width="6.4"/>
+    <path d="M 72.5 92.4 L 72.9 99" stroke="rgba(255,255,255,0.6)" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <circle cx="74.5" cy="93" r="8.8" fill="url(#dir-blue)" stroke="#0a1738" stroke-width="4"/>
+  <path d="M 70 91.2 C 71.4 89 74.3 88 77.1 88.7" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="75" cy="109.6" r="7.5" fill="url(#dir-amber)" stroke="#0a1738" stroke-width="3.8"/>
+  <path d="M 71.4 109.8 Q 75 113 78.6 110" fill="none" stroke="#8a4200" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+  <circle cx="72.4" cy="106.6" r="1.8" fill="#ffffff" opacity="0.85"/>
+
+  <!-- cabeça de perfil (olhando para a esquerda) -->
+  <rect x="24" y="31" width="84" height="52" rx="20" fill="url(#dir-head)" stroke="#0a1738" stroke-width="4.6"/>
+  <path d="M 38.5 42.6 C 47 37 59 35.6 71 36" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M 92 75.5 H 100.5 M 92 78.8 H 97.5" fill="none" stroke="#0a1738" stroke-width="1.8" stroke-linecap="round" opacity="0.4"/>
+  <!-- placa da testa -->
+  <rect x="54" y="27.5" width="34" height="10.5" rx="5.2" fill="url(#dir-blue)" stroke="#0a1738" stroke-width="3.6"/>
+  <path d="M 59.5 32.6 H 75" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- viseira de perfil -->
+  <rect x="26.5" y="42.5" width="47" height="30" rx="14" fill="url(#dir-visor)" stroke="#0a1738" stroke-width="4"/>
+  <path d="M 34.5 49.2 C 40 46.8 47 46.2 54 46.6" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M 31.5 57 L 40 49 L 45.5 49 L 33 61.5 Z" fill="#bfe6ff" opacity="0.13"/>
+  <!-- olho -->
+  <circle cx="50" cy="60.2" r="11" fill="#ffb238" opacity="0.18"/>
+  <circle cx="50" cy="60.2" r="8.6" fill="url(#dir-eye)" stroke="#8a3c00" stroke-width="2.4"/>
+  <circle cx="47.1" cy="57" r="2.8" fill="#ffffff"/>
+  <circle cx="52.9" cy="63.6" r="1.3" fill="#ffffff" opacity="0.6"/>
+  <!-- sobrancelha determinada -->
+  <path d="M 56 49.2 L 40.5 52.8" fill="none" stroke="#ffb648" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- boca -->
+  <rect x="34.5" y="74.9" width="17" height="4.2" rx="2.1" fill="#5fdcff" opacity="0.92"/>
+
+  <!-- orelha mecânica (lado visível) -->
+  <circle cx="91" cy="57" r="11" fill="url(#dir-amber)" stroke="#0a1738" stroke-width="4.2"/>
+  <circle cx="91" cy="57" r="5.6" fill="#10224c" stroke="#0a1738" stroke-width="2.2"/>
+  <circle cx="91" cy="57" r="2.6" fill="#8ff0ff"/>
+  <path d="M 84.1 52.4 C 85.6 49.4 88.3 47.6 91.5 47.2" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- antena com luz -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 72.5 29.5 L 72.5 20.5" stroke="#0a1738" stroke-width="6.2"/>
+    <path d="M 72.5 29 L 72.5 21" stroke="#b9cdea" stroke-width="2.6"/>
+  </g>
+  <circle cx="72.5" cy="14.5" r="6.8" fill="url(#dir-lamp)" stroke="#0a1738" stroke-width="3.4"/>
+  <circle cx="70.2" cy="12.1" r="2.2" fill="#ffffff" opacity="0.95"/>
+</svg>

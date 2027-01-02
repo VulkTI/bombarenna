@@ -61,6 +61,8 @@
     hudSig: '',
     reqSig: '',
     roomsData: null,
+    roomsTab: 'rooms',
+    roomsTabPicked: false,
     roomsAt: 0,
     roomsLoading: false,
     roomsFetchId: 0,
@@ -73,12 +75,26 @@
     floaters: [],
     boltFx: [], // v1.8: impactos do Raio da Arena Voltaica em animação (chegada 3 quadros + explosão)
     blinkGhosts: [], // vultos da Maga que ficam para trás no Salto Arcano
+    // Revenante — Tiro Desintegrador: projéteis visíveis (âncora fixa por id),
+    // clarões de disparo, impactos, alvos em desintegração e instante local
+    // até quando a arma de cada jogador está em modo "atirando".
+    revProjs: [],
+    revMuzzles: [],
+    revImpacts: [],
+    revDisints: [],
+    revFire: new Map(),
     shake: 0,
     themeMapId: '',
     // Mapas bloqueados: na v1.8.0 nenhum mapa fica bloqueado (Campos Gramados
     // foi liberado para todos). O /healthz ainda informa `lockedMapIds`; o
     // cliente continua respeitando a lista caso algum mapa volte a ser bloqueado.
     lockedMaps: {},
+    // Personagens bloqueados ("Em breve") informados pelo /healthz.
+    lockedChars: {},
+    // Servidor rodando no Render (envs da plataforma -> `renderHost` no /healthz).
+    // HOTFIX: mapas e personagens não ficam mais bloqueados no servidor
+    // (Render) — `renderHost` permanece false e os modais abrem liberados.
+    renderHost: false,
   };
   function isMapLocked(id) {
     return !!(S.lockedMaps && S.lockedMaps[id]);
@@ -86,5 +102,14 @@
   function allowedMapId(id) {
     const clean = cleanMapId(id);
     return isMapLocked(clean) ? DEFAULT_MAP_ID : clean;
+  }
+  function isCharLocked(id) {
+    return !!(S.lockedChars && S.lockedChars[id]);
+  }
+  // Mapa da sala: '' = nenhum mapa escolhido (sala recém-criada); ausente ou
+  // inválido continua caindo no mapa padrão (allowedMapId).
+  function cleanRoomMapId(raw) {
+    if (raw === '' || raw === null) return '';
+    return allowedMapId(raw);
   }
 

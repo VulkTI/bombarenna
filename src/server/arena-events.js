@@ -318,6 +318,40 @@ module.exports = function createArenaEvents(deps) {
     for (const p of room.players.values()) pushPlayerLeft(room, p, dist, now);
   }
 
+  // Nevasca no Laboratório (`lab-blizzard`): evento do Laboratório Abandonado.
+  // `ev.plan` é o cronograma de buildLabSchedule (normal: 1 nevasca fixa de
+  // 15 s em T/2; difícil: lista `events[]` aleatória de 10–20 s). Cada
+  // nevasca emite, em ordem: `labArrive` (chegada, 2 s antes), `labStart`
+  // (porta fechando), `labPowerDown` (escuridão total), `labPowerRestore`
+  // (luz voltando) e `labEnd` (fim). `ev.idx` aponta para o próximo fx ainda
+  // não emitido; ticks atrasados emitem todos os vencidos em ordem.
+  function labCues(plan) {
+    const list = plan && Array.isArray(plan.events) && plan.events.length ? plan.events : (plan ? [plan] : []);
+    const cues = [];
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e || !Number.isFinite(Number(e.startAt))) continue;
+      if (e.arriveAt != null) cues.push({ at: Number(e.arriveAt) || 0, k: 'labArrive' });
+      cues.push({ at: Number(e.startAt) || 0, k: 'labStart' });
+      cues.push({ at: Number(e.darkAt) || 0, k: 'labPowerDown' });
+      cues.push({ at: Number(e.restoreAt) || 0, k: 'labPowerRestore' });
+      cues.push({ at: Number(e.endAt) || 0, k: 'labEnd' });
+    }
+    cues.sort((a, b) => a.at - b.at);
+    return cues;
+  }
+  function tickLab(room, ev, now) {
+    const plan = ev.plan;
+    if (!plan || typeof plan !== 'object') return;
+    if (!Array.isArray(ev.labCues)) ev.labCues = labCues(plan);
+    const cues = ev.labCues;
+    if (!Number.isInteger(ev.idx) || ev.idx < 0) ev.idx = 0;
+    while (ev.idx < cues.length && now >= ev.startedAt + cues[ev.idx].at) {
+      room.fx.push({ k: cues[ev.idx].k });
+      ev.idx += 1;
+    }
+  }
+
   // Motor da Borboleta Ladra de Bombas: módulo próprio (arena/thief.js).
   const { makeThiefState, tickThief } = createThiefEngine({
     deps, RULES, T_EMPTY, T_WALL, T_BRICK, COLS, ROWS, TILE, MAP_W, MAP_H,
@@ -383,6 +417,19 @@ module.exports = function createArenaEvents(deps) {
       buildPlan: (sched, rng, difficulty) =>
         RULES.buildThiefSchedule(sched.limitMs, rng, undefined, difficulty).attempts,
       tick: (room, ev, now) => tickThief(room, ev, now),
+    },
+    'lab-blizzard': {
+      name: 'Nevasca no Laboratório',
+      warnMs: 0,
+      endGuardMs: RULES.LAB_END_GUARD_MS,
+      // `ev.plan` guarda o cronograma (objeto com startAt/arriveAt/darkAt/
+      // restoreAt/endAt e, no difícil, `events[]`): no normal a nevasca é
+      // única e fixa (15 s em T/2); no difícil é aleatória, de 10–20 s,
+      // frequente após os 10 s iniciais (rng/difficulty vindos de
+      // createRoundEvents). O snapshot expõe o estado contínuo em
+      // `event.lab` (ver labSnapshot em arena-info.js).
+      buildPlan: (sched, rng, difficulty) => RULES.buildLabSchedule(sched.limitMs, difficulty, rng),
+      tick: (room, ev, now) => tickLab(room, ev, now),
     },
   };
 

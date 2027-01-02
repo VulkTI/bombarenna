@@ -1,0 +1,113 @@
+<svg width="64" height="64" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ícone do Robô — bot Difícil">
+  <defs>
+    <radialGradient id="rid-bg" cx="32%" cy="22%" r="88%">
+      <stop offset="0" stop-color="#a3aeea"/>
+      <stop offset="0.42" stop-color="#33417f"/>
+      <stop offset="1" stop-color="#080d24"/>
+    </radialGradient>
+    <radialGradient id="rid-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ff9a4a" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#ff7a2e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rid-head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8095c9"/>
+      <stop offset="0.5" stop-color="#3c4f88"/>
+      <stop offset="1" stop-color="#1a2752"/>
+    </linearGradient>
+    <linearGradient id="rid-blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a7df0"/>
+      <stop offset="0.55" stop-color="#1f44b0"/>
+      <stop offset="1" stop-color="#0e2170"/>
+    </linearGradient>
+    <linearGradient id="rid-steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a9bce0"/>
+      <stop offset="0.5" stop-color="#5f739f"/>
+      <stop offset="1" stop-color="#2a3760"/>
+    </linearGradient>
+    <linearGradient id="rid-hot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd66a"/>
+      <stop offset="0.5" stop-color="#ff8a2a"/>
+      <stop offset="1" stop-color="#d9341a"/>
+    </linearGradient>
+    <linearGradient id="rid-visor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#37143a"/>
+      <stop offset="0.55" stop-color="#180822"/>
+      <stop offset="1" stop-color="#09030f"/>
+    </linearGradient>
+    <radialGradient id="rid-eye" cx="42%" cy="32%" r="74%">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.38" stop-color="#ffe066"/>
+      <stop offset="0.72" stop-color="#ff8a1f"/>
+      <stop offset="1" stop-color="#e82a1a"/>
+    </radialGradient>
+    <radialGradient id="rid-lamp" cx="42%" cy="34%" r="72%">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.4" stop-color="#ffc24a"/>
+      <stop offset="0.78" stop-color="#ff5a1f"/>
+      <stop offset="1" stop-color="#c41e0e"/>
+    </radialGradient>
+    <radialGradient id="rid-core" cx="42%" cy="34%" r="74%">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.36" stop-color="#ffe066"/>
+      <stop offset="0.72" stop-color="#ff8a1f"/>
+      <stop offset="1" stop-color="#d92a1a"/>
+    </radialGradient>
+    <clipPath id="rid-clip"><circle cx="32" cy="32" r="30"/></clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#rid-bg)"/>
+  <circle cx="32" cy="26" r="24" fill="url(#rid-glow)" opacity="0.55"/>
+  <g clip-path="url(#rid-clip)">
+    <!-- ombros e tronco blindado -->
+    <circle cx="17.5" cy="56.2" r="4.2" fill="url(#rid-steel)" stroke="#060b1e" stroke-width="2.2"/>
+    <circle cx="46.5" cy="56.2" r="4.2" fill="url(#rid-steel)" stroke="#060b1e" stroke-width="2.2"/>
+    <path d="M 14.5 64 C 14.8 58 20 54.6 32 54.6 C 44 54.6 49.2 58 49.5 64 Z" fill="url(#rid-blue)" stroke="#060b1e" stroke-width="2.8" stroke-linejoin="round"/>
+    <path d="M 17.8 57.6 L 21.4 58.6 M 46.2 57.6 L 42.6 58.6" fill="none" stroke="#ff8a2a" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="23" y="50.8" width="18" height="4.8" rx="2.2" fill="url(#rid-steel)" stroke="#060b1e" stroke-width="2.2"/>
+    <path d="M 24.6 53.2 H 26.8 M 37.2 53.2 H 39.4" fill="none" stroke="#ff8a2a" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="32" cy="57.8" r="5" fill="url(#rid-steel)" stroke="#060b1e" stroke-width="2.2"/>
+    <circle cx="32" cy="57.8" r="3.7" fill="url(#rid-core)" stroke="#3a0808" stroke-width="1.3"/>
+    <path d="M 32.9 54.2 L 29.6 58.1 L 31.7 58.1 L 30.8 61.3 L 34.5 57.2 L 32.3 57.2 Z" fill="#fff3a8" stroke="#6e1a00" stroke-width="0.7" stroke-linejoin="round"/>
+
+    <!-- aletas laterais -->
+    <path d="M 12 24.5 C 10 21.5 8.6 18.4 8 14.8 C 11.8 17 15.8 19.8 19.2 22.8 Z" fill="url(#rid-hot)" stroke="#060b1e" stroke-width="2.1" stroke-linejoin="round"/>
+    <path d="M 52 24.5 C 54 21.5 55.4 18.4 56 14.8 C 52.2 17 48.2 19.8 44.8 22.8 Z" fill="url(#rid-hot)" stroke="#060b1e" stroke-width="2.1" stroke-linejoin="round"/>
+
+    <!-- cabeça -->
+    <rect x="8.5" y="18" width="47" height="31" rx="11" fill="url(#rid-head)" stroke="#060b1e" stroke-width="2.8"/>
+    <path d="M 15.5 25.4 C 20.5 22 26.5 21.2 33 21.5" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="2.1" stroke-linecap="round"/>
+    <!-- crista angular -->
+    <path d="M 21.5 17.8 L 32 12.6 L 42.5 17.8 L 39.8 22 L 24.2 22 Z" fill="url(#rid-blue)" stroke="#060b1e" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M 24.8 16.7 L 30.5 14.2" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.2" stroke-linecap="round"/>
+    <!-- viseira -->
+    <rect x="12.8" y="23.8" width="38.4" height="17.8" rx="6" fill="url(#rid-visor)" stroke="#060b1e" stroke-width="2.5"/>
+    <rect x="14.9" y="25.9" width="34.2" height="13.6" rx="4.2" fill="none" stroke="#ff7a2e" stroke-width="1" opacity="0.65"/>
+    <!-- olhos ferozes -->
+    <path d="M 17.6 30 L 27.8 32.9 L 26.4 37.5 L 18.4 35 Z" fill="url(#rid-eye)" stroke="#4a0c08" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M 46.4 30 L 36.2 32.9 L 37.6 37.5 L 45.6 35 Z" fill="url(#rid-eye)" stroke="#4a0c08" stroke-width="1.1" stroke-linejoin="round"/>
+    <circle cx="23.3" cy="34.4" r="1" fill="#5a0a10"/>
+    <circle cx="40.7" cy="34.4" r="1" fill="#5a0a10"/>
+    <circle cx="21.7" cy="33.1" r="0.8" fill="#ffffff" opacity="0.9"/>
+    <circle cx="42.3" cy="33.1" r="0.8" fill="#ffffff" opacity="0.9"/>
+    <!-- sobrancelhas bravas -->
+    <path d="M 16.8 26.4 L 27.4 29.5 M 47.2 26.4 L 36.6 29.5" fill="none" stroke="#ff6a2a" stroke-width="2.1" stroke-linecap="round"/>
+    <!-- boca com presas -->
+    <path d="M 27.2 43 H 36.8 V 44.6 L 34.4 43.7 L 32 45 L 29.6 43.7 L 27.2 44.6 Z" fill="#ffb238" stroke="#3a0a08" stroke-width="0.9" stroke-linejoin="round"/>
+
+    <!-- orelhas blindadas octogonais -->
+    <path d="M 13.7 31.6 L 13.7 36.4 L 10.2 39.9 L 5.4 39.9 L 1.9 36.4 L 1.9 31.6 L 5.4 28.1 L 10.2 28.1 Z" fill="url(#rid-steel)" stroke="#060b1e" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M 50.3 31.6 L 50.3 36.4 L 53.8 39.9 L 58.6 39.9 L 62.1 36.4 L 62.1 31.6 L 58.6 28.1 L 53.8 28.1 Z" fill="url(#rid-steel)" stroke="#060b1e" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="7.8" cy="34" r="3" fill="#170720" stroke="#ff7a2e" stroke-width="1.5"/>
+    <circle cx="56.2" cy="34" r="3" fill="#170720" stroke="#ff7a2e" stroke-width="1.5"/>
+    <circle cx="7.8" cy="34" r="1.3" fill="#ffd66a"/>
+    <circle cx="56.2" cy="34" r="1.3" fill="#ffd66a"/>
+
+    <!-- antena com plasma -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M 32 14 L 32 11.6" stroke="#060b1e" stroke-width="4.2"/>
+      <path d="M 32 14 L 32 11.8" stroke="#ffb238" stroke-width="1.8"/>
+    </g>
+    <circle cx="32" cy="7.8" r="4.2" fill="url(#rid-lamp)" stroke="#060b1e" stroke-width="2.4"/>
+    <circle cx="30.5" cy="6.3" r="1.3" fill="#fff6d6" opacity="0.95"/>
+  </g>
+  <circle cx="32" cy="32" r="29" fill="none" stroke="#ffd0a0" stroke-opacity="0.5" stroke-width="1.6"/>
+</svg>

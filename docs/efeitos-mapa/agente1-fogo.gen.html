@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Gerador — Fogo do modo difícil (agente 1) · 12 quadros 400×225</title>
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { background: #0b0d1e; color: #e8ecff; font: 14px/1.45 'Segoe UI', system-ui, sans-serif; padding: 20px 24px 40px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 4px 0 12px; color: #aab3d6; max-width: 900px; }
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 18px; }
+  button { font: 600 13px 'Segoe UI', system-ui, sans-serif; padding: 9px 14px; border-radius: 10px; border: 1px solid #ffb03a; background: #ff8a1f; color: #2a1204; cursor: pointer; }
+  button.alt { background: #1b2140; color: #ffd27a; }
+  button:hover { filter: brightness(1.08); }
+  .prev { background: #141834; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 12px; margin: 10px 0 16px; }
+  .prev canvas { display: block; max-width: 100%; height: auto; }
+  .prev.dark { background: #0a0e24; }
+  .lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8f99c2; margin-bottom: 8px; font-weight: 700; }
+  .half { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+  .chk { font-size: 12px; color: #8f99c2; margin-top: 8px; }
+  /* modo exportação (headless): somente o canvas pedido, em (0,0), fundo transparente */
+  body.export { background: transparent; padding: 0; overflow: hidden; }
+  body.export #ui, body.export #stage > :not(.exp) { display: none; }
+  body.export #stage > .exp { display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  body.export #stage > .exp .lbl { display: none; }
+  body.export #stage > .exp canvas { display: block; max-width: none; height: auto; }
+</style></head>
+<body>
+<div id="ui">
+  <h1>Gerador determinístico — Fogo do modo difícil (agente 1)</h1>
+  <p>Canvas 2D puro, sem bibliotecas. O quadro 12 do sheet é copiado do canvas estático (pixel-idêntico ao PNG permanente).
+     Para exportar pelo Chrome headless com transparência real, use <code>?export=sheet</code> (janela 4800×225) ou
+     <code>?export=static</code> (janela 400×225) — veja o comando em <code>docs/efeitos-mapa/agente1-fogo.md</code>.</p>
+  <div class="bar">
+    <button id="dlSheet">Baixar fire-spread-sheet.png (4800×225)</button>
+    <button id="dlStatic" class="alt">Baixar fire-frame-static.png (400×225)</button>
+  </div>
+</div>
+<div id="stage">
+  <div class="prev" id="prevSheet">
+    <div class="lbl">fire-spread-sheet.png — 12 quadros de 400×225 (4800×225)</div>
+    <canvas id="sheet" width="4800" height="225"></canvas>
+  </div>
+  <div class="prev dark" id="prevStatic">
+    <div class="lbl">fire-frame-static.png — moldura completa (400×225) = quadro 12</div>
+    <canvas id="static" width="400" height="225"></canvas>
+  </div>
+  <div class="prev dark" id="prevCard" style="max-width:640px">
+    <div class="lbl">Prévia em card 400 px (mesmo CSS do contrato: à esquerda fixo .is-hard, à direita .is-hard-hold tocando)</div>
+    <div id="cardHost" style="display:flex;gap:14px;flex-wrap:wrap"></div>
+  </div>
+  <div class="chk" id="chk"></div>
+</div>
+<script>
+/* ===================== início fire-art.js (arte procedural) ===================== */
+/* Fogo cartoon quadro a quadro — 12 frames de 400x225 (sheet horizontal 4800x225).
+   ARTE v4: o fogo se ESPALHA por dentro do card a partir de VARIOS FOCOS (cantos e
+   bordas). Nada de varredura circular: cada foco acende, contagia os trechos vizinhos
+   e as frentes avancam nos dois sentidos ate se encontrarem; uma faisca tardia salta
+   e acende um novo foco. Cada chama tem sequencia propria (broto -> antecipacao ->
+   disparada -> follow-through), depois ciclo de 6 poses. A trilha de brasa e desenhada
+   por cima das raizes (some com a bagunca) e a fileira quente (S) fica na frente.
+   Frame 12 == fire-frame-static.png (pose final curada). */
+(function (global) {
+  'use strict';
+
+  const W = 400, H = 225, FRAMES = 12, PERIM = 1250;
+  const PULSE = [0.42, 0.56, 0.70, 0.58, 0.80, 0.66, 0.90, 0.76, 0.97, 0.82, 0.90, 0.86];
+
+  // ------------------------------------------------------------- propagacao
+  // Cada foco i acende no frame t e cresce nos DOIS sentidos da borda a
+  // SPREAD_V px/frame (raio = SPREAD_R0 + SPREAD_V * (f - t)).
+  const SPREAD_V = 17.65, SPREAD_R0 = 27.9;
+  const SEEDS = [
+    { p: 825, t: 1 },   // canto inferior esquerdo
+    { p: 1184, t: 1 },  // topo, a esquerda do centro
+    { p: 380, t: 2 },   // lateral direita, embaixo
+    { p: 520, t: 3 },   // base, centro-direita
+    { p: 62, t: 6 },    // faisca tardia que salta e acende o topo-direito
+  ];
+
+  const OUTLINE = '#2e0d13';
+  const R_MAIN = 3.4;
+  const R_SMALL = 2.0;
+  // trilha de brasa (rail): centro em RAIL_INSET, meia-largura RAIL_HALF, contorno RAIL_OUTLINE
+  const RAIL_INSET = 2.8;
+  const RAIL_HALF = 3.2;
+  const RAIL_OUTLINE = 2.8;
+  // raizes: as chamas nascem sobre a trilha (o contorno delas funde com o contorno externo)
+  const BACK_DEPTH = 7.0, FRONT_DEPTH = 8.5, SINK = 3.5;
+  const S2 = Math.SQRT1_2;
+
+  // ------------------------------------------------------------------ utils
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+  function hash(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  function wrapS(s) { return ((s % PERIM) + PERIM) % PERIM; }
+  function circDist(a, b) { const d = Math.abs(a - b) % PERIM; return Math.min(d, PERIM - d); }
+  function circDelta(a, b) { let d = ((a - b) % PERIM + PERIM) % PERIM; if (d > PERIM / 2) d -= PERIM; return d; }
+
+  // ------------------------------------------------------------- perimetro
+  // s cresce no sentido horario a partir do topo-centro (200,0).
+  function perimInfo(s) {
+    s = wrapS(s);
+    let x, y, tx, ty;
+    if (s < 200) { x = 200 + s; y = 0; tx = 1; ty = 0; }
+    else if (s < 425) { x = W; y = s - 200; tx = 0; ty = 1; }
+    else if (s < 825) { x = W - (s - 425); y = H; tx = -1; ty = 0; }
+    else if (s < 1050) { x = 0; y = H - (s - 825); tx = 0; ty = -1; }
+    else { x = s - 1050; y = 0; tx = 1; ty = 0; }
+    const nx = -ty, ny = tx;
+    return { x, y, tx, ty, nx, ny, s };
+  }
+  function atDepth(info, depth) {
+    return { x: info.x + info.nx * depth, y: info.y + info.ny * depth, tx: info.tx, ty: info.ty, nx: info.nx, ny: info.ny };
+  }
+  // Caminho da trilha de brasa (retangulo recuado RAIL_INSET). Aceita s fora de 0..PERIM.
+  function baseAt(s) {
+    s = wrapS(s);
+    const I = RAIL_INSET, T = RAIL_INSET, Rr = W - RAIL_INSET, B = H - RAIL_INSET;
+    if (s <= 200) return { x: 200 + (s / 200) * (Rr - 200), y: T };
+    if (s <= 425) return { x: Rr, y: T + ((s - 200) / 225) * (B - T) };
+    if (s <= 825) return { x: Rr - ((s - 425) / 400) * (Rr - I), y: B };
+    if (s <= 1050) return { x: I, y: B - ((s - 825) / 225) * (B - T) };
+    return { x: I + ((s - 1050) / 200) * (200 - I), y: T };
+  }
+  function traceArc(a, b) {
+    const full = (b - a) >= PERIM - 0.5;
+    const pts = [];
+    if (full) {
+      for (let s = a; s < a + PERIM - 1; s += 6) pts.push(s);
+      for (const c of [200, 425, 825, 1050]) { let cc = c; while (cc < a) cc += PERIM; if (cc < a + PERIM - 0.5) pts.push(cc); }
+    } else {
+      pts.push(a, b);
+      for (let s = a + 4; s < b - 2; s += 6) pts.push(s);
+      for (const c of [200, 425, 825, 1050]) { let cc = c; while (cc < a) cc += PERIM; if (cc > a + 0.5 && cc < b - 0.5) pts.push(cc); }
+    }
+    pts.sort((x, y) => x - y);
+    const p = new Path2D();
+    let first = true;
+    for (const s of pts) {
+      const q = baseAt(s);
+      if (first) { p.moveTo(q.x, q.y); first = false; } else p.lineTo(q.x, q.y);
+    }
+    if (full) p.closePath();
+    return p;
+  }
+
+  // ------------------------------------------------------------- estado do fogo por frame
+  function seedRadius(sd, f) { return f < sd.t ? -1 : SPREAD_R0 + SPREAD_V * (f - sd.t); }
+  function litAt(s, f) {
+    for (const sd of SEEDS) if (f >= sd.t && circDist(s, sd.p) <= seedRadius(sd, f)) return true;
+    return false;
+  }
+  // Foco/frente responsavel por acender o trecho s: primeiro frame em que acende e o
+  // sentido em que a frente caminhou (dir = sinal de s - p_semente).
+  function responsible(s) {
+    let best = null;
+    for (const sd of SEEDS) {
+      const d = circDist(s, sd.p);
+      const ign = sd.t + Math.max(0, Math.ceil((d - SPREAD_R0) / SPREAD_V));
+      if (!best || ign < best.ign || (ign === best.ign && d < best.d)) {
+        const delta = circDelta(s, sd.p);
+        best = { ign, d, sd, dir: delta >= 0 ? 1 : -1 };
+      }
+    }
+    return best;
+  }
+  // Arcos acesos no frame f: lista de [a, b] em coordenadas s (b pode passar de PERIM).
+  function litArcs(f) {
+    const lit = new Uint8Array(PERIM);
+    let any = false, all = true;
+    for (let s = 0; s < PERIM; s++) {
+      const on = litAt(s, f);
+      lit[s] = on ? 1 : 0;
+      if (on) any = true; else all = false;
+    }
+    if (!any) return [];
+    if (all) return [[0, PERIM]];
+    let start = 0;
+    while (lit[start]) start++;
+    const arcs = [];
+    let k = 0;
+    while (k < PERIM) {
+      const s = (start + k) % PERIM;
+      if (lit[s]) {
+        const a = s;
+        let b = s;
+        while (k < PERIM && lit[(start + k) % PERIM]) { b = (start + k) % PERIM; k++; }
+        arcs.push([a, b < a ? b + PERIM : b]);
+      } else k++;
+    }
+    return arcs;
+  }
+  // Frentes ainda em expansao no frame f: { s, dir, r, idx }.
+  function activeFronts(f) {
+    const out = [];
+    SEEDS.forEach((sd, idx) => {
+      if (f < sd.t) return;
+      const r = seedRadius(sd, f);
+      if (r > PERIM * 0.46) return;
+      for (const dir of [1, -1]) {
+        const sf = wrapS(sd.p + dir * r);
+        let blocked = false;
+        for (const o of SEEDS) {
+          if (o === sd || f < o.t) continue;
+          const ro = seedRadius(o, f);
+          if (circDist(sf, o.p) <= ro + 0.5 || circDist(sf + dir * 5, o.p) <= ro - 0.5) { blocked = true; break; }
+        }
+        if (!blocked) out.push({ s: sf, dir, r, idx, seed: sd });
+      }
+    });
+    return out;
+  }
+
+  // ------------------------------------------------------------- chama (espinha + largura)
+  function smoothLoop(pts) {
+    const p = new Path2D();
+    const n = pts.length;
+    p.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+      const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      p.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0], p2[1]);
+    }
+    p.closePath();
+    return p;
+  }
+
+  // spec: { h, w, lean, curl, wave, bulge, exp, skew, baseV }
+  // A espinha vai de (0,0) ate (h*(lean+curl), h); wave cria S; a largura
+  // comeca em w, incha (bulge), afina ate 0 na ponta e skew torce o corpo.
+  function buildFlame(info, spec) {
+    const baseV = spec.baseV === undefined ? -SINK : spec.baseV;
+    const P = (u, v) => [info.x + info.tx * u + info.nx * (baseV + v), info.y + info.ty * u + info.ny * (baseV + v)];
+    const h = spec.h, w = spec.w, exp = spec.exp, bulge = spec.bulge;
+    const lean = spec.lean, curl = spec.curl, wave = spec.wave, skew = spec.skew || 0;
+    const spine = (s) => [
+      h * (lean * Math.pow(s, 1.35) + curl * Math.pow(s, 2.9) + wave * Math.sin(Math.PI * s) * Math.pow(s, 0.55)),
+      h * s,
+    ];
+    const width = (s) => w * Math.pow(1 - s, exp) * (1 + bulge * Math.sin(Math.PI * Math.pow(s, 0.9)));
+    const pt = (side, s, k) => {
+      const p = spine(s);
+      const ds = 1e-3;
+      const a = spine(Math.max(0, s - ds)), b = spine(Math.min(1, s + ds));
+      let tx = b[0] - a[0], ty = b[1] - a[1];
+      const len = Math.hypot(tx, ty) || 1; tx /= len; ty /= len;
+      const nx = ty, ny = -tx;
+      const ww = width(s) * k * (1 + side * skew * Math.sin(Math.PI * Math.pow(s, 0.85)));
+      return P(p[0] + side * nx * ww, p[1] + side * ny * ww);
+    };
+    const N = 12;
+    const pts = [];
+    for (let i = 0; i <= N; i++) pts.push(pt(-1, i / N, 1));
+    for (let i = N; i >= 0; i--) pts.push(pt(+1, i / N, 1));
+    const path = smoothLoop(pts);
+    return { info, spec, P, spine, width, pt, path, baseV, h, w };
+  }
+
+  function axisGrad(ctx, fl, stops) {
+    const P = fl.P, sp = fl.spec, h = fl.h;
+    const a = P(0, h * 0.03);
+    const b = P(h * (sp.lean * 0.85 + sp.curl * 0.55), h * 0.97);
+    const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
+    for (const st of stops) g.addColorStop(st[0], st[1]);
+    return g;
+  }
+
+  const OUTER_STOPS = [[0, '#ff9f22'], [0.28, '#ff7c18'], [0.60, '#fb511d'], [1, '#e42b21']];
+  const YELLOW_STOPS = [[0, '#ffe56c'], [0.45, '#ffd03a'], [1, '#ffb224']];
+  const CORE_STOPS = [[0, '#fffbe8'], [1, '#fff1b0']];
+  const WISP_STOPS = [[0, '#ffd84a'], [0.45, '#ff9a22'], [1, '#f8501e']];
+  const HOT_OUTER_STOPS = [[0, '#ffe466'], [0.4, '#ffc43a'], [0.75, '#ff8f1e'], [1, '#ff5a1c']];
+  const HOT_YELLOW_STOPS = [[0, '#fff3a8'], [0.55, '#ffe066'], [1, '#ffc23a']];
+  const HOT_CORE_STOPS = [[0, '#fffef2'], [1, '#fff6c8']];
+
+  // ------------------------------------------------------------- poses
+  // [0..3] ignicao de cada chama: broto -> antecipacao (puxa para tras) ->
+  // disparada (estica e passa do ponto) -> follow-through (ponta chicoteia).
+  const INTRO_POSES = [
+    { h: 0.34, w: 1.20, lean: 0.04, curl: 0.06, wave: 0.00, bulge: 0.78, exp: 0.98, skew: 0.00 },
+    { h: 0.60, w: 1.10, lean: -0.14, curl: -0.08, wave: 0.24, bulge: 0.70, exp: 1.00, skew: -0.12 },
+    { h: 1.32, w: 0.80, lean: 0.30, curl: 0.12, wave: -0.24, bulge: 0.42, exp: 0.92, skew: 0.16 },
+    { h: 1.12, w: 0.94, lean: 0.22, curl: 0.20, wave: -0.26, bulge: 0.50, exp: 0.98, skew: -0.14 },
+  ];
+  // ciclo de 6 poses (silhuetas diferentes entre si; 2 delas inclinam para tras)
+  const LOOP_POSES = [
+    { h: 1.00, w: 1.00, lean: 0.20, curl: 0.10, wave: -0.10, bulge: 0.55, exp: 1.00, skew: 0.10 },
+    { h: 1.16, w: 0.88, lean: 0.12, curl: -0.16, wave: 0.30, bulge: 0.58, exp: 0.95, skew: -0.08 },
+    { h: 0.88, w: 1.06, lean: 0.26, curl: 0.24, wave: -0.20, bulge: 0.45, exp: 0.90, skew: 0.14 },
+    { h: 0.78, w: 1.14, lean: 0.10, curl: 0.16, wave: 0.06, bulge: 0.85, exp: 1.10, skew: -0.10 },
+    { h: 1.06, w: 0.92, lean: 0.34, curl: -0.10, wave: 0.22, bulge: 0.50, exp: 0.95, skew: 0.18 },
+    { h: 0.94, w: 1.00, lean: -0.12, curl: 0.30, wave: 0.18, bulge: 0.50, exp: 0.95, skew: -0.14 },
+  ];
+  // poses curadas da moldura final (frame 12 / PNG estatico)
+  const FINAL_POSES = [
+    { h: 1.00, w: 1.00, lean: 0.20, curl: 0.10, wave: -0.10, bulge: 0.55, exp: 1.00, skew: 0.10 },
+    { h: 1.14, w: 0.88, lean: 0.12, curl: -0.16, wave: 0.30, bulge: 0.58, exp: 0.95, skew: -0.08 },
+    { h: 0.90, w: 1.04, lean: 0.24, curl: 0.22, wave: -0.18, bulge: 0.48, exp: 0.94, skew: 0.12 },
+    { h: 0.82, w: 1.12, lean: 0.10, curl: 0.16, wave: 0.06, bulge: 0.82, exp: 1.08, skew: -0.10 },
+    { h: 1.06, w: 0.92, lean: 0.32, curl: -0.10, wave: 0.22, bulge: 0.50, exp: 0.95, skew: 0.16 },
+    { h: 0.96, w: 0.98, lean: -0.10, curl: 0.28, wave: 0.16, bulge: 0.52, exp: 0.96, skew: -0.14 },
+  ];
+  // espelha a pose no eixo tangencial (frentes que avancam no sentido anti-horario)
+  function mirrorPose(pose, dir) {
+    if (dir > 0) return pose;
+    return { h: pose.h, w: pose.w, lean: -pose.lean, curl: -pose.curl, wave: -pose.wave, bulge: pose.bulge, exp: pose.exp, skew: -pose.skew };
+  }
+
+  // ------------------------------------------------------------- dados da composicao
+  // Tamanhos: B grande, M media (fileira de tras) e S pequena/quente (fileira da frente).
+  const CLS = {
+    B: { h: 34, w: 9.6 },
+    M: { h: 25.5, w: 7.7 },
+    S: { h: 17.5, w: 5.2 },
+  };
+  const SEGMENTS = [
+    [0, 200], [200, 425], [425, 825], [825, 1050], [1050, 1250],
+  ];
+  // Ancoras geradas por trecho (entre cantos): fileira de tras (B/M) a ~30 px, com
+  // alturas bem variadas (altas, medias, baixas), e fileira da frente (S) encaixada
+  // na maioria dos vaos — paredao de fogo continuo, mas com ritmo irregular.
+  // [s, classe, fase do loop, lado do garfo (0 nenhum, +1, -1), hv]
+  const ANCHORS_RAW = [];
+  const CORNER_S = [200, 425, 825, 1050];
+  const isCornerS = (s) => CORNER_S.some(c => circDist(s, c) < 7);
+  SEGMENTS.forEach(([a, b], seg) => {
+    const len = b - a, margin = 8;
+    const inner = len - margin * 2;
+    const nBack = Math.max(2, Math.round(inner / 30));
+    const step = inner / nBack;
+    const backs = [];
+    for (let i = 0; i < nBack; i++) {
+      const s = wrapS(a + margin + (i + 0.5) * step + (hash(seg * 17.3 + i * 5.1) - 0.5) * step * 0.18);
+      const r = hash(seg * 31.7 + i * 9.3 + 2.1);
+      const r2 = hash(seg * 5.9 + i * 3.7 + 8.3);
+      const cls = r < 0.34 ? 'B' : 'M';
+      const hv = cls === 'B' ? 0.95 + 0.21 * r2 : 0.72 + 0.36 * r2;
+      const fk = cls === 'B' ? (hash(seg * 7.1 + i * 4.7 + 5.5) < 0.42 ? (hash(seg + i * 2.9) < 0.5 ? -1 : 1) : 0) : 0;
+      backs.push({ s, cls, fk, hv, gi: seg * 100 + i });
+    }
+    for (const bk of backs) ANCHORS_RAW.push([bk.s, bk.cls, Math.floor(hash(bk.gi * 2.63 + 0.77) * 6), bk.fk, bk.hv]);
+    for (let i = 0; i < nBack - 1; i++) {
+      const r3 = hash(seg * 23.1 + i * 6.7 + 3.3);
+      if (r3 < 0.22) continue; // respiro: nem todo vao ganha chama da frente
+      const s = wrapS(a + margin + (i + 1) * step + (r3 - 0.5) * step * 0.30);
+      ANCHORS_RAW.push([s, 'S', Math.floor(hash(seg * 13.7 + i * 3.3 + 1.9) * 6), 0, 0.78 + 0.38 * hash(seg * 3.1 + i * 8.3 + 0.6)]);
+    }
+  });
+  // remove ancoras que caiam coladas demais de um canto e ordena por s
+  const ANCHOR_LIST = ANCHORS_RAW.filter(([s]) => !isCornerS(s)).sort((p, q) => p[0] - q[0]);
+  const ANCHORS = ANCHOR_LIST.map(([s, cls, phase, fork, hv], i) => {
+    const r = responsible(s);
+    return {
+      s, cls, phase, fork, i, hv,
+      seed: 1.37 + i * 3.71,
+      fp: Math.floor(hash(i * 2.63 + 0.77) * 6),
+      ign: r.ign, dir: r.dir,
+    };
+  });
+  // fileira de tras (cristas grandes/medias, laranja->vermelho) e fileira da frente
+  // (pequenas, mais quentes): a frente e desenhada por cima da trilha de brasa.
+  const BACK_ANCHORS = ANCHORS.filter(a => a.cls !== 'S');
+  const FRONT_ANCHORS = ANCHORS.filter(a => a.cls === 'S');
+
+  const CORNERS = [
+    { s: 200, cx: W, cy: 0, nx: -S2, ny: S2, seed: 11.3, phase: 0, fp: 2 },
+    { s: 425, cx: W, cy: H, nx: -S2, ny: -S2, seed: 23.7, phase: 2, fp: 1 },
+    { s: 825, cx: 0, cy: H, nx: S2, ny: -S2, seed: 37.1, phase: 4, fp: 5 },
+    { s: 1050, cx: 0, cy: 0, nx: S2, ny: S2, seed: 51.9, phase: 5, fp: 4 },
+  ];
+  for (const c of CORNERS) {
+    const r = responsible(c.s);
+    c.tx = c.ny; c.ty = -c.nx;
+    c.ax = c.cx + c.nx * BACK_DEPTH;
+    c.ay = c.cy + c.ny * BACK_DEPTH;
+    c.ign = r.ign; c.dir = r.dir;
+  }
+
+  // linguinhas soltas (ciclo de 5 frames; 1 frame some)
+  const LICK_SLOTS = [50, 160, 290, 430, 590, 720, 870, 1000, 1120, 1215];
+
+  // faiscas: [s, tipo (0 estrela, 1 brasa, 2 pontinho), tamanho, fase, profundidade base]
+  const SPARK_SLOTS = [
+    [14, 0, 6.0, 0, 16], [48, 1, 2.8, 1, 22], [80, 2, 1.9, 2, 15], [110, 0, 5.2, 1, 24],
+    [146, 1, 2.6, 0, 18], [160, 0, 5.6, 2, 28],
+    [222, 1, 2.8, 2, 18], [256, 0, 5.6, 0, 24], [288, 2, 1.9, 1, 16], [320, 0, 6.2, 3, 22],
+    [356, 1, 2.7, 0, 26], [388, 0, 5.3, 1, 20],
+    [430, 2, 1.9, 2, 16], [462, 0, 5.8, 0, 22], [496, 1, 2.8, 1, 18], [530, 0, 6.2, 2, 26],
+    [566, 2, 1.9, 0, 16], [598, 0, 5.5, 3, 22],
+    [632, 1, 2.6, 2, 20], [664, 0, 6.0, 1, 24], [700, 2, 1.9, 3, 16], [732, 0, 5.7, 0, 22],
+    [766, 1, 2.8, 0, 18], [796, 0, 5.9, 2, 22],
+    [830, 2, 1.9, 1, 16], [860, 0, 5.7, 1, 24], [894, 1, 2.6, 3, 20], [926, 0, 6.1, 0, 25],
+    [958, 2, 1.9, 2, 16], [990, 0, 5.4, 3, 22], [1018, 1, 2.6, 1, 18],
+    [1050, 0, 5.8, 2, 22], [1082, 2, 1.9, 0, 16], [1114, 0, 6.1, 3, 24], [1150, 1, 2.8, 2, 20],
+    [1182, 0, 5.5, 0, 22], [1212, 2, 1.9, 1, 17], [1240, 0, 5.2, 3, 20],
+  ];
+
+  // ------------------------------------------------------------- desenho
+  function drawFlame(ctx, fl, heat, hot) {
+    const spec = fl.spec, h = spec.h, w = spec.w, bv = fl.baseV;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // contorno grosso (estilo adesivo)
+    ctx.fillStyle = OUTLINE;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = R_MAIN * 2;
+    ctx.fill(fl.path);
+    ctx.stroke(fl.path);
+    // camada externa: laranja -> vermelho (ou amarelo -> laranja na fileira quente)
+    ctx.fillStyle = axisGrad(ctx, fl, hot ? HOT_OUTER_STOPS : OUTER_STOPS);
+    ctx.fill(fl.path);
+    // camadas internas presas a silhueta
+    ctx.clip(fl.path);
+    const yH = h * (hot ? 0.82 : 0.88), yW = w * (hot ? 0.56 + 0.06 * heat : 0.52 + 0.07 * heat);
+    const yel = buildFlame(fl.info, {
+      h: yH, w: yW, lean: spec.lean * 0.94, curl: spec.curl * 0.84, wave: spec.wave * 0.82,
+      bulge: spec.bulge * 0.92, exp: spec.exp, skew: (spec.skew || 0) * 0.8, baseV: bv + h * (hot ? 0.14 : 0.13),
+    });
+    ctx.fillStyle = axisGrad(ctx, yel, hot ? HOT_YELLOW_STOPS : YELLOW_STOPS);
+    ctx.fill(yel.path);
+    const cH = h * (hot ? 0.50 + 0.08 * heat : 0.46 + 0.10 * heat), cW = w * (hot ? 0.30 + 0.06 * heat : 0.25 + 0.06 * heat);
+    const core = buildFlame(fl.info, {
+      h: cH, w: cW, lean: spec.lean * 0.88, curl: spec.curl * 0.72, wave: spec.wave * 0.70,
+      bulge: spec.bulge * 0.85, exp: spec.exp * 0.92, skew: (spec.skew || 0) * 0.7, baseV: bv + h * 0.32,
+    });
+    ctx.fillStyle = axisGrad(ctx, core, hot ? HOT_CORE_STOPS : CORE_STOPS);
+    ctx.fill(core.path);
+    // brilho em virgula na lateral esquerda
+    if (h >= 16) {
+      const pA = fl.pt(-1, 0.24, 0.76), pB = fl.pt(-1, 0.42, 0.86), pC = fl.pt(-1, 0.56, 0.54);
+      ctx.strokeStyle = 'rgba(255, 251, 224, 0.92)';
+      ctx.lineWidth = Math.max(1.3, w * 0.15);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pA[0], pA[1]);
+      ctx.quadraticCurveTo(pB[0], pB[1], pC[0], pC[1]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawWisp(ctx, fl) {
+    const spec = fl.spec, h = spec.h, w = spec.w;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.fillStyle = OUTLINE;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = R_SMALL * 2;
+    ctx.fill(fl.path);
+    ctx.stroke(fl.path);
+    ctx.fillStyle = axisGrad(ctx, fl, WISP_STOPS);
+    ctx.fill(fl.path);
+    ctx.clip(fl.path);
+    const core = buildFlame(fl.info, {
+      h: h * 0.56, w: w * 0.40, lean: spec.lean * 0.9, curl: spec.curl * 0.8, wave: spec.wave * 0.8,
+      bulge: spec.bulge * 0.9, exp: spec.exp, skew: spec.skew * 0.8, baseV: fl.baseV + h * 0.22,
+    });
+    ctx.fillStyle = axisGrad(ctx, core, [[0, '#fff7c8'], [1, '#ffd95a']]);
+    ctx.fill(core.path);
+    ctx.restore();
+  }
+
+  function starPath(x, y, r, rot) {
+    const p = new Path2D();
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const pt = (ux, uy) => [x + ux * c - uy * s, y + ux * s + uy * c];
+    const a = pt(0, -r), b = pt(r * 0.24, -r * 0.24), d = pt(r, 0), e = pt(r * 0.24, r * 0.24);
+    const g = pt(0, r), h = pt(-r * 0.24, r * 0.24), i = pt(-r, 0), j = pt(-r * 0.24, -r * 0.24);
+    p.moveTo(a[0], a[1]);
+    p.quadraticCurveTo(b[0], b[1], d[0], d[1]);
+    p.quadraticCurveTo(e[0], e[1], g[0], g[1]);
+    p.quadraticCurveTo(h[0], h[1], i[0], i[1]);
+    p.quadraticCurveTo(j[0], j[1], a[0], a[1]);
+    p.closePath();
+    return p;
+  }
+
+  function drawSpark(ctx, sp) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (sp.kind === 0) {
+      const path = starPath(sp.x, sp.y, sp.r, sp.rot);
+      ctx.fillStyle = OUTLINE;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.6;
+      ctx.fill(path);
+      ctx.stroke(path);
+      const g = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r);
+      g.addColorStop(0, '#fffdf0');
+      g.addColorStop(0.5, '#ffe878');
+      g.addColorStop(1, '#ffb42a');
+      ctx.fillStyle = g;
+      ctx.fill(path);
+    } else if (sp.kind === 1) {
+      ctx.fillStyle = OUTLINE;
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r + 1.4, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.createRadialGradient(sp.x - sp.r * 0.3, sp.y - sp.r * 0.3, 0.3, sp.x, sp.y, sp.r);
+      g.addColorStop(0, '#fff6c0');
+      g.addColorStop(0.55, '#ffc63a');
+      g.addColorStop(1, '#ff7a1a');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffe98c';
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(0.9, sp.r), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Trilha de brasa continua que corre por dentro da borda; as chamas nascem sobre
+  // ela e escondem as proprias raizes.
+  function drawRail(ctx, arcs, arcPaths, pulse, f) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // contorno escuro
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = RAIL_HALF * 2 + RAIL_OUTLINE * 2;
+    for (const p of arcPaths) ctx.stroke(p);
+    // corpo em brasa
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#ffa626');
+    bg.addColorStop(0.5, '#ff8b1c');
+    bg.addColorStop(1, '#ff7716');
+    ctx.strokeStyle = bg;
+    ctx.lineWidth = RAIL_HALF * 2;
+    for (const p of arcPaths) ctx.stroke(p);
+    // miolo luminoso que pulsa
+    ctx.strokeStyle = 'rgba(255, 208, 84, ' + (0.34 + 0.24 * pulse).toFixed(3) + ')';
+    ctx.lineWidth = RAIL_HALF * 1.05;
+    for (const p of arcPaths) ctx.stroke(p);
+    ctx.strokeStyle = 'rgba(255, 247, 196, ' + (0.22 + 0.22 * pulse).toFixed(3) + ')';
+    ctx.lineWidth = RAIL_HALF * 0.34;
+    for (const p of arcPaths) ctx.stroke(p);
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------- frame
+  function drawFrame(ctx, frameNo) {
+    const f = clamp(frameNo | 0, 1, FRAMES);
+    const isFinal = f === FRAMES;
+    const pulse = PULSE[f - 1];
+    const backFlames = [], frontFlames = [];
+    const extraSparks = [];
+
+    // ---------- 1) chamas presas as ancoras (B/M atras da trilha; S na frente)
+    for (const a of ANCHORS) {
+      const age = f - a.ign;
+      if (!isFinal && age < 0) continue;
+      const base = CLS[a.cls];
+      const dir = a.dir;
+      let rawPose;
+      if (isFinal) rawPose = FINAL_POSES[a.fp];
+      else if (age < 4) rawPose = INTRO_POSES[age];
+      else rawPose = LOOP_POSES[(age - 4 + a.phase) % 6];
+      const pose = mirrorPose(rawPose, dir);
+      const heat = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(a.seed * 1.3 + f * 2.05));
+      const hot = a.cls === 'S';
+      const info = atDepth(perimInfo(a.s), hot ? FRONT_DEPTH : BACK_DEPTH);
+      const j1 = 0.90 + 0.22 * hash(a.seed * 1.9 + (isFinal ? 0 : f * 0.61));
+      const j2 = 0.88 + 0.26 * hash(a.seed * 2.7 + (isFinal ? 0 : f * 0.37));
+      const mainSpec = {
+        h: base.h * a.hv * pose.h, w: base.w * pose.w,
+        lean: pose.lean * j1, curl: pose.curl * j2, wave: pose.wave,
+        bulge: pose.bulge, exp: pose.exp, skew: pose.skew,
+      };
+      if (a.fork && (isFinal || age >= 2) && a.cls === 'B') {
+        const side = a.fork * dir;
+        const u0 = side * base.w * pose.w * 0.56;
+        const cinfo = { x: info.x + info.tx * u0, y: info.y + info.ty * u0, tx: info.tx, ty: info.ty, nx: info.nx, ny: info.ny };
+        backFlames.push({ info: cinfo, heat: heat * 0.92, hot: false, spec: {
+          h: mainSpec.h * (0.52 + 0.06 * hash(a.seed + 3.3)),
+          w: mainSpec.w * 0.62,
+          lean: pose.lean * 0.35 + side * 0.26,
+          curl: pose.curl * 0.40 + side * 0.08,
+          wave: -side * 0.18 + pose.wave * 0.25,
+          bulge: 0.52, exp: 0.95, skew: side * 0.14 + pose.skew * 0.4,
+        } });
+      }
+      (hot ? frontFlames : backFlames).push({ info, heat, hot, spec: mainSpec });
+      if (!isFinal && age === 2) {
+        const uT = mainSpec.h * (mainSpec.lean + mainSpec.curl) * 0.82 + 5;
+        const vT = mainSpec.h * 0.96;
+        extraSparks.push({
+          x: info.x + info.tx * uT + info.nx * vT,
+          y: info.y + info.ty * uT + info.ny * vT,
+          kind: 0, r: 4.0 + 1.0 * hash(a.seed + f), rot: a.seed,
+        });
+      }
+    }
+
+    // ---------- 2) cantos (linguadas diagonais)
+    const CB = { h: 44, w: 12.6 };
+    for (const c of CORNERS) {
+      const age = f - c.ign;
+      if (!isFinal && age < 0) continue;
+      const rawPose = isFinal ? FINAL_POSES[c.fp] : age < 4 ? INTRO_POSES[age] : LOOP_POSES[(age - 4 + c.phase) % 6];
+      const dir = c.dir;
+      const pose = mirrorPose(rawPose, dir);
+      const heat = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(c.seed + f * 1.9));
+      const info = { x: c.ax, y: c.ay, tx: c.tx, ty: c.ty, nx: c.nx, ny: c.ny };
+      if (isFinal || age >= 2) {
+        const u0 = dir * CB.w * pose.w * 0.56;
+        const cinfo = { x: info.x + info.tx * u0, y: info.y + info.ty * u0, tx: info.tx, ty: info.ty, nx: info.nx, ny: info.ny };
+        backFlames.push({ info: cinfo, heat: heat * 0.92, hot: false, spec: {
+          h: CB.h * pose.h * 0.54, w: CB.w * pose.w * 0.58,
+          lean: pose.lean * 0.35 + dir * 0.28, curl: pose.curl * 0.42 + dir * 0.08, wave: -dir * 0.20 + pose.wave * 0.25,
+          bulge: 0.50, exp: 0.95, skew: dir * 0.14 + pose.skew * 0.4,
+        } });
+      }
+      backFlames.push({ info, heat, hot: false, spec: {
+        h: CB.h * pose.h, w: CB.w * pose.w,
+        lean: pose.lean * 0.72 + dir * 0.16, curl: pose.curl * 0.82 + dir * 0.08, wave: pose.wave,
+        bulge: pose.bulge, exp: pose.exp, skew: pose.skew,
+      } });
+      if (!isFinal && age === 2) {
+        const h0 = CB.h * pose.h;
+        extraSparks.push({
+          x: info.x + info.tx * (h0 * (pose.lean + pose.curl) * 0.7) + info.nx * (h0 + 5),
+          y: info.y + info.ty * (h0 * (pose.lean + pose.curl) * 0.7) + info.ny * (h0 + 5),
+          kind: 0, r: 4.4, rot: c.seed,
+        });
+      }
+    }
+
+    // ---------- 3) cabecas de fogo e faiscas saltando nas frentes ativas
+    const fronts = isFinal ? [] : activeFronts(f);
+    for (const fr of fronts) {
+      const dir = fr.dir, sf = fr.s;
+      const sc = (0.62 + 0.38 * smooth(clamp(fr.r / 110, 0, 1))) * (0.95 + 0.07 * Math.sin(f * 1.9 + fr.idx * 1.3 + (dir > 0 ? 0 : 1.7)));
+      const wob = Math.sin(f * 1.7 + fr.idx * 2.1 + (dir > 0 ? 0.6 : 2.2));
+      const heat = 0.78 + 0.22 * Math.sin(f * 2.1 + fr.idx);
+      // chama traseira do cluster (fileira quente) e cabeca condutora (laranja)
+      const info2 = atDepth(perimInfo(sf - dir * 12), FRONT_DEPTH);
+      frontFlames.push({ info: info2, heat: 0.72, hot: true, spec: {
+        h: 25 * sc, w: 6.6, lean: dir * (0.32 + 0.06 * wob), curl: dir * 0.16, wave: dir * -0.18, bulge: 0.52, exp: 0.95, skew: dir * 0.10 } });
+      const info1 = atDepth(perimInfo(sf), FRONT_DEPTH);
+      frontFlames.push({ info: info1, heat, hot: false, spec: {
+        h: 38 * sc, w: 9.2,
+        lean: dir * (0.42 + 0.08 * Math.sin(f * 1.55 + fr.idx * 0.9)),
+        curl: dir * (0.20 + 0.06 * Math.sin(f * 2.3 + fr.idx)),
+        wave: dir * -0.24, bulge: 0.46, exp: 0.92, skew: dir * -0.10 } });
+      // faiscas que saltam da frente para acender o proximo trecho
+      const i0 = atDepth(perimInfo(sf), 0);
+      const cyc = (f + fr.idx) % 3;
+      const jump = 11 + cyc * 8;
+      extraSparks.push({
+        x: i0.x + i0.tx * dir * jump + i0.nx * (15 + cyc * 3),
+        y: i0.y + i0.ty * dir * jump + i0.ny * (15 + cyc * 3),
+        kind: 0, r: [4.8, 5.8, 4.0][cyc], rot: 0.4 * f + fr.idx,
+      });
+      extraSparks.push({
+        x: i0.x + i0.tx * dir * (7 + ((cyc + 1) % 3) * 6) + i0.nx * (24 + cyc * 4),
+        y: i0.y + i0.ty * dir * (7 + ((cyc + 1) % 3) * 6) + i0.ny * (24 + cyc * 4),
+        kind: 1, r: 2.4, rot: 0,
+      });
+    }
+    // estouro de faiscas quando um foco acende
+    if (!isFinal) {
+      for (const sd of SEEDS) {
+        if (f !== sd.t) continue;
+        const info = atDepth(perimInfo(sd.p), 0);
+        const offs = [[-15, 11, 5.0, 0], [13, 9, 4.2, 0], [0, 19, 3.2, 0], [-24, 21, 2.4, 1], [22, 23, 2.6, 1], [6, 32, 1.9, 2], [-10, 30, 1.7, 2]];
+        for (const [du, dv, r, kind] of offs) {
+          extraSparks.push({ x: info.x + info.tx * du + info.nx * dv, y: info.y + info.ty * du + info.ny * dv, kind, r, rot: sd.p * 0.01 + du * 0.07 });
+        }
+      }
+    }
+
+    // ---------- 4) halo quente pulsante atras da moldura
+    const arcs = isFinal ? [[0, PERIM]] : litArcs(f);
+    const arcPaths = arcs.map(ab => traceArc(ab[0], ab[1]));
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.filter = 'blur(5px)';
+    ctx.strokeStyle = 'rgba(255, 148, 42, ' + (0.09 + 0.09 * pulse).toFixed(3) + ')';
+    ctx.lineWidth = 22 + 7 * pulse;
+    for (const p of arcPaths) ctx.stroke(p);
+    ctx.restore();
+
+    // ---------- 5) trilha de brasa sobre os arcos acesos
+    drawRail(ctx, arcs, arcPaths, pulse, f);
+
+    // ---------- 6) fileira de tras (raizes escondidas pela trilha) + cantos
+    for (const it of backFlames) drawFlame(ctx, buildFlame(it.info, it.spec), it.heat, it.hot);
+
+    // ---------- 7) fileira da frente (S) + cabecas das frentes
+    for (const it of frontFlames) drawFlame(ctx, buildFlame(it.info, it.spec), it.heat, it.hot);
+
+    // ---------- 8) linguinhas soltas voando para dentro (so onde o fogo ja chegou)
+    const wisps = [];
+    LICK_SLOTS.forEach((s, i) => {
+      if (!isFinal && !(litAt(s, f) && litAt(s - 12, f) && litAt(s + 12, f))) return;
+      const cyc = (f + i * 2) % 5;
+      if (cyc === 4) return;
+      const depth = 21 + 11 * hash(i * 4.7 + 1) + cyc * 3.0;
+      const side = (hash(i * 7.1) - 0.5) * 18 + (cyc - 1.5) * 2.5;
+      const info = atDepth(perimInfo(s), 0);
+      const winfo = {
+        x: info.x + info.tx * side + info.nx * depth,
+        y: info.y + info.ty * side + info.ny * depth,
+        tx: info.tx, ty: info.ty, nx: info.nx, ny: info.ny,
+      };
+      const h = (11 + 4 * hash(i * 6.3)) * [0.55, 0.95, 1.0, 0.80][cyc];
+      wisps.push(buildFlame(winfo, {
+        h, w: h * 0.30,
+        lean: (hash(i * 4.3 + cyc * 1.3) - 0.5) * 0.5,
+        curl: 0.10 + 0.20 * hash(i * 9.1 + cyc * 1.7 + f * 0.3),
+        wave: (hash(i * 5.3 + 2) - 0.5) * 0.4,
+        bulge: 0.70, exp: 1.02, skew: (hash(i * 3.7 + 1) - 0.5) * 0.3, baseV: 0,
+      }));
+    });
+    for (const wp of wisps) drawWisp(ctx, wp);
+
+    // ---------- 9) faiscas, brasas e pontinhos (subindo para dentro do card)
+    const sparks = [];
+    for (const [s, kind, size, phase, depth0] of SPARK_SLOTS) {
+      if (!isFinal && !litAt(s, f)) continue;
+      const info = atDepth(perimInfo(s), 0);
+      let cyc, life, depthOff, rot;
+      if (kind === 0) {
+        cyc = (f + phase) % 4;
+        life = [0.5, 0.92, 1.0, 0.62][cyc];
+        depthOff = [0, 6, 11, 15][cyc];
+        rot = hash(s * 1.7 + phase) * 0.9 + cyc * 0.45;
+      } else if (kind === 1) {
+        cyc = (f + phase) % 3;
+        life = [1.0, 0.82, 0.52][cyc];
+        depthOff = [0, 5, 9][cyc];
+        rot = 0;
+      } else {
+        cyc = (f + phase * 2) % 3;
+        life = [0.95, 1.0, 0.6][cyc];
+        depthOff = [0, 4, 7][cyc];
+        rot = 0;
+      }
+      const u = (hash(s * 3.3 + phase) - 0.5) * 10 + (cyc - 1) * 3;
+      const depth = depth0 + 6 + depthOff;
+      const x = info.x + info.tx * u + info.nx * depth;
+      const y = info.y + info.ty * u + info.ny * depth;
+      sparks.push({ x, y, kind, r: size * life, rot });
+    }
+    for (const sp of extraSparks) sparks.push(sp);
+    for (const sp of sparks) drawSpark(ctx, sp);
+  }
+
+  global.FireArt = { W, H, FRAMES, PERIM, SEEDS, SPREAD_V, SPREAD_R0, drawFrame };
+  global.FireArtLab = { buildFlame, drawFlame, drawWisp, drawSpark, starPath, OUTLINE, R_MAIN, R_SMALL };
+})(window);
+
+/* ===================== fim fire-art.js ===================== */
+</script>
+<script>
+(function () {
+  'use strict';
+  const W = FireArt.W, H = FireArt.H, FRAMES = FireArt.FRAMES;
+  // um único par de canvases é usado na prévia e na exportação
+  const u = document.getElementById('ui');
+  const sheet = document.getElementById('sheet');
+  const stat = document.getElementById('static');
+  const sc = sheet.getContext('2d');
+  const tc = stat.getContext('2d');
+
+  // 1) moldura estática completa (quadro 12)
+  tc.clearRect(0, 0, W, H);
+  FireArt.drawFrame(tc, FRAMES);
+  // 2) quadros 1..11 no sheet, cada um recortado na sua célula de 400 px
+  sc.clearRect(0, 0, W * FRAMES, H);
+  for (let f = 1; f < FRAMES; f++) {
+    sc.save();
+    sc.translate((f - 1) * W, 0);
+    sc.beginPath(); sc.rect(0, 0, W, H); sc.clip();
+    FireArt.drawFrame(sc, f);
+    sc.restore();
+  }
+  // 3) quadro 12 = cópia crua dos pixels do canvas estático (pixel-idêntico, sem recomposição)
+  sc.putImageData(tc.getImageData(0, 0, W, H), (FRAMES - 1) * W, 0);
+
+  const mode = new URLSearchParams(location.search).get('export');
+  if (mode === 'sheet' || mode === 'static') {
+    document.body.classList.add('export');
+    (mode === 'sheet' ? document.getElementById('prevSheet') : document.getElementById('prevStatic')).classList.add('exp');
+    document.title = 'ready-' + mode;
+    return;
+  }
+  void u;
+
+  function download(canvas, name) {
+    canvas.toBlob(function (blob) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }, 'image/png');
+  }
+  document.getElementById('dlSheet').addEventListener('click', function () { download(sheet, 'fire-spread-sheet.png'); });
+  document.getElementById('dlStatic').addEventListener('click', function () { download(stat, 'fire-frame-static.png'); });
+
+  // prévia em card real com o CSS do contrato (usa o próprio canvas como background via toDataURL)
+  const sheetUrl = sheet.toDataURL('image/png');
+  const statUrl = stat.toDataURL('image/png');
+  const host = document.getElementById('cardHost');
+  host.innerHTML =
+    '<div class="pc is-hard">' +
+      '<img class="pc-thumb" alt="" src="data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="225"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a5f9a"/><stop offset=".55" stop-color="#2f8a6c"/><stop offset="1" stop-color="#1f5a3c"/></linearGradient></defs><rect width="400" height="225" fill="url(#g)"/><circle cx="300" cy="52" r="24" fill="#ffe28a" opacity=".9"/><path d="M0 170 Q100 130 200 165 T400 150 V225 H0Z" fill="#173f2c"/><path d="M0 190 Q120 160 240 186 T400 178 V225 H0Z" fill="#102c20"/></svg>') + '">' +
+      '<span class="pc-fx"><span class="pc-fire"><span class="pc-spread"></span><span class="pc-static"></span></span></span>' +
+      '<span class="pc-info"><b>Praça Central</b><small>12×10 · 4 jogadores</small></span>' +
+    '</div>' +
+    '<div class="pc is-hard-hold" style="margin-top:12px">' +
+      '<img class="pc-thumb" alt="" src="data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="225"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a5f9a"/><stop offset=".55" stop-color="#2f8a6c"/><stop offset="1" stop-color="#1f5a3c"/></linearGradient></defs><rect width="400" height="225" fill="url(#g)"/><circle cx="300" cy="52" r="24" fill="#ffe28a" opacity=".9"/><path d="M0 170 Q100 130 200 165 T400 150 V225 H0Z" fill="#173f2c"/><path d="M0 190 Q120 160 240 186 T400 178 V225 H0Z" fill="#102c20"/></svg>') + '">' +
+      '<span class="pc-fx"><span class="pc-fire"><span class="pc-spread"></span><span class="pc-static"></span></span></span>' +
+      '<span class="pc-info"><b>Praça Central</b><small>800 ms · 12 quadros · 15 fps</small></span>' +
+    '</div>';
+  const st = document.createElement('style');
+  st.textContent =
+    '.pc{position:relative;width:400px;max-width:100%;aspect-ratio:16/9;border-radius:18px;border:1.5px solid rgba(255,255,255,.14);background:#0a0e24;overflow:visible;box-shadow:0 18px 36px -24px #000}' +
+    '.pc-thumb{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}' +
+    '.pc-fx{position:absolute;inset:0;border-radius:inherit;overflow:visible;pointer-events:none}' +
+    '.pc-fire{position:absolute;inset:0;z-index:1;border-radius:inherit;overflow:hidden;pointer-events:none}' +
+    '.pc-spread,.pc-static{position:absolute;inset:0;background-repeat:no-repeat;background-position:0 0;opacity:0;visibility:hidden}' +
+    '.pc-spread{background-image:url(' + sheetUrl + ');background-size:1200% 100%}' +
+    '.pc-static{background-image:url(' + statUrl + ');background-size:100% 100%}' +
+    '.pc.is-hard .pc-static{opacity:1;visibility:visible}' +
+    '.pc.is-hard-hold .pc-spread{opacity:1;visibility:visible;animation:pcSpread 800ms steps(12,jump-none) both}' +
+    '@keyframes pcSpread{from{background-position:0% 0%}to{background-position:100% 0%}}' +
+    '.pc-info{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:22px 14px 9px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-radius:0 0 18px 18px;background:linear-gradient(180deg,rgba(6,9,24,0) 0%,rgba(6,9,24,.82) 62%,rgba(6,9,24,.94) 100%);font-family:Segoe UI,system-ui,sans-serif}' +
+    '.pc-info b{color:#fff;font-size:14px}.pc-info small{color:#b7c0e2;font-size:10.5px;white-space:nowrap}';
+  document.head.appendChild(st);
+
+  // checagem de pixels: quadro 12 do sheet x estático
+  const a = sc.getImageData((FRAMES - 1) * W, 0, W, H).data;
+  const b = tc.getImageData(0, 0, W, H).data;
+  let dif = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) dif++;
+  const c = tc.getImageData(Math.floor(W / 2), Math.floor(H / 2), 1, 1).data;
+  document.getElementById('chk').textContent =
+    'Quadro 12 × estático: ' + (dif === 0 ? 'pixel-idêntico ✓' : dif + ' canais diferentes') +
+    ' · Centro do card (200,112): alpha ' + c[3] + (c[3] === 0 ? ' ✓ (fundo transparente)' : '');
+})();
+</script>
+</body></html>

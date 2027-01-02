@@ -271,11 +271,16 @@
     if (Aim.uiAiming === on) return;
     Aim.uiAiming = on;
     const wrap = $('touchAbilityWrap');
-    if (wrap) wrap.classList.toggle('aiming', on);
+    if (wrap) {
+      wrap.classList.toggle('aiming', on);
+      if (on) wrap.classList.remove('arming');
+    }
     const hint = $('bombHint');
     if (hint) {
+      // v2: durante a mira o cancelar já aparece no botão da habilidade
+      // ("Cancelar mira" + "E cancelar"); aqui fica só a ação de lançar.
       hint.innerHTML = on
-        ? '<kbd>Espaço</kbd>/<kbd>clique</kbd> lançar · <kbd>E</kbd> cancelar'
+        ? '<kbd>Espaço</kbd>/<kbd>clique</kbd> lançar'
         : '<kbd>Espaço</kbd> plantar bomba';
     }
   }
@@ -284,7 +289,10 @@
     const wrap = $('touchAbilityWrap');
     if (wrap) wrap.classList.remove('dragging');
     const base = $('aimStickBase');
-    if (base) base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    if (base) {
+      base.style.transform = '';
+      base.classList.remove('active', 'dir-up', 'dir-down', 'dir-left', 'dir-right');
+    }
     const knob = $('aimStickKnob');
     if (knob) {
       knob.style.setProperty('--ax', '0px');
@@ -295,18 +303,55 @@
     if (hint) hint.textContent = 'Arraste · toque cancela';
   }
 
+  // v1.9.3: joystick de mira flutuante, como o de movimento — a base desliza
+  // para ficar com o centro exatamente no ponto em que o dedo começou a
+  // segurar (o botão de habilidade ou a própria base); solta e volta ao lugar.
+  function centerAimBaseAt(clientX, clientY) {
+    const base = $('aimStickBase');
+    if (!base) return;
+    base.style.transform = '';
+    const r = base.getBoundingClientRect();
+    if (!r || r.width <= 0) return;
+    const dx = clientX - (r.left + r.width / 2);
+    const dy = clientY - (r.top + r.height / 2);
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      base.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    }
+  }
+
   function resetTouchAim() {
     const t = Aim.touch;
     // Zera antes de soltar a captura: o lostpointercapture disparado pelo
     // release não pode reentrar no reset (e não deve cancelar um lançamento).
     Aim.touch = null;
+    const wrap = $('touchAbilityWrap');
+    if (wrap) wrap.classList.remove('arming');
     if (t && t.pointerId != null) {
       try {
-        const wrap = $('touchAbilityWrap');
         if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(t.pointerId)) wrap.releasePointerCapture(t.pointerId);
       } catch (_) { /* ignora */ }
     }
     resetAimStickVisual();
+  }
+
+  // v1.9.2: no celular o toque que segura o botão de habilidade do Lançador
+  // já vira o joystick de mira (grab=true) antes de o snapshot confirmar.
+  function touchGrabPending() {
+    const t = Aim.touch;
+    return !!(t && t.grab && !isLocalAiming());
+  }
+
+  // Soltou o dedo antes de o snapshot confirmar a mira: quando a mira ativar,
+  // lança se apontou para alguma casa ou larga a bomba na mesma casa.
+  function finishTouchGrabIfReleased(now) {
+    const t = Aim.touch;
+    if (!t || !t.grab || t.down !== false || !isLocalAiming()) return;
+    const drag = t.dragging && t.distCells > 0;
+    const target = drag ? computeAimTarget(now) : null;
+    resetTouchAim();
+    Aim.ignoreClickUntil = now + 450;
+    if (drag) confirmThrowAim(target);
+    else sendAbility(); // soltou sem apontar: larga a bomba na mesma casa
   }
 
   function syncAimState(now) {
@@ -319,7 +364,9 @@
       // direção continuam em S.keys para retomar o movimento ao sair da mira.
       Aim.keyAimArmed = false;
       bombCancelAll();
-      resetTouchAim();
+      // No celular, o toque que segurou o botão de habilidade já é o joystick
+      // (mantém dedo/captura); nos demais casos a mira começa zerada.
+      if (!(Aim.touch && Aim.touch.grab)) resetTouchAim();
       S.local.moving = false;
       S.local.lastVecX = 0;
       S.local.lastVecY = 0;
@@ -338,4 +385,6 @@
     }
     Aim.active = aiming;
     syncAimUi(aiming);
+    if (aiming) finishTouchGrabIfReleased(now);
+    else if (Aim.touch && Aim.touch.grab && now - (Aim.touch.startedAt || 0) > 1200) resetTouchAim();
   }

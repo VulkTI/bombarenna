@@ -1,173 +1,39 @@
   // =========================================================================
   // Canvas da arena — chamas, partículas, ambiente e desenho final da arena
-  // FLAME_PALETTES, drawFlames, drawParticles, drawAmbient(Layer) e drawArena.
+  // drawFlames, drawParticles, drawAmbient(Layer) e drawArena.
   // =========================================================================
-  // Paletas de explosão por personagem: laranja (Robô), gelo (Boneco de Neve)
-  // e magia violeta (Maga). Cada entrada é [centro, meio, borda, transparente].
-  const FLAME_PALETTES = {
-    robo: {
-      core: ['rgba(255, 246, 205, ', 'rgba(255, 190, 70, ', 'rgba(255, 100, 30, ', 'rgba(255, 60, 20, 0)'],
-      blob: ['rgba(255, 236, 165, ', 'rgba(255, 140, 40, ', 'rgba(255, 80, 20, 0)'],
-    },
-    neve: {
-      core: ['rgba(250, 254, 255, ', 'rgba(170, 230, 255, ', 'rgba(86, 166, 255, ', 'rgba(60, 130, 255, 0)'],
-      blob: ['rgba(255, 255, 255, ', 'rgba(130, 210, 255, ', 'rgba(70, 145, 255, 0)'],
-    },
-    maga: {
-      core: ['rgba(255, 240, 255, ', 'rgba(228, 145, 255, ', 'rgba(156, 74, 255, ', 'rgba(100, 40, 220, 0)'],
-      blob: ['rgba(255, 222, 255, ', 'rgba(194, 104, 255, ', 'rgba(112, 52, 232, 0)'],
-    },
-    lancador: {
-      core: ['rgba(255, 252, 220, ', 'rgba(255, 214, 70, ', 'rgba(130, 196, 64, ', 'rgba(86, 140, 40, 0)'],
-      blob: ['rgba(255, 244, 170, ', 'rgba(255, 170, 50, ', 'rgba(96, 150, 54, 0)'],
-    },
-  };
-
   function drawFlames(snap, now) {
     if (!snap.flames.length) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (const f of snap.flames) {
       const left = Math.max(0, f.left);
       if (left <= 0) continue;
       const ch = charInfo(f.char).id;
-      const pal = FLAME_PALETTES[ch] || FLAME_PALETTES.robo;
+      const bombFx = charBombFx(ch);
+      if (!bombFx || !charFxReady(ch, 'blast')) continue;
+      // Explosão própria do personagem (CHAR_BOMB_FX.blastSheet): spritesheet
+      // de `frames` quadros (`frameSize`×`frameSize`, ~480 ms), girado em
+      // múltiplos de 90° conforme a casa para variar o estouro.
+      const img = charFxArt.get(ch + ':blast');
       const grow = Math.min(1, (FLAME_MS - left) / 70);
       const fade = Math.min(1, left / 150);
       const cx = (f.x + 0.5) * TILE;
       const cy = (f.y + 0.5) * TILE;
-      const flick = Math.sin(now * 0.025 + f.x * 2.3 + f.y * 1.7);
-      const rad = TILE * 0.56 * grow * (0.9 + 0.1 * flick) * (0.75 + 0.25 * fade);
-
-      const bombFx = charBombFx(ch);
-      if (bombFx && charFxReady(ch, 'blast')) {
-        // v1.9: explosão própria do personagem (CHAR_BOMB_FX.blastSheet) —
-        // spritesheet de `frames` quadros (`frameSize`×`frameSize`, ~480 ms)
-        // em source-over (fogo + estilhaços + fumaça), girado em múltiplos
-        // de 90° conforme a casa para variar o estouro.
-        const img = charFxArt.get(ch + ':blast');
-        const t = Math.max(0, Math.min(1, 1 - left / FLAME_MS));
-        const fi = Math.min(bombFx.frames - 1, Math.floor(t * bombFx.frames));
-        const size = TILE * 1.18 * (0.86 + 0.14 * grow);
-        const rot = (Math.abs(f.x * 7 + f.y * 13) % 4) * (Math.PI / 2);
-        const alpha = Math.min(1, (FLAME_MS - left) / 30) * fade;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(rot);
-        ctx.globalAlpha = alpha;
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(
-          img,
-          fi * bombFx.frameSize, 0, bombFx.frameSize, bombFx.frameSize,
-          -size / 2, -size / 2, size, size
-        );
-        ctx.restore();
-        continue;
-      }
-      const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad * 1.35);
-      g.addColorStop(0, `${pal.core[0]}${0.95 * fade})`);
-      g.addColorStop(0.35, `${pal.core[1]}${0.88 * fade})`);
-      g.addColorStop(0.7, `${pal.core[2]}${0.55 * fade})`);
-      g.addColorStop(1, pal.core[3]);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rad * 1.35, 0, Math.PI * 2);
-      ctx.fill();
-
-      for (let i = 0; i < 3; i++) {
-        const a = now * 0.012 + i * 2.1 + f.x * 1.3 + f.y * 0.7;
-        const tx = Math.cos(a) * 7 * grow;
-        const ty = Math.sin(a * 1.3) * 6 * grow - 5;
-        const rr2 = rad * (0.42 + 0.1 * Math.sin(a * 2));
-        const g2 = ctx.createRadialGradient(cx + tx, cy + ty, 0, cx + tx, cy + ty, rr2);
-        g2.addColorStop(0, `${pal.blob[0]}${0.8 * fade})`);
-        g2.addColorStop(0.6, `${pal.blob[1]}${0.55 * fade})`);
-        g2.addColorStop(1, pal.blob[2]);
-        ctx.fillStyle = g2;
-        ctx.beginPath();
-        ctx.arc(cx + tx, cy + ty, rr2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (ch === 'neve') {
-        // Cristais de gelo: flocos girando e pequenas lascas quadradas
-        ctx.save();
-        ctx.strokeStyle = `rgba(240, 253, 255, ${0.8 * fade})`;
-        ctx.lineWidth = 1.3;
-        ctx.lineCap = 'round';
-        for (let i = 0; i < 3; i++) {
-          const a = now * 0.004 + i * 2.1 + f.x * 0.9 + f.y * 1.4;
-          const sx = cx + Math.cos(a * 1.7) * rad * 0.55;
-          const sy = cy + Math.sin(a * 1.3) * rad * 0.5;
-          const s = 3.4 * grow;
-          ctx.save();
-          ctx.translate(sx, sy);
-          ctx.rotate(a * 1.4);
-          ctx.beginPath();
-          for (let k = 0; k < 3; k++) {
-            const ang = (k * Math.PI) / 3;
-            ctx.moveTo(Math.cos(ang) * s, Math.sin(ang) * s);
-            ctx.lineTo(-Math.cos(ang) * s, -Math.sin(ang) * s);
-          }
-          ctx.stroke();
-          ctx.restore();
-        }
-        ctx.fillStyle = `rgba(235, 251, 255, ${0.7 * fade})`;
-        for (let i = 0; i < 3; i++) {
-          const a = -now * 0.005 + i * 2.4 + f.x;
-          const sx = cx + Math.cos(a) * rad * 0.75;
-          const sy = cy + Math.sin(a) * rad * 0.75;
-          ctx.save();
-          ctx.translate(sx, sy);
-          ctx.rotate(a);
-          ctx.fillRect(-2.2, -2.2, 4.4, 4.4);
-          ctx.restore();
-        }
-        ctx.restore();
-      } else if (ch === 'maga') {
-        // Runa arcana girando ao redor da explosão
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(now * 0.004 + f.x * 0.7);
-        ctx.strokeStyle = `rgba(255, 225, 255, ${0.72 * fade})`;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.arc(0, 0, rad * 0.86, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = `rgba(255, 235, 255, ${0.85 * fade})`;
-        for (let i = 0; i < 4; i++) {
-          const a = (i * Math.PI) / 2 + 0.4;
-          const sx = Math.cos(a) * rad * 0.86;
-          const sy = Math.sin(a) * rad * 0.86;
-          starPath(sx, sy, 4, 3.4 * grow, 1.1 * grow, a);
-        }
-        ctx.restore();
-      } else if (ch === 'lancador') {
-        // Fallback sem o sheet: brasas amarelas e estilhaços verdes da granada.
-        ctx.fillStyle = `rgba(255, 236, 150, ${0.85 * fade})`;
-        for (let i = 0; i < 4; i++) {
-          const a = now * 0.012 + i * 1.7 + f.x * 1.1 + f.y * 0.6;
-          const sx = cx + Math.cos(a) * rad * 0.66;
-          const sy = cy + Math.sin(a * 1.3) * rad * 0.58;
-          ctx.fillRect(sx - 1.4, sy - 1.4, 2.8, 2.8);
-        }
-        ctx.fillStyle = `rgba(150, 200, 96, ${0.55 * fade})`;
-        for (let i = 0; i < 2; i++) {
-          const a = -now * 0.006 + i * 2.5 + f.x * 0.8 + f.y;
-          ctx.beginPath();
-          ctx.arc(cx + Math.cos(a) * rad * 0.5, cy + Math.sin(a) * rad * 0.45, 2.4 * grow, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        // Faíscas metálicas do Robô
-        ctx.fillStyle = `rgba(255, 240, 190, ${0.85 * fade})`;
-        for (let i = 0; i < 3; i++) {
-          const a = now * 0.01 + i * 2.3 + f.x * 1.1;
-          const sx = cx + Math.cos(a) * rad * 0.6;
-          const sy = cy + Math.sin(a * 1.4) * rad * 0.55;
-          ctx.fillRect(sx - 1.2, sy - 1.2, 2.4, 2.4);
-        }
-      }
+      const t = Math.max(0, Math.min(1, 1 - left / FLAME_MS));
+      const fi = Math.min(bombFx.frames - 1, Math.floor(t * bombFx.frames));
+      const size = TILE * 1.18 * (0.86 + 0.14 * grow);
+      const rot = (Math.abs(f.x * 7 + f.y * 13) % 4) * (Math.PI / 2);
+      const alpha = Math.min(1, (FLAME_MS - left) / 30) * fade;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        img,
+        fi * bombFx.frameSize, 0, bombFx.frameSize, bombFx.frameSize,
+        -size / 2, -size / 2, size, size
+      );
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -384,6 +250,102 @@
     return true;
   }
 
+  // Laboratório Abandonado (lab-blizzard): durante o evento a arena fica
+  // totalmente escura — cada jogador só enxerga um raio de 2 casas ao redor
+  // do próprio personagem. A escuridão é desenhada numa camada offscreen
+  // reutilizada e furada com destination-out: visão local (só com
+  // S.local.active), luz do projétil do Revenante (96 px = 1 bloco) e, só
+  // para o próprio jogador, o brilho da sua arma (20/22 px) — o brilho de
+  // outros Revenantes não aparece no escuro. Depois compõe source-over
+  // sobre a arena. Morto/espectador não tem visão local, mas vê as luzes.
+  let darkCv = null;
+  let darkCtx = null;
+  let darkW = 0;
+  let darkH = 0;
+  function ensureDark(wPhys, hPhys) {
+    if (!darkCv) {
+      darkCv = document.createElement('canvas');
+      darkCtx = darkCv.getContext('2d');
+    }
+    if (darkW !== wPhys || darkH !== hPhys) {
+      darkW = darkCv.width = wPhys;
+      darkH = darkCv.height = hPhys;
+    }
+    return darkCtx;
+  }
+  function drawLabVision(now, sx, sy) {
+    const ls = labLocalState(now);
+    if (!ls) return;
+    const dark = Math.max(0, Math.min(1, Number(ls.st.darkness) || 0));
+    if (dark <= 0.002) return;
+    // Os furos de visão e luz acompanham o tremor da câmera (mesmo sx/sy do mundo).
+    const shx = sx || 0, shy = sy || 0;
+    const tiles = ls.lab && ls.lab.visibilityTiles > 0
+      ? Number(ls.lab.visibilityTiles)
+      : (RULES && RULES.LAB_VISIBILITY_TILES > 0 ? RULES.LAB_VISIBILITY_TILES : 2);
+    const wPhys = Math.max(1, Math.round(W * dpr));
+    const hPhys = Math.max(1, Math.round(H * dpr));
+    const d = ensureDark(wPhys, hPhys);
+    if (!d) return;
+    d.setTransform(1, 0, 0, 1, 0, 0);
+    d.globalCompositeOperation = 'source-over';
+    d.globalAlpha = 1;
+    d.clearRect(0, 0, darkW, darkH);
+    d.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // v2: quem não tem visão local (morto ou assistindo) vê a arena apenas
+    // parcialmente escurecida — dá para perceber a nevasca e ver o mapa,
+    // sem a escuridão total que os jogadores vivos enfrentam.
+    const L = S.local;
+    const hasVision = !!(L && L.active);
+    const fillAlpha = hasVision ? dark : dark * 0.55;
+
+    // 1) escuridão (cheia para quem joga; parcial para quem assiste/morreu)
+    d.fillStyle = 'rgba(2, 5, 10, ' + fillAlpha.toFixed(3) + ')';
+    d.fillRect(0, 0, W, H);
+
+    // 2) furos (destination-out: só o alfa da fonte importa)
+    d.globalCompositeOperation = 'destination-out';
+
+    // 2a) visão local (2 casas) — só para jogador vivo/ativo
+    if (hasVision) {
+      const vis = tiles * TILE;
+      const R = vis + 10;
+      const rIn = Math.max(8, vis - 14);
+      const rFull = vis + 6;
+      const cx = Math.max(0, Math.min(W, (Number(L.x) || 0) + shx));
+      const cy = Math.max(0, Math.min(H, (Number(L.y) || 0) + shy));
+      const g = d.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(Math.max(0, Math.min(0.999, rIn / R)), 'rgba(0,0,0,1)');
+      g.addColorStop(Math.max(0, Math.min(0.999, rFull / R)), 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g;
+      d.beginPath();
+      d.arc(cx, cy, R, 0, Math.PI * 2);
+      d.fill();
+    }
+
+    // 2b) luz do projétil (96×96 = raio 1 bloco) em cada projétil em voo
+    const luz = REV_FX.luz;
+    if (luz && luz.complete && luz.naturalWidth > 0) {
+      d.globalAlpha = 1;
+      for (const p of revProjectilesVisiveis(now)) {
+        d.drawImage(luz, p.x + shx - 48, p.y + shy - 48, 96, 96);
+      }
+    }
+
+    // 2c) o brilho da arma do Revenante é desenhado junto com o personagem
+    // (drawPlayer/drawRevWeaponGlow): no escuro só o próprio jogador o vê, e a
+    // escuridão não é mais furada pelo brilho de outros Revenantes.
+    d.globalAlpha = 1;
+    d.globalCompositeOperation = 'source-over';
+    d.setTransform(1, 0, 0, 1, 0, 0);
+
+    // 3) compõe a escuridão sobre a arena
+    ctx.drawImage(darkCv, 0, 0, darkW, darkH, 0, 0, W, H);
+  }
+
   // -------------------------------------------------------------------------
   // Frame completo
   // -------------------------------------------------------------------------
@@ -448,6 +410,14 @@
     // v1.8: raio do evento por cima de tudo no tabuleiro (tijolos, paredes e personagens).
     drawBoltFx(now);
     ctx.restore();
+    // Revenante: FX base (contornos, fade, desintegrar, impacto, rastro,
+    // projétil, muzzle) abaixo da escuridão; depois a escuridão offscreen do
+    // laboratório com furos de visão/luz; por fim os brilhos aditivos acima.
+    // sx/sy = mesmo tremor da câmera aplicado ao mundo (brilho da arma, luz e
+    // projétil acompanham o personagem/cenário).
+    revFxBase(now, sx, sy);
+    drawLabVision(now, sx, sy);
+    revFxGlow(now, sx, sy);
     // v1.8: raio da gema até o bloco alvo por cima do tabuleiro (sem tremor para
     // emendar exatamente no trecho desenhado no #mapFx fora da arena).
     drawGemBeams(now, ev);

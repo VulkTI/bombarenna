@@ -172,7 +172,7 @@ function botThink(room, p, now) {
 
   // ---- v1.8: Robô Supercharged persegue o adversário vivo mais próximo ----
   if (superRobo) {
-    const tgt = botNearestEnemy(room, p);
+    const tgt = botNearestEnemy(room, p, now);
     if (tgt) {
       const hunt = botHuntPath(room, p, danger, now, tgt);
       if (hunt) {

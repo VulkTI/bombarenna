@@ -123,14 +123,14 @@
   const DIR_VEC = { 1: [0, -1], 2: [0, 1], 3: [-1, 0], 4: [1, 0] };
   const ROOMS_REFRESH_MS = 30000; // recarga automática da lista de salas
   const VIS_LABEL = { public: 'PÚBLICA', code: 'CÓDIGO', private: 'PRIVADA' };
-  const VIS_ICON = { public: '🌐', code: '🔗', private: '🔒' };
+  const VIS_ICON = { public: 'globe', code: 'link', private: 'lock' };
   // v1.4.2.5: ordem visual dos cards do lobby no grid 2×2, espelhando os cantos
   // do mapa (SPAWNS no servidor): 0 = sup. esquerdo (1,1), 1 = inf. direito
   // (13,11), 2 = sup. direito (13,1), 3 = inf. esquerdo (1,11). Sem isso a
   // vaga 2 aparecia em cima e a vaga 3 embaixo trocadas em relação ao spawn.
   const LOBBY_SLOT_ORDER = [0, 2, 3, 1];
   // v1.4.2.6: ícone de coroa do anfitrião (SVG inline; substitui o texto
-  // "Anfitrião" e o emoji 👑 nos cards do lobby e no HUD da partida).
+  // "Anfitrião" e o símbolo de coroa nos cards do lobby e no HUD da partida).
   const CROWN_SVG =
     '<svg class="crown-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
     '<path d="M3 8.5l4.6 3.4L12 5l4.4 6.9L21 8.5l-1.9 10.2H4.9L3 8.5z" fill="currentColor"/>' +
