@@ -433,6 +433,10 @@
       title: 'Lançador em campo!',
       lead: 'Arremesse bombas em círculo de <b>3 casas</b>, veja o <b>Raio</b> cair só em áreas livres e jogue com <b>recargas mais leves</b>.',
     },
+    'V2.1.1': {
+      title: 'Tiro Desintegrador ajustado',
+      lead: 'O <b>Revenante</b> agora atira a <b>5 casas</b> (cada <b>+alcance</b> soma +1 e <b>+velocidade</b> acelera o projétil), e quem é atingido fica <b>neutralizado</b>: perde Supercharged, Campo de Força, habilidade e bomba.',
+    },
   };
 
   function fillMenuNews() {

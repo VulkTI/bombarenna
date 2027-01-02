@@ -131,6 +131,10 @@ function snapshot(room, now) {
           dir: pr.dir,
           owner: pr.ownerId,
           at: pr.at,
+          // v2.1.1: velocidade/alcance efetivos do disparo (buff de +velocidade
+          // e +alcance do Revenante no momento do tiro) para a previsão local.
+          speed: pr.speed,
+          maxDist: pr.maxDist,
         }))
       : undefined,
     winnerId: room.winnerId,

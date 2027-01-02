@@ -1119,7 +1119,8 @@
     'V1.9.0': { slug: 'lancador', a: '#ffd257', a2: '#ff8a5c', bg1: '#141428', bg2: '#211b3f', ink: '#291a02', pattern: 'target' },
     'V1.9.1': { slug: 'precisao', a: '#7fe6ff', a2: '#ffd166', bg1: '#11122e', bg2: '#1a1c4a', ink: '#04202c', pattern: 'target' },
     'V2.0': { slug: 'revenante', a: '#7fe9ff', a2: '#ffb23e', bg1: '#081522', bg2: '#102c44', ink: '#04151f', pattern: 'stars' },
-    'V2.1': { slug: 'tiro-tatico', a: '#7fe6ff', a2: '#ffd166', bg1: '#071824', bg2: '#0f2b3a', ink: '#04151f', pattern: 'target' }
+    'V2.1': { slug: 'tiro-tatico', a: '#7fe6ff', a2: '#ffd166', bg1: '#071824', bg2: '#0f2b3a', ink: '#04151f', pattern: 'target' },
+    'V2.1.1': { slug: 'tiro-cinco', a: '#7fe6ff', a2: '#ffb454', bg1: '#071722', bg2: '#0e2a32', ink: '#04151f', pattern: 'target' }
   };
   const UPDATE_THEME_FALLBACK = { slug: 'generico', a: '#ffb02e', a2: '#a77bff', bg1: '#0f1026', bg2: '#1c1a44', ink: '#291a02', pattern: 'stars' };
   const UPDATE_BANNER_DIR = '/assets/updates/';

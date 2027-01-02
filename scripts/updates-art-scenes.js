@@ -489,6 +489,23 @@ const SCENES = {
     P.sparkle(1362, 88, 12, '#ffe9a8') +
     P.sparkle(1432, 226, 9, t.a),
 
+  // V2.1.1 — Tiro Desintegrador: 5 casas, tiro escalado por buffs e alvo neutralizado
+  'V2.1.1': (t, P) =>
+    `<circle cx="1012" cy="196" r="136" fill="url(#glowA)"/>` +
+    `<circle cx="1268" cy="226" r="122" fill="url(#glowB)"/>` +
+    `<path d="M1098 268 L1276 228" stroke="${t.a}" stroke-width="24" stroke-linecap="round" opacity="0.18"/>` +
+    `<path d="M1098 268 L1276 228" stroke="${t.a}" stroke-width="9" stroke-linecap="round"/>` +
+    `<path d="M1098 268 L1276 228" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" opacity="0.92"/>` +
+    P.charGroup('revenante', { cx: 1008, cy: 208, s: 1.48, rot: -6, prefix: 'u211R_' }) +
+    P.shapeReticle(1284, 228, 70, t.a, t.a2, 0) +
+    P.shapeTarget(1100, 232, 17, t) +
+    P.shapeTarget(1152, 232, 17, t) +
+    P.shapeTarget(1204, 232, 17, t) +
+    P.bomb(908, 284, 28, { rot: 12, shadow: false }) +
+    P.sparkle(894, 92, 11, t.a2) +
+    P.sparkle(1364, 86, 12, '#ffe9a8') +
+    P.sparkle(1440, 228, 9, t.a),
+
   // Fallback para versões futuras ainda sem arte própria
   generico: (t, P) =>
     `<circle cx="1110" cy="186" r="150" fill="url(#glowA)"/>` +

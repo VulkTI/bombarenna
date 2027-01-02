@@ -219,8 +219,9 @@
       },
     },
     // Revenante — soldado de armadura preta; dispara um projétil ciano que
-    // desintegra o primeiro alvo atingido (personagem atingido só fica
-    // atordoado por 1 s, com a animação de desintegração sem fade-out).
+    // desintegra o primeiro alvo atingido (personagem atingido fica atordoado
+    // por 1 s e é neutralizado: perde buffs/efeitos ativos, habilidade e bomba
+    // entram em recarga, com a animação de desintegração sem fade-out).
     revenante: {
       id: 'revenante', name: 'Revenante', icon: 'revenante',
       art: 'chars/revenante.svg',
@@ -243,12 +244,13 @@
       },
       ability: {
         id: 'railshot', name: 'Tiro Desintegrador', icon: 'burst',
-        short: 'Dispara um projétil ciano que desintegra tijolos e bombas e atordoa personagens por 1 s.',
-        desc: 'Dispara um projétil de plasma ciano na direção apontada: desintegra o primeiro alvo que atingir (tijolo, bomba comum ou bomba congelada); personagem atingido fica atordoado por 1 s, com a animação de desintegração; a NUKE não tem caixa de colisão (personagens passam por cima e o projétil a atravessa sem impacto); bombas extras são imunes (só recebem impacto), assim como paredes e bordas. Alcance: 9 casas. Recarga: 9 s.',
+        short: 'Dispara um projétil ciano que desintegra tijolos e bombas, atordoa e neutraliza personagens por 1 s.',
+        desc: 'Dispara um projétil de plasma ciano na direção apontada: desintegra o primeiro alvo que atingir (tijolo, bomba comum ou bomba congelada); personagem atingido fica atordoado por 1 s, com a animação de desintegração, perde o Supercharged e o Campo de Força ativo, tem a habilidade especial e a bomba (em recarga) bloqueadas e solta a bomba se estiver mirando com o Lançador; a NUKE não tem caixa de colisão (personagens passam por cima e o projétil a atravessa sem impacto); bombas extras são imunes (só recebem impacto), assim como paredes e bordas. Alcance: 5 casas; cada +alcance soma +1 casa. Cada +velocidade deixa o projétil 20% mais rápido. Recarga: 9 s.',
       },
-      // v2 (balanceamento): projétil 30% mais lento (0,3692 → 0,25844 px/ms) e
-      // personagem atingido só é atordoado por 1 s em vez de eliminado.
-      params: { cooldownMs: 9000, range: 9, speed: 0.25844 },
+      // v2.1.1 (balanceamento): alcance padrão de 5 casas (era 9); +alcance
+      // soma +1 casa por carga (p.range 1..4) e +velocidade acelera o projétil
+      // em +20% por nível (p.speed 0..3). Personagem atingido é neutralizado.
+      params: { cooldownMs: 9000, range: 5, speed: 0.25844 },
       env: {
         cooldownMs: { name: 'ARENA_REVENANTE_CD_MS', min: 0 },
       },

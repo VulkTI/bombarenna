@@ -2,7 +2,7 @@
    Edite docs/update-log-jogador.md e rode `npm run update-log` para regenerar. */
 window.BOMBARENA_UPDATE_LOG = {
   "source": "docs/update-log-jogador.md",
-  "title": "Update log do jogador — Bombarena (V1.1.0 → V2.1)",
+  "title": "Update log do jogador — Bombarena (V1.1.0 → V2.1.1)",
   "versions": [
     {
       "version": "V1.1.0",
@@ -891,6 +891,21 @@ window.BOMBARENA_UPDATE_LOG = {
         },
         {
           "text": "**• Painel de jogadores e placar:** quando nenhuma informação do painel lateral está visível (como com o resultado de fim de rodada ou de partida aberto), o card inteiro some; ele volta sozinho assim que alguma informação reaparece.",
+          "sub": []
+        }
+      ]
+    },
+    {
+      "version": "V2.1.1",
+      "date": "02/01/2027",
+      "note": "",
+      "items": [
+        {
+          "text": "**• Tiro Desintegrador ajustado:** o alcance padrão caiu de 9 para **5 casas**; cada carga de **+alcance** ativa soma **+1 casa** ao tiro (até 8 casas) e cada nível de **+velocidade** deixa o projétil **20% mais rápido** (até +60%).",
+          "sub": []
+        },
+        {
+          "text": "**• Personagem atingido é neutralizado:** além de ficar **atordoado por 1 s**, quem leva o tiro perde o **Supercharged** (o Robô vira Robô normal) e o **Campo de Força** ativo se desfaz; o **Toque Congelante** solta a bomba congelada; a **habilidade especial** entra em recarga cheia e a **bomba** entra em recarga (não dá para plantar bomba padrão, extra ou NUKE até recarregar). Quem estava mirando com o Lançador solta a bomba no chão.",
           "sub": []
         }
       ]

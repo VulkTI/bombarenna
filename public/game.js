@@ -195,9 +195,9 @@
     },
     revenante: {
       id: 'revenante', name: 'Revenante', icon: 'revenante', art: 'chars/revenante.svg', backgrounds: { selecao: 'chars/bg/revenante-selecao.svg', lobby: 'chars/bg/revenante-lobby.svg', jogador: 'chars/bg/revenante-jogador.svg' }, ability: 'railshot', abilityKind: 'railshot', abilityName: 'Tiro Desintegrador', abilityIcon: 'burst',
-      abilityShort: 'Dispara um projétil ciano que desintegra tijolos e bombas e atordoa personagens por 1 s.',
-      abilityDesc: 'Dispara um projétil de plasma ciano na direção apontada: desintegra o primeiro alvo que atingir (tijolo, bomba comum ou bomba congelada); personagem atingido fica atordoado por 1 s, com a animação de desintegração; a NUKE não tem caixa de colisão (personagens passam por cima e o projétil a atravessa sem impacto); bombas extras são imunes (só recebem impacto), assim como paredes e bordas. Alcance: 9 casas. Recarga: 9 s.',
-      cooldownMs: 9000, range: 9, speed: 0.25844,
+      abilityShort: 'Dispara um projétil ciano que desintegra tijolos e bombas, atordoa e neutraliza personagens por 1 s.',
+      abilityDesc: 'Dispara um projétil de plasma ciano na direção apontada: desintegra o primeiro alvo que atingir (tijolo, bomba comum ou bomba congelada); personagem atingido fica atordoado por 1 s, com a animação de desintegração, perde o Supercharged e o Campo de Força ativo, tem a habilidade especial e a bomba (em recarga) bloqueadas e solta a bomba se estiver mirando com o Lançador; a NUKE não tem caixa de colisão (personagens passam por cima e o projétil a atravessa sem impacto); bombas extras são imunes (só recebem impacto), assim como paredes e bordas. Alcance: 5 casas; cada +alcance soma +1 casa. Cada +velocidade deixa o projétil 20% mais rápido. Recarga: 9 s.',
+      cooldownMs: 9000, range: 5, speed: 0.25844,
     },
   };
   // Sprites direcionais próprios de TODOS os personagens (código do jogo:
@@ -7115,7 +7115,8 @@
     'V1.9.0': { slug: 'lancador', a: '#ffd257', a2: '#ff8a5c', bg1: '#141428', bg2: '#211b3f', ink: '#291a02', pattern: 'target' },
     'V1.9.1': { slug: 'precisao', a: '#7fe6ff', a2: '#ffd166', bg1: '#11122e', bg2: '#1a1c4a', ink: '#04202c', pattern: 'target' },
     'V2.0': { slug: 'revenante', a: '#7fe9ff', a2: '#ffb23e', bg1: '#081522', bg2: '#102c44', ink: '#04151f', pattern: 'stars' },
-    'V2.1': { slug: 'tiro-tatico', a: '#7fe6ff', a2: '#ffd166', bg1: '#071824', bg2: '#0f2b3a', ink: '#04151f', pattern: 'target' }
+    'V2.1': { slug: 'tiro-tatico', a: '#7fe6ff', a2: '#ffd166', bg1: '#071824', bg2: '#0f2b3a', ink: '#04151f', pattern: 'target' },
+    'V2.1.1': { slug: 'tiro-cinco', a: '#7fe6ff', a2: '#ffb454', bg1: '#071722', bg2: '#0e2a32', ink: '#04151f', pattern: 'target' }
   };
   const UPDATE_THEME_FALLBACK = { slug: 'generico', a: '#ffb02e', a2: '#a77bff', bg1: '#0f1026', bg2: '#1c1a44', ink: '#291a02', pattern: 'stars' };
   const UPDATE_BANNER_DIR = '/assets/updates/';
@@ -8720,6 +8721,10 @@
       title: 'Lançador em campo!',
       lead: 'Arremesse bombas em círculo de <b>3 casas</b>, veja o <b>Raio</b> cair só em áreas livres e jogue com <b>recargas mais leves</b>.',
     },
+    'V2.1.1': {
+      title: 'Tiro Desintegrador ajustado',
+      lead: 'O <b>Revenante</b> agora atira a <b>5 casas</b> (cada <b>+alcance</b> soma +1 e <b>+velocidade</b> acelera o projétil), e quem é atingido fica <b>neutralizado</b>: perde Supercharged, Campo de Força, habilidade e bomba.',
+    },
   };
 
   function fillMenuNews() {
@@ -9925,8 +9930,11 @@
     const list = Array.isArray(snap.projectiles) ? snap.projectiles : [];
     const prev = S.revProjs || [];
     const out = [];
-    const v = CHARS.revenante.speed;
-    const maxDist = CHARS.revenante.range * TILE;
+    // Fallback para snapshots antigos sem speed/maxDist: valores base do
+    // manifesto. O servidor manda os valores efetivos do disparo (o tiro
+    // escala com +velocidade e +alcance do Revenante no momento do tiro).
+    const baseV = CHARS.revenante.speed;
+    const baseMaxDist = CHARS.revenante.range * TILE;
     for (const pr of list) {
       if (!pr || !Number.isFinite(pr.x) || !Number.isFinite(pr.y)) continue;
       let e = null;
@@ -9934,6 +9942,8 @@
       if (!e) {
         const dv = DIR_VEC[pr.dir] || DIR_VEC[4];
         const age = Math.max(0, (Number(snap.now) || 0) - (Number(pr.at) || Number(snap.now) || 0));
+        const v = Number.isFinite(pr.speed) && pr.speed > 0 ? pr.speed : baseV;
+        const maxDist = Number.isFinite(pr.maxDist) && pr.maxDist > 0 ? pr.maxDist : baseMaxDist;
         e = {
           id: pr.id, dir: pr.dir, dx: dv[0], dy: dv[1],
           sx: pr.x - dv[0] * v * age, sy: pr.y - dv[1] * v * age,

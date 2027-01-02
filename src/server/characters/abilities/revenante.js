@@ -3,12 +3,14 @@
 // Revenante — Tiro Desintegrador: projétil ciano que viaja em linha reta até
 // atingir o primeiro alvo: tijolo, bomba comum ou congelada são desintegrados
 // (a NUKE é atravessada sem colisão; bombas extras são imunes e só recebem
-// impacto); personagem atingido
-// fica atordoado por 1 s (com a animação de desintegração no cliente, sem
-// fade-out); paredes, bordas e o limite de alcance só geram impacto.
-const { COLS, HALF, ROWS, TILE, T_WALL, T_BRICK } = require('../../config.js');
+// impacto); personagem atingido fica atordoado por 1 s, perde buffs/efeitos
+// ativos (Supercharged/Campo de Força, Toque Congelante, mira do Lançador) e
+// tem a habilidade especial e a bomba (recarga) bloqueadas, com a animação
+// de desintegração no cliente, sem fade-out; paredes, bordas e o limite de
+// alcance só geram impacto.
+const { COLS, HALF, ROWS, TILE, T_WALL, T_BRICK, getFuseMs } = require('../../config.js');
 const { CHARS, cleanChar } = require('../../characters.js');
-const { dirDelta, isDefaultSlot } = require('../../util.js');
+const { dirDelta, isDefaultSlot, stepMsForPlayer } = require('../../util.js');
 const { bombAt, destroyBrick } = require('../../bombs.js');
 const { bombCenter } = require('../../nuke.js');
 const { seq } = require('../../state.js');
@@ -19,8 +21,27 @@ const REV_SUBSTEP = 4;      // px por sub-amostra de colisão
 const CHAR_HIT_PAD = 5;     // folga da caixa do personagem (HALF + 5)
 const REV_STUN_MS = 1000;   // personagem atingido fica atordoado por 1 s
 const REV_SPEED_DEFAULT = 0.25844; // px/ms (30% mais lento que 0,3692)
+const REV_RANGE_DEFAULT = 5;       // casas (padrão do manifesto)
+const REV_RANGE_PER_STACK = 1;     // +1 casa por carga de +alcance (p.range 1..4)
+const REV_SPEED_PER_STACK = 0.2;   // +20% de velocidade por nível de +velocidade (p.speed 0..3)
 
 function r2(v) { return Math.round(v * 100) / 100; }
+
+// Alcance efetivo do tiro em casas: base do personagem + 1 casa por carga de
+// +alcance ativa (p.range = 1 sem buff, até 4 com 3 acúmulos).
+function shotRangeFor(p, cfg) {
+  const base = cfg && cfg.range > 0 ? cfg.range : REV_RANGE_DEFAULT;
+  const stacks = Math.max(0, (p && Number.isFinite(p.range) ? p.range : 1) - 1);
+  return base + stacks * REV_RANGE_PER_STACK;
+}
+
+// Velocidade efetiva do projétil em px/ms: base do personagem × (1 + 0,2 por
+// nível de +velocidade ativo).
+function shotSpeedFor(p, cfg) {
+  const base = cfg && cfg.speed > 0 ? cfg.speed : REV_SPEED_DEFAULT;
+  const stacks = Math.max(0, p && Number.isFinite(p.speed) ? p.speed : 0);
+  return base * (1 + REV_SPEED_PER_STACK * stacks);
+}
 
 // Libera a recarga do Toque Congelante quando uma bomba congelada some sem
 // explodir (desintegrada pelo Tiro Desintegrador).
@@ -53,9 +74,41 @@ function destroyBombByShot(room, bomb, now) {
   return true;
 }
 
+// Neutraliza o personagem atingido (v2.1.1): perde buffs e efeitos ativos
+// (hook `onDisrupt` de cada personagem — Robô volta ao normal sem
+// Supercharged/Campo de Força; Neve solta a bomba congelada), a habilidade
+// especial entra em recarga cheia (cooldownMs do personagem) e a bomba
+// padrão entra em recarga: o CD de plantar fica travado pelo tempo do pavio
+// (mesmo bloqueio usado pelo Lançador), impedindo plantar padrão, extra ou
+// NUKE até recarregar.
+function disruptCharacter(room, q, now) {
+  const cid = cleanChar(q.char);
+  const cdef = registry.getCharacter(cid);
+  if (cdef && typeof cdef.onDisrupt === 'function') {
+    cdef.onDisrupt(room, q, now);
+  } else if (cid === 'robo') {
+    // Fallback sem registro (ex.: teste unitário direto da habilidade).
+    q.superchargedUntil = 0;
+    q.superchargedTotal = 0;
+    q.superchargedAt = 0;
+    q.superchargedPotency = 0;
+    q.shieldUntil = 0;
+    q.shieldUsed = false;
+  } else if (cid === 'neve') {
+    q.frozenBombId = 0;
+  }
+  const ccfg = CHARS[cid] || {};
+  const cdMs = Number.isFinite(ccfg.cooldownMs) && ccfg.cooldownMs > 0 ? ccfg.cooldownMs : 5000;
+  q.abilityReadyAt = Math.max(q.abilityReadyAt || 0, now + cdMs);
+  const reloadMs = Math.max(0, getFuseMs());
+  q.plantLockUntil = Math.max(q.plantLockUntil || 0, now + reloadMs);
+  q.stepMs = stepMsForPlayer(q, now);
+}
+
 // Personagem atingido: não morre — fica atordoado por 1 s (mesmo efeito de
-// parada do stun do Shock, sem a lentidão) e recebe a animação de
-// desintegração no cliente (sem fade-out: o personagem continua desenhado).
+// parada do stun do Shock, sem a lentidão), é neutralizado (buffs/habilidade/
+// bomba em recarga) e recebe a animação de desintegração no cliente (sem
+// fade-out: o personagem continua desenhado).
 function stunCharacter(room, q, proj, now) {
   if (!q || !q.alive) return;
   const until = now + REV_STUN_MS;
@@ -68,6 +121,7 @@ function stunCharacter(room, q, proj, now) {
     // require tardio evita ciclo movement.js -> abilities/index.js -> revenante.js
     require('../../abilities/throw.js').dropHeldBomb(room, q, now);
   }
+  disruptCharacter(room, q, now);
   // stopPlayer(q)
   q.nx = q.cx;
   q.ny = q.cy;
@@ -215,8 +269,8 @@ module.exports = {
     const sx = (cx + 0.5) * TILE + dx * REV_SPAWN_AHEAD;
     const sy = (cy + 0.5) * TILE + dy * REV_SPAWN_AHEAD;
     const id = ++seq.proj;
-    const speed = cfg.speed > 0 ? cfg.speed : REV_SPEED_DEFAULT;
-    const maxDist = Math.max(1, cfg.range) * TILE;
+    const speed = shotSpeedFor(p, cfg);
+    const maxDist = Math.max(1, shotRangeFor(p, cfg)) * TILE;
     p.dir = dir;
     p.abilityReadyAt = now + cfg.cooldownMs;
     room.projectiles.push({
@@ -229,4 +283,6 @@ module.exports = {
     return { ok: true, changed: true };
   },
   updateRevProjectiles,
+  shotRangeFor,
+  shotSpeedFor,
 };

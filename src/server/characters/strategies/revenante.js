@@ -1,8 +1,10 @@
 'use strict';
 
 // Estratégia de bot do Revenante (v2.1 — tiro tático):
-//  - o Tiro Desintegrador desintegra tijolos/bombas comuns e congela em 1 s o
-//    primeiro personagem atingido;
+//  - o Tiro Desintegrador desintegra tijolos/bombas comuns e atordoa/neutraliza
+//    por 1 s o primeiro personagem atingido (remove Supercharged/Campo de Força,
+//    põe habilidade e bomba em recarga); alcance/velocidade escalam com os
+//    buffs +alcance/+velocidade do bot;
 //  - prioridade de alvo: personagem que não consegue escapar da explosão
 //    (abate com o stun) > personagem mirando bomba ou segurando NUKE (o stun
 //    cancela a mira/carga) > tijolo (válido no início da rodada, para abrir
@@ -20,6 +22,7 @@ const { COLS, ROWS, TILE, T_EMPTY, T_WALL, T_BRICK } = require('../../config.js'
 const { CHARS } = require('../../characters.js');
 const { dirDelta, isSupercharged, stepMsForPlayer } = require('../../util.js');
 const { bombAt } = require('../../bombs.js');
+const { shotRangeFor, shotSpeedFor } = require('../abilities/revenante.js');
 const { BOT_PREDICT_MS, botPerfect, botPrecisionOf } = require('../../bots/traits.js');
 const { botFleeReplanMs } = require('../../bots/ai.js');
 const {
@@ -32,7 +35,7 @@ const REV_SEEK_TTL_MS = 2600;       // tempo máximo se deslocando para abrir li
 const REV_SEEK_PATH_MAX = 3;        // no máximo 3 casas de deslocamento tático
 const REV_SEEK_ENEMY_MAX = 7;       // só persegue alvo a até 7 casas (Manhattan)
 const REV_DEFEND_RANGE = 5;         // em perigo, atordoa alvo alinhado a até 5 casas
-const REV_PREFERRED_RANGE = 6;      // tiros normais só até 6 casas (menos tempo de voo)
+const REV_PREFERRED_RANGE = 5;      // tiros normais só até 5 casas (menos tempo de voo)
 const REV_OPENING_MS = 8000;        // início da rodada: tijolo vale como alvo
 const REV_BRICK_SAFE_DIST = 4;      // sem inimigo a até 4 casas, quebrar tijolo é seguro
 const REV_SEEK_LOOKAHEAD_MS = 3000; // procura linha só para alvo que vai explodir em breve
@@ -42,6 +45,8 @@ const REV_SPAWN_AHEAD = 30;         // espelha REV_SPAWN_AHEAD da habilidade (px
 const REV_TRAVEL_MARGIN_MS = 140;   // latência/tick na conta de chegada do projétil
 
 // Tempo aproximado do projétil até entrar na casa do alvo a `dist` casas.
+// `speed` deve ser a velocidade efetiva do tiro (shotSpeedFor com o +velocidade
+// ativo do bot); sem ela, usa a velocidade base do manifesto.
 function revTravelMs(dist, speed) {
   const s = speed > 0 ? speed : CHARS.revenante.speed;
   const px = Math.max(0, dist * TILE - REV_SPAWN_AHEAD);
@@ -154,7 +159,7 @@ function revLaneClear(room, p, tx, ty, ex, ey, range, blind) {
 // anda para longe da explosão a tempo deixa de ser abate garantido; quem anda
 // para dentro dela passa a ser).
 function revTargetDoomed(room, q, now, travelMs, dangerAll) {
-  if (isSupercharged(q, now)) return false; // Robô Supercharged é imune a bombas comuns
+  const supercharged = isSupercharged(q, now);
   const hitAt = now + travelMs;
   let x = q.x, y = q.y;
   if (BOT_PREDICT_MS) {
@@ -163,7 +168,12 @@ function revTargetDoomed(room, q, now, travelMs, dangerAll) {
   }
   const lethalAt = dangerAtBox(dangerAll, x, y);
   if (!Number.isFinite(lethalAt)) return false;
-  return lethalAt > now && lethalAt <= hitAt + REV_STUN_MS + REV_STUN_MARGIN_MS;
+  if (!(lethalAt > now && lethalAt <= hitAt + REV_STUN_MS + REV_STUN_MARGIN_MS)) return false;
+  // v2.1.1: o tiro neutraliza o Supercharged/Campo de Força ao acertar — se a
+  // explosão vier DEPOIS do impacto, o Robô deixa de ser imune e morre; se a
+  // explosão explode antes de o projétil chegar, o Supercharged ainda absorve.
+  if (supercharged && lethalAt <= hitAt) return false;
+  return true;
 }
 
 // Melhor personagem na linha de tiro (um por direção, o primeiro alvo de cada).
@@ -171,13 +181,14 @@ function revTargetDoomed(room, q, now, travelMs, dangerAll) {
 // além de REV_PREFERRED_RANGE só valem se houver abate/interrupção.
 function revPickChar(room, p, now, range, blind, dangerAll, allowFar, requireValue) {
   const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
+  const shotSpeed = shotSpeedFor(p, CHARS.revenante);
   let best = null;
   for (let dir = 1; dir <= 4; dir++) {
     const c = revScanFromCell(room, p, px, py, dir, range, blind);
     if (!c || c.kind !== 'char' || c.target == null) continue;
     const q = room.players.get(c.target);
     if (!q) continue;
-    const travel = revTravelMs(c.dist);
+    const travel = revTravelMs(c.dist, shotSpeed);
     const doomed = revTargetDoomed(room, q, now, travel, dangerAll);
     const busy = !!(q.aimBombId || (q.ai && q.ai.nukeHold));
     if (requireValue && !doomed && !busy) continue; // calmo: não gasta o tiro em quem não vai morrer/atrapalhar
@@ -215,14 +226,15 @@ function revPickBrick(room, p, now, range, blind) {
 function revPickEmergencyBomb(room, p, now, trapped) {
   if (!trapped) return null;
   const blind = botBlindRadius(room, p, now);
-  const range = CHARS.revenante.range;
+  const range = shotRangeFor(p, CHARS.revenante);
+  const shotSpeed = shotSpeedFor(p, CHARS.revenante);
   const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
   let best = null;
   for (let dir = 1; dir <= 4; dir++) {
     const c = revScanFromCell(room, p, px, py, dir, range, blind);
     if (!c || c.kind !== 'bomb' || !c.bomb) continue;
     const bomb = c.bomb;
-    const travel = revTravelMs(c.dist) + REV_TRAVEL_MARGIN_MS;
+    const travel = revTravelMs(c.dist, shotSpeed) + REV_TRAVEL_MARGIN_MS;
     if (bomb.explodeAt - now <= travel) continue;
     const covers = revBombCoversBox(room, bomb, p.x, p.y);
     const urgency = Math.max(0, 2600 - Math.max(0, bomb.explodeAt - now));
@@ -329,7 +341,7 @@ function revReactive(room, p, now, lv, trapped) {
   }
 
   const blind = botBlindRadius(room, p, now);
-  const range = Math.min(CHARS.revenante.range, REV_DEFEND_RANGE);
+  const range = Math.min(shotRangeFor(p, CHARS.revenante), REV_DEFEND_RANGE);
   const dangerAll = dangerMap(room, null, now, p);
   const cand = revPickChar(room, p, now, range, blind, dangerAll, true, false);
   if (!cand) return false;
@@ -350,7 +362,8 @@ function onCalm(room, p, now, danger, lv) {
     return false;
   }
 
-  const range = CHARS.revenante.range;
+  const range = shotRangeFor(p, CHARS.revenante);
+  const shotSpeed = shotSpeedFor(p, CHARS.revenante);
   const blind = botBlindRadius(room, p, now);
 
   // 1) Personagem na linha: só gasta o tiro se for abate garantido (o alvo
@@ -392,7 +405,7 @@ function onCalm(room, p, now, danger, lv) {
     const lane = revFindLane(room, p, now, danger, q, range, blind);
     if (lane) {
       const walk = lane.path.length * stepMsForPlayer(p, now);
-      const travel = revTravelMs(lane.dist);
+      const travel = revTravelMs(lane.dist, shotSpeed);
       const inTime = enemy.busy || enemy.lethalAt - now >= walk + travel + 120;
       if (inTime) {
         ai.path = lane.path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));

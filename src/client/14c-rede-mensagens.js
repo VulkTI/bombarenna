@@ -151,8 +151,11 @@
     const list = Array.isArray(snap.projectiles) ? snap.projectiles : [];
     const prev = S.revProjs || [];
     const out = [];
-    const v = CHARS.revenante.speed;
-    const maxDist = CHARS.revenante.range * TILE;
+    // Fallback para snapshots antigos sem speed/maxDist: valores base do
+    // manifesto. O servidor manda os valores efetivos do disparo (o tiro
+    // escala com +velocidade e +alcance do Revenante no momento do tiro).
+    const baseV = CHARS.revenante.speed;
+    const baseMaxDist = CHARS.revenante.range * TILE;
     for (const pr of list) {
       if (!pr || !Number.isFinite(pr.x) || !Number.isFinite(pr.y)) continue;
       let e = null;
@@ -160,6 +163,8 @@
       if (!e) {
         const dv = DIR_VEC[pr.dir] || DIR_VEC[4];
         const age = Math.max(0, (Number(snap.now) || 0) - (Number(pr.at) || Number(snap.now) || 0));
+        const v = Number.isFinite(pr.speed) && pr.speed > 0 ? pr.speed : baseV;
+        const maxDist = Number.isFinite(pr.maxDist) && pr.maxDist > 0 ? pr.maxDist : baseMaxDist;
         e = {
           id: pr.id, dir: pr.dir, dx: dv[0], dy: dv[1],
           sx: pr.x - dv[0] * v * age, sy: pr.y - dv[1] * v * age,

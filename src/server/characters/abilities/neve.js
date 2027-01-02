@@ -106,4 +106,11 @@ module.exports = {
     p.frozenBombId = 0;
     p.abilityReadyAt = now + cfg.cooldownMs;
   },
+
+  // v2.1.1: atingido pelo Tiro Desintegrador do Revenante — solta o vínculo
+  // com a bomba congelada (o Toque Congelante entra em recarga cheia pelo
+  // próprio tiro; a explosão posterior não reinicia a recarga).
+  onDisrupt(room, p) {
+    p.frozenBombId = 0;
+  },
 };

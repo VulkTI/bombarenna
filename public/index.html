@@ -60,7 +60,7 @@
         </svg>
         <div class="brand-stack">
           <span class="brand-text">BOMB<em>ARENA</em></span>
-          <span class="version-tag" id="versionTag" title="Versão do jogo">v2.1.0</span>
+          <span class="version-tag" id="versionTag" title="Versão do jogo">v2.1.1</span>
         </div>
       </div>
       <div class="top-actions">
@@ -148,12 +148,12 @@
             <span class="news-body">
               <span class="news-eyebrow">
                 <b>Nova atualização</b>
-                <span class="news-ver" id="menuNewsVer">V2.1</span>
+                <span class="news-ver" id="menuNewsVer">V2.1.1</span>
                 <span class="news-date" id="menuNewsDate">02/01/2027</span>
               </span>
-              <span class="news-title" id="menuNewsTitle">Bots do Revenante mais táticos</span>
-              <span class="news-lead" id="menuNewsLead">O <b>Revenante</b> controlado pelo computador agora guarda o <b>Tiro Desintegrador</b> para quando vale a pena: abate garantido, alvo mirando uma bomba ou com o NUKE.</span>
-              <span class="news-chips" id="menuNewsList"><span class="news-chip">Bots do Revenante mais táticos</span><span class="news-chip">Tiro do bot em tijolos, bombas e deslocamento</span><span class="news-chip">Bots mais espertos no geral</span></span>
+              <span class="news-title" id="menuNewsTitle">Tiro Desintegrador ajustado</span>
+              <span class="news-lead" id="menuNewsLead">O <b>Revenante</b> agora atira a <b>5 casas</b> (cada <b>+alcance</b> soma +1 e <b>+velocidade</b> acelera o projétil), e quem é atingido fica <b>neutralizado</b>: perde Supercharged, Campo de Força, habilidade e bomba.</span>
+              <span class="news-chips" id="menuNewsList"><span class="news-chip">Tiro Desintegrador ajustado</span><span class="news-chip">Personagem atingido é neutralizado</span></span>
             </span>
             <span class="news-more">Ver novidades<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg?v=2#i-chevron"></use></svg></span>
             <span class="news-art" aria-hidden="true"><img src="/assets/menu/band-revenante.svg" alt="" width="220" height="260" loading="lazy" decoding="async"></span>
@@ -707,7 +707,7 @@
           <input class="wiki-search-input" id="helpSearch" type="search" placeholder="Pesquisar na wiki" aria-label="Pesquisar na wiki" autocomplete="off" spellcheck="false">
           <div class="wiki-search-results hidden" id="helpSearchResults" role="listbox" aria-label="Resultados da pesquisa"></div>
         </div>
-        <span class="wiki-ver" title="Versão do jogo">v2.1.0</span>
+        <span class="wiki-ver" title="Versão do jogo">v2.1.1</span>
         <button class="wiki-close" id="btnHelpClose" type="button" aria-label="Fechar ajuda"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg?v=2#i-close"></use></svg><span>Fechar</span></button>
       </header>
       <div class="wiki-main">
@@ -932,9 +932,9 @@
                   <h2 class="wiki-h2">Revenante <span class="wiki-h2-sub">· Tiro Desintegrador</span></h2>
                   <p class="wiki-lead">Dispara um <b>projétil de plasma ciano</b> na direção apontada que <b>desintegra o primeiro alvo</b> que atingir: tijolo, bomba comum, bomba congelada — e <b>atordoa personagens por 1 s</b>.</p>
                   <ul class="wiki-list">
-                    <li><b>Alcance:</b> até <b>9 casas</b> em linha reta. O projétil para no primeiro obstáculo; paredes, bordas do mapa e o fim do alcance só geram impacto. O projétil é 30% mais lento que antes.</li>
+                    <li><b>Alcance:</b> até <b>5 casas</b> em linha reta. Cada carga de <b>+alcance</b> ativa soma <b>+1 casa</b> (até 8 casas) e cada nível de <b>+velocidade</b> deixa o projétil <b>20% mais rápido</b> (até +60%). O projétil para no primeiro obstáculo; paredes, bordas do mapa e o fim do alcance só geram impacto. O projétil é 30% mais lento que o disparo original.</li>
                     <li><b>Bombas e tijolos:</b> a <b>bomba comum ou congelada</b> atingida some sem explodir e o tijolo é destruído na hora, com chance normal de soltar power-up. A <b>NUKE</b> é imune e <b>não tem caixa de colisão</b> — personagens podem passar por cima dela e o projétil a atravessa sem impacto, seguindo para o que estiver atrás; <b>bombas extras (+bomba)</b> são imunes e o projétil só gera impacto e para nelas, sem destruir. Se a bomba congelada pelo Boneco de Neve for desintegrada, a recarga do Toque Congelante é liberada.</li>
-                    <li><b>Personagens:</b> quem for atingido <b>não é eliminado</b>: fica <b>atordoado por 1 s</b> (sem andar, plantar bomba ou usar habilidade) com a animação de desintegração sobre o personagem — sem fade-out, ele continua visível. Quem estava mirando com o Lançador solta a bomba no chão.</li>
+                    <li><b>Personagens:</b> quem for atingido <b>não é eliminado</b>: fica <b>atordoado por 1 s</b> (sem andar, plantar bomba ou usar habilidade) com a animação de desintegração sobre o personagem — sem fade-out, ele continua visível. O tiro também <b>neutraliza</b> o alvo: o Robô perde o <b>Supercharged</b> (vira Robô normal) e o <b>Campo de Força</b> ativo se desfaz; o Boneco de Neve solta a bomba congelada; a <b>habilidade especial</b> entra em recarga cheia e a <b>bomba</b> entra em recarga (não dá para plantar padrão, extra ou NUKE até recarregar). Quem estava mirando com o Lançador solta a bomba no chão.</li>
                     <li><b>Luz e brilho:</b> o projétil ilumina um raio de <b>1 bloco</b> e a arma do Revenante brilha mesmo parada. No apagão do Laboratório Abandonado, a luz do projétil continua visível para todos, mas o <b>brilho da arma</b> só aparece para o próprio Revenante — não denuncia os outros no escuro.</li>
                     <li><b>Recarga:</b> <b>9 s</b>, iniciados no disparo (som e luz de carregamento visíveis para todos).</li>
                   </ul>
@@ -956,7 +956,7 @@
                 <tr><th>Boneco de Neve</th><td>Toque Congelante</td><td><kbd>E</kbd></td><td>5 s, contados quando a bomba explode</td><td>Congela e empurra bombas comuns.</td></tr>
                 <tr><th>Maga</th><td>Salto Arcano</td><td><kbd>E</kbd></td><td>8 s</td><td>Atravessa obstáculos na direção do olhar.</td></tr>
                 <tr><th>Lançador</th><td>Arremesso</td><td><kbd>E</kbd></td><td>7 s, contados a partir do arremesso</td><td>Arremessa bombas comuns em arco; <kbd>E</kbd> cancela.</td></tr>
-                <tr><th>Revenante</th><td>Tiro Desintegrador</td><td><kbd>E</kbd></td><td>9 s</td><td>Projétil ciano em linha reta (9 casas) desintegra tijolos e bombas comuns/congeladas e atordoa personagens por 1 s; NUKE é atravessada sem colisão e extras são imunes.</td></tr>
+                <tr><th>Revenante</th><td>Tiro Desintegrador</td><td><kbd>E</kbd></td><td>9 s</td><td>Projétil ciano em linha reta (5 casas; +alcance soma +1 casa e +velocidade acelera o tiro) desintegra tijolos e bombas comuns/congeladas, atordoa personagens por 1 s e os neutraliza (remove Supercharged/Campo de Força, habilidade e bomba em recarga); NUKE é atravessada sem colisão e extras são imunes.</td></tr>
               </tbody>
             </table>
           </section>
@@ -1187,7 +1187,7 @@
         </div>
         <div class="upd-top-meta">
           <span class="upd-pill upd-pill-count" id="updCountPill">Atualizações</span>
-          <span class="upd-pill upd-pill-ver" id="updVerPill">v2.1.0</span>
+          <span class="upd-pill upd-pill-ver" id="updVerPill">v2.1.1</span>
           <button class="upd-close" id="btnUpdatesClose" type="button" aria-label="Fechar novidades" title="Fechar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/ui/icons.svg?v=2#i-close"></use></svg></button>
         </div>
       </header>
@@ -1215,7 +1215,7 @@
 
   <script src="/shared/rules.js?v=67"></script>
   <script src="/shared/maps.js?v=67"></script>
-  <script src="update-log.js?v=68"></script>
-  <script src="game.js?v=119"></script>
+  <script src="update-log.js?v=69"></script>
+  <script src="game.js?v=123"></script>
 </body>
 </html>

@@ -198,6 +198,24 @@ function clearTransient(p) {
   p.shieldGraceUntil = 0;
 }
 
+// v2.1.1: atingido pelo Tiro Desintegrador do Revenante — o Robô vira Robô
+// normal: perde o Supercharged e o Campo de Força ativo (se houver) se
+// desfaz. A graça das chamas já absorvidas (superCutBooms) é preservada para
+// não ferir de novo uma explosão que já tinha sido negada.
+function onDisrupt(room, p, now) {
+  endSupercharged(p);
+  if (p.shieldUntil && now < p.shieldUntil) {
+    p.shieldUntil = 0;
+    p.shieldUsed = true;
+    p.shieldGraceBoom = 0;
+    p.shieldGraceUntil = 0;
+    if (room && Array.isArray(room.fx) && p.inRound && p.alive) {
+      room.fx.push({ k: 'shieldEnd', x: p.cx, y: p.cy, px: p.x, py: p.y, id: p.id, char: 'robo' });
+    }
+  }
+  updateTemporaryBuffs(room, p, now);
+}
+
 module.exports = {
   id: 'shield',
   use(api, { room, p, now, dir, cfg }) {
@@ -233,4 +251,5 @@ module.exports = {
   ignoresTrapExplosion,
   expireTimed,
   clearTransient,
+  onDisrupt,
 };

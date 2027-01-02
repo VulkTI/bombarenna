@@ -1,4 +1,4 @@
-# Update log do jogador — Bombarena (V1.1.0 → V2.1)
+# Update log do jogador — Bombarena (V1.1.0 → V2.1.1)
 
 Versão para os jogadores do histórico de atualizações. Só entram recursos que dá para usar no jogo, com linguagem simples e sem detalhes internos. O registro técnico para desenvolvedores continua em `docs/update-log.md`.
 
@@ -271,3 +271,8 @@ Versão para os jogadores do histórico de atualizações. Só entram recursos q
 - **• Bots mais espertos no geral:** não correm atrás de um power-up que outro jogador está mais perto de pegar, conseguem atravessar casas cobertas pela NUKE com menos folga de fuga (escapando de cantos que antes ficavam presos) e ficam mais agressivos quando o anel da arena está perto de fechar.
 - **• Brilho da arma do Revenante bot:** ficou fixo no bocal do canhão da arte do bot, na posição certa de cada dificuldade (Fácil, Médio e Difícil), sem trocar de lugar conforme a direção em que ele anda.
 - **• Painel de jogadores e placar:** quando nenhuma informação do painel lateral está visível (como com o resultado de fim de rodada ou de partida aberto), o card inteiro some; ele volta sozinho assim que alguma informação reaparece.
+
+## V2.1.1 — 02/01/2027
+
+- **• Tiro Desintegrador ajustado:** o alcance padrão caiu de 9 para **5 casas**; cada carga de **+alcance** ativa soma **+1 casa** ao tiro (até 8 casas) e cada nível de **+velocidade** deixa o projétil **20% mais rápido** (até +60%).
+- **• Personagem atingido é neutralizado:** além de ficar **atordoado por 1 s**, quem leva o tiro perde o **Supercharged** (o Robô vira Robô normal) e o **Campo de Força** ativo se desfaz; o **Toque Congelante** solta a bomba congelada; a **habilidade especial** entra em recarga cheia e a **bomba** entra em recarga (não dá para plantar bomba padrão, extra ou NUKE até recarregar). Quem estava mirando com o Lançador solta a bomba no chão.

@@ -28,6 +28,7 @@ const ABILITY_HOOKS = Object.freeze([
   'expireTimed',          // expiração de efeitos temporários no tick
   'clearTransient',       // limpa efeitos transitórios ao trocar de personagem
   'ignoresTrapExplosion', // não conta como armadilha letal da Borboleta
+  'onDisrupt',            // neutraliza efeitos ativos ao ser atingido pelo Tiro Desintegrador
 ]);
 
 const characters = new Map();

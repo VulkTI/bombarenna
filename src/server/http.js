@@ -99,6 +99,10 @@ const server = http.createServer((req, res) => {
       lancadorCooldownMs: CHARS.lancador.cooldownMs,
       lancadorMinFuseMs: CHARS.lancador.minFuseMs,
       lancadorFlightSpeed: CHARS.lancador.flightSpeed,
+      // v2.1.1: Revenante (alcance padrão em casas, CD e velocidade base do tiro)
+      revenanteRange: CHARS.revenante.range,
+      revenanteCooldownMs: CHARS.revenante.cooldownMs,
+      revenanteSpeed: CHARS.revenante.speed,
       shieldExplosions: 1,
       botSwapChance: BOT_CHAR_SWAP_CHANCE,
       // Precisão efetiva de cada nível (0..1): fonte única da dificuldade dos

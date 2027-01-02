@@ -58,6 +58,7 @@ const THEMES = [
   { ver: 'V1.9.1', slug: 'precisao', a: '#7fe6ff', a2: '#ffd166', bg1: '#11122e', bg2: '#1a1c4a', pattern: 'target' },
   { ver: 'V2.0', slug: 'revenante', a: '#7fe9ff', a2: '#ffb23e', bg1: '#081522', bg2: '#102c44', pattern: 'stars' },
   { ver: 'V2.1', slug: 'tiro-tatico', a: '#7fe6ff', a2: '#ffd166', bg1: '#071824', bg2: '#0f2b3a', pattern: 'target' },
+  { ver: 'V2.1.1', slug: 'tiro-cinco', a: '#7fe6ff', a2: '#ffb454', bg1: '#071722', bg2: '#0e2a32', pattern: 'target' },
 ];
 const FALLBACK = { ver: 'genérico', slug: 'generico', a: '#ffb02e', a2: '#a77bff', bg1: '#0f1026', bg2: '#1c1a44', pattern: 'stars' };
 
