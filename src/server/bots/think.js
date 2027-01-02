@@ -4,11 +4,11 @@ const { MAX_BOMBS, TILE } = require('../config.js');
 const { NUKE_HOLD_MS } = require('../nuke.js');
 const { cleanChar } = require('../characters.js');
 const { traceBot } = require('../util.js');
-const { BOT_ARENA_AVOID_MS, botPrecisionOf } = require('./traits.js');
+const { BOT_ARENA_AVOID_MS, BOT_PLANT_ROUTES, BOT_TRADE_MARGIN_MS, botPerfect, botPrecisionOf } = require('./traits.js');
 const { canPlantBomb, commitContinuous, dirFromVec, sweepContinuous } = require('../movement.js');
 const { placeBomb } = require('../bombs.js');
-const { botDeadline, botLv, botReactionMs, botSpeedPxPerMs, refillBotTokens } = require('./ai.js');
-const { arenaDangerMap, botArenaBreakout, botArenaQuiet, botEscapeInfo, botFleePath, botHuntPath, botNavigatePath, botNearestEnemy, botPlanFlee, botReachPath, botWanderPath, botWantsBomb, dangerAtBox, dangerMap } = require('./danger.js');
+const { botBombCooldownMs, botDeadline, botFleeReplanMs, botLv, botReactionMs, botSpeedPxPerMs, refillBotTokens } = require('./ai.js');
+const { arenaDangerMap, botArenaBreakout, botArenaQuiet, botEscapeInfo, botFleePath, botHuntPath, botNavigatePath, botNearestEnemy, botPlanFlee, botPlantEval, botReachPath, botWanderPath, dangerAtBox, dangerMap } = require('./danger.js');
 const { botChooseNuke, botStartNukeHold, botUpdateNukeHold, botUseAbility } = require('./nuke.js');
 // Comportamentos específicos de cada personagem ficam nas estratégias
 // registradas em src/server/characters/strategies/ (ver shared/characters.js).
@@ -18,12 +18,13 @@ const strategies = require('../characters/strategies/index.js');
 function botThink(room, p, now) {
   const ai = p.ai;
   const lv = botLv(p);
+  const perfect = botPerfect(lv);
   if (p.stunUntil && now < p.stunUntil) { p.inputDir = 0; return; }
   if (p.aimBombId) { p.inputDir = 0; return; }
   if (ai.nukeHold) return;
   // já está indo para um ponto de lançamento: mantém o trajeto até a avaliação
   if (ai.mode === 'nukeGo' && ai.path.length && now < ai.nukeEvalAt) {
-    ai.thinkAt = Math.min(ai.nukeEvalAt, now + 100);
+    ai.thinkAt = perfect ? now : Math.min(ai.nukeEvalAt, now + 100);
     return;
   }
   const danger = dangerMap(room, null, now, p);
@@ -74,7 +75,7 @@ function botThink(room, p, now) {
       if (broke) {
         // 1 = só andando até o ponto de plantio (mantém ai.path); 2 = plantou.
         if (broke === 2) botPlanFlee(room, p, now, dangerMap(room, null, now, p), true);
-        ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+        ai.thinkAt = now + botFleeReplanMs(lv);
         return;
       }
     }
@@ -82,7 +83,7 @@ function botThink(room, p, now) {
     if (inDanger && strategy.onTrapped && strategy.onTrapped(room, p, now, danger, lv, flee)) return;
     if (strategy.considerReactive) strategy.considerReactive(room, p, now, lv, inDanger && (!flee.safe || !flee.cells.length));
     botPlanFlee(room, p, now, danger, false);
-    ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+    ai.thinkAt = now + botFleeReplanMs(lv);
     return;
   }
 
@@ -108,24 +109,24 @@ function botThink(room, p, now) {
   if (!botArenaQuiet(room, p, now) && (p.nuke || 0) > 0 && (p.activeDefault || 0) < 1 && p.activeBombs < MAX_BOMBS &&
       (now >= ai.nukeEvalAt || ai.mode === 'nukeGo')) {
     const pick = botChooseNuke(room, p, now, danger, lv);
-    ai.nukeEvalAt = now + 140 + (1 - botPrecisionOf(lv)) * 160;
+    ai.nukeEvalAt = perfect ? now : now + 140 + (1 - botPrecisionOf(lv)) * 160;
     if (pick) {
       if (pick.here) {
         // local apertado demais? o Robô pode erguer o escudo antes de começar
         const riskyInfo = botEscapeInfo(room, p, now, true);
         if (strategy.riskyPlant) strategy.riskyPlant(room, p, now, lv, riskyInfo);
         botStartNukeHold(room, p, now, p.x, p.y);
-        ai.thinkAt = now + NUKE_HOLD_MS + 120;
+        ai.thinkAt = now + NUKE_HOLD_MS + (perfect ? 0 : 120);
         return;
       }
-      if (Math.random() < 0.82 + 0.18 * botPrecisionOf(lv)) {
+      if (perfect || Math.random() < 0.82 + 0.18 * botPrecisionOf(lv)) {
         const toCell = botReachPath(room, p, danger, now, pick.cx, pick.cy);
         if (toCell) {
           ai.path = toCell.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
           ai.path.push({ x: pick.ex, y: pick.ey });
           ai.mode = 'nukeGo';
           ai.nukeGo = { ex: pick.ex, ey: pick.ey, cx: pick.cx, cy: pick.cy, at: now };
-          ai.thinkAt = now + 170;
+          ai.thinkAt = perfect ? now : now + 170;
           traceBot(room, {
             t: 'nukeMove', id: p.id, ex: pick.ex, ey: pick.ey, cx: pick.cx, cy: pick.cy, cells: pick.cells,
             enemies: pick.enemies, bricks: pick.bricks, score: Math.round(pick.score * 10) / 10, at: now,
@@ -145,26 +146,31 @@ function botThink(room, p, now) {
   // adversário a até 5 casas + alcance da bomba).
   const lancadorThrowPlant = !!(strategy.throwWorthPlanting && canPlantBomb(p, now) &&
     strategy.throwWorthPlanting(room, p, now, lv));
+  const plantEval = botPlantEval(room, p, now);
   if (
     !botArenaQuiet(room, p, now) &&
     now >= ai.bombCooldown &&
     canPlantBomb(p, now) && p.activeBombs < MAX_BOMBS &&
-    (botWantsBomb(room, p, now) || lancadorThrowPlant) &&
-    (superRobo || lancadorThrowPlant || Math.random() < lv.bombChance)
+    (plantEval.want || lancadorThrowPlant) &&
+    (superRobo || lancadorThrowPlant || perfect || Math.random() < lv.bombChance)
   ) {
-    const info = botEscapeInfo(room, p, now, false);
-    if (info.ok) {
+    // Troca calculada: plantio que deixa o adversário sem saída aceita abrir mão
+    // de BOT_TRADE_MARGIN_MS de folga e dispensa a rota dupla de fuga.
+    const relax = (BOT_TRADE_MARGIN_MS > 0 && plantEval.kills && !lancadorThrowPlant) ? BOT_TRADE_MARGIN_MS : 0;
+    const info = botEscapeInfo(room, p, now, false, relax ? { relax } : null);
+    // Rota dupla só é exigida no plantio de combate (bomba que atinge alguém);
+    // abrir caminho em tijolo continua aceitando uma rota.
+    const needRoutes = (plantEval.enemyHit && BOT_PLANT_ROUTES > 0) ? BOT_PLANT_ROUTES : 1;
+    if (info.ok && (info.routes >= needRoutes || (relax > 0 && info.routes >= 1))) {
       if (strategy.riskyPlant) strategy.riskyPlant(room, p, now, lv, info);
       if (placeBomb(room, p, now, null)) {
-        ai.bombCooldown = superRobo
-          ? now + 150 + Math.round((1 - botPrecisionOf(lv)) * 500)
-          : now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
+        ai.bombCooldown = botBombCooldownMs(lv, now, superRobo);
         // Lançador: fica na casa e reavalia em seguida (o próximo think pega a
         // bomba para arremessar, ou foge se o plano não valer mais).
         if (lancadorThrowPlant && strategy.afterThrowPlantPlaced && strategy.afterThrowPlantPlaced(room, p, now, ai)) return;
         const after = dangerMap(room, null, now, p);
         botPlanFlee(room, p, now, after, true);
-        ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+        ai.thinkAt = now + botFleeReplanMs(lv);
         return;
       }
     }
@@ -184,7 +190,7 @@ function botThink(room, p, now) {
         ai.mode = 'hunt';
         ai.goal = { x: tgt.cx, y: tgt.cy };
         ai.waitUntil = 0;
-        ai.thinkAt = now + 110;
+        ai.thinkAt = now + botFleeReplanMs(lv);
         return;
       }
     }
@@ -197,7 +203,7 @@ function botThink(room, p, now) {
 
   // ---- Navegação / exploração ----
   if (nav && nav.cells.length) {
-    if (!ai.path.length && Math.random() < lv.hesitateChance) {
+    if (!perfect && !ai.path.length && Math.random() < lv.hesitateChance) {
       ai.waitUntil = now + lv.hesitateMin + Math.random() * (lv.hesitateMax - lv.hesitateMin);
       traceBot(room, { t: 'hesitate', id: p.id, ms: Math.round(ai.waitUntil - now), at: now });
     }
@@ -217,6 +223,8 @@ function botThink(room, p, now) {
 // cadência do nível e o andar contínuo por waypoints até o próximo.
 function updateBotContinuous(room, p, now, dt) {
   const ai = p.ai;
+  const lv = botLv(p);
+  const perfect = botPerfect(lv);
   // v1.8: durante o stun do Shock o bot não age (não anda, não planta, não
   // usa habilidade nem Nuke); depois volta a agir com a lentidão.
   if (p.stunUntil && now < p.stunUntil) {
@@ -238,33 +246,38 @@ function updateBotContinuous(room, p, now, dt) {
     const live = !!(ev && Array.isArray(ev.pending) &&
       ev.pending.some((q) => q.x === s.x && q.y === s.y && Math.abs(q.at - s.at) < 0.5));
     const dNow = live ? dangerAtBox(dangerMap(room, null, now, p), p.x, p.y) : Infinity;
-    const abortSeek = live && now < s.at - 100 && dNow < now + 800;
-    if (!live || now >= s.at + 80 || abortSeek) {
-      ai.boltSeek = null;
-      if (ai.mode === 'boltSeek') { ai.mode = 'idle'; ai.path.length = 0; }
-      ai.thinkAt = now;
-    } else {
+    const abortSeek = live && now < s.at - 100 && (perfect ? dNow <= botDeadline(now) : dNow < now + 800);
+    let cancelSeek = !live || now >= s.at + 80 || abortSeek;
+    if (!cancelSeek) {
       const tx = (s.x + 0.5) * TILE, ty = (s.y + 0.5) * TILE;
       if (Math.hypot(p.x - tx, p.y - ty) <= 3) {
         p.inputDir = 0;
         return;
       }
-      if (now >= ai.thinkAt) {
+      if (perfect || now >= ai.thinkAt) {
         const danger = dangerMap(room, null, now, p);
         const path = botReachPath(room, p, danger, now, s.x, s.y);
         if (path && path.length) {
           ai.path = path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
+        } else if (perfect) {
+          // gênio perfeito não caminha às cegas: sem rota segura, cancela e replaneja
+          cancelSeek = true;
         } else {
           ai.path = [{ x: tx, y: ty }];
         }
-        ai.thinkAt = now + 140;
+        ai.thinkAt = perfect ? now : now + 140;
       }
-      if (!ai.path.length) ai.path = [{ x: tx, y: ty }];
-      if (now < ai.waitUntil) { p.inputDir = 0; return; }
-      botFollowPath(room, p, now, dt);
-      botStuckCheck(room, p, now);
-      return;
+      if (!cancelSeek) {
+        if (!ai.path.length) ai.path = [{ x: tx, y: ty }];
+        if (now < ai.waitUntil) { p.inputDir = 0; return; }
+        botFollowPath(room, p, now, dt);
+        botStuckCheck(room, p, now);
+        return;
+      }
     }
+    ai.boltSeek = null;
+    if (ai.mode === 'boltSeek') { ai.mode = 'idle'; ai.path.length = 0; }
+    ai.thinkAt = now;
   }
   if (ai.nukeHold) {
     p.inputDir = 0;
@@ -282,7 +295,8 @@ function updateBotContinuous(room, p, now, dt) {
   if (now >= ai.thinkAt) botThink(room, p, now);
   if (!ai.path.length) {
     p.inputDir = 0;
-    if (ai.mode === 'flee') ai.thinkAt = Math.min(ai.thinkAt, now + 30);
+    if (perfect) ai.thinkAt = Math.min(ai.thinkAt, now);
+    else if (ai.mode === 'flee') ai.thinkAt = Math.min(ai.thinkAt, now + 30);
     else if (ai.mode === 'idle') ai.thinkAt = Math.min(ai.thinkAt, now + 80);
     botStuckCheck(room, p, now);
     return;
@@ -340,7 +354,7 @@ function botFollowPath(room, p, now, dt) {
       if (strategy && strategy.onFollowBlocked && strategy.onFollowBlocked(room, p, dir, now, ai)) break;
     }
     // bloqueado: replaneja logo (respiro curto para não repetir no mesmo tick)
-    ai.thinkAt = Math.min(ai.thinkAt, now + 45);
+    ai.thinkAt = Math.min(ai.thinkAt, botPerfect(botLv(p)) ? now : now + 45);
     break;
   }
 }
@@ -366,13 +380,14 @@ function botStuckCheck(room, p, now) {
   if (moved < 4 && ai.path.length) {
     ai.stuckCount = (ai.stuckCount || 0) + 1;
     traceBot(room, { t: 'stuck', id: p.id, mode: ai.mode, at: now });
+    const perfect = botPerfect(botLv(p));
     if (ai.stuckCount >= 2) {
       ai.path.length = 0;
       ai.mode = 'idle';
       ai.stuckCount = 0;
-      ai.thinkAt = now + 40;
+      ai.thinkAt = perfect ? now : now + 40;
     } else {
-      ai.thinkAt = Math.min(ai.thinkAt, now + 30);
+      ai.thinkAt = Math.min(ai.thinkAt, perfect ? now : now + 30);
     }
   } else {
     ai.stuckCount = 0;

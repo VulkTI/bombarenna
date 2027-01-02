@@ -4,6 +4,8 @@
 // pensando no arremesso e confirmar/cancelar a mira.
 const { traceBot } = require('../../util.js');
 const { botLancadorStartThrow, botLancadorThrowWorthPlanting, botUpdateThrowAim } = require('../../bots/lancador.js');
+const { botPerfect } = require('../../bots/traits.js');
+const { botLv } = require('../../bots/ai.js');
 
 module.exports = {
   id: 'lancador',
@@ -18,7 +20,7 @@ module.exports = {
     ai.path.length = 0;
     ai.mode = 'idle';
     ai.waitUntil = 0;
-    ai.thinkAt = now + 40;
+    ai.thinkAt = botPerfect(botLv(p)) ? now : now + 40;
     traceBot(room, { t: 'lancadorPlant', id: p.id, at: now });
     return true;
   },

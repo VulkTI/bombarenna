@@ -4,11 +4,11 @@ const { COLS, ROWS, SHRINK_BOUNDS, TILE, T_BRICK, getFuseMs } = require('../conf
 const { NUKE_HOLD_MS, nukeBlastCellsAt, nukeRadiusFor } = require('../nuke.js');
 const { cleanChar } = require('../characters.js');
 const { traceBot } = require('../util.js');
-const { BOT_NUKE_OFFSETS, botPrecisionOf } = require('./traits.js');
+const { BOT_NUKE_OFFSETS, botPerfect, botPrecisionOf } = require('./traits.js');
 const { boxCells, dirFromVec } = require('../movement.js');
 const { placeNuke } = require('../bombs.js');
 const { useAbility } = require('../abilities.js');
-const { botLv } = require('./ai.js');
+const { botFleeReplanMs, botLv, botNukeCooldownMs } = require('./ai.js');
 const { botBlindRadius, botFleePath, botPlanFlee, botReachableCells, botSeesCell, dangerAtBox, dangerMap } = require('./danger.js');
 
 
@@ -78,7 +78,9 @@ function botChooseNuke(room, p, now, danger, lv) {
   if (!p.ai.nukeArmedAt) p.ai.nukeArmedAt = now;
   const waited = now - p.ai.nukeArmedAt;
   const patience = lv.nukePatienceMs;
-  const relax = Math.max(0, Math.min(1, (waited - patience * 0.5) / patience));
+  // Gênio perfeito não baixa o próprio critério por impaciência: só lança
+  // quando o melhor ponto realmente paga o limiar ótimo.
+  const relax = botPerfect(lv) ? 0 : Math.max(0, Math.min(1, (waited - patience * 0.5) / patience));
   const minScore = lv.nukeMinScore * (1 - 0.72 * relax);
   const reach = botReachableCells(room, p, danger, now, 4);
   let best = null;
@@ -161,26 +163,31 @@ function botAbortNuke(room, p, now, why) {
   const h = p.ai.nukeHold;
   if (!h) return;
   traceBot(room, { t: 'nukeAbort', id: p.id, ex: h.ex, ey: h.ey, held: now - h.startedAt, why, at: now });
+  const perfect = botPerfect(botLv(p));
   p.ai.nukeHold = null;
   p.ai.mode = 'idle';
-  p.ai.nukeEvalAt = now + 450;
-  p.ai.thinkAt = Math.min(p.ai.thinkAt, now + 50);
+  p.ai.nukeEvalAt = perfect ? now : now + 450;
+  p.ai.thinkAt = Math.min(p.ai.thinkAt, perfect ? now : now + 50);
 }
 
 function botUpdateNukeHold(room, p, now) {
   const ai = p.ai;
   const lv = botLv(p);
+  const perfect = botPerfect(lv);
   const h = ai.nukeHold;
   const held = now - h.startedAt;
-  // fogo chegando no ponto antes de completar a carga: aborta e foge
+  // fogo chegando no ponto antes de completar a carga: aborta e foge.
+  // Gênio perfeito antecipa: se o fogo chega antes de a carga terminar (com
+  // folga para sair), nem espera o último instante.
   const danger = dangerMap(room, null, now, p);
   const hitAt = dangerAtBox(danger, p.x, p.y);
-  if (hitAt <= now + 80) {
+  const fireLimit = perfect ? Math.max(80, NUKE_HOLD_MS - held + 80) : 80;
+  if (hitAt <= now + fireLimit) {
     botAbortNuke(room, p, now, 'fogo');
     return;
   }
   // baixa precisão: às vezes se atrapalha e solta cedo (não gasta a carga)
-  if (held < NUKE_HOLD_MS - 55 && Math.random() < (1 - botPrecisionOf(lv)) * 0.012) {
+  if (!perfect && held < NUKE_HOLD_MS - 55 && Math.random() < (1 - botPrecisionOf(lv)) * 0.012) {
     botAbortNuke(room, p, now, 'hesitou');
     return;
   }
@@ -194,8 +201,8 @@ function botUpdateNukeHold(room, p, now) {
     traceBot(room, { t: 'nukeFail', id: p.id, ex: h.ex, ey: h.ey, at: now });
     p.ai.nukeHold = null;
     p.ai.mode = 'idle';
-    p.ai.nukeEvalAt = now + 500;
-    p.ai.thinkAt = Math.min(p.ai.thinkAt, now + 150);
+    p.ai.nukeEvalAt = perfect ? now : now + 500;
+    p.ai.thinkAt = Math.min(p.ai.thinkAt, perfect ? now : now + 150);
     return;
   }
   const cells = nukeBlastCellsAt(h.ex, h.ey, radius, room.map).length;
@@ -206,12 +213,12 @@ function botUpdateNukeHold(room, p, now) {
   });
   ai.nukeHold = null;
   ai.nukeArmedAt = 0;
-  ai.nukeEvalAt = now + 800;
-  ai.bombCooldown = Math.max(ai.bombCooldown, now + lv.nukeDelayMin + Math.random() * (lv.nukeDelayMax - lv.nukeDelayMin));
+  ai.nukeEvalAt = perfect ? now : now + 800;
+  ai.bombCooldown = Math.max(ai.bombCooldown, botNukeCooldownMs(lv, now));
   // foge na hora com o mapa de perigo real (o próprio NUKE recém-plantado entra)
   const after = dangerMap(room, null, now, p);
   botPlanFlee(room, p, now, after, true);
-  ai.thinkAt = now + Math.max(60, lv.fleeReplanMs || 110);
+  ai.thinkAt = now + botFleeReplanMs(lv);
 }
 
 // Executa uma habilidade pelo mesmo useAbility do servidor e registra no trace

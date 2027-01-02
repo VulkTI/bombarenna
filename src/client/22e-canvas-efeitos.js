@@ -532,6 +532,30 @@
     return { capX, capY, tipX, tipY, rot: A.rot, spawnX: tipX + A.vx * 10, spawnY: tipY + A.vy * 10 };
   }
   function revRotOf(dir) { return (REV_DIR_ANCHOR[dir] || REV_DIR_ANCHOR[4]).rot; }
+  // Bocal da arma nas artes de arena dos bots (pose frontal única por
+  // dificuldade, espaço 128×128; docs/revenante/arte.md §4.2). O brilho do
+  // bot fica parado nesse ponto, sem seguir os sprites direcionais do jogador.
+  const REV_BOT_MUZZLE = {
+    easy: [116.1, 103.5],
+    medium: [119.5, 111.2],
+    hard: [121.3, 108.3],
+  };
+  function revGlowAnchor(p, x, by, facing) {
+    const fit = BOT_ART_FIT.revenante;
+    if (p.bot) {
+      const art = botArtImage(p.botLevel, 'revenante');
+      if (art && art.complete && art.naturalWidth > 0) {
+        const mz = REV_BOT_MUZZLE[p.botLevel] || REV_BOT_MUZZLE.medium;
+        const s = fit.size / 128;
+        return {
+          capX: x + fit.dx * fit.size + mz[0] * s,
+          capY: by + fit.dy * fit.size + mz[1] * s,
+        };
+      }
+    }
+    const m = revMuzzleAnchor(x, by, facing, fit);
+    return { capX: m.capX, capY: m.capY };
+  }
   function revDisintU(d, now) { return Math.max(0, Math.min(1, (now - d.at) / 680)); }
   function revFadeAlvo(u) { return Math.pow(1 - u, 1.3); }
   function revSmoothstep(a, b, x) {
@@ -572,7 +596,7 @@
     }
     const brilho = REV_FX.brilho;
     if (!brilho || !brilho.complete || !brilho.naturalWidth) return;
-    const m = revMuzzleAnchor(x, by, facing, BOT_ART_FIT.revenante);
+    const m = revGlowAnchor(p, x, by, facing);
     const firing = now < ((S.revFire && S.revFire.get(p.id)) || 0);
     const reduced = MapFx.reduced && MapFx.reduced();
     const core = firing ? 22 : 18, halo = firing ? 38 : 30;

@@ -3,14 +3,33 @@
 const { MOVE_ALLOW_MS, TILE, getFuseMs } = require('../config.js');
 const { CHARS } = require('../characters.js');
 const { stepMsForPlayer } = require('../util.js');
-const { BOT_LEVELS, BOT_SAFE_EXTRA_MS, cleanBotLevel } = require('./traits.js');
+const { BOT_LEVELS, BOT_SAFE_EXTRA_MS, botPerfect, botPrecisionOf, cleanBotLevel } = require('./traits.js');
 
 
 function botLv(p) {
   return BOT_LEVELS[p.botLevel] || BOT_LEVELS.medium;
 }
+// Cadência de decisão: o gênio perfeito reavalia a cada tick (reação imediata).
 function botReactionMs(lv) {
+  if (botPerfect(lv)) return 0;
   return lv.reactMin + Math.random() * Math.max(0, lv.reactMax - lv.reactMin);
+}
+// Replanejamento após fugir/plantar/empurrar: imediato no gênio perfeito.
+function botFleeReplanMs(lv) {
+  if (botPerfect(lv)) return 0;
+  return Math.max(60, lv.fleeReplanMs || 110);
+}
+// Espera mínima antes do próximo plantio. O gênio perfeito não tem pausa
+// artificial: planta assim que a regra do jogo permitir (slot/lançador livres).
+function botBombCooldownMs(lv, now, superRobo) {
+  if (botPerfect(lv)) return now;
+  if (superRobo) return now + 150 + Math.round((1 - botPrecisionOf(lv)) * 500);
+  return now + lv.cdMin + Math.random() * (lv.cdMax - lv.cdMin);
+}
+// Pausa após lançar o NUKE: nenhuma no gênio perfeito.
+function botNukeCooldownMs(lv, now) {
+  if (botPerfect(lv)) return now;
+  return now + lv.nukeDelayMin + Math.random() * (lv.nukeDelayMax - lv.nukeDelayMin);
 }
 function botDeadline(now) {
   return now + Math.max(getFuseMs(), CHARS.neve.freezeMs) + BOT_SAFE_EXTRA_MS;
@@ -64,9 +83,16 @@ function makeBotAi(level) {
 function resetBotAi(p, now) {
   const level = cleanBotLevel(p.ai && p.ai.level ? p.ai.level : p.botLevel);
   p.ai = makeBotAi(level);
-  p.ai.bombCooldown = now + 350 + Math.random() * 500;
-  p.ai.thinkAt = now + 100 + Math.random() * 200;
-  p.ai.nukeEvalAt = now + 250;
+  const lv = BOT_LEVELS[level] || BOT_LEVELS.medium;
+  if (botPerfect(lv)) {
+    p.ai.bombCooldown = now;
+    p.ai.thinkAt = now;
+    p.ai.nukeEvalAt = now;
+  } else {
+    p.ai.bombCooldown = now + 350 + Math.random() * 500;
+    p.ai.thinkAt = now + 100 + Math.random() * 200;
+    p.ai.nukeEvalAt = now + 250;
+  }
   p.ai.lastX = p.x;
   p.ai.lastY = p.y;
   p.ai.stuckAt = now;
@@ -93,6 +119,9 @@ function refillBotTokens(p, now) {
 module.exports = {
   botLv,
   botReactionMs,
+  botFleeReplanMs,
+  botBombCooldownMs,
+  botNukeCooldownMs,
   botDeadline,
   cellCenterPx,
   makeBotAi,

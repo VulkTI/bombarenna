@@ -1,4 +1,4 @@
-# Update log do jogador — Bombarena (V1.1.0 → V2.0)
+# Update log do jogador — Bombarena (V1.1.0 → V2.1)
 
 Versão para os jogadores do histórico de atualizações. Só entram recursos que dá para usar no jogo, com linguagem simples e sem detalhes internos. O registro técnico para desenvolvedores continua em `docs/update-log.md`.
 
@@ -262,4 +262,12 @@ Versão para os jogadores do histórico de atualizações. Só entram recursos q
 - **• HUD mais limpa:** o estado "Vivo" não aparece mais (só "Eliminado" e "Aguardando"), o placar fica só em "N/target" e o Robô só mostra a contagem do raio enquanto recarrega. Na tela de fim de rodada/partida, o resultado fica no painel central sem repetir a faixa de cards atrás. Quem assiste vê apenas "ASSISTINDO" e o código da sala.
 - **• Teclado não vaza para o jogo:** com uma janela aberta (como a Ajuda durante a partida), Espaço e Enter ficam presos aos botões da janela e não plantam mais bomba por trás.
 - **• Mais leve para carregar:** o servidor agora comprime os arquivos (HTML, CSS, JS, JSON, SVG e afins) e responde "não mudou" quando nada mudou; arquivos com versão no endereço ficam guardados por mais tempo no navegador. No jogo, só a música do mapa atual é baixada, os GIFs da Ajuda são descarregados ao fechar e as animações infinitas de enfeite viraram estados estáticos.
-- **• Servidor de demonstração:** no servidor oficial de demonstração (Render), os mapas e personagens podem aparecer bloqueados com cadeado e "Em breve", junto de um card "???", em vez de abertos como no servidor normal.
+- **• Servidor oficial liberado:** todos os mapas e personagens ficam disponíveis também no servidor oficial de demonstração (Render), sem cadeado nem "Em breve".
+
+## V2.1 — 02/01/2027
+
+- **• Bots do Revenante mais táticos:** o Revenante controlado pelo computador agora guarda o Tiro Desintegrador para quando vale a pena: atira em personagens que vão ser atingidos por uma explosão (abate garantido) ou que estão mirando uma bomba ou segurando o NUKE (para interromper a ação), em vez de gastar o tiro em quem só passa na frente. Ele atira assim que o alvo entra na linha e continua se movimentando, sem parar para mirar.
+- **• Tiro do bot em tijolos, bombas e deslocamento:** no começo da rodada, para abrir caminho ou quando não há ninguém por perto, o bot desintegra tijolos; sem saída a pé, desintegra a bomba comum ou congelada que o encurrala (se o tiro chegar antes do pavio). Para abrir ângulo de tiro, faz no máximo 3 casas de deslocamento por casas seguras, só contra alvos ocupados ou prestes a explodir.
+- **• Bots mais espertos no geral:** não correm atrás de um power-up que outro jogador está mais perto de pegar, conseguem atravessar casas cobertas pela NUKE com menos folga de fuga (escapando de cantos que antes ficavam presos) e ficam mais agressivos quando o anel da arena está perto de fechar.
+- **• Brilho da arma do Revenante bot:** ficou fixo no bocal do canhão da arte do bot, na posição certa de cada dificuldade (Fácil, Médio e Difícil), sem trocar de lugar conforme a direção em que ele anda.
+- **• Painel de jogadores e placar:** quando nenhuma informação do painel lateral está visível (como com o resultado de fim de rodada ou de partida aberto), o card inteiro some; ele volta sozinho assim que alguma informação reaparece.

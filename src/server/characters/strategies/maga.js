@@ -5,8 +5,8 @@
 const { COLS, ROWS, T_EMPTY } = require('../../config.js');
 const { CHARS } = require('../../characters.js');
 const { dirDelta } = require('../../util.js');
-const { BOT_ARENA_AVOID_MS, botPrecisionOf } = require('../../bots/traits.js');
-const { botDeadline } = require('../../bots/ai.js');
+const { BOT_ECON_MAGA, BOT_ARENA_AVOID_MS, botPerfect, botPrecisionOf } = require('../../bots/traits.js');
+const { botDeadline, botFleeReplanMs } = require('../../bots/ai.js');
 const { arenaCoreReach, arenaDangerMap, botBlindRadius, botNearestPowerupCell, botOpenNeighbors, botSeesCell } = require('../../bots/danger.js');
 const { solidBombAt } = require('../../bombs.js');
 const { botUseAbility } = require('../../bots/nuke.js');
@@ -71,14 +71,14 @@ function onTrapped(room, p, now, danger, lv, flee) {
   const bb = botBlinkBest(room, p, now, danger, null);
   if (bb.best) {
     let dir = bb.best.dir;
-    if (Math.random() > botPrecisionOf(lv) && bb.anySafe && bb.anySafe.dir !== dir) dir = bb.anySafe.dir;
+    if (!botPerfect(lv) && Math.random() > botPrecisionOf(lv) && bb.anySafe && bb.anySafe.dir !== dir) dir = bb.anySafe.dir;
     const res = botUseAbility(room, p, dir, now, { why: 'encurralada' });
     if (res && res.ok) {
       ai.path.length = 0;
       ai.mode = 'idle';
       ai.fleeing = false;
       ai.waitUntil = 0;
-      ai.thinkAt = now + 70 + lv.abilityDelay;
+      ai.thinkAt = botPerfect(lv) ? now : now + 70 + lv.abilityDelay;
       return true;
     }
   }
@@ -93,26 +93,49 @@ function onRoam(room, p, now, nav, danger, lv) {
   const blind = botBlindRadius(room, p, now);
   const visiblePu = blind > 0 ? room.powerups.filter((u) => botSeesCell(p, u.x, u.y, blind)) : room.powerups;
   const navGoalPu = nav && visiblePu.some((u) => u.x === nav.goal.x && u.y === nav.goal.y);
+  // Economia da habilidade: com adversário por perto, guarda o Salto para
+  // escapar de cerco em vez de gastá-lo correndo atrás de power-up.
+  if (BOT_ECON_MAGA) {
+    let enemyNear = false;
+    for (const q of room.players.values()) {
+      if (q === p || !q.inRound || !q.alive) continue;
+      if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
+      if (Math.abs(q.cx - p.cx) + Math.abs(q.cy - p.cy) <= 2) { enemyNear = true; break; }
+    }
+    if (enemyNear) return false;
+  }
+  const perfect = botPerfect(lv);
+  const afterBlink = perfect ? now : now + 70 + lv.abilityDelay;
   if (visiblePu.length && (!nav || !navGoalPu)) {
     const target = botNearestPowerupCell(room, p, danger, now);
-    if (target && Math.random() < 0.35 + 0.5 * botPrecisionOf(lv)) {
+    // Gênio perfeito sempre aproveita o Salto para um power-up vantajoso.
+    if (target && (perfect || Math.random() < 0.35 + 0.5 * botPrecisionOf(lv))) {
       const bb = botBlinkBest(room, p, now, danger, target);
       if (bb.best) {
+        if (BOT_ECON_MAGA) {
+          // não pousa colado num adversário só para pegar power-up
+          let risky = false;
+          for (const q of room.players.values()) {
+            if (q === p || !q.inRound || !q.alive) continue;
+            if (Math.abs(q.cx - bb.best.tx) + Math.abs(q.cy - bb.best.ty) <= 2) { risky = true; break; }
+          }
+          if (risky) return false;
+        }
         const res = botUseAbility(room, p, bb.best.dir, now, { why: 'powerup', tx: bb.best.tx, ty: bb.best.ty });
         if (res && res.ok) {
           ai.path.length = 0; ai.mode = 'idle';
-          ai.thinkAt = now + 70 + lv.abilityDelay;
+          ai.thinkAt = afterBlink;
           return true;
         }
       }
     }
-  } else if (!nav && Math.random() < 0.3 + 0.5 * botPrecisionOf(lv)) {
+  } else if (!nav && (perfect || Math.random() < 0.3 + 0.5 * botPrecisionOf(lv))) {
     const bb = botBlinkBest(room, p, now, danger, null);
     if (bb.best && bb.best.safe && bb.best.ti >= 2) {
       const res = botUseAbility(room, p, bb.best.dir, now, { why: 'cerco', tx: bb.best.tx, ty: bb.best.ty });
       if (res && res.ok) {
         ai.path.length = 0; ai.mode = 'idle';
-        ai.thinkAt = now + 70 + lv.abilityDelay;
+        ai.thinkAt = afterBlink;
         return true;
       }
     }

@@ -4,11 +4,11 @@ const { COLS, FLAME_MS, HALF, ROWS, SHRINK_BOUNDS, TILE, T_BRICK, T_EMPTY, T_WAL
 const { NUKE_RADIUS, nukeBlastCellsAt } = require('../nuke.js');
 const { CHARS, cleanChar } = require('../characters.js');
 const { dirDelta, isSupercharged, key, stepMsForPlayer } = require('../util.js');
-const { BOT_LEVELS, botPrecisionOf } = require('./traits.js');
+const { BOT_LEVELS, botPerfect, botPrecisionOf } = require('./traits.js');
 const { peekNextShrink } = require('../arena/shrink.js');
 const { boxCells, commitContinuous, dirFromVec, sweepContinuous, tryPushFrozenBomb } = require('../movement.js');
 const { bombAt, solidBombAt } = require('../bombs.js');
-const { botDeadline } = require('./ai.js');
+const { botDeadline, botFleeReplanMs, botLv } = require('./ai.js');
 const { addBoltDanger, bombBlastCellSet, botBlindRadius, botSeesCell, dangerAtBox } = require('./danger.js');
 const { botUseAbility } = require('./nuke.js');
 
@@ -769,6 +769,7 @@ function botNeveNaiveTarget(room, p, now) {
 // margin (aceita fuga com a margem reduzida em (1 - P) · 400 ms).
 function botNevePickError(lv) {
   const P = botPrecisionOf(lv);
+  if (P >= 1) return null; // gênio perfeito: nunca erra e nem consome RNG
   if (Math.random() < P) return null;
   const q = 1 - P;
   const table = [
@@ -994,7 +995,7 @@ function botNeveRunPlan(room, p, now, danger, lv) {
   } else {
     ai.path = walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
   }
-  ai.thinkAt = now + 110;
+  ai.thinkAt = now + botFleeReplanMs(lv);
   return true;
 }
 
@@ -1114,7 +1115,22 @@ function botNeveEscapePush(room, p, now, lv) {
     if (!b || b.kind === 'nuke') return drop();
     const pushedNow = (b.x - pg.startB.x) * pg.dx + (b.y - pg.startB.y) * pg.dy;
     if (!Number.isInteger(pushedNow) || pushedNow < 0 || pushedNow > pg.k) return drop();
-    if (pushedNow >= pg.k) return drop(); // chegou em F: libera a fuga normal
+    if (pushedNow >= pg.k) {
+      // Gênio perfeito: terminou os empurrões mas ainda pode estar no apoio
+      // atrás da bomba; caminha até a casa que a bomba liberou antes de
+      // replanejar a fuga (ali as saídas laterais ficam livres).
+      const freedX = b.x - pg.dx, freedY = b.y - pg.dy;
+      if (botPerfect(lv) && (p.cx !== freedX || p.cy !== freedY)) {
+        ai.pushGoal = null;
+        ai.mode = 'push';
+        ai.fleeing = false;
+        ai.waitUntil = 0;
+        ai.path = [{ x: (freedX + 0.5) * TILE, y: (freedY + 0.5) * TILE }];
+        ai.thinkAt = now + botFleeReplanMs(lv);
+        return true;
+      }
+      return drop(); // chegou em F: libera a fuga normal
+    }
     const E = b.explodeAt;
     if (!(E > now + 120)) return drop();
     const sx = b.x - pg.dx, sy = b.y - pg.dy;
@@ -1141,10 +1157,10 @@ function botNeveEscapePush(room, p, now, lv) {
     ai.path = walk.length === 0
       ? [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }]
       : walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
-    ai.thinkAt = now + 110;
+    ai.thinkAt = now + botFleeReplanMs(lv);
     return true;
   }
-  const err = P >= 1 ? null : botNevePickError(lv);
+  const err = botPerfect(lv) ? null : botNevePickError(lv);
   const cut = err && err.tier === 'margin' ? err.cut : 0;
   const safetyMs = Math.max(0, NEVE_SAFETY_MS - cut);
   const plans = botNevePushEscapePlans(room, p, now, safetyMs);
@@ -1167,7 +1183,7 @@ function botNeveEscapePush(room, p, now, lv) {
   ai.path = walk.length === 0
     ? [{ x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE }]
     : walk.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
-  ai.thinkAt = now + 110;
+  ai.thinkAt = now + botFleeReplanMs(lv);
   return true;
 }
 
@@ -1201,7 +1217,7 @@ function botNeveBump(room, p, dir, now) {
     }
   }
   if (res.ok) {
-    ai.thinkAt = Math.min(ai.thinkAt, now + 70);
+    ai.thinkAt = Math.min(ai.thinkAt, botPerfect(botLv(p)) ? now : now + 70);
     return true;
   }
   return false;

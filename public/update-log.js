@@ -2,7 +2,7 @@
    Edite docs/update-log-jogador.md e rode `npm run update-log` para regenerar. */
 window.BOMBARENA_UPDATE_LOG = {
   "source": "docs/update-log-jogador.md",
-  "title": "Update log do jogador — Bombarena (V1.1.0 → V2.0)",
+  "title": "Update log do jogador — Bombarena (V1.1.0 → V2.1)",
   "versions": [
     {
       "version": "V1.1.0",
@@ -863,7 +863,34 @@ window.BOMBARENA_UPDATE_LOG = {
           "sub": []
         },
         {
-          "text": "**• Servidor de demonstração:** no servidor oficial de demonstração (Render), os mapas e personagens podem aparecer bloqueados com cadeado e \"Em breve\", junto de um card \"???\", em vez de abertos como no servidor normal.",
+          "text": "**• Servidor oficial liberado:** todos os mapas e personagens ficam disponíveis também no servidor oficial de demonstração (Render), sem cadeado nem \"Em breve\".",
+          "sub": []
+        }
+      ]
+    },
+    {
+      "version": "V2.1",
+      "date": "02/01/2027",
+      "note": "",
+      "items": [
+        {
+          "text": "**• Bots do Revenante mais táticos:** o Revenante controlado pelo computador agora guarda o Tiro Desintegrador para quando vale a pena: atira em personagens que vão ser atingidos por uma explosão (abate garantido) ou que estão mirando uma bomba ou segurando o NUKE (para interromper a ação), em vez de gastar o tiro em quem só passa na frente. Ele atira assim que o alvo entra na linha e continua se movimentando, sem parar para mirar.",
+          "sub": []
+        },
+        {
+          "text": "**• Tiro do bot em tijolos, bombas e deslocamento:** no começo da rodada, para abrir caminho ou quando não há ninguém por perto, o bot desintegra tijolos; sem saída a pé, desintegra a bomba comum ou congelada que o encurrala (se o tiro chegar antes do pavio). Para abrir ângulo de tiro, faz no máximo 3 casas de deslocamento por casas seguras, só contra alvos ocupados ou prestes a explodir.",
+          "sub": []
+        },
+        {
+          "text": "**• Bots mais espertos no geral:** não correm atrás de um power-up que outro jogador está mais perto de pegar, conseguem atravessar casas cobertas pela NUKE com menos folga de fuga (escapando de cantos que antes ficavam presos) e ficam mais agressivos quando o anel da arena está perto de fechar.",
+          "sub": []
+        },
+        {
+          "text": "**• Brilho da arma do Revenante bot:** ficou fixo no bocal do canhão da arte do bot, na posição certa de cada dificuldade (Fácil, Médio e Difícil), sem trocar de lugar conforme a direção em que ele anda.",
+          "sub": []
+        },
+        {
+          "text": "**• Painel de jogadores e placar:** quando nenhuma informação do painel lateral está visível (como com o resultado de fim de rodada ou de partida aberto), o card inteiro some; ele volta sozinho assim que alguma informação reaparece.",
           "sub": []
         }
       ]

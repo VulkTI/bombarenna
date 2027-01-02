@@ -1,30 +1,75 @@
 'use strict';
 
-// Estratégia de bot do Revenante (v2 — tiro estratégico): o Tiro Desintegrador
-// desintegra tijolos/bombas e atordoa personagens por 1 s. O bot:
-//  - dá prioridade a personagens na linha de tiro, mira com a latência do
-//    nível e só atira depois (se o alvo sair da linha, cancela a mira);
-//  - sem ninguém na linha, procura uma casa alcançável e segura de onde
-//    consiga mirar em linha reta no adversário mais próximo (posicionamento);
-//  - guarda o tiro quando há adversário por perto em vez de gastá-lo em um
-//    tijolo qualquer (mas atira no tijolo que abre a linha para um adversário);
-//  - bombas comuns/congeladas na linha continuam sendo alvos valiosos (somem
-//    sem explodir); a NUKE é imune e atravessada sem colisão, bombas extras
-//    são imunes e não são alvejadas;
-//  - em perigo, atira de imediato num adversário alinhado e próximo para
-//    atordoá-lo enquanto foge.
+// Estratégia de bot do Revenante (v2.1 — tiro tático):
+//  - o Tiro Desintegrador desintegra tijolos/bombas comuns e congela em 1 s o
+//    primeiro personagem atingido;
+//  - prioridade de alvo: personagem que não consegue escapar da explosão
+//    (abate com o stun) > personagem mirando bomba ou segurando NUKE (o stun
+//    cancela a mira/carga) > tijolo (válido no início da rodada, para abrir
+//    linha ou quando não há inimigo por perto). Quem só passa na linha não
+//    leva tiro: a recarga é guardada para um abate ou interrupção de verdade;
+//  - sem ficar parado mirando: atira assim que o alvo está na linha e continua
+//    o movimento normal; a mira/deslocamento é cancelada assim que o perigo
+//    começa;
+//  - bomba comum/congelada na linha só é alvejada em emergência: quando o bot
+//    está sem fuga a pé e a bomba o ameaça ou bloqueia a saída (ou quando a
+//    bomba vai explodir antes de o projétil chegar, o tiro é guardado);
+//  - deslocamento tático (revSeek) curto, por casas seguras e sem beco sem
+//    saída, só enquanto a habilidade está pronta.
 const { COLS, ROWS, TILE, T_EMPTY, T_WALL, T_BRICK } = require('../../config.js');
 const { CHARS } = require('../../characters.js');
-const { dirDelta } = require('../../util.js');
+const { dirDelta, isSupercharged, stepMsForPlayer } = require('../../util.js');
 const { bombAt } = require('../../bombs.js');
-const { botPrecisionOf } = require('../../bots/traits.js');
-const { botBlindRadius, botSeesCell, botNearestEnemy, botReachPath } = require('../../bots/danger.js');
+const { BOT_PREDICT_MS, botPerfect, botPrecisionOf } = require('../../bots/traits.js');
+const { botFleeReplanMs } = require('../../bots/ai.js');
+const {
+  botBlindRadius, botSeesCell, botReachPath, botOpenNeighbors, botPredictPos,
+  dangerMap, dangerAtBox, bombBlastCellSet, boxTouchesCellPx,
+} = require('../../bots/danger.js');
 const { botUseAbility } = require('../../bots/nuke.js');
 
-const REV_SEEK_TTL_MS = 2600;    // tempo máximo se deslocando para abrir linha de tiro
-const REV_SEEK_PATH_MAX = 5;     // no máximo 5 casas de deslocamento tático
-const REV_SEEK_ENEMY_MAX = 9;    // só persegue alvo a até 9 casas (Manhattan)
-const REV_DEFEND_RANGE = 5;      // em perigo, atordoa alvo alinhado a até 5 casas
+const REV_SEEK_TTL_MS = 2600;       // tempo máximo se deslocando para abrir linha de tiro
+const REV_SEEK_PATH_MAX = 3;        // no máximo 3 casas de deslocamento tático
+const REV_SEEK_ENEMY_MAX = 7;       // só persegue alvo a até 7 casas (Manhattan)
+const REV_DEFEND_RANGE = 5;         // em perigo, atordoa alvo alinhado a até 5 casas
+const REV_PREFERRED_RANGE = 6;      // tiros normais só até 6 casas (menos tempo de voo)
+const REV_OPENING_MS = 8000;        // início da rodada: tijolo vale como alvo
+const REV_BRICK_SAFE_DIST = 4;      // sem inimigo a até 4 casas, quebrar tijolo é seguro
+const REV_SEEK_LOOKAHEAD_MS = 3000; // procura linha só para alvo que vai explodir em breve
+const REV_STUN_MS = 1000;           // espelha REV_STUN_MS da habilidade
+const REV_STUN_MARGIN_MS = 160;     // folga de reação depois do stun
+const REV_SPAWN_AHEAD = 30;         // espelha REV_SPAWN_AHEAD da habilidade (px)
+const REV_TRAVEL_MARGIN_MS = 140;   // latência/tick na conta de chegada do projétil
+
+// Tempo aproximado do projétil até entrar na casa do alvo a `dist` casas.
+function revTravelMs(dist, speed) {
+  const s = speed > 0 ? speed : CHARS.revenante.speed;
+  const px = Math.max(0, dist * TILE - REV_SPAWN_AHEAD);
+  return s > 0 ? px / s : 0;
+}
+
+// Existe adversário vivo a até `maxDist` casas (Manhattan), respeitando a
+// escuridão do Laboratório?
+function revEnemyNear(room, p, now, maxDist) {
+  const blind = botBlindRadius(room, p, now);
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
+    const d = Math.abs(q.cx - p.cx) + Math.abs(q.cy - p.cy);
+    if (d <= maxDist) return true;
+  }
+  return false;
+}
+
+// A explosão da bomba cobre a caixa do jogador?
+function revBombCoversBox(room, bomb, x, y) {
+  for (const k of bombBlastCellSet(room, bomb)) {
+    const cut = k.indexOf(',');
+    const cx = Number(k.slice(0, cut)), cy = Number(k.slice(cut + 1));
+    if (boxTouchesCellPx(x, y, cx, cy)) return true;
+  }
+  return false;
+}
 
 // Procura um adversário vivo mais adiante no mesmo raio (mesma casa/linha),
 // usado para pontuar o tijolo que, ao ser desintegrado, abre a linha de tiro.
@@ -73,34 +118,16 @@ function revScanFromCell(room, p, cx, cy, dir, range, blind) {
       // (segue a varredura) e a bomba extra é imune e para o tiro.
       if (bomb.kind === 'nuke') continue;
       if (bomb.kind === 'extra') return null;
-      return { kind: 'bomb', dir, tx: x, ty: y, dist: i, score: 60 - i };
+      return { kind: 'bomb', dir, tx: x, ty: y, dist: i, bomb, score: 60 - i };
     }
     for (const q of room.players.values()) {
       if (q === p || !q.inRound || !q.alive) continue;
       if (Math.floor(q.x / TILE) !== x || Math.floor(q.y / TILE) !== y) continue;
       if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
-      return { kind: 'char', dir, tx: x, ty: y, dist: i, score: 140 - i * 4, target: q.id };
+      return { kind: 'char', dir, tx: x, ty: y, dist: i, target: q.id };
     }
   }
   return null;
-}
-
-// Varre as 4 direções a partir da casa atual e devolve o melhor alvo de cada
-// tipo (personagem, bomba, tijolo) e o melhor geral (maior pontuação).
-function revScanAll(room, p, range, blind) {
-  const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
-  const byDir = {};
-  let best = null, bestChar = null, bestBomb = null, bestBrick = null;
-  for (let dir = 1; dir <= 4; dir++) {
-    const c = revScanFromCell(room, p, px, py, dir, range, blind);
-    if (!c) continue;
-    byDir[dir] = c;
-    if (!best || c.score > best.score) best = c;
-    if (c.kind === 'char' && (!bestChar || c.score > bestChar.score)) bestChar = c;
-    if (c.kind === 'bomb' && (!bestBomb || c.score > bestBomb.score)) bestBomb = c;
-    if (c.kind === 'brick' && (!bestBrick || c.score > bestBrick.score)) bestBrick = c;
-  }
-  return { byDir, best, bestChar, bestBomb, bestBrick };
 }
 
 // A casa (tx, ty) tem linha de tiro limpa no eixo até o adversário (ex, ey)?
@@ -122,9 +149,113 @@ function revLaneClear(room, p, tx, ty, ex, ey, range, blind) {
   return true;
 }
 
-// Melhor casa alcançável (e segura, segundo o mapa de perigo) de onde o bot
-// consiga atirar em linha reta no adversário `tgt`. Prefere pouco deslocamento
-// e distância curta de tiro (menos tempo de voo para o alvo desviar).
+// O alvo está condenado: a explosão começa antes de o stun de 1 s terminar?
+// Com BOT_PREDICT_MS, o teste usa a posição prevista do alvo no impacto (quem
+// anda para longe da explosão a tempo deixa de ser abate garantido; quem anda
+// para dentro dela passa a ser).
+function revTargetDoomed(room, q, now, travelMs, dangerAll) {
+  if (isSupercharged(q, now)) return false; // Robô Supercharged é imune a bombas comuns
+  const hitAt = now + travelMs;
+  let x = q.x, y = q.y;
+  if (BOT_PREDICT_MS) {
+    const pred = botPredictPos(room, q, now, travelMs, null);
+    if (pred.cx !== q.cx || pred.cy !== q.cy) { x = pred.x; y = pred.y; }
+  }
+  const lethalAt = dangerAtBox(dangerAll, x, y);
+  if (!Number.isFinite(lethalAt)) return false;
+  return lethalAt > now && lethalAt <= hitAt + REV_STUN_MS + REV_STUN_MARGIN_MS;
+}
+
+// Melhor personagem na linha de tiro (um por direção, o primeiro alvo de cada).
+// Pontuação: abate garantido > alvo ocupado (mira/NUKE) > perto. Tiros normais
+// além de REV_PREFERRED_RANGE só valem se houver abate/interrupção.
+function revPickChar(room, p, now, range, blind, dangerAll, allowFar, requireValue) {
+  const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
+  let best = null;
+  for (let dir = 1; dir <= 4; dir++) {
+    const c = revScanFromCell(room, p, px, py, dir, range, blind);
+    if (!c || c.kind !== 'char' || c.target == null) continue;
+    const q = room.players.get(c.target);
+    if (!q) continue;
+    const travel = revTravelMs(c.dist);
+    const doomed = revTargetDoomed(room, q, now, travel, dangerAll);
+    const busy = !!(q.aimBombId || (q.ai && q.ai.nukeHold));
+    if (requireValue && !doomed && !busy) continue; // calmo: não gasta o tiro em quem não vai morrer/atrapalhar
+    if (!allowFar && c.dist > REV_PREFERRED_RANGE && !doomed && !busy) continue;
+    let score = 140 - c.dist * 4;
+    if (doomed) score += 140;
+    if (busy) score += 80;
+    const cand = Object.assign({}, c, { travel, doomed, busy, score });
+    if (!best || score > best.score) best = cand;
+  }
+  return best;
+}
+
+// Melhor tijolo na linha: abrir linha para alguém, início da rodada ou quebra
+// de tijolo quando não há inimigo por perto (até REV_PREFERRED_RANGE casas).
+function revPickBrick(room, p, now, range, blind) {
+  const ev = room.events;
+  const early = !!(ev && Number.isFinite(ev.startedAt) && now - ev.startedAt <= REV_OPENING_MS);
+  const safeBreak = early || !revEnemyNear(room, p, now, REV_BRICK_SAFE_DIST);
+  const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
+  let best = null;
+  for (let dir = 1; dir <= 4; dir++) {
+    const c = revScanFromCell(room, p, px, py, dir, range, blind);
+    if (!c || c.kind !== 'brick') continue;
+    if (!(c.opensOnChar || (c.dist <= REV_PREFERRED_RANGE && safeBreak))) continue;
+    if (!best || c.score > best.score) best = c;
+  }
+  return best;
+}
+
+// Bomba na linha que está encurralando o bot: prioriza a que cobre a caixa
+// dele; se nenhuma cobre, aceita qualquer bomba comum/congelada na linha
+// (pode ser a que bloqueia a única saída). Só dispara se o projétil chegar
+// antes do pavio.
+function revPickEmergencyBomb(room, p, now, trapped) {
+  if (!trapped) return null;
+  const blind = botBlindRadius(room, p, now);
+  const range = CHARS.revenante.range;
+  const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
+  let best = null;
+  for (let dir = 1; dir <= 4; dir++) {
+    const c = revScanFromCell(room, p, px, py, dir, range, blind);
+    if (!c || c.kind !== 'bomb' || !c.bomb) continue;
+    const bomb = c.bomb;
+    const travel = revTravelMs(c.dist) + REV_TRAVEL_MARGIN_MS;
+    if (bomb.explodeAt - now <= travel) continue;
+    const covers = revBombCoversBox(room, bomb, p.x, p.y);
+    const urgency = Math.max(0, 2600 - Math.max(0, bomb.explodeAt - now));
+    const score = (covers ? 10000 : 0) + urgency + (c.dist === 1 ? 200 : 0);
+    if (!best || score > best.score) {
+      best = Object.assign({}, c, { travel, covers, score });
+    }
+  }
+  return best;
+}
+
+// Melhor adversário para o deslocamento tático: só vale a pena abrir linha
+// para quem está ocupado (mirando bomba / segurando NUKE) ou prestes a ser
+// pego por uma explosão. Quem só anda por perto não é perseguido.
+function revPickSeekTarget(room, p, now, danger, blind) {
+  let best = null;
+  for (const q of room.players.values()) {
+    if (q === p || !q.inRound || !q.alive) continue;
+    if (blind > 0 && !botSeesCell(p, q.cx, q.cy, blind)) continue;
+    const md = Math.abs(q.cx - p.cx) + Math.abs(q.cy - p.cy);
+    if (md > REV_SEEK_ENEMY_MAX) continue;
+    const busy = !!(q.aimBombId || (q.ai && q.ai.nukeHold));
+    const lethalAt = isSupercharged(q, now) ? Infinity : dangerAtBox(danger, q.x, q.y);
+    const soon = Number.isFinite(lethalAt) && lethalAt > now && lethalAt - now <= REV_SEEK_LOOKAHEAD_MS;
+    if (!busy && !soon) continue;
+    const score = (busy ? 200 : 0) + (soon ? 120 : 0) - md * 3;
+    if (!best || score > best.score) best = { q, busy, lethalAt, md, score };
+  }
+  return best;
+}
+
+// Melhor casa alcançável (e segura) de onde o bot consiga atirar em linha reta
+// no adversário `tgt`. Prefere pouco deslocamento e distância curta de tiro.
 function revFindLane(room, p, now, danger, tgt, range, blind) {
   const ex = tgt.cx, ey = tgt.cy;
   const cells = [];
@@ -135,6 +266,8 @@ function revFindLane(room, p, now, danger, tgt, range, blind) {
       if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) break;
       if (room.map[ty][tx] !== T_EMPTY || bombAt(room, tx, ty)) break;
       if (tx === p.cx && ty === p.cy) continue;
+      if (botOpenNeighbors(room, tx, ty) <= 1) continue; // não entra em beco sem saída
+      if (danger[ty][tx] <= now + 1200) continue; // casa segura só para já
       const md = Math.abs(tx - p.cx) + Math.abs(ty - p.cy);
       if (md > REV_SEEK_PATH_MAX) continue;
       if (!revLaneClear(room, p, tx, ty, ex, ey, range, blind)) continue;
@@ -147,29 +280,22 @@ function revFindLane(room, p, now, danger, tgt, range, blind) {
     const c = cells[i];
     const path = botReachPath(room, p, danger, now, c.x, c.y);
     if (!path || !path.length || path.length > REV_SEEK_PATH_MAX) continue;
-    return { x: c.x, y: c.y, path };
+    return { x: c.x, y: c.y, path, dist: c.dist };
   }
   return null;
-}
-
-function revStartAim(p, now, lv, cand) {
-  const ai = p.ai;
-  ai.revAimDir = cand.dir;
-  ai.revAimAt = now + (lv.abilityDelay || 0);
-  ai.revSeek = null;
-  ai.path.length = 0;
-  ai.mode = 'aim';
-  ai.goal = { x: cand.tx, y: cand.ty, kind: cand.kind };
-  ai.waitUntil = 0;
-  p.inputDir = 0;
-  ai.thinkAt = ai.revAimAt;
 }
 
 function revResetAim(p) {
   const ai = p.ai;
   ai.revAimDir = 0;
   ai.revAimAt = 0;
-  if (ai.mode === 'aim') {
+  ai.revSeek = null;
+}
+
+function revClearSeek(p) {
+  const ai = p.ai;
+  ai.revSeek = null;
+  if (ai.mode === 'revSeek' || ai.mode === 'aim') {
     ai.mode = 'idle';
     ai.path.length = 0;
     ai.goal = null;
@@ -179,37 +305,40 @@ function revResetAim(p) {
 function revFire(room, p, now, lv, cand, why) {
   let dir = cand.dir;
   // Imprecisão: com baixa precisão pode trocar a direção por outra (inclusive
-  // uma sem alvo); todos os níveis acabam atirando.
-  if (Math.random() > botPrecisionOf(lv)) dir = 1 + Math.floor(Math.random() * 4);
+  // uma sem alvo); todos os níveis acabam atirando. O gênio perfeito acerta sempre.
+  if (!botPerfect(lv) && Math.random() > botPrecisionOf(lv)) dir = 1 + Math.floor(Math.random() * 4);
   return botUseAbility(room, p, dir, now, {
     why: why || 'tiro', target: cand.kind, tx: cand.tx, ty: cand.ty,
   });
 }
 
-// Em perigo (chamado antes de fugir): tiro defensivo imediato num adversário
-// alinhado e próximo, para atordoá-lo por 1 s enquanto o bot escapa.
-function revDefensiveShot(room, p, now, lv) {
+// Em perigo (chamado antes de fugir): sem saída a pé, tenta desintegrar a bomba
+// que o encurrala; senão atordoa um adversário alinhado e próximo, priorizando
+// quem está condenado pela explosão ou ocupado mirando/segurando NUKE.
+function revReactive(room, p, now, lv, trapped) {
   const ai = p.ai;
-  if (p.stunUntil && now < p.stunUntil) return;
-  if (now < (p.abilityReadyAt || 0)) return;
-  const range = Math.min(CHARS.revenante.range, REV_DEFEND_RANGE);
+  if (p.stunUntil && now < p.stunUntil) return false;
+  revResetAim(p);
+  revClearSeek(p);
+  if (now < (p.abilityReadyAt || 0)) return false;
+
+  const bombCand = revPickEmergencyBomb(room, p, now, trapped);
+  if (bombCand) {
+    revFire(room, p, now, lv, bombCand, 'bomba-defensiva');
+    return true;
+  }
+
   const blind = botBlindRadius(room, p, now);
-  const px = Math.floor(p.x / TILE), py = Math.floor(p.y / TILE);
-  let best = null;
-  for (let dir = 1; dir <= 4; dir++) {
-    const c = revScanFromCell(room, p, px, py, dir, range, blind);
-    if (c && c.kind === 'char' && (!best || c.dist < best.dist)) best = c;
-  }
-  if (!best) return;
-  ai.revAimDir = 0;
-  ai.revAimAt = 0;
-  ai.revSeek = null;
-  if (ai.mode === 'aim' || ai.mode === 'revSeek') {
-    ai.mode = 'idle';
-    ai.path.length = 0;
-    ai.goal = null;
-  }
-  revFire(room, p, now, lv, best, 'defensivo');
+  const range = Math.min(CHARS.revenante.range, REV_DEFEND_RANGE);
+  const dangerAll = dangerMap(room, null, now, p);
+  const cand = revPickChar(room, p, now, range, blind, dangerAll, true, false);
+  if (!cand) return false;
+  // Em perigo: o tiro em adversário só vale se for abate garantido ou
+  // interrupção de mira/NUKE; atordoar quem não vai morrer só gasta a recarga.
+  if (!cand.doomed && !cand.busy) return false;
+  const why = cand.doomed ? 'defensivo-abate' : 'defensivo-nuke';
+  revFire(room, p, now, lv, cand, why);
+  return true;
 }
 
 function onCalm(room, p, now, danger, lv) {
@@ -217,96 +346,77 @@ function onCalm(room, p, now, danger, lv) {
   if (p.stunUntil && now < p.stunUntil) return false;
   if (now < (p.abilityReadyAt || 0)) {
     revResetAim(p);
-    ai.revSeek = null;
+    revClearSeek(p);
     return false;
   }
-  // Entrou em perigo/fuga desde a última mira: a mira antiga não vale mais.
-  if (ai.mode !== 'aim' && ai.mode !== 'revSeek') {
-    ai.revAimDir = 0;
-    ai.revAimAt = 0;
-    ai.revSeek = null;
-  }
+
   const range = CHARS.revenante.range;
   const blind = botBlindRadius(room, p, now);
-  const scan = revScanAll(room, p, range, blind);
-  const enemyNear = botNearestEnemy(room, p, now);
 
-  // 1) Mira em andamento: mantém a direção enquanto houver alvo nela; quando
-  // o tempo de mira do nível termina, atira. Alvo personagem que saiu da linha
-  // cancela a mira (nada de atirar no vazio).
-  if (ai.revAimDir && ai.revAimAt > 0) {
-    const cur = scan.byDir[ai.revAimDir];
-    const aimedKind = ai.goal && ai.goal.kind;
-    const lost = !cur || (aimedKind === 'char' && cur.kind !== 'char');
-    if (!lost) {
-      if (now < ai.revAimAt) { ai.thinkAt = ai.revAimAt; return true; }
-      const res = revFire(room, p, now, lv, cur, 'tiro');
-      ai.revAimDir = 0;
-      ai.revAimAt = 0;
-      ai.goal = null;
-      if (ai.mode === 'aim') { ai.mode = 'idle'; ai.path.length = 0; }
-      ai.thinkAt = now + 60;
-      return !!res; // reservado para diagnóstico; o turno termina de qualquer forma
-    }
+  // 1) Personagem na linha: só gasta o tiro se for abate garantido (o alvo
+  // não escapa da explosão durante o stun) ou para interromper mira/NUKE.
+  // Quem só está passando na linha não leva tiro: guarda a recarga para matar.
+  const charCand = revPickChar(room, p, now, range, blind, danger, false, true);
+  if (charCand) {
     revResetAim(p);
+    revClearSeek(p);
+    const why = charCand.doomed ? 'abate' : 'interromper';
+    revFire(room, p, now, lv, charCand, why);
+    return false;
   }
 
-  // 2) Personagem na linha de tiro: alvo prioritário — para, mira e atira.
-  if (scan.bestChar) {
-    revStartAim(p, now, lv, scan.bestChar);
-    return true;
+  // 2) Sem personagem na linha: tijolo (abrir linha, início da rodada ou
+  // quebra segura longe de inimigos). Não gasta o tiro em bomba à toa no calmo.
+  const brickCand = revPickBrick(room, p, now, range, blind);
+  if (brickCand) {
+    revResetAim(p);
+    revClearSeek(p);
+    revFire(room, p, now, lv, brickCand, brickCand.opensOnChar ? 'tijolo-linha' : 'tijolo');
+    return false;
   }
 
-  // 3) Sem personagem na linha: procura uma casa com linha limpa no
-  // adversário mais próximo e se desloca até ela (poucas casas, só em local
-  // seguro segundo o mapa de perigo).
-  if (enemyNear) {
-    const md = Math.abs(enemyNear.cx - p.cx) + Math.abs(enemyNear.cy - p.cy);
+  // 3) Sem tiro na linha: deslocamento tático curto para abrir ângulo de tiro,
+  // mas só para alvo que vale o tiro (ocupado ou prestes a explodir) e por rota
+  // segura; o deslocamento é cancelado ao entrar em perigo.
+  const enemy = revPickSeekTarget(room, p, now, danger, blind);
+  if (enemy) {
+    const q = enemy.q;
     const seek = ai.revSeek;
-    const valid = !!(seek && now - seek.at < REV_SEEK_TTL_MS && seek.targetId === enemyNear.id &&
-      md <= REV_SEEK_ENEMY_MAX &&
+    const valid = !!(seek && now - seek.at < REV_SEEK_TTL_MS && seek.targetId === q.id &&
       !(p.cx === seek.tx && p.cy === seek.ty) &&
-      revLaneClear(room, p, seek.tx, seek.ty, enemyNear.cx, enemyNear.cy, range, blind));
+      revLaneClear(room, p, seek.tx, seek.ty, q.cx, q.cy, range, blind));
     if (valid && ai.mode === 'revSeek' && ai.path.length) {
-      // destino ainda vale: segue o caminho até a casa de tiro
-      ai.thinkAt = now + 110;
+      ai.thinkAt = now + botFleeReplanMs(lv);
       return true;
     }
-    if (md <= REV_SEEK_ENEMY_MAX) {
-      const lane = revFindLane(room, p, now, danger, enemyNear, range, blind);
-      if (lane) {
+    const lane = revFindLane(room, p, now, danger, q, range, blind);
+    if (lane) {
+      const walk = lane.path.length * stepMsForPlayer(p, now);
+      const travel = revTravelMs(lane.dist);
+      const inTime = enemy.busy || enemy.lethalAt - now >= walk + travel + 120;
+      if (inTime) {
         ai.path = lane.path.map((c) => ({ x: (c.x + 0.5) * TILE, y: (c.y + 0.5) * TILE }));
         ai.mode = 'revSeek';
         ai.goal = { x: lane.x, y: lane.y, kind: 'line' };
-        ai.revSeek = { tx: lane.x, ty: lane.y, at: now, targetId: enemyNear.id };
+        ai.revSeek = { tx: lane.x, ty: lane.y, at: now, targetId: q.id };
         ai.waitUntil = 0;
-        ai.thinkAt = now + 110;
+        ai.thinkAt = now + botFleeReplanMs(lv);
         return true;
       }
     }
-    ai.revSeek = null;
-    if (ai.mode === 'revSeek') { ai.mode = 'idle'; ai.path.length = 0; ai.goal = null; }
-  } else if (ai.mode === 'revSeek' || ai.revSeek) {
-    ai.revSeek = null;
-    ai.mode = 'idle'; ai.path.length = 0; ai.goal = null;
+    revResetAim(p);
+    revClearSeek(p);
+    return false;
   }
-
-  // 4) Sem alvo personagem: bomba na linha é sempre um bom alvo (some sem
-  // explodir); tijolo só quando não há adversário por perto ou quando abre a
-  // linha de tiro para alguém atrás dele.
-  if (scan.bestBomb) {
-    revStartAim(p, now, lv, scan.bestBomb);
-    return true;
-  }
-  if (scan.bestBrick && (scan.bestBrick.opensOnChar || !enemyNear)) {
-    revStartAim(p, now, lv, scan.bestBrick);
-    return true;
+  if (ai.mode === 'revSeek' || ai.revSeek) {
+    revResetAim(p);
+    revClearSeek(p);
   }
   return false;
 }
 
 module.exports = {
   id: 'revenante',
-  considerReactive: revDefensiveShot,
+  considerReactive: revReactive,
   onCalm,
 };

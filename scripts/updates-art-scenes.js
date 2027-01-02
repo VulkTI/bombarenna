@@ -474,6 +474,21 @@ const SCENES = {
     P.sparkle(1322, 76, 12, '#ffe9a8') +
     P.sparkle(1424, 208, 9, t.a),
 
+  // V2.1 — bots mais táticos: o Revenante só gasta o tiro no que vale a pena
+  'V2.1': (t, P) =>
+    `<circle cx="1006" cy="196" r="136" fill="url(#glowA)"/>` +
+    `<circle cx="1264" cy="232" r="126" fill="url(#glowB)"/>` +
+    `<path d="M1094 270 L1260 234" stroke="${t.a}" stroke-width="26" stroke-linecap="round" opacity="0.18"/>` +
+    `<path d="M1094 270 L1260 234" stroke="${t.a}" stroke-width="10" stroke-linecap="round"/>` +
+    `<path d="M1094 270 L1260 234" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round" opacity="0.92"/>` +
+    P.charGroup('revenante', { cx: 1004, cy: 206, s: 1.5, rot: -6, prefix: 'u21R_' }) +
+    P.shapeReticle(1272, 232, 74, t.a, t.a2, 0) +
+    P.shapeTarget(1370, 148, 24, t) +
+    P.bomb(910, 284, 28, { rot: 12, shadow: false }) +
+    P.sparkle(896, 92, 11, t.a2) +
+    P.sparkle(1362, 88, 12, '#ffe9a8') +
+    P.sparkle(1432, 226, 9, t.a),
+
   // Fallback para versões futuras ainda sem arte própria
   generico: (t, P) =>
     `<circle cx="1110" cy="186" r="150" fill="url(#glowA)"/>` +

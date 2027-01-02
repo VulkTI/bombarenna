@@ -1,15 +1,15 @@
 'use strict';
 
-const { COLS, ROWS, T_BRICK, T_WALL } = require('../config.js');
+const { COLS, ROWS, TILE, T_BRICK, T_WALL } = require('../config.js');
 const { dirDelta, traceBot } = require('../util.js');
-const { botPrecisionOf } = require('./traits.js');
+const { BOT_PREDICT_MS, botPerfect, botPrecisionOf } = require('./traits.js');
 const { boxCells, dirFromVec } = require('../movement.js');
 const { nearestCell } = require('../bombs.js');
 const {
   confirmThrow, isThrowableBomb, resolveThrowTarget, isThrowCharacter, throwConfigFor,
 } = require('../abilities.js');
-const { botLv } = require('./ai.js');
-const { botPlanFlee, dangerAtBox, dangerMap } = require('./danger.js');
+const { botFleeReplanMs, botLv } = require('./ai.js');
+const { botPlanFlee, botPredictPos, dangerAtBox, dangerMap } = require('./danger.js');
 const { botUseAbility } = require('./nuke.js');
 
 
@@ -41,8 +41,10 @@ function botLancadorBlastHitsBox(cells, x, y) {
 // Melhor casa de pouso (raio circular de até 3 casas, 8 direções, com recuo/limite do servidor)
 // para uma bomba de alcance `bombRange` na mão do bot: a explosão precisa
 // atingir um adversário sem pegar o próprio bot. Devolve o alvo ou null.
-function botLancadorBestTarget(room, p, px, py, bombRange, enemies) {
-  const range = throwConfigFor(p && p.char).range;
+function botLancadorBestTarget(room, p, px, py, bombRange, enemies, now) {
+  const cfg = throwConfigFor(p && p.char);
+  const range = cfg.range;
+  const flightSpeed = Math.max(0.05, Number(cfg.flightSpeed) || 0.25);
   let best = null;
   const seen = new Set();
   for (let dy = -1; dy <= 1; dy++) {
@@ -61,7 +63,14 @@ function botLancadorBestTarget(room, p, px, py, bombRange, enemies) {
         if (botLancadorBlastHitsBox(blast, p.x, p.y)) continue;
         let hit = 0;
         for (const q of enemies) {
-          if (botLancadorBlastHitsBox(blast, q.x, q.y)) hit += 1;
+          if (botLancadorBlastHitsBox(blast, q.x, q.y)) { hit += 1; continue; }
+          // Previsão: alvo andando para dentro do raio no instante do impacto.
+          if (BOT_PREDICT_MS && now != null) {
+            const distPx = Math.hypot((target.x - px) * TILE, (target.y - py) * TILE);
+            const ms = 220 + distPx / flightSpeed;
+            const pred = botPredictPos(room, q, now, ms, null);
+            if ((pred.cx !== q.cx || pred.cy !== q.cy) && botLancadorBlastHitsBox(blast, pred.x, pred.y)) hit += 1;
+          }
         }
         if (!hit) continue;
         let bricks = 0;
@@ -85,6 +94,7 @@ function botLancadorThrowPlan(room, p, now, danger, lv) {
   if (p.aimBombId) return null;
   if (now < (p.abilityReadyAt || 0)) return null;
   const P = botPrecisionOf(lv);
+  const perfect = botPerfect(lv);
   const [px, py] = nearestCell(p);
   const enemies = [];
   for (const q of room.players.values()) {
@@ -96,14 +106,15 @@ function botLancadorThrowPlan(room, p, now, danger, lv) {
   for (const b of room.bombs) {
     if (!isThrowableBomb(room, p, b, now)) continue;
     if (b.explodeAt <= now + 80) continue;
-    const tg = botLancadorBestTarget(room, p, px, py, b.range || 1, enemies);
+    const tg = botLancadorBestTarget(room, p, px, py, b.range || 1, enemies, now);
     if (tg && (!best || tg.score > best.score)) {
       best = { bombId: b.id, tx: tg.tx, ty: tg.ty, dir: tg.dir, score: tg.score, why: 'lancar' };
     }
   }
   if (!best) return null;
-  if (Math.random() > 0.45 + 0.55 * P) return null;
-  best.delay = Math.round(110 + (1 - P) * 260);
+  // Gênio perfeito: sempre executa o melhor arremesso e confirma sem atraso.
+  if (!perfect && Math.random() > 0.45 + 0.55 * P) return null;
+  best.delay = perfect ? 0 : Math.round(110 + (1 - P) * 260);
   return best;
 }
 // Vale plantar uma bomba só para pegá-la e arremessá-la? (tem alvo que atinge
@@ -118,7 +129,8 @@ function botLancadorThrowWorthPlanting(room, p, now, lv) {
     enemies.push(q);
   }
   if (!enemies.length) return false;
-  if (!botLancadorBestTarget(room, p, px, py, p.range || 1, enemies)) return false;
+  if (!botLancadorBestTarget(room, p, px, py, p.range || 1, enemies, now)) return false;
+  if (botPerfect(lv)) return true;
   const P = botPrecisionOf(lv);
   return Math.random() <= 0.45 + 0.55 * P;
 }
@@ -138,7 +150,7 @@ function botLancadorStartThrow(room, p, now, danger, lv) {
   ai.waitUntil = 0;
   p.inputDir = 0;
   p.dir = plan.dir;
-  ai.thinkAt = now + Math.max(60, plan.delay + 40);
+  ai.thinkAt = botPerfect(lv) ? now : now + Math.max(60, plan.delay + 40);
   return true;
 }
 // Executa a mira do Lançador bot: fica imóvel, cancela se um perigo externo
@@ -180,13 +192,13 @@ function botUpdateThrowAim(room, p, now) {
     ai.path.length = 0;
     const after = dangerMap(room, null, now, p);
     botPlanFlee(room, p, now, after, true);
-    ai.thinkAt = now + Math.max(60, botLv(p).fleeReplanMs || 110);
+    ai.thinkAt = now + botFleeReplanMs(botLv(p));
     return;
   }
   botUseAbility(room, p, p.dir || 2, now, { why: 'cancelar-sem-alvo', bombId: bomb.id });
   ai.throwAim = null;
   ai.mode = 'idle';
-  ai.thinkAt = now + 120;
+  ai.thinkAt = botPerfect(botLv(p)) ? now : now + 120;
 }
 
 module.exports = {

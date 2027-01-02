@@ -3311,7 +3311,7 @@ async function testV2BotlabHeadless() {
     `v2 botlab: partida headless (seed 5, 4 bots, até 600 s virtuais) roda em ${wallMs} ms reais, conclui ${s.roundsPlayed} rodada(s) e termina por ${s.stopReason === 'fim-de-partida' ? 'fim de partida' : 'tempo'} (${Math.round(s.virtualMs / 1000)} s virtuais)`
   );
   // A dificuldade pedida é respeitada; o personagem pode ter sido trocado ao fim da partida (regra do jogo).
-  const validChars = ['robo', 'neve', 'maga', 'lancador'];
+  const validChars = ['robo', 'neve', 'maga', 'lancador', 'revenante'];
   assert(
     s.players.length === 4 && s.players.map((p) => p.level).join(',') === 'hard,easy,medium,hard' &&
       s.players.every((p) => validChars.includes(p.char)),

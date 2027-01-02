@@ -2096,6 +2096,16 @@ body[data-screen="game"] .top-actions { gap: 6px; align-items: center; }
     border: 1px solid var(--panel-border);
     box-shadow: 0 28px 70px -36px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   }
+  /* Card lateral sem nenhuma informação visível (ex.: overlay de fim de
+     rodada/partida, em que placar e rótulo somem e selo/relógio ficam
+     ocultos): o card inteiro desaparece e volta sozinho quando qualquer
+     informação reaparece. No desktop o espaço continua reservado (como no
+     dock desligado) para a arena não sair do centro. */
+  body:not(.touch):not(.ov-open) .game-side:not(:has(.game-meta > :not(.hidden), .score-strip:not(.hidden) > *)),
+  body:not(.touch).ov-open .game-side:not(:has(.game-meta > .event-badge:not(.hidden), .game-meta > .round-clock:not(.hidden))) {
+    visibility: hidden;
+    pointer-events: none;
+  }
   body:not(.touch) .game-side .game-meta { gap: 7px; }
   body:not(.touch) .game-side .score-strip {
     display: flex;

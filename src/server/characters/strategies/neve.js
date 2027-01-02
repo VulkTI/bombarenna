@@ -6,6 +6,7 @@ const { dirDelta } = require('../../util.js');
 const { bombAt } = require('../../bombs.js');
 const { botNeveBump, botNeveEscapePush, botNeveFreeze, botNeveRunPlan } = require('../../bots/neve.js');
 const { botPlanFlee, dangerMap } = require('../../bots/danger.js');
+const { botPerfect } = require('../../bots/traits.js');
 
 module.exports = {
   id: 'neve',
@@ -22,7 +23,7 @@ module.exports = {
       if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return true;
       if (botNeveEscapePush(room, p, now, lv)) return true;
       botPlanFlee(room, p, now, dangerMap(room, null, now, p), false);
-      ai.thinkAt = now + 90;
+      ai.thinkAt = botPerfect(lv) ? now : now + 90;
       return true;
     }
     return false;
@@ -34,7 +35,7 @@ module.exports = {
     const ai = p.ai;
     if (botNeveFreeze(room, p, now, danger, lv, false)) {
       if (ai.nevePlan && botNeveRunPlan(room, p, now, danger, lv)) return true;
-      ai.thinkAt = now + 110;
+      ai.thinkAt = botPerfect(lv) ? now : now + 110;
       return true;
     }
     return false;
